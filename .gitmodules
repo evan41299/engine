@@ -1,0 +1,3 @@
+[submodule "extern/swag"]
+	path = extern/swag
+	url = https://github.com/evan41299/Swag.git

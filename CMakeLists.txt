@@ -17,7 +17,12 @@ include(Toolchain)        # ccache / mold / sanitizers (auto-detected)
 include(CompilerWarnings) # eng::warnings interface target
 include(Dependencies)     # raylib, imgui+rlImGui+ImGuizmo, EnTT, json, box3d, miniaudio
 
-add_subdirectory(extern/swag) # Swag language core (standalone build)
+# Swag language core: a git submodule (https://github.com/evan41299/Swag).
+if(NOT EXISTS ${PROJECT_SOURCE_DIR}/extern/swag/CMakeLists.txt)
+    message(FATAL_ERROR "extern/swag is empty. Run: git submodule update --init")
+endif()
+set(SWAG_BUILD_TESTS ${ENGINE_BUILD_TESTS}) # its tests join ctest
+add_subdirectory(extern/swag)
 add_subdirectory(engine)
 add_subdirectory(editor)
 add_subdirectory(player)

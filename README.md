@@ -55,7 +55,9 @@ say `Door.moveTo(0, 3, 0)`. Inside a script, `me` is its own entity.
 Events: `when me.hit` (collision), `when me.enter` / `when me.exit` (trigger colliders), plus Swag's
 `on begin` and `when tick`. Scripts run on the 60 Hz physics step, after physics.
 
-The language core is vendored in `extern/swag` (see `VENDORED.md` for local changes to port back).
+The language lives in its own repo, [evan41299/Swag](https://github.com/evan41299/Swag), checked out
+here as the `extern/swag` submodule. Language changes go there (with a test), then the engine moves its
+submodule pointer to the new commit.
 
 ## Shipping
 
@@ -78,7 +80,7 @@ engine/       static lib: all engine code
 editor/       ImGui editor app (viewport, gizmos, hierarchy, inspector, console)
 player/       the shipped game executable (+ `dist` target)
 sandbox/      C++-only test app
-extern/swag/  Swag language core (standalone build)
+extern/swag/  Swag language core: git submodule of evan41299/Swag
 tests/        unit/smoke tests (ctest)
 assets/       scenes, scripts (.swag), prefabs, audio, models, textures
 tools/        asset pipeline, codegen, scripts
@@ -88,6 +90,12 @@ Third-party types (miniaudio, Box3D) stay behind pimpl in `engine/src`, so swapp
 backend never forces game code to recompile.
 
 ## Build
+
+Clone with the Swag submodule (or run `git submodule update --init` in an existing clone):
+
+```bash
+git clone --recurse-submodules https://github.com/evan41299/engine.git
+```
 
 ```bash
 sudo apt install build-essential cmake ninja-build ccache mold \

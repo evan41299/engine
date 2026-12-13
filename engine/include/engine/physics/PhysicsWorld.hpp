@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 
 // Engine-facing physics API. Box3D types stay in the .cpp, so this header has no
@@ -25,6 +26,7 @@ struct BodyDesc {
     float density = 1.0f;
     float friction = 0.6f;
     float restitution = 0.0f;
+    bool sensor = false;   // trigger volume: reports overlaps, doesn't collide
     uint32_t userData = 0; // typically the owning entity
 };
 
@@ -32,6 +34,19 @@ struct BodyMove {
     uint32_t userData;
     Vec3f position;
     Quatf rotation;
+};
+
+/// Two bodies started touching (contact) or a body entered/left a sensor (a = sensor).
+struct BodyPair {
+    uint32_t a;
+    uint32_t b;
+};
+
+struct RayHit {
+    uint32_t userData;
+    Vec3f point;
+    Vec3f normal;
+    float fraction; // 0..1 along the ray
 };
 
 class PhysicsWorld {
@@ -45,10 +60,22 @@ public:
     void destroyBody(BodyId id) noexcept;
     void setTransform(BodyId id, Vec3f position, Quatf rotation) noexcept;
 
+    void applyImpulse(BodyId id, Vec3f impulse) noexcept;
+    void applyForce(BodyId id, Vec3f force) noexcept;
+    [[nodiscard]] Vec3f velocity(BodyId id) const noexcept;
+    void setVelocity(BodyId id, Vec3f v) noexcept;
+
+    /// Closest hit along origin -> origin + translation (sensors are ignored).
+    [[nodiscard]] std::optional<RayHit> raycast(Vec3f origin, Vec3f translation) const noexcept;
+
     void step(float dt, int subSteps = 4);
 
     /// Bodies that moved during the last step, as one contiguous array.
     [[nodiscard]] std::span<const BodyMove> moves() const noexcept;
+    /// Events from the last step, contiguous like moves().
+    [[nodiscard]] std::span<const BodyPair> contactsBegan() const noexcept;
+    [[nodiscard]] std::span<const BodyPair> sensorsEntered() const noexcept;
+    [[nodiscard]] std::span<const BodyPair> sensorsExited() const noexcept;
     [[nodiscard]] uint32_t bodyCount() const noexcept;
 
 private:

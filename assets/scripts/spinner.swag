@@ -1,0 +1,5 @@
+// Spins in place. No physics needed.
+arg degreesPerSecond = 90.0
+
+when tick
+    me.turn(degreesPerSecond * deltaTime)

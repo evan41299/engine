@@ -1,0 +1,7 @@
+// Pickup: put on an entity whose Collider is a trigger. Disappears when something enters it.
+when tick
+    me.turn(120 * deltaTime)
+
+when me.enter
+    print "{me.lastHit} picked up {me}"
+    me.destroy

@@ -7,6 +7,7 @@
 
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Scene.hpp>
+#include <engine/script/ScriptSystem.hpp>
 
 namespace panels {
 
@@ -26,20 +27,24 @@ bool enumCombo(const char* label, E& value, const std::array<const char*, N>& na
 }
 
 /// Collapsible section with a remove button. Returns true if the body was edited.
-/// `edit` returns whether anything changed; removal is reported through `removed`.
+/// `edit` returns whether anything changed; removing this component also sets `removed`.
 template <class C, class Edit>
 bool section(entt::registry& reg, entt::entity e, bool removable, Edit&& edit, bool& removed) {
     auto* c = reg.try_get<C>(e);
     if (!c) return false;
     ImGui::PushID(C::kName);
     const bool open = ImGui::CollapsingHeader(C::kName, ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
+    bool removeThis = false;
     if (removable) {
         ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight());
-        if (ImGui::SmallButton("x")) removed = true;
+        removeThis = ImGui::SmallButton("x");
     }
-    const bool changed = open && !removed && edit(*c);
+    const bool changed = open && !removeThis && edit(*c);
     ImGui::PopID();
-    if (removed) reg.remove<C>(e);
+    if (removeThis) {
+        reg.remove<C>(e);
+        removed = true;
+    }
     return changed;
 }
 
@@ -87,6 +92,30 @@ bool editCollider(Collider& col) {
     bool changed = enumCombo("Shape", col.shape, kShapes);
     if (col.shape == ColliderShape::Box) changed |= ImGui::DragFloat3("Half Extents", &col.halfExtents.x, 0.01f, 0.01f, 1000.0f);
     else changed |= ImGui::DragFloat("Radius", &col.radius, 0.01f, 0.01f, 1000.0f);
+    changed |= ImGui::Checkbox("Trigger", &col.trigger);
+    if (col.trigger) ImGui::TextDisabled("Overlaps fire `when me.enter` / `when me.exit`");
+    return changed;
+}
+
+bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
+    bool changed = false;
+    if (ImGui::BeginCombo("File", s.path.empty() ? "(none)" : s.path.c_str())) {
+        for (const std::string& file : scripts.listScripts())
+            if (ImGui::Selectable(file.c_str(), file == s.path)) {
+                s.path = file;
+                changed = true;
+            }
+        ImGui::EndCombo();
+    }
+    if (const std::string name = scripts.deviceName(e); !name.empty())
+        ImGui::TextDisabled("Other scripts call this entity: %s", name.c_str());
+    ImGui::TextDisabled("Files live in %s", scripts.scriptRoot().c_str());
+    return changed;
+}
+
+bool editCamera(CameraComponent& c) {
+    bool changed = ImGui::SliderFloat("FOV", &c.fov, 10.0f, 120.0f);
+    changed |= ImGui::Checkbox("Primary", &c.primary);
     return changed;
 }
 
@@ -97,8 +126,10 @@ void addItem(entt::registry& reg, entt::entity e, auto&& make) {
 
 } // namespace
 
-void inspector(Scene& scene, entt::entity e) {
+void inspector(EditorContext& ctx) {
     if (!ImGui::Begin("Inspector")) return ImGui::End();
+    Scene& scene = ctx.scene;
+    const entt::entity e = ctx.selected;
     auto& reg = scene.registry();
     if (!reg.valid(e)) {
         ImGui::TextDisabled("Select an entity");
@@ -112,6 +143,9 @@ void inspector(Scene& scene, entt::entity e) {
     section<MeshRenderer>(reg, e, true, [&](MeshRenderer& mr) { return editMesh(scene.assets(), mr); }, removed);
     physicsDirty |= section<RigidBody>(reg, e, true, editBody, removed);
     physicsDirty |= section<Collider>(reg, e, true, editCollider, removed);
+    if (section<Script>(reg, e, true, [&](Script& sc) { return editScript(ctx.scripts, e, sc); }, removed) || removed)
+        if (!ctx.scripts.running()) ctx.scripts.validate(scene); // report errors as soon as a script is picked
+    section<CameraComponent>(reg, e, true, editCamera, removed);
 
     // Any physics-relevant edit while simulating rebuilds the body from current data.
     if ((physicsDirty || removed) && reg.all_of<PhysicsBody>(e)) scene.invalidateBody(e);
@@ -122,6 +156,8 @@ void inspector(Scene& scene, entt::entity e) {
         addItem<MeshRenderer>(reg, e, [&] { return MeshRenderer{scene.assets().model("builtin:cube")}; });
         addItem<RigidBody>(reg, e, [] { return RigidBody{}; });
         addItem<Collider>(reg, e, [] { return Collider{}; });
+        addItem<Script>(reg, e, [] { return Script{}; });
+        addItem<CameraComponent>(reg, e, [] { return CameraComponent{}; });
         ImGui::EndPopup();
     }
     ImGui::End();

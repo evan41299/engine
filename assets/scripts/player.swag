@@ -1,0 +1,24 @@
+// Player: WASD to move, Space to jump. Needs RigidBody + Collider on the same entity.
+arg speed = 6.0
+arg jump = 5.0
+
+on begin
+    input.bind("left", "a")
+    input.bind("right", "d")
+    input.bind("forward", "w")
+    input.bind("back", "s")
+    input.bind("jump", "space")
+    print "player ready at {me.x}, {me.y}, {me.z}"
+
+when tick
+    dx is 0.0
+    dz is 0.0
+    if input.down("left") then dx -= 1.0
+    if input.down("right") then dx += 1.0
+    if input.down("forward") then dz -= 1.0
+    if input.down("back") then dz += 1.0
+    me.setVelocity(dx * speed, me.vy, dz * speed)
+    if input.pressed("jump") and abs(me.vy) < 0.05 then me.impulse(0, jump, 0)
+
+when me.hit
+    print "bumped into {me.lastHit}"

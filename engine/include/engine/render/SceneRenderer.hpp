@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <optional>
 
 #include <raylib.h>
 
@@ -14,6 +15,10 @@ struct RenderStats {
 /// Draws every TransformComponent + MeshRenderer with a lit shader, interpolating physics bodies
 /// between fixed steps. Call inside BeginMode3D so callers can add grids/gizmos.
 /// Needs a GL context: create after the window.
+/// The scene's primary CameraComponent as a raylib camera, interpolated like rendering.
+/// Falls back to any camera if none is marked primary; nullopt if the scene has none.
+[[nodiscard]] std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha);
+
 class SceneRenderer {
 public:
     SceneRenderer();

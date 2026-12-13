@@ -1,6 +1,8 @@
 #pragma once
 #include <string>
 
+#include <entt/entity/fwd.hpp>
+
 #include <raylib.h>
 #include <raymath.h>
 
@@ -48,6 +50,20 @@ struct Collider {
     ColliderShape shape = ColliderShape::Box;
     Vector3 halfExtents{0.5f, 0.5f, 0.5f};
     float radius = 0.5f;
+    bool trigger = false; // overlap events (`when me.enter`) instead of collisions
+};
+
+/// A Swag program driving this entity. `me` in the script is this entity.
+struct Script {
+    static constexpr const char* kName = "Script";
+    std::string path; // relative to assets/scripts, e.g. "player.swag"
+};
+
+/// Play renders through the primary camera (looking down the entity's local -Z).
+struct CameraComponent {
+    static constexpr const char* kName = "Camera";
+    float fov = 60.0f;
+    bool primary = true;
 };
 
 // --- Runtime-only (never serialized) -----------------------------------------
@@ -62,5 +78,10 @@ struct PreviousPose {
     Vector3 position;
     Quaternion rotation;
 };
+
+/// Local -Z rotated into world space: where an entity (or camera) faces.
+[[nodiscard]] inline Vector3 forwardOf(const TransformComponent& t) noexcept {
+    return Vector3RotateByQuaternion({0, 0, -1}, t.rotation);
+}
 
 } // namespace eng

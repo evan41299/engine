@@ -35,7 +35,11 @@ public:
     [[nodiscard]] const entt::registry& registry() const noexcept { return registry_; }
     [[nodiscard]] AssetManager& assets() noexcept { return assets_; }
     [[nodiscard]] const AssetManager& assets() const noexcept { return assets_; }
+    [[nodiscard]] PhysicsWorld& physics() noexcept { return physics_; }
     [[nodiscard]] const PhysicsWorld& physics() const noexcept { return physics_; }
+
+    /// Moves an entity's body to match its TransformComponent (keeps velocity).
+    void syncBodyToTransform(entt::entity e);
 
 private:
     void createPendingBodies();

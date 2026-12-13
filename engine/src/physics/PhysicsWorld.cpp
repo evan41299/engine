@@ -17,11 +17,20 @@ Vec3f fromB3(b3Pos p) noexcept { return {static_cast<float>(p.x), static_cast<fl
 Quatf fromB3(b3Quat q) noexcept { return {q.v.x, q.v.y, q.v.z, q.s}; }
 void* packUser(uint32_t v) noexcept { return reinterpret_cast<void*>(static_cast<uintptr_t>(v)); }
 uint32_t unpackUser(void* p) noexcept { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p)); }
+b3Vec3 toB3v(Vec3f v) noexcept { return b3Vec3{v.x, v.y, v.z}; }
+Vec3f fromB3v(b3Vec3 v) noexcept { return {v.x, v.y, v.z}; }
+uint32_t shapeUser(b3ShapeId s) noexcept { return unpackUser(b3Body_GetUserData(b3Shape_GetBody(s))); }
+
+template <class F>
+void withBody(BodyId id, F&& f) noexcept {
+    if (const b3BodyId body = b3LoadBodyId(id); b3Body_IsValid(body)) f(body);
+}
 } // namespace
 
 struct PhysicsWorld::Impl {
     b3WorldId world{};
     std::vector<BodyMove> moves;
+    std::vector<BodyPair> contacts, entered, exited;
     uint32_t bodies = 0;
 };
 
@@ -45,6 +54,9 @@ BodyId PhysicsWorld::createBody(const BodyDesc& d) {
     sd.density = d.density;
     sd.baseMaterial.friction = d.friction;
     sd.baseMaterial.restitution = d.restitution;
+    sd.isSensor = d.sensor;
+    sd.enableContactEvents = !d.sensor;
+    sd.enableSensorEvents = true; // so this shape can be seen by sensors (and report, if it is one)
 
     if (d.shape == ColliderShape::Box) {
         const b3BoxHull hull = b3MakeBoxHull(d.halfExtents.x, d.halfExtents.y, d.halfExtents.z);
@@ -65,7 +77,31 @@ void PhysicsWorld::destroyBody(BodyId id) noexcept {
 }
 
 void PhysicsWorld::setTransform(BodyId id, Vec3f p, Quatf q) noexcept {
-    if (const b3BodyId body = b3LoadBodyId(id); b3Body_IsValid(body)) b3Body_SetTransform(body, toB3(p), toB3(q));
+    withBody(id, [&](b3BodyId b) { b3Body_SetTransform(b, toB3(p), toB3(q)); });
+}
+
+void PhysicsWorld::applyImpulse(BodyId id, Vec3f v) noexcept {
+    withBody(id, [&](b3BodyId b) { b3Body_ApplyLinearImpulseToCenter(b, toB3v(v), true); });
+}
+
+void PhysicsWorld::applyForce(BodyId id, Vec3f v) noexcept {
+    withBody(id, [&](b3BodyId b) { b3Body_ApplyForceToCenter(b, toB3v(v), true); });
+}
+
+Vec3f PhysicsWorld::velocity(BodyId id) const noexcept {
+    Vec3f out{};
+    withBody(id, [&](b3BodyId b) { out = fromB3v(b3Body_GetLinearVelocity(b)); });
+    return out;
+}
+
+void PhysicsWorld::setVelocity(BodyId id, Vec3f v) noexcept {
+    withBody(id, [&](b3BodyId b) { b3Body_SetLinearVelocity(b, toB3v(v)); });
+}
+
+std::optional<RayHit> PhysicsWorld::raycast(Vec3f origin, Vec3f translation) const noexcept {
+    const b3RayResult r = b3World_CastRayClosest(impl_->world, toB3(origin), toB3v(translation), b3DefaultQueryFilter());
+    if (!r.hit) return std::nullopt;
+    return RayHit{shapeUser(r.shapeId), fromB3(r.point), fromB3v(r.normal), r.fraction};
 }
 
 void PhysicsWorld::step(float dt, int subSteps) {
@@ -76,9 +112,29 @@ void PhysicsWorld::step(float dt, int subSteps) {
         const b3BodyMoveEvent& e = events.moveEvents[i];
         impl_->moves[static_cast<size_t>(i)] = {unpackUser(e.userData), fromB3(e.transform.p), fromB3(e.transform.q)};
     }
+
+    // Shapes can be destroyed between events being recorded and read: validate each one.
+    auto pairs = [](auto* list, int count, auto getA, auto getB, std::vector<BodyPair>& out) {
+        out.clear();
+        for (int i = 0; i < count; ++i) {
+            const b3ShapeId a = getA(list[i]), b = getB(list[i]);
+            if (b3Shape_IsValid(a) && b3Shape_IsValid(b)) out.push_back({shapeUser(a), shapeUser(b)});
+        }
+    };
+    const b3ContactEvents c = b3World_GetContactEvents(impl_->world);
+    pairs(c.beginEvents, c.beginCount, [](const auto& e) { return e.shapeIdA; }, [](const auto& e) { return e.shapeIdB; },
+          impl_->contacts);
+    const b3SensorEvents s = b3World_GetSensorEvents(impl_->world);
+    pairs(s.beginEvents, s.beginCount, [](const auto& e) { return e.sensorShapeId; },
+          [](const auto& e) { return e.visitorShapeId; }, impl_->entered);
+    pairs(s.endEvents, s.endCount, [](const auto& e) { return e.sensorShapeId; },
+          [](const auto& e) { return e.visitorShapeId; }, impl_->exited);
 }
 
 std::span<const BodyMove> PhysicsWorld::moves() const noexcept { return impl_->moves; }
+std::span<const BodyPair> PhysicsWorld::contactsBegan() const noexcept { return impl_->contacts; }
+std::span<const BodyPair> PhysicsWorld::sensorsEntered() const noexcept { return impl_->entered; }
+std::span<const BodyPair> PhysicsWorld::sensorsExited() const noexcept { return impl_->exited; }
 uint32_t PhysicsWorld::bodyCount() const noexcept { return impl_->bodies; }
 
 } // namespace eng

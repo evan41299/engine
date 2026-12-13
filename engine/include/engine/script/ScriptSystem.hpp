@@ -1,0 +1,77 @@
+#pragma once
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+#include <entt/entity/fwd.hpp>
+
+namespace eng {
+
+class AudioEngine;
+class Input;
+class Scene;
+
+struct ScriptMessage {
+    enum class Kind : uint8_t { Print, Info, Warning, Error };
+    Kind kind;
+    std::string text;
+    std::string file; // in-game path ("/player.swag"), empty for engine messages
+    int line = 0;
+};
+
+/// Runs Swag scripts for a Scene. Every named entity is a Swag device (its sanitized, unique
+/// name), plus the global devices `input`, `world` and `audio`. Each entity with a Script
+/// component gets its own runner, where `me` is that entity.
+///
+/// Per fixed step (after Scene::fixedUpdate): physics events are emitted (`when me.hit`,
+/// `when me.enter`, `when me.exit`), runners tick, then spawns/destroys are applied.
+/// Swag headers are private to the implementation (its shim defines global macros).
+class ScriptSystem {
+public:
+    /// Uses <assetRoot>/scripts (.swag), <assetRoot>/prefabs (.prefab.json for world.spawn)
+    /// and <assetRoot>/audio (audio.play).
+    ScriptSystem(const std::filesystem::path& assetRoot, Input& input, AudioEngine& audio);
+    ~ScriptSystem();
+    ScriptSystem(const ScriptSystem&) = delete;
+    ScriptSystem& operator=(const ScriptSystem&) = delete;
+
+    /// Compile every script the scene uses and start running them (scene should be simulating).
+    /// Call stop() before the scene is destroyed.
+    void start(Scene& scene);
+    void stop();
+    [[nodiscard]] bool running() const noexcept;
+
+    void fixedUpdate(float dt);
+
+    /// Compile without running: reports errors for the scene's scripts (editor edit mode).
+    void validate(const Scene& scene);
+
+    /// Watches script files; changed ones are recompiled and, while running, restarted.
+    /// Cheap to call every frame (polls the disk twice a second).
+    void pollHotReload(float dt);
+
+    [[nodiscard]] std::span<const ScriptMessage> messages() const noexcept;
+    void clearMessages();
+    [[nodiscard]] uint32_t errorCount() const noexcept;
+
+    /// The name scripts use for this entity, after validate() or start(). Empty if unknown.
+    [[nodiscard]] std::string deviceName(entt::entity e) const;
+    /// .swag files under the script root, relative ("player.swag", "lib/math.swag").
+    [[nodiscard]] std::vector<std::string> listScripts() const;
+    [[nodiscard]] const std::filesystem::path& scriptRoot() const noexcept;
+
+    /// Instructions all runners used in the last fixed step (Swag's cost model).
+    [[nodiscard]] uint32_t instructionsLastStep() const noexcept;
+
+    /// Per-runner budget for one fixed step; a script over budget continues next step.
+    static constexpr int kBudgetPerStep = 20'000;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace eng

@@ -12,6 +12,8 @@ add_library(engine STATIC
     src/scene/Scene.cpp
     src/scene/SceneSerializer.cpp
     src/render/SceneRenderer.cpp
+    src/script/ScriptFileSystem.cpp
+    src/script/ScriptSystem.cpp
     src/ui/ImGuiLayer.cpp)
 add_library(eng::engine ALIAS engine)
 
@@ -28,7 +30,7 @@ target_include_directories(engine PUBLIC include PRIVATE src)
 # PUBLIC = types that appear in include/ (raylib math, EnTT registry, ImGui for layers).
 target_link_libraries(engine
     PUBLIC  eng::physics raylib deps::imgui EnTT::EnTT
-    PRIVATE nlohmann_json::nlohmann_json eng::warnings)
+    PRIVATE nlohmann_json::nlohmann_json swag::core eng::warnings)
 
 target_compile_definitions(engine PUBLIC ENGINE_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets")
 target_precompile_headers(engine PRIVATE src/pch.hpp)

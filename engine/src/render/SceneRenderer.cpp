@@ -39,6 +39,23 @@ void main() {
 
 } // namespace
 
+std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha) {
+    const auto& reg = scene.registry();
+    std::optional<Camera3D> fallback;
+    for (auto [e, cam, t] : reg.view<const CameraComponent, const TransformComponent>().each()) {
+        TransformComponent pose = t;
+        if (const auto* prev = reg.try_get<PreviousPose>(e)) {
+            pose.position = Vector3Lerp(prev->position, t.position, alpha);
+            pose.rotation = QuaternionNlerp(prev->rotation, t.rotation, alpha);
+        }
+        const Camera3D c{pose.position, Vector3Add(pose.position, forwardOf(pose)),
+                         Vector3RotateByQuaternion({0, 1, 0}, pose.rotation), cam.fov, CAMERA_PERSPECTIVE};
+        if (cam.primary) return c;
+        if (!fallback) fallback = c;
+    }
+    return fallback;
+}
+
 SceneRenderer::SceneRenderer() : shader_(LoadShaderFromMemory(kVert, kFrag)) {
     lightDirLoc_ = GetShaderLocation(shader_, "lightDir");
     setLightDirection({-0.4f, -1.0f, -0.3f});

@@ -24,8 +24,49 @@ scene_io ── JSON save/load (assets/scenes/*.scene.json)
 
 ## Editor
 
-Viewport: RMB orbit, MMB pan, wheel zoom. Hierarchy: right-click to create, Del to delete.
-Play snapshots the scene and Stop restores it. Ctrl+S saves `assets/scenes/main.scene.json`.
+| Input | Action |
+|---|---|
+| LMB | Select (viewport) |
+| W / E / R | Move / rotate / scale gizmo (Ctrl = snap) |
+| RMB + WASD/QE | Fly (Shift faster, wheel = speed) |
+| Alt+LMB, MMB, wheel | Orbit, pan, zoom |
+| F | Focus selection |
+| F5 | Play / Stop (Stop restores the scene) |
+| Ctrl+S | Save `assets/scenes/main.scene.json` |
+
+Hierarchy: right-click to create (cube, sphere, camera), right-click an entity to save it as a prefab.
+During Play the viewport looks through the scene's primary Camera (View menu to turn off).
+
+## Scripting (Swag)
+
+Add a **Script** component and pick a `.swag` file from `assets/scripts`. Saving the file in Rider
+hot-reloads it (state resets, `on begin` runs again); errors show in the Console with file:line.
+
+Every entity is a device named after it (spaces etc. become `_`, duplicates get `_2`): a script can
+say `Door.moveTo(0, 3, 0)`. Inside a script, `me` is its own entity.
+
+| Device | Functions (properties read `getX` as `me.x`, write `setX` as `me.x = 1`) |
+|---|---|
+| entity / `me` | `x y z`, `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
+| `input` | `bind("jump", "space")`, `down/pressed/released("jump")`, `key("w")` |
+| `world` | `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
+| `audio` | `play("hit.wav")` (from `assets/audio`; build with `-DENGINE_AUDIO=ON`) |
+
+Events: `when me.hit` (collision), `when me.enter` / `when me.exit` (trigger colliders), plus Swag's
+`on begin` and `when tick`. Scripts run on the 60 Hz physics step, after physics.
+
+The language core is vendored in `extern/swag` (see `VENDORED.md` for local changes to port back).
+
+## Shipping
+
+```bash
+cmake --preset release -DENGINE_GAME_NAME="My Game"
+cmake --build --preset release --target dist
+./build/release/dist/My_Game/My_Game
+```
+
+The player runs `assets/scenes/main.scene.json` (or a scene path passed as the first argument) and
+finds `assets/` next to its executable, so the dist folder runs anywhere. F11 toggles fullscreen.
 
 ## Layout
 
@@ -34,10 +75,12 @@ cmake/        Toolchain (ccache/mold/sanitizers), warnings, third-party deps
 engine/       static lib: all engine code
   include/engine/<module>/   public headers
   src/<module>/              implementation + private headers
-editor/       ImGui editor app (dockspace, panels)
-sandbox/      game/test app
+editor/       ImGui editor app (viewport, gizmos, hierarchy, inspector, console)
+player/       the shipped game executable (+ `dist` target)
+sandbox/      C++-only test app
+extern/swag/  Swag language core (standalone build)
 tests/        unit/smoke tests (ctest)
-assets/       textures, audio, models, shaders (ENGINE_ASSET_DIR in dev builds)
+assets/       scenes, scripts (.swag), prefabs, audio, models, textures
 tools/        asset pipeline, codegen, scripts
 ```
 

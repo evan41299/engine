@@ -36,6 +36,12 @@ void Scene::setSimulating(bool on) {
 
 void Scene::invalidateBody(entt::entity e) { registry_.remove<PhysicsBody>(e); }
 
+void Scene::syncBodyToTransform(entt::entity e) {
+    const auto [body, t] = registry_.try_get<PhysicsBody, TransformComponent>(e);
+    if (!body || !t) return;
+    physics_.setTransform(body->id, toPhys(t->position), toPhys(t->rotation));
+}
+
 void Scene::onBodyDestroyed(entt::registry& reg, entt::entity e) {
     physics_.destroyBody(reg.get<PhysicsBody>(e).id);
 }
@@ -58,6 +64,7 @@ void Scene::createPendingBodies() {
             .density = rb.density,
             .friction = rb.friction,
             .restitution = rb.restitution,
+            .sensor = col.trigger,
             .userData = entt::to_integral(e),
         };
         registry_.emplace<PhysicsBody>(e, physics_.createBody(desc));

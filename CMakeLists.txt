@@ -7,17 +7,22 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
-list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
-include(Toolchain)        # ccache / mold / sanitizers (auto-detected)
-include(CompilerWarnings) # eng::warnings interface target
-include(Dependencies)     # raylib, imgui+rlImGui, miniaudio, box3d
-
-add_subdirectory(engine)
-add_subdirectory(editor)
-add_subdirectory(sandbox)
-
 option(ENGINE_BUILD_TESTS "Build tests" ON)
 if(ENGINE_BUILD_TESTS)
     enable_testing()
+endif()
+
+list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
+include(Toolchain)        # ccache / mold / sanitizers (auto-detected)
+include(CompilerWarnings) # eng::warnings interface target
+include(Dependencies)     # raylib, imgui+rlImGui+ImGuizmo, EnTT, json, box3d, miniaudio
+
+add_subdirectory(extern/swag) # Swag language core (standalone build)
+add_subdirectory(engine)
+add_subdirectory(editor)
+add_subdirectory(player)
+add_subdirectory(sandbox)
+
+if(ENGINE_BUILD_TESTS)
     add_subdirectory(tests)
 endif()

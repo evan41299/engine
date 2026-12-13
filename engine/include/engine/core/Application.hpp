@@ -14,6 +14,9 @@
 
 namespace eng {
 
+/// <executable dir>/assets if it exists (a shipped build), else the source tree's assets (development).
+[[nodiscard]] std::filesystem::path defaultAssetRoot();
+
 struct AppConfig {
     std::string title = "Engine";
     int width = 1600;
@@ -22,7 +25,7 @@ struct AppConfig {
     int targetFps = 0; // 0 = uncapped
     bool msaa4x = true;
     float fixedDt = 1.0f / 60.0f;
-    std::filesystem::path assetRoot = ENGINE_ASSET_DIR;
+    std::filesystem::path assetRoot = defaultAssetRoot();
 };
 
 /// RAII window: opened first, closed last.

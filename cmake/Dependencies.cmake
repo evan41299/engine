@@ -17,7 +17,7 @@ FetchContent_Declare(raylib
     GIT_SHALLOW    TRUE
     SYSTEM)
 
-# --- Dear ImGui (docking) + rlImGui -----------------------------------------
+# --- Dear ImGui (docking) + rlImGui + ImGuizmo -----------------------------------------
 FetchContent_Declare(imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
     GIT_TAG        v1.93.1-docking
@@ -25,6 +25,11 @@ FetchContent_Declare(imgui
 FetchContent_Declare(rlimgui
     GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git
     GIT_TAG        5c17e70e98ae9f50ca94bdcad0e3b3536b46a203) # commit pins can't be shallow
+
+FetchContent_Declare(imguizmo
+    GIT_REPOSITORY https://github.com/CedricGuillemet/ImGuizmo.git
+    GIT_TAG        5b473bc30438dc128520b90b688745bca85c4a91 # commit pins can't be shallow
+    SOURCE_SUBDIR  _none) # we compile src/ImGuizmo.cpp into deps_imgui ourselves
 
 # --- EnTT (ECS) + nlohmann/json (scene files) ---------------------------------
 FetchContent_Declare(entt
@@ -49,7 +54,7 @@ FetchContent_Declare(box3d
     GIT_SHALLOW    TRUE
     SYSTEM)
 
-set(_deps raylib imgui rlimgui entt json box3d)
+set(_deps raylib imgui rlimgui imguizmo entt json box3d)
 
 if(ENGINE_AUDIO)
     FetchContent_Declare(miniaudio
@@ -70,9 +75,10 @@ add_library(deps_imgui STATIC
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
     ${imgui_SOURCE_DIR}/imgui_demo.cpp
     ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
-    ${rlimgui_SOURCE_DIR}/rlImGui.cpp)
+    ${rlimgui_SOURCE_DIR}/rlImGui.cpp
+    ${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp)
 target_include_directories(deps_imgui SYSTEM PUBLIC
-    ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/misc/cpp ${rlimgui_SOURCE_DIR})
+    ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/misc/cpp ${rlimgui_SOURCE_DIR} ${imguizmo_SOURCE_DIR}/src)
 target_link_libraries(deps_imgui PUBLIC raylib)
 add_library(deps::imgui ALIAS deps_imgui)
 

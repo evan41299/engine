@@ -1,0 +1,15 @@
+# SwagScriptCore, standalone (no Unreal). Warnings off: it's third-party to the engine and has its own -Werror tests.
+file(GLOB SWAG_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Private/*.cpp)
+add_library(swag_core STATIC ${SWAG_SOURCES})
+add_library(swag::core ALIAS swag_core)
+target_compile_definitions(swag_core PUBLIC SWAG_STANDALONE)
+target_include_directories(swag_core SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Public)
+target_compile_features(swag_core PUBLIC cxx_std_20)
+target_compile_options(swag_core PRIVATE -w)
+
+if(ENGINE_BUILD_TESTS)
+    add_executable(swag_core_tests tests/core_tests.cpp)
+    target_link_libraries(swag_core_tests PRIVATE swag::core)
+    target_compile_options(swag_core_tests PRIVATE -w)
+    add_test(NAME swag_core_tests COMMAND swag_core_tests)
+endif()

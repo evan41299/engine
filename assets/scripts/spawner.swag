@@ -1,0 +1,10 @@
+// Drops a Ball (prefabs/Ball.prefab.json) from this entity's position every second.
+arg limit = 20
+
+on begin
+    count is 0
+    while count < limit
+        world.spawnAt("Ball", me.x, me.y, me.z)
+        count += 1
+        wait 1s
+    print "spawner done: {count} balls"

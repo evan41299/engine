@@ -48,7 +48,7 @@ constexpr int kVersion = 1;
 
 template <class... C>
 struct ComponentList {};
-using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider>;
+using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent>;
 
 /// Per-component encode/decode. Reads use value() defaults so older files stay loadable.
 struct Codec {
@@ -83,12 +83,22 @@ struct Codec {
     }
 
     json write(const Collider& c) const {
-        return {{"shape", c.shape}, {"halfExtents", c.halfExtents}, {"radius", c.radius}};
+        return {{"shape", c.shape}, {"halfExtents", c.halfExtents}, {"radius", c.radius}, {"trigger", c.trigger}};
     }
     void read(const json& j, Collider& c) const {
         c.shape = j.value("shape", c.shape);
         c.halfExtents = j.value("halfExtents", c.halfExtents);
         c.radius = j.value("radius", c.radius);
+        c.trigger = j.value("trigger", c.trigger);
+    }
+
+    json write(const Script& c) const { return {{"path", c.path}}; }
+    void read(const json& j, Script& c) const { c.path = j.value("path", c.path); }
+
+    json write(const CameraComponent& c) const { return {{"fov", c.fov}, {"primary", c.primary}}; }
+    void read(const json& j, CameraComponent& c) const {
+        c.fov = j.value("fov", c.fov);
+        c.primary = j.value("primary", c.primary);
     }
 };
 
@@ -133,6 +143,31 @@ void fromJson(Scene& scene, std::string_view text) {
     const Codec codec{scene.assets()};
     for (const json& je : doc.value("entities", json::array()))
         readEntity(scene.registry(), scene.create(), je, codec, SerializedComponents{});
+}
+
+std::string entityToJson(const Scene& scene, entt::entity e) {
+    const Codec codec{const_cast<AssetManager&>(scene.assets())};
+    return writeEntity(scene.registry(), e, codec, SerializedComponents{}).dump(2);
+}
+
+entt::entity instantiate(Scene& scene, std::string_view text) {
+    json j;
+    try {
+        j = json::parse(text);
+    } catch (const json::parse_error& err) {
+        throw std::runtime_error(std::string("prefab parse error: ") + err.what());
+    }
+    const entt::entity e = scene.create();
+    readEntity(scene.registry(), e, j, Codec{scene.assets()}, SerializedComponents{});
+    return e;
+}
+
+bool savePrefab(const Scene& scene, entt::entity e, const std::filesystem::path& file) {
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << entityToJson(scene, e);
+    return static_cast<bool>(out);
 }
 
 bool save(const Scene& scene, const std::filesystem::path& file) {

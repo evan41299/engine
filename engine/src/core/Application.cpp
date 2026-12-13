@@ -4,6 +4,12 @@
 
 namespace eng {
 
+std::filesystem::path defaultAssetRoot() {
+    std::error_code ec;
+    const std::filesystem::path beside = std::filesystem::path(GetApplicationDirectory()) / "assets";
+    return std::filesystem::is_directory(beside, ec) ? beside : std::filesystem::path(ENGINE_ASSET_DIR);
+}
+
 Window::Window(const AppConfig& cfg) {
     unsigned flags = FLAG_WINDOW_RESIZABLE;
     if (cfg.vsync) flags |= FLAG_VSYNC_HINT;

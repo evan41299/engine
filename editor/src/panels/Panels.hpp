@@ -1,14 +1,30 @@
 #pragma once
-#include <entt/entity/fwd.hpp>
+#include <filesystem>
 
-namespace eng { class Scene; }
+#include <entt/entity/entity.hpp>
+
+namespace eng {
+class Scene;
+class ScriptSystem;
+} // namespace eng
+
+/// What every editor panel can see and change. Owned by EditorLayer.
+struct EditorContext {
+    eng::Scene& scene;
+    eng::ScriptSystem& scripts;
+    entt::entity selected = entt::null;
+    std::filesystem::path prefabDir;
+};
 
 namespace panels {
 
-/// Entity list with create/delete context menus. Updates `selected`.
-void hierarchy(eng::Scene& scene, entt::entity& selected);
+/// Entity list: select, create, delete, save as prefab.
+void hierarchy(EditorContext& ctx);
 
-/// Component editors for the selected entity, plus Add/Remove Component.
-void inspector(eng::Scene& scene, entt::entity selected);
+/// Component editors for the selection, plus Add/Remove Component.
+void inspector(EditorContext& ctx);
+
+/// Script prints, warnings and errors (with file:line).
+void console(EditorContext& ctx);
 
 } // namespace panels

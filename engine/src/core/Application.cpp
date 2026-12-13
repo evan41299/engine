@@ -74,6 +74,7 @@ void Application::run() {
         BeginDrawing();
         ClearBackground(Color{30, 30, 34, 255});
         for (auto& l : layers_) l->onRender(alpha);
+        for (auto& l : layers_) l->onBeforeImGui();
         imgui_.begin();
         for (auto& l : layers_) l->onImGui();
         imgui_.end();

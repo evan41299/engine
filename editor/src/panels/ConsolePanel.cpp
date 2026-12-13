@@ -6,7 +6,8 @@
 
 namespace panels {
 
-void console(EditorContext& ctx) {
+void console(EditorContext& ctx, bool* open) {
+    if (!*open) return;
     static bool errorsOnly = false;
     static size_t lastCount = 0;
 
@@ -15,7 +16,7 @@ void console(EditorContext& ctx) {
     char title[64];
     std::snprintf(title, sizeof title, errors ? "Console (%u errors)###Console" : "Console###Console", errors);
 
-    if (!ImGui::Begin(title)) return ImGui::End();
+    if (!ImGui::Begin(title, open)) return ImGui::End();
     if (ImGui::SmallButton("Clear")) ctx.scripts.clearMessages();
     ImGui::SameLine();
     ImGui::Checkbox("Errors only", &errorsOnly);

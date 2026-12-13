@@ -1,5 +1,7 @@
 #include "panels/Panels.hpp"
 
+#include "EditActions.hpp"
+
 #include <cctype>
 
 #include <imgui.h>
@@ -26,6 +28,7 @@ entt::entity spawnPrimitive(Scene& scene, const char* name, std::string_view mod
 
 void createMenu(EditorContext& ctx) {
     Scene& scene = ctx.scene;
+    const entt::entity before = ctx.selected;
     if (ImGui::MenuItem("Empty Entity")) ctx.selected = scene.create();
     if (ImGui::MenuItem("Cube")) ctx.selected = spawnPrimitive(scene, "Cube", "builtin:cube", ColliderShape::Box);
     if (ImGui::MenuItem("Sphere")) ctx.selected = spawnPrimitive(scene, "Sphere", "builtin:sphere", ColliderShape::Sphere);
@@ -36,6 +39,7 @@ void createMenu(EditorContext& ctx) {
         t.rotation = QuaternionFromEuler(-20.0f * DEG2RAD, 0, 0);
         scene.registry().emplace<CameraComponent>(ctx.selected);
     }
+    if (ctx.selected != before) ctx.actions->commit();
 }
 
 std::string fileSafe(std::string_view name) {
@@ -46,11 +50,12 @@ std::string fileSafe(std::string_view name) {
 
 } // namespace
 
-void hierarchy(EditorContext& ctx) {
-    if (!ImGui::Begin("Hierarchy")) return ImGui::End();
+void hierarchy(EditorContext& ctx, bool* open) {
+    if (!*open) return;
+    if (!ImGui::Begin("Hierarchy", open)) return ImGui::End();
 
     auto& reg = ctx.scene.registry();
-    entt::entity toDelete = entt::null;
+    enum class Action { None, Copy, Duplicate, Delete } action = Action::None;
 
     for (auto [e, tag] : reg.view<const Tag>().each()) {
         ImGui::PushID(static_cast<int>(entt::to_integral(e)));
@@ -58,11 +63,14 @@ void hierarchy(EditorContext& ctx) {
         if (ImGui::Selectable((icon + tag.name).c_str(), e == ctx.selected)) ctx.selected = e;
         if (ImGui::BeginPopupContextItem()) {
             ctx.selected = e;
+            if (ImGui::MenuItem("Copy", "Ctrl+C")) action = Action::Copy;
+            if (ImGui::MenuItem("Duplicate", "Ctrl+D")) action = Action::Duplicate;
             if (ImGui::MenuItem("Save as Prefab")) {
                 const auto file = ctx.prefabDir / (fileSafe(tag.name) + ".prefab.json");
                 if (scene_io::savePrefab(ctx.scene, e, file)) TraceLog(LOG_INFO, "EDITOR: saved prefab %s", file.c_str());
             }
-            if (ImGui::MenuItem("Delete")) toDelete = e;
+            ImGui::Separator();
+            if (ImGui::MenuItem("Delete", "Del")) action = Action::Delete;
             ImGui::EndPopup();
         }
         ImGui::PopID();
@@ -72,11 +80,13 @@ void hierarchy(EditorContext& ctx) {
         createMenu(ctx);
         ImGui::EndPopup();
     }
-    if (ImGui::IsWindowFocused() && ctx.selected != entt::null && ImGui::IsKeyPressed(ImGuiKey_Delete)) toDelete = ctx.selected;
 
-    if (toDelete != entt::null) { // deferred: never destroy while iterating the view
-        if (toDelete == ctx.selected) ctx.selected = entt::null;
-        ctx.scene.destroy(toDelete);
+    // Deferred: never add or destroy entities while iterating the view.
+    switch (action) {
+    case Action::Copy: ctx.actions->copy(); break;
+    case Action::Duplicate: ctx.actions->duplicate(); break;
+    case Action::Delete: ctx.actions->remove(); break;
+    case Action::None: break;
     }
     ImGui::End();
 }

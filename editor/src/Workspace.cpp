@@ -1,0 +1,269 @@
+#include "Workspace.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+
+#include <imgui.h>
+#include <imgui_internal.h>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr const char* kPanelsSection = "EditorPanels"; // travels with saved layouts
+constexpr const char* kPrefsSection = "EditorPrefs";   // stays in imgui.ini only
+
+fs::path configDir() {
+    if (const char* x = std::getenv("XDG_CONFIG_HOME"); x && *x) return fs::path(x) / "engine-editor";
+    if (const char* h = std::getenv("HOME"); h && *h) return fs::path(h) / ".config" / "engine-editor";
+    return fs::current_path() / ".engine-editor";
+}
+
+std::string readFile(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+/// Drops every "[Type][...]" block of one settings type from .ini text.
+std::string withoutSection(std::string_view ini, std::string_view type) {
+    const std::string header = "[" + std::string(type) + "]";
+    std::istringstream in{std::string(ini)};
+    std::string out, line;
+    bool skip = false;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line[0] == '[') skip = line.starts_with(header);
+        if (!skip) out += line + '\n';
+    }
+    return out;
+}
+
+std::string fileSafe(std::string_view name) {
+    std::string r;
+    for (const char c : name)
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == ' ' || c == '-' || c == '_') r += c;
+    return r;
+}
+
+/// Preferences as key -> field, so reading and writing share one table.
+struct PrefField {
+    const char* key;
+    bool Workspace::Prefs::* flag;
+    float Workspace::Prefs::* value;
+};
+constexpr PrefField kPrefFields[] = {
+    {"CustomTitleBar", &Workspace::Prefs::customTitleBar, nullptr},
+    {"GameCamera", &Workspace::Prefs::gameCamera, nullptr},
+    {"GizmoWorld", &Workspace::Prefs::gizmoWorld, nullptr},
+    {"Snap", &Workspace::Prefs::snap, nullptr},
+    {"SnapMove", nullptr, &Workspace::Prefs::snapMove},
+    {"SnapRotate", nullptr, &Workspace::Prefs::snapRotate},
+    {"SnapScale", nullptr, &Workspace::Prefs::snapScale},
+};
+
+} // namespace
+
+Workspace::Workspace() : dir_(configDir()) {
+    std::error_code ec;
+    fs::create_directories(dir_ / "layouts", ec);
+    iniPath_ = (dir_ / "imgui.ini").string();
+    needDefaultLayout_ = !fs::exists(iniPath_, ec);
+
+    ImGui::GetIO().IniFilename = iniPath_.c_str();
+    registerSettings();
+    // Load now (not lazily on the first frame) so our handlers are guaranteed to see the file.
+    if (!needDefaultLayout_) ImGui::LoadIniSettingsFromDisk(iniPath_.c_str());
+    savedOpen_ = open_;
+    savedPrefs_ = prefs_;
+}
+
+Workspace::~Workspace() {
+    ImGui::SaveIniSettingsToDisk(iniPath_.c_str());
+    ImGui::GetIO().IniFilename = nullptr; // the string dies with us; ImGui must not save on shutdown
+    ImGui::RemoveSettingsHandler(kPanelsSection);
+    ImGui::RemoveSettingsHandler(kPrefsSection);
+}
+
+void Workspace::registerSettings() {
+    // Lambdas here are captureless (they become function pointers) but still inside a member
+    // function, so they may touch private state through h->UserData.
+    ImGuiSettingsHandler panels;
+    panels.TypeName = kPanelsSection;
+    panels.TypeHash = ImHashStr(kPanelsSection);
+    panels.UserData = this;
+    panels.ClearAllFn = [](ImGuiContext*, ImGuiSettingsHandler* h) { static_cast<Workspace*>(h->UserData)->open_.fill(true); };
+    panels.ReadOpenFn = [](ImGuiContext*, ImGuiSettingsHandler* h, const char*) -> void* { return h->UserData; };
+    panels.ReadLineFn = [](ImGuiContext*, ImGuiSettingsHandler* h, void*, const char* line) {
+        auto* ws = static_cast<Workspace*>(h->UserData);
+        char name[64];
+        int v = 0;
+        if (std::sscanf(line, "%63[^=]=%d", name, &v) != 2) return;
+        for (int i = 0; i < PanelCount; ++i)
+            if (std::strcmp(name, kLabel[i]) == 0) ws->open_[i] = v != 0;
+    };
+    panels.WriteAllFn = [](ImGuiContext*, ImGuiSettingsHandler* h, ImGuiTextBuffer* buf) {
+        auto* ws = static_cast<Workspace*>(h->UserData);
+        buf->appendf("[%s][Visible]\n", kPanelsSection);
+        for (int i = 0; i < PanelCount; ++i) buf->appendf("%s=%d\n", kLabel[i], ws->open_[i] ? 1 : 0);
+        buf->append("\n");
+    };
+    ImGui::AddSettingsHandler(&panels);
+
+    ImGuiSettingsHandler prefs; // no ClearAllFn: switching layouts never resets preferences
+    prefs.TypeName = kPrefsSection;
+    prefs.TypeHash = ImHashStr(kPrefsSection);
+    prefs.UserData = this;
+    prefs.ReadOpenFn = [](ImGuiContext*, ImGuiSettingsHandler* h, const char*) -> void* { return h->UserData; };
+    prefs.ReadLineFn = [](ImGuiContext*, ImGuiSettingsHandler* h, void*, const char* line) {
+        auto& p = static_cast<Workspace*>(h->UserData)->prefs_;
+        char key[64];
+        float v = 0;
+        if (std::sscanf(line, "%63[^=]=%f", key, &v) != 2) return;
+        for (const PrefField& f : kPrefFields) {
+            if (std::strcmp(key, f.key) != 0) continue;
+            if (f.flag) p.*f.flag = v != 0;
+            else p.*f.value = v;
+        }
+    };
+    prefs.WriteAllFn = [](ImGuiContext*, ImGuiSettingsHandler* h, ImGuiTextBuffer* buf) {
+        const auto& p = static_cast<Workspace*>(h->UserData)->prefs_;
+        buf->appendf("[%s][Prefs]\n", kPrefsSection);
+        for (const PrefField& f : kPrefFields) {
+            if (f.flag) buf->appendf("%s=%d\n", f.key, p.*f.flag ? 1 : 0);
+            else buf->appendf("%s=%g\n", f.key, static_cast<double>(p.*f.value));
+        }
+        buf->append("\n");
+    };
+    ImGui::AddSettingsHandler(&prefs);
+}
+
+void Workspace::beforeFrame() {
+    if (!pendingLayout_.empty()) {
+        // Undock everything, forget window/dock settings, then apply the saved layout to the
+        // windows that already exist. Preferences are untouched (no ClearAllFn).
+        ImGui::DockContextClearNodes(ImGui::GetCurrentContext(), 0, true);
+        ImGui::ClearIniSettings();
+        ImGui::LoadIniSettingsFromMemory(pendingLayout_.data(), pendingLayout_.size());
+        pendingLayout_.clear();
+        ImGui::MarkIniSettingsDirty();
+    }
+    // Our state isn't ImGui's, so tell it when to rewrite imgui.ini.
+    if (open_ != savedOpen_ || !(prefs_ == savedPrefs_)) {
+        savedOpen_ = open_;
+        savedPrefs_ = prefs_;
+        ImGui::MarkIniSettingsDirty();
+    }
+}
+
+void Workspace::dockSpace() {
+    const ImGuiID id = ImGui::GetID("MainDockSpace");
+    if (needDefaultLayout_) {
+        buildDefaultLayout(id);
+        needDefaultLayout_ = false;
+    }
+    ImGui::DockSpaceOverViewport(id, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
+}
+
+void Workspace::buildDefaultLayout(unsigned int id) {
+    // Hierarchy | Viewport | Inspector, Console under the viewport, Stats under the inspector.
+    ImGui::DockBuilderRemoveNode(id);
+    ImGui::DockBuilderAddNode(id, ImGuiDockNodeFlags_DockSpace);
+    ImGui::DockBuilderSetNodeSize(id, ImGui::GetMainViewport()->WorkSize);
+
+    ImGuiID center = id;
+    const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.18f, nullptr, &center);
+    ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.26f, nullptr, &center);
+    const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.28f, nullptr, &center);
+    const ImGuiID rightBottom = ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.3f, nullptr, &right);
+
+    ImGui::DockBuilderDockWindow(kWindow[Viewport], center);
+    ImGui::DockBuilderDockWindow(kWindow[Hierarchy], left);
+    ImGui::DockBuilderDockWindow(kWindow[Inspector], right);
+    ImGui::DockBuilderDockWindow(kWindow[Console], bottom);
+    ImGui::DockBuilderDockWindow(kWindow[Stats], rightBottom);
+    ImGui::DockBuilderFinish(id);
+}
+
+void Workspace::resetLayout() {
+    open_.fill(true);
+    needDefaultLayout_ = true;
+}
+
+void Workspace::windowMenu() {
+    for (int i = 0; i < PanelCount; ++i) ImGui::MenuItem(kLabel[i], nullptr, &open_[i]);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Reset Layout")) resetLayout();
+}
+
+void Workspace::layoutMenu() {
+    const auto saved = layouts();
+    if (ImGui::MenuItem("Save Layout As...")) openSavePopup_ = true;
+    ImGui::Separator();
+    if (saved.empty()) ImGui::TextDisabled("No saved layouts");
+    for (const std::string& name : saved)
+        if (ImGui::MenuItem(name.c_str())) loadLayout(name);
+    ImGui::Separator();
+    if (ImGui::BeginMenu("Delete", !saved.empty())) {
+        for (const std::string& name : saved)
+            if (ImGui::MenuItem(name.c_str())) deleteLayout(name);
+        ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem("Reset to Default")) resetLayout();
+}
+
+void Workspace::popups() {
+    if (openSavePopup_) {
+        ImGui::OpenPopup("Save Layout");
+        nameBuf_.fill('\0');
+        openSavePopup_ = false;
+    }
+    if (!ImGui::BeginPopupModal("Save Layout", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    const bool enter = ImGui::InputText("Name", nameBuf_.data(), nameBuf_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+    const std::string name = fileSafe(nameBuf_.data());
+    if (!name.empty() && fs::exists(layoutFile(name))) ImGui::TextDisabled("Replaces the saved layout '%s'", name.c_str());
+
+    ImGui::BeginDisabled(name.empty());
+    const bool save = ImGui::Button("Save") || (enter && !name.empty());
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (save) {
+        saveLayout(name);
+        ImGui::CloseCurrentPopup();
+    } else if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+fs::path Workspace::layoutFile(const std::string& name) const { return dir_ / "layouts" / (fileSafe(name) + ".ini"); }
+
+std::vector<std::string> Workspace::layouts() const {
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(dir_ / "layouts", ec))
+        if (e.path().extension() == ".ini") out.push_back(e.path().stem().string());
+    std::ranges::sort(out);
+    return out;
+}
+
+bool Workspace::saveLayout(const std::string& name) {
+    const std::string ini = withoutSection(ImGui::SaveIniSettingsToMemory(), kPrefsSection);
+    std::ofstream out(layoutFile(name), std::ios::binary | std::ios::trunc);
+    out << ini;
+    return static_cast<bool>(out);
+}
+
+void Workspace::loadLayout(const std::string& name) { pendingLayout_ = readFile(layoutFile(name)); }
+
+void Workspace::deleteLayout(const std::string& name) {
+    std::error_code ec;
+    fs::remove(layoutFile(name), ec);
+}

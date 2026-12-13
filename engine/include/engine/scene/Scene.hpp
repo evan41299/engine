@@ -21,6 +21,8 @@ public:
     /// New entity with Tag + TransformComponent.
     entt::entity create(std::string name = "Entity");
     void destroy(entt::entity e);
+    /// Removes everything and starts numbering entities from scratch (stop scripts first:
+    /// observers others connected to the registry are dropped).
     void clear();
 
     void fixedUpdate(float dt);

@@ -24,18 +24,36 @@ scene_io ── JSON save/load (assets/scenes/*.scene.json)
 
 ## Editor
 
+The window has its own title bar (drag to move, double-click to maximize, edges to resize, and
+minimize/maximize/close buttons). If your desktop won't let it move (some native Wayland sessions),
+turn it off under **View > Custom Title Bar** to get the normal OS frame back.
+
+| Menu | What's there |
+|---|---|
+| File | Save (Ctrl+S), Reload From Disk, New Demo Scene, Quit (Ctrl+Q, asks about unsaved changes) |
+| Edit | Undo/Redo (Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z), Cut/Copy/Paste (system clipboard), Duplicate (Ctrl+D), Delete, Select None (Esc), Focus (F) |
+| View | Game camera in Play, gizmo world/local, snap, custom title bar |
+| Window | Show/hide each panel; Reset Layout |
+| Layout | Save Layout As..., switch between saved layouts, delete them, Reset to Default |
+
+The tool strip under the menu has Move/Rotate/Scale (W/E/R), Local/World, Snap with its step,
+Play/Stop (F5), Pause (F6), Step one physics tick (F7), and Game camera.
+
 | Input | Action |
 |---|---|
 | LMB | Select (viewport) |
-| W / E / R | Move / rotate / scale gizmo (Ctrl = snap) |
 | RMB + WASD/QE | Fly (Shift faster, wheel = speed) |
 | Alt+LMB, MMB, wheel | Orbit, pan, zoom |
-| F | Focus selection |
-| F5 | Play / Stop (Stop restores the scene) |
-| Ctrl+S | Save `assets/scenes/main.scene.json` |
+| Ctrl while dragging a gizmo | Flip snapping |
 
-Hierarchy: right-click to create (cube, sphere, camera), right-click an entity to save it as a prefab.
-During Play the viewport looks through the scene's primary Camera (View menu to turn off).
+Undo records the whole scene each time an edit finishes (mouse release, Enter, Tab), up to 200
+steps; Play/Stop never touches history. The title shows `*` while there are unsaved changes.
+
+Layouts and preferences live in `~/.config/engine-editor/` (`imgui.ini`, `layouts/*.ini`). A saved
+layout includes which panels are open; it never changes your preferences.
+
+Hierarchy: right-click to create (cube, sphere, camera); right-click an entity to copy, duplicate,
+save it as a prefab or delete it.
 
 ## Scripting (Swag)
 
@@ -77,7 +95,7 @@ cmake/        Toolchain (ccache/mold/sanitizers), warnings, third-party deps
 engine/       static lib: all engine code
   include/engine/<module>/   public headers
   src/<module>/              implementation + private headers
-editor/       ImGui editor app (viewport, gizmos, hierarchy, inspector, console)
+editor/       ImGui editor app (viewport, gizmos, panels, undo, layouts, title bar)
 player/       the shipped game executable (+ `dist` target)
 sandbox/      C++-only test app
 extern/swag/  Swag language core: git submodule of evan41299/Swag

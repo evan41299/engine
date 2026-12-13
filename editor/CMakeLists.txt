@@ -1,6 +1,9 @@
 add_executable(editor
     src/main.cpp
     src/EditorLayer.cpp
+    src/EditActions.cpp
+    src/WindowChrome.cpp
+    src/Workspace.cpp
     src/panels/HierarchyPanel.cpp
     src/panels/InspectorPanel.cpp
     src/panels/ConsolePanel.cpp)

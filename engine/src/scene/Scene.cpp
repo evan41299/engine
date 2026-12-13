@@ -26,7 +26,14 @@ void Scene::destroy(entt::entity e) {
     if (registry_.valid(e)) registry_.destroy(e);
 }
 
-void Scene::clear() { registry_.clear(); }
+void Scene::clear() {
+    registry_.clear(); // fires on_destroy: physics bodies go with their entities
+    // Fresh registry: EnTT recycles freed ids, so without this a reloaded scene could number its
+    // entities differently from the file and serialize in a different order (breaking undo and
+    // dirty tracking, which compare JSON). Observers connected by others are dropped too.
+    registry_ = entt::registry{};
+    registry_.on_destroy<PhysicsBody>().connect<&Scene::onBodyDestroyed>(*this);
+}
 
 void Scene::setSimulating(bool on) {
     if (on == simulating_) return;

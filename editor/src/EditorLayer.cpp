@@ -1,8 +1,10 @@
 #include "EditorLayer.hpp"
 
+#include <algorithm>
 #include <cfloat>
 
 #include <imgui.h>
+#include <imgui_internal.h> // BeginViewportSideBar
 // ImGuizmo.h needs imgui.h first (kept in its own block so include sorting can't swap them).
 #include <ImGuizmo.h>
 
@@ -24,6 +26,17 @@ Matrix fromFloatV(const float* v) {
 
 constexpr Vector3 kHelperSize{0.4f, 0.4f, 0.4f}; // pickable box for entities without a mesh
 
+bool ctrlDown() { return IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL); }
+bool shiftDown() { return IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT); }
+
+/// A button that looks pressed while `active` (tool selection).
+bool toggleButton(const char* label, bool active) {
+    if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    const bool clicked = ImGui::Button(label);
+    if (active) ImGui::PopStyleColor();
+    return clicked;
+}
+
 } // namespace
 
 // ---- lifecycle ---------------------------------------------------------------------------------
@@ -31,23 +44,31 @@ constexpr Vector3 kHelperSize{0.4f, 0.4f, 0.4f}; // pickable box for entities wi
 void EditorLayer::onAttach(Application& app) {
     app_ = &app;
     const auto& root = app.assets().root();
+    workspace_ = std::make_unique<Workspace>(); // before the first ImGui frame: loads the saved layout
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(root, app.input(), app.audio());
     ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, entt::null, root / "prefabs"});
+    actions_ = std::make_unique<EditActions>(*ctx_);
+    ctx_->actions = actions_.get();
     renderer_ = std::make_unique<SceneRenderer>();
     scenePath_ = root / "scenes" / "main.scene.json";
     gizmoOp_ = ImGuizmo::TRANSLATE;
-    if (!scene_io::load(*scene_, scenePath_)) buildDemoScene();
+
+    const bool loaded = scene_io::load(*scene_, scenePath_);
+    if (!loaded) buildDemoScene();
+    actions_->reset(loaded);
     scripts_->validate(*scene_);
 }
 
 void EditorLayer::onDetach() {
     scripts_->stop(); // before the scene it points at goes away
     if (viewport_.id) UnloadRenderTexture(viewport_);
+    actions_.reset();
     ctx_.reset();
     scene_.reset();
     scripts_.reset();
     renderer_.reset();
+    workspace_.reset(); // saves imgui.ini; must happen before ImGui shuts down
 }
 
 void EditorLayer::buildDemoScene() {
@@ -103,11 +124,13 @@ void EditorLayer::buildDemoScene() {
     reg.emplace<CameraComponent>(cam);
 }
 
-// ---- play mode ---------------------------------------------------------------------------------
+// ---- scene / play mode -------------------------------------------------------------------------
 
 void EditorLayer::play() {
+    actions_->commit(); // the pre-play state is an undo step of its own
     snapshot_ = scene_io::toJson(*scene_);
     scripts_->clearMessages();
+    paused_ = false;
     scene_->setSimulating(true);
     scripts_->start(*scene_);
 }
@@ -115,19 +138,40 @@ void EditorLayer::play() {
 void EditorLayer::stop() {
     scripts_->stop();
     scene_->setSimulating(false);
+    paused_ = false;
     scene_io::fromJson(*scene_, snapshot_); // entity ids change: drop selection
     ctx_->selected = entt::null;
     scripts_->validate(*scene_);
 }
 
 void EditorLayer::save() {
-    if (scene_->simulating()) return; // never save mid-simulation state
-    if (scene_io::save(*scene_, scenePath_)) TraceLog(LOG_INFO, "EDITOR: saved %s", scenePath_.c_str());
+    if (playing()) stop(); // save the edited scene, never mid-simulation state
+    actions_->commit();
+    if (!scene_io::save(*scene_, scenePath_)) return;
+    actions_->markSaved();
+    TraceLog(LOG_INFO, "EDITOR: saved %s", scenePath_.c_str());
+}
+
+void EditorLayer::reload() {
+    if (playing()) stop();
+    ctx_->selected = entt::null;
+    const bool loaded = scene_io::load(*scene_, scenePath_);
+    if (!loaded) TraceLog(LOG_WARNING, "EDITOR: no saved scene yet");
+    actions_->reset(loaded);
+    scripts_->validate(*scene_);
+}
+
+void EditorLayer::requestClose() {
+    actions_->commit();
+    if (actions_->dirty()) confirmClose_ = true;
+    else app_->quit();
 }
 
 // ---- per frame ---------------------------------------------------------------------------------
 
 void EditorLayer::onFixedUpdate(float dt) {
+    if (paused_ && !stepOnce_) return;
+    stepOnce_ = false;
     scene_->fixedUpdate(dt);   // physics step + transform sync
     scripts_->fixedUpdate(dt); // physics events -> scripts, then scripts tick
 }
@@ -135,13 +179,34 @@ void EditorLayer::onFixedUpdate(float dt) {
 void EditorLayer::onUpdate(float dt) {
     scripts_->pollHotReload(dt);
     if (!gameCamActive_) camera_.update(viewportHovered_, dt);
+    shortcuts();
 
-    const ImGuiIO& io = ImGui::GetIO();
-    if (IsKeyPressed(KEY_F5)) scene_->simulating() ? stop() : play();
-    if (io.WantTextInput) return;
-    if (IsKeyDown(KEY_LEFT_CONTROL) && IsKeyPressed(KEY_S)) save();
+    if (const std::string title = windowTitle(); title != osTitle_) {
+        osTitle_ = title;
+        SetWindowTitle(title.c_str()); // taskbar / alt-tab
+    }
+}
 
-    if (!viewportHovered_ || camera_.capturingMouse() || scene_->simulating()) return;
+void EditorLayer::shortcuts() {
+    if (IsKeyPressed(KEY_F5)) playing() ? stop() : play();
+    if (IsKeyPressed(KEY_F6) && playing()) paused_ = !paused_;
+    if (IsKeyPressed(KEY_F7) && playing()) paused_ = stepOnce_ = true;
+
+    if (ImGui::GetIO().WantTextInput) return; // typing in a field: keys belong to it
+    const bool ctrl = ctrlDown();
+    if (ctrl && IsKeyPressed(KEY_S)) save();
+    if (ctrl && IsKeyPressed(KEY_Q)) requestClose();
+    if (ctrl && IsKeyPressed(KEY_Z)) shiftDown() ? actions_->redo() : actions_->undo();
+    if (ctrl && IsKeyPressed(KEY_Y)) actions_->redo();
+    if (ctrl && IsKeyPressed(KEY_C)) actions_->copy();
+    if (ctrl && IsKeyPressed(KEY_X)) actions_->cut();
+    if (ctrl && IsKeyPressed(KEY_V)) actions_->paste();
+    if (ctrl && IsKeyPressed(KEY_D)) actions_->duplicate();
+    if (IsKeyPressed(KEY_DELETE)) actions_->remove();
+    if (IsKeyPressed(KEY_ESCAPE)) ctx_->selected = entt::null;
+
+    // Tool keys only while the viewport has the mouse (and not while flying with WASD, or playing).
+    if (!viewportHovered_ || camera_.capturingMouse() || playing() || ctrl) return;
     if (IsKeyPressed(KEY_W)) gizmoOp_ = ImGuizmo::TRANSLATE;
     if (IsKeyPressed(KEY_E)) gizmoOp_ = ImGuizmo::ROTATE;
     if (IsKeyPressed(KEY_R)) gizmoOp_ = ImGuizmo::SCALE;
@@ -157,11 +222,11 @@ void EditorLayer::onRender(float alpha) {
         viewport_ = LoadRenderTexture(viewportW_, viewportH_);
     }
 
-    // Outside simulation there's no previous pose to blend from: draw the edited state.
-    const float blend = scene_->simulating() ? alpha : 1.0f;
+    // No blending outside simulation or while paused: there's no motion between steps to show.
+    const float blend = playing() && !paused_ ? alpha : 1.0f;
     renderCam_ = camera_.camera();
     gameCamActive_ = false;
-    if (scene_->simulating() && useGameCamera_)
+    if (playing() && workspace_->prefs().gameCamera)
         if (const auto cam = primaryCamera(*scene_, blend)) {
             renderCam_ = *cam;
             gameCamActive_ = true;
@@ -236,12 +301,13 @@ void EditorLayer::drawGizmo(Vector2 origin, Vector2 size) {
     const float16 proj = MatrixToFloatV(MatrixPerspective(renderCam_.fovy * DEG2RAD, size.x / size.y, 0.01, 1000.0));
     float16 model = MatrixToFloatV(t->matrix());
 
+    const Workspace::Prefs& p = workspace_->prefs();
     const auto op = static_cast<ImGuizmo::OPERATION>(gizmoOp_);
-    const float step = op == ImGuizmo::ROTATE ? 15.0f : op == ImGuizmo::SCALE ? 0.1f : 0.5f;
+    const float step = op == ImGuizmo::ROTATE ? p.snapRotate : op == ImGuizmo::SCALE ? p.snapScale : p.snapMove;
     const float snap[3] = {step, step, step};
-    const bool snapping = IsKeyDown(KEY_LEFT_CONTROL);
+    const bool snapping = p.snap != ctrlDown(); // Ctrl inverts the toolbar setting
 
-    if (ImGuizmo::Manipulate(view.v, proj.v, op, gizmoWorld_ ? ImGuizmo::WORLD : ImGuizmo::LOCAL, model.v, nullptr,
+    if (ImGuizmo::Manipulate(view.v, proj.v, op, p.gizmoWorld ? ImGuizmo::WORLD : ImGuizmo::LOCAL, model.v, nullptr,
                              snapping ? snap : nullptr)) {
         MatrixDecompose(fromFloatV(model.v), &t->position, &t->rotation, &t->scale);
         if (reg.all_of<PhysicsBody>(sel)) scene_->invalidateBody(sel); // shape may have changed: rebuild
@@ -249,8 +315,14 @@ void EditorLayer::drawGizmo(Vector2 origin, Vector2 size) {
 }
 
 void EditorLayer::drawViewport() {
+    bool* open = workspace_->open(Workspace::Viewport);
+    viewportHovered_ = false;
+    if (!*open) {
+        viewportW_ = viewportH_ = 0;
+        return;
+    }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
-    if (ImGui::Begin("Viewport")) {
+    if (ImGui::Begin(Workspace::kWindow[Workspace::Viewport], open)) {
         const ImVec2 size = ImGui::GetContentRegionAvail();
         viewportW_ = static_cast<int>(size.x);
         viewportH_ = static_cast<int>(size.y);
@@ -273,7 +345,7 @@ void EditorLayer::drawViewport() {
             ImGui::SetNextFrameWantCaptureKeyboard(false);
         }
     } else {
-        viewportHovered_ = false;
+        viewportW_ = viewportH_ = 0;
     }
     ImGui::End();
     ImGui::PopStyleVar();
@@ -281,42 +353,143 @@ void EditorLayer::drawViewport() {
 
 // ---- UI ----------------------------------------------------------------------------------------
 
-void EditorLayer::drawToolbar() {
+std::string EditorLayer::windowTitle() const {
+    std::string t = "Engine Editor - " + scenePath_.filename().string();
+    if (actions_->dirty()) t += " *";
+    if (playing()) t += paused_ ? "  [Paused]" : "  [Playing]";
+    return t;
+}
+
+void EditorLayer::menuBar() {
     if (!ImGui::BeginMainMenuBar()) return;
-    const bool playing = scene_->simulating();
+    Workspace::Prefs& prefs = workspace_->prefs();
+    EditActions& edit = *actions_;
+
     if (ImGui::BeginMenu("File")) {
-        if (ImGui::MenuItem("Save", "Ctrl+S", false, !playing)) save();
-        if (ImGui::MenuItem("Reload", nullptr, false, !playing)) {
-            ctx_->selected = entt::null;
-            if (!scene_io::load(*scene_, scenePath_)) TraceLog(LOG_WARNING, "EDITOR: no saved scene yet");
-            scripts_->validate(*scene_);
-        }
-        if (ImGui::MenuItem("New Demo Scene", nullptr, false, !playing)) {
+        if (ImGui::MenuItem("Save", "Ctrl+S")) save();
+        if (ImGui::MenuItem("Reload From Disk")) reload();
+        if (ImGui::MenuItem("New Demo Scene")) {
+            if (playing()) stop();
             ctx_->selected = entt::null;
             buildDemoScene();
+            actions_->commit();
             scripts_->validate(*scene_);
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Quit")) app_->quit();
+        if (ImGui::MenuItem("Quit", "Ctrl+Q")) requestClose();
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Edit")) {
+        const bool sel = edit.hasSelection();
+        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, edit.canUndo())) edit.undo();
+        if (ImGui::MenuItem("Redo", "Ctrl+Y", false, edit.canRedo())) edit.redo();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Cut", "Ctrl+X", false, sel)) edit.cut();
+        if (ImGui::MenuItem("Copy", "Ctrl+C", false, sel)) edit.copy();
+        if (ImGui::MenuItem("Paste", "Ctrl+V")) edit.paste();
+        if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, sel)) edit.duplicate();
+        if (ImGui::MenuItem("Delete", "Del", false, sel)) edit.remove();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Select None", "Esc", false, sel)) ctx_->selected = entt::null;
+        if (ImGui::MenuItem("Focus Selection", "F", false, sel))
+            if (const auto* t = scene_->registry().try_get<TransformComponent>(ctx_->selected))
+                camera_.focus(t->position, Vector3Length(t->scale) * 0.5f);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
-        ImGui::MenuItem("Game camera in Play", nullptr, &useGameCamera_);
-        ImGui::MenuItem("Gizmo in world space", nullptr, &gizmoWorld_);
+        ImGui::MenuItem("Game Camera in Play", nullptr, &prefs.gameCamera);
+        ImGui::MenuItem("Gizmo in World Space", nullptr, &prefs.gizmoWorld);
+        ImGui::MenuItem("Snap", nullptr, &prefs.snap);
+        ImGui::Separator();
+        ImGui::MenuItem("Custom Title Bar", nullptr, &prefs.customTitleBar);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Window")) {
+        workspace_->windowMenu();
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Layout")) {
+        workspace_->layoutMenu();
         ImGui::EndMenu();
     }
 
-    ImGui::SameLine(ImGui::GetWindowWidth() * 0.5f - 40.0f);
-    if (playing ? ImGui::Button("  Stop (F5)  ") : ImGui::Button("  Play (F5)  ")) playing ? stop() : play();
     if (const uint32_t errors = scripts_->errorCount()) {
         ImGui::SameLine();
-        ImGui::TextColored({1.0f, 0.45f, 0.4f, 1}, "%u script error%s", errors, errors == 1 ? "" : "s");
+        ImGui::TextColored({1.0f, 0.45f, 0.4f, 1}, "  %u script error%s", errors, errors == 1 ? "" : "s");
     }
+    if (chrome_.titleBar(windowTitle().c_str())) requestClose();
     ImGui::EndMainMenuBar();
 }
 
+void EditorLayer::toolBar() {
+    const float height = ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y * 2.0f;
+    constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings;
+    if (!ImGui::BeginViewportSideBar("##ToolBar", ImGui::GetMainViewport(), ImGuiDir_Up, height, kFlags)) {
+        ImGui::End();
+        return;
+    }
+    Workspace::Prefs& p = workspace_->prefs();
+
+    // Transform tools
+    if (toggleButton("Move (W)", gizmoOp_ == ImGuizmo::TRANSLATE)) gizmoOp_ = ImGuizmo::TRANSLATE;
+    ImGui::SameLine();
+    if (toggleButton("Rotate (E)", gizmoOp_ == ImGuizmo::ROTATE)) gizmoOp_ = ImGuizmo::ROTATE;
+    ImGui::SameLine();
+    if (toggleButton("Scale (R)", gizmoOp_ == ImGuizmo::SCALE)) gizmoOp_ = ImGuizmo::SCALE;
+    ImGui::SameLine();
+    if (ImGui::Button(p.gizmoWorld ? "World" : "Local")) p.gizmoWorld = !p.gizmoWorld;
+    ImGui::SetItemTooltip("Gizmo axes: the object's own (Local) or the world's");
+    ImGui::SameLine();
+    ImGui::Checkbox("Snap", &p.snap);
+    ImGui::SetItemTooltip("Hold Ctrl to flip snapping while dragging");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(70.0f);
+    if (gizmoOp_ == ImGuizmo::ROTATE) ImGui::DragFloat("##snap", &p.snapRotate, 1.0f, 1.0f, 90.0f, "%.0f deg");
+    else if (gizmoOp_ == ImGuizmo::SCALE) ImGui::DragFloat("##snap", &p.snapScale, 0.01f, 0.01f, 10.0f, "%.2f");
+    else ImGui::DragFloat("##snap", &p.snapMove, 0.05f, 0.05f, 100.0f, "%.2f m");
+
+    // Play controls, centred
+    const float playW = 220.0f;
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 24.0f, ImGui::GetWindowWidth() * 0.5f - playW * 0.5f));
+    if (playing() ? toggleButton("Stop (F5)", true) : ImGui::Button("Play (F5)")) playing() ? stop() : play();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!playing());
+    if (toggleButton(paused_ ? "Resume (F6)" : "Pause (F6)", paused_)) paused_ = !paused_;
+    ImGui::SameLine();
+    if (ImGui::Button("Step (F7)")) paused_ = stepOnce_ = true;
+    ImGui::EndDisabled();
+
+    // Right side
+    const float rightW = 150.0f;
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 24.0f, ImGui::GetWindowWidth() - rightW));
+    ImGui::Checkbox("Game camera", &p.gameCamera);
+    ImGui::SetItemTooltip("During Play, look through the scene's primary Camera");
+    ImGui::End();
+}
+
+void EditorLayer::closePrompt() {
+    if (confirmClose_) {
+        ImGui::OpenPopup("Unsaved Changes");
+        confirmClose_ = false;
+    }
+    if (!ImGui::BeginPopupModal("Unsaved Changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    ImGui::Text("Save changes to %s before closing?", scenePath_.filename().c_str());
+    ImGui::Spacing();
+    if (ImGui::Button("Save")) {
+        save();
+        app_->quit();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Don't Save")) app_->quit();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
 void EditorLayer::drawStats() {
-    if (ImGui::Begin("Stats")) {
+    bool* open = workspace_->open(Workspace::Stats);
+    if (!*open) return;
+    if (ImGui::Begin(Workspace::kWindow[Workspace::Stats], open)) {
         ImGui::Text("FPS: %d  (%.2f ms)", GetFPS(), static_cast<double>(GetFrameTime()) * 1000.0);
         ImGui::Text("Entities: %zu", scene_->registry().view<const Tag>().size());
         ImGui::Text("Bodies: %u", scene_->physics().bodyCount());
@@ -329,13 +502,28 @@ void EditorLayer::drawStats() {
     ImGui::End();
 }
 
+void EditorLayer::onBeforeImGui() { workspace_->beforeFrame(); }
+
 void EditorLayer::onImGui() {
+    chrome_.setCustom(workspace_->prefs().customTitleBar);
     ImGuizmo::BeginFrame();
-    ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
-    drawToolbar();
+
+    menuBar();
+    toolBar();
+    workspace_->dockSpace(); // after the bars: it fills what they leave
+
     drawViewport();
-    panels::hierarchy(*ctx_);
-    panels::inspector(*ctx_);
-    panels::console(*ctx_);
+    panels::hierarchy(*ctx_, workspace_->open(Workspace::Hierarchy));
+    panels::inspector(*ctx_, workspace_->open(Workspace::Inspector));
+    panels::console(*ctx_, workspace_->open(Workspace::Console));
     drawStats();
+
+    workspace_->popups();
+    closePrompt();
+    chrome_.edges();
+
+    // An edit is "done" when the mouse or Enter/Tab is released: record it as one undo step.
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) || ImGui::IsKeyReleased(ImGuiKey_Enter) ||
+        ImGui::IsKeyReleased(ImGuiKey_KeypadEnter) || ImGui::IsKeyReleased(ImGuiKey_Tab))
+        actions_->commit();
 }

@@ -126,8 +126,9 @@ void addItem(entt::registry& reg, entt::entity e, auto&& make) {
 
 } // namespace
 
-void inspector(EditorContext& ctx) {
-    if (!ImGui::Begin("Inspector")) return ImGui::End();
+void inspector(EditorContext& ctx, bool* open) {
+    if (!*open) return;
+    if (!ImGui::Begin("Inspector", open)) return ImGui::End();
     Scene& scene = ctx.scene;
     const entt::entity e = ctx.selected;
     auto& reg = scene.registry();

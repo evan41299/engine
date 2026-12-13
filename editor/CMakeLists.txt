@@ -1,5 +1,8 @@
 add_executable(editor
     src/main.cpp
-    src/EditorLayer.cpp)
+    src/EditorLayer.cpp
+    src/panels/HierarchyPanel.cpp
+    src/panels/InspectorPanel.cpp)
 target_include_directories(editor PRIVATE src)
 target_link_libraries(editor PRIVATE eng::engine eng::warnings)
+target_precompile_headers(editor PRIVATE <imgui.h> <entt/entity/registry.hpp> <raylib.h> <raymath.h>)

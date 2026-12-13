@@ -1,21 +1,34 @@
-add_library(engine STATIC)
+# --- eng::physics: Box3D wrapper, no raylib/ECS dependency (unit-testable headless) ---
+add_library(engine_physics STATIC src/physics/PhysicsWorld.cpp)
+add_library(eng::physics ALIAS engine_physics)
+target_include_directories(engine_physics PUBLIC include)
+target_compile_features(engine_physics PUBLIC cxx_std_23)
+target_link_libraries(engine_physics PRIVATE box3d::box3d eng::warnings)
+
+# --- eng::engine: core, assets, scene/ECS, rendering, UI, audio ---------------
+add_library(engine STATIC
+    src/core/Application.cpp
+    src/assets/AssetManager.cpp
+    src/scene/Scene.cpp
+    src/scene/SceneSerializer.cpp
+    src/render/SceneRenderer.cpp
+    src/ui/ImGuiLayer.cpp)
 add_library(eng::engine ALIAS engine)
 
-target_sources(engine PRIVATE
-    src/core/Application.cpp
-    src/audio/AudioEngine.cpp
-    src/audio/miniaudio_impl.c
-    src/physics/PhysicsWorld.cpp
-    src/ui/ImGuiLayer.cpp)
+if(ENGINE_AUDIO)
+    target_sources(engine PRIVATE src/audio/AudioEngine.cpp src/audio/miniaudio_impl.c)
+    target_link_libraries(engine PRIVATE deps::miniaudio)
+    set_source_files_properties(src/audio/miniaudio_impl.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+else()
+    target_sources(engine PRIVATE src/audio/AudioEngineNull.cpp)
+endif()
 
 target_include_directories(engine PUBLIC include PRIVATE src)
 
-# Public: what headers in include/ expose. Private: hidden behind pimpl.
+# PUBLIC = types that appear in include/ (raylib math, EnTT registry, ImGui for layers).
 target_link_libraries(engine
-    PUBLIC  raylib deps::imgui
-    PRIVATE deps::miniaudio box3d::box3d eng::warnings)
+    PUBLIC  eng::physics raylib deps::imgui EnTT::EnTT
+    PRIVATE nlohmann_json::nlohmann_json eng::warnings)
 
 target_compile_definitions(engine PUBLIC ENGINE_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets")
-
 target_precompile_headers(engine PRIVATE src/pch.hpp)
-set_source_files_properties(src/audio/miniaudio_impl.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)

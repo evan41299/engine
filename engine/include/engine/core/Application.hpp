@@ -1,23 +1,37 @@
 #pragma once
 #include <concepts>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "engine/assets/AssetManager.hpp"
+#include "engine/audio/AudioEngine.hpp"
+#include "engine/core/Events.hpp"
+#include "engine/core/Input.hpp"
 #include "engine/core/Layer.hpp"
+#include "engine/ui/ImGuiLayer.hpp"
 
 namespace eng {
-
-class AudioEngine;
-class PhysicsWorld;
-class ImGuiLayer;
 
 struct AppConfig {
     std::string title = "Engine";
     int width = 1600;
     int height = 900;
-    bool vsync = true;
+    bool vsync = false;
+    int targetFps = 0; // 0 = uncapped
+    bool msaa4x = true;
     float fixedDt = 1.0f / 60.0f;
+    std::filesystem::path assetRoot = ENGINE_ASSET_DIR;
+};
+
+/// RAII window: opened first, closed last.
+class Window {
+public:
+    explicit Window(const AppConfig& cfg);
+    ~Window();
+    Window(const Window&) = delete;
+    Window& operator=(const Window&) = delete;
 };
 
 class Application {
@@ -27,25 +41,43 @@ public:
     Application(const Application&) = delete;
     Application& operator=(const Application&) = delete;
 
+    /// Deferred: the layer is attached at the start of the next frame, so pushing
+    /// from inside a layer callback is safe.
     template <std::derived_from<Layer> T, class... Args>
     T& push(Args&&... args) {
-        auto& layer = *layers_.emplace_back(std::make_unique<T>(std::forward<Args>(args)...));
-        layer.onAttach(*this);
+        auto& layer = *pending_.emplace_back(std::make_unique<T>(std::forward<Args>(args)...));
         return static_cast<T&>(layer);
     }
 
     void run();
+    void quit() noexcept { quit_ = true; }
 
-    [[nodiscard]] AudioEngine& audio() noexcept { return *audio_; }
-    [[nodiscard]] PhysicsWorld& physics() noexcept { return *physics_; }
+    /// Let input reach gameplay this frame even while ImGui wants it (e.g. editor viewport hovered).
+    void allowInputThroughUi() noexcept { passthrough_ = true; }
+
+    [[nodiscard]] AssetManager& assets() noexcept { return assets_; }
+    [[nodiscard]] AudioEngine& audio() noexcept { return audio_; }
+    [[nodiscard]] Input& input() noexcept { return input_; }
+    [[nodiscard]] EventBus& events() noexcept { return events_; }
     [[nodiscard]] const AppConfig& config() const noexcept { return cfg_; }
 
 private:
+    void flushPending();
+    void pollEvents();
+
+    // Declaration order = init order; destruction runs in reverse, so layers die first
+    // and the window last. A throwing subsystem still closes the window.
     AppConfig cfg_;
-    std::unique_ptr<AudioEngine> audio_;
-    std::unique_ptr<PhysicsWorld> physics_;
-    std::unique_ptr<ImGuiLayer> imgui_;
+    Window window_;
+    ImGuiLayer imgui_;
+    AssetManager assets_;
+    AudioEngine audio_;
+    Input input_;
+    EventBus events_;
     std::vector<std::unique_ptr<Layer>> layers_;
+    std::vector<std::unique_ptr<Layer>> pending_;
+    bool quit_ = false;
+    bool passthrough_ = false;
 };
 
 } // namespace eng

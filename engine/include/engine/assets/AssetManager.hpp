@@ -1,0 +1,100 @@
+#pragma once
+#include <array>
+#include <compare>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include <raylib.h>
+
+namespace eng {
+
+/// Typed, trivially copyable asset reference. 0 = invalid.
+template <class T>
+struct Handle {
+    uint32_t id = 0;
+    explicit constexpr operator bool() const noexcept { return id != 0; }
+    friend constexpr auto operator<=>(Handle, Handle) = default;
+};
+
+using ModelHandle = Handle<Model>;
+using TextureHandle = Handle<Texture2D>;
+
+namespace detail {
+
+struct StringHash {
+    using is_transparent = void;
+    size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>{}(s); }
+};
+
+/// Dense, append-only cache keyed by string. Handles stay valid for the cache's
+/// lifetime; repeated loads of the same key return the same handle.
+template <class T>
+class AssetCache {
+public:
+    template <class Load>
+    Handle<T> acquire(std::string_view key, Load&& load) {
+        if (const auto it = index_.find(key); it != index_.end()) return {it->second};
+        items_.push_back(std::forward<Load>(load)(key));
+        keys_.emplace_back(key);
+        const auto id = static_cast<uint32_t>(items_.size());
+        index_.emplace(keys_.back(), id);
+        return {id};
+    }
+
+    [[nodiscard]] const T* get(Handle<T> h) const noexcept { return valid(h) ? &items_[h.id - 1] : nullptr; }
+    [[nodiscard]] std::string_view key(Handle<T> h) const noexcept {
+        return valid(h) ? std::string_view{keys_[h.id - 1]} : std::string_view{};
+    }
+    [[nodiscard]] const std::vector<std::string>& keys() const noexcept { return keys_; }
+
+    template <class Unload>
+    void clear(Unload&& unload) {
+        for (auto& item : items_) unload(item);
+        items_.clear();
+        keys_.clear();
+        index_.clear();
+    }
+
+private:
+    [[nodiscard]] bool valid(Handle<T> h) const noexcept { return h.id != 0 && h.id <= items_.size(); }
+
+    std::vector<T> items_;
+    std::vector<std::string> keys_;
+    std::unordered_map<std::string, uint32_t, StringHash, std::equal_to<>> index_;
+};
+
+} // namespace detail
+
+/// Owns all GPU-side assets. Must be created after the window (needs a GL context).
+/// Keys are "builtin:<name>" or a path relative to the asset root.
+class AssetManager {
+public:
+    static constexpr std::array<std::string_view, 3> kBuiltinModels{"builtin:cube", "builtin:sphere", "builtin:plane"};
+
+    explicit AssetManager(std::filesystem::path root);
+    ~AssetManager();
+    AssetManager(const AssetManager&) = delete;
+    AssetManager& operator=(const AssetManager&) = delete;
+
+    [[nodiscard]] ModelHandle model(std::string_view key);
+    [[nodiscard]] TextureHandle texture(std::string_view key);
+
+    [[nodiscard]] const Model* get(ModelHandle h) const noexcept { return models_.get(h); }
+    [[nodiscard]] const Texture2D* get(TextureHandle h) const noexcept { return textures_.get(h); }
+    [[nodiscard]] std::string_view key(ModelHandle h) const noexcept { return models_.key(h); }
+    [[nodiscard]] std::string_view key(TextureHandle h) const noexcept { return textures_.key(h); }
+    [[nodiscard]] const std::vector<std::string>& modelKeys() const noexcept { return models_.keys(); }
+    [[nodiscard]] const std::filesystem::path& root() const noexcept { return root_; }
+
+private:
+    std::filesystem::path root_;
+    detail::AssetCache<Model> models_;
+    detail::AssetCache<Texture2D> textures_;
+};
+
+} // namespace eng

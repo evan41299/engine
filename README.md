@@ -1,6 +1,31 @@
 # Engine
 
-C++23 · raylib · Dear ImGui (docking, via rlImGui) · miniaudio · Box3D
+C++23 · raylib · EnTT · Dear ImGui (docking, via rlImGui) · Box3D · miniaudio (optional)
+
+## Architecture
+
+```
+Application ── Window (RAII) · ImGuiLayer · AssetManager · AudioEngine · Input · EventBus
+   └─ Layers (editor / game): onFixedUpdate → onUpdate → onRender(alpha) → onImGui
+Scene ── entt::registry + PhysicsWorld
+   components: Tag, TransformComponent, MeshRenderer, RigidBody, Collider   (serialized)
+               PhysicsBody, PreviousPose                                   (runtime only)
+SceneRenderer ── lit shader, interpolates bodies between fixed steps
+scene_io ── JSON save/load (assets/scenes/*.scene.json)
+```
+
+- **Adding a component:** define it in `scene/Components.hpp` with `kName`, add it to
+  `SerializedComponents` and give it a `write`/`read` pair in `SceneSerializer.cpp`.
+- **Physics:** entities with Transform + RigidBody + Collider get a Box3D body when the scene
+  simulates. Only bodies Box3D reports as moved are synced back. `eng::physics` has no raylib
+  dependency and is tested headless (`ctest`).
+- **Input:** bind actions, not keys: `input.bind("jump"_hs, KEY_SPACE); input.pressed("jump"_hs)`.
+- **Audio:** off by default (`-DENGINE_AUDIO=ON` builds the miniaudio backend; same API).
+
+## Editor
+
+Viewport: RMB orbit, MMB pan, wheel zoom. Hierarchy: right-click to create, Del to delete.
+Play snapshots the scene and Stop restores it. Ctrl+S saves `assets/scenes/main.scene.json`.
 
 ## Layout
 

@@ -1,0 +1,161 @@
+#include "engine/scene/SceneSerializer.hpp"
+
+#include <fstream>
+#include <sstream>
+
+#include <nlohmann/json.hpp>
+
+#include "engine/scene/Components.hpp"
+#include "engine/scene/Scene.hpp"
+
+using json = nlohmann::json;
+
+// raylib math types <-> JSON arrays.
+NLOHMANN_JSON_NAMESPACE_BEGIN
+template <>
+struct adl_serializer<Vector3> {
+    static void to_json(json& j, const Vector3& v) { j = {v.x, v.y, v.z}; }
+    static void from_json(const json& j, Vector3& v) { v = {j.at(0).get<float>(), j.at(1).get<float>(), j.at(2).get<float>()}; }
+};
+template <>
+struct adl_serializer<Vector4> { // also Quaternion
+    static void to_json(json& j, const Vector4& v) { j = {v.x, v.y, v.z, v.w}; }
+    static void from_json(const json& j, Vector4& v) {
+        v = {j.at(0).get<float>(), j.at(1).get<float>(), j.at(2).get<float>(), j.at(3).get<float>()};
+    }
+};
+template <>
+struct adl_serializer<Color> {
+    static void to_json(json& j, const Color& c) { j = {c.r, c.g, c.b, c.a}; }
+    static void from_json(const json& j, Color& c) {
+        c = {j.at(0).get<unsigned char>(), j.at(1).get<unsigned char>(), j.at(2).get<unsigned char>(),
+             j.at(3).get<unsigned char>()};
+    }
+};
+NLOHMANN_JSON_NAMESPACE_END
+
+namespace eng {
+
+NLOHMANN_JSON_SERIALIZE_ENUM(BodyType, {{BodyType::Static, "static"},
+                                        {BodyType::Kinematic, "kinematic"},
+                                        {BodyType::Dynamic, "dynamic"}})
+NLOHMANN_JSON_SERIALIZE_ENUM(ColliderShape, {{ColliderShape::Box, "box"}, {ColliderShape::Sphere, "sphere"}})
+
+namespace scene_io {
+namespace {
+
+constexpr int kVersion = 1;
+
+template <class... C>
+struct ComponentList {};
+using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider>;
+
+/// Per-component encode/decode. Reads use value() defaults so older files stay loadable.
+struct Codec {
+    AssetManager& assets;
+
+    json write(const Tag& c) const { return c.name; }
+    void read(const json& j, Tag& c) const { c.name = j.get<std::string>(); }
+
+    json write(const TransformComponent& c) const {
+        return {{"position", c.position}, {"rotation", c.rotation}, {"scale", c.scale}};
+    }
+    void read(const json& j, TransformComponent& c) const {
+        c.position = j.value("position", c.position);
+        c.rotation = j.value("rotation", c.rotation);
+        c.scale = j.value("scale", c.scale);
+    }
+
+    json write(const MeshRenderer& c) const { return {{"model", assets.key(c.model)}, {"tint", c.tint}}; }
+    void read(const json& j, MeshRenderer& c) const {
+        c.model = assets.model(j.value("model", std::string{"builtin:cube"}));
+        c.tint = j.value("tint", c.tint);
+    }
+
+    json write(const RigidBody& c) const {
+        return {{"type", c.type}, {"density", c.density}, {"friction", c.friction}, {"restitution", c.restitution}};
+    }
+    void read(const json& j, RigidBody& c) const {
+        c.type = j.value("type", c.type);
+        c.density = j.value("density", c.density);
+        c.friction = j.value("friction", c.friction);
+        c.restitution = j.value("restitution", c.restitution);
+    }
+
+    json write(const Collider& c) const {
+        return {{"shape", c.shape}, {"halfExtents", c.halfExtents}, {"radius", c.radius}};
+    }
+    void read(const json& j, Collider& c) const {
+        c.shape = j.value("shape", c.shape);
+        c.halfExtents = j.value("halfExtents", c.halfExtents);
+        c.radius = j.value("radius", c.radius);
+    }
+};
+
+template <class... C>
+json writeEntity(const entt::registry& reg, entt::entity e, const Codec& codec, ComponentList<C...>) {
+    json j = json::object();
+    ([&] { if (const auto* c = reg.try_get<C>(e)) j[C::kName] = codec.write(*c); }(), ...);
+    return j;
+}
+
+template <class... C>
+void readEntity(entt::registry& reg, entt::entity e, const json& j, const Codec& codec, ComponentList<C...>) {
+    ([&] { if (const auto it = j.find(C::kName); it != j.end()) codec.read(*it, reg.get_or_emplace<C>(e)); }(), ...);
+}
+
+} // namespace
+
+std::string toJson(const Scene& scene) {
+    const auto& reg = scene.registry();
+    const Codec codec{const_cast<AssetManager&>(scene.assets())}; // write path only reads keys
+
+    // Sort by entity id so files are stable across saves (pool order changes on delete).
+    auto view = reg.view<const Tag>();
+    std::vector<entt::entity> order(view.begin(), view.end());
+    std::ranges::sort(order, {}, [](entt::entity e) { return entt::to_integral(e); });
+
+    json entities = json::array();
+    for (const entt::entity e : order) entities.push_back(writeEntity(reg, e, codec, SerializedComponents{}));
+    return json{{"version", kVersion}, {"entities", std::move(entities)}}.dump(2);
+}
+
+void fromJson(Scene& scene, std::string_view text) {
+    json doc;
+    try {
+        doc = json::parse(text);
+    } catch (const json::parse_error& err) {
+        throw std::runtime_error(std::string("scene parse error: ") + err.what());
+    }
+    if (doc.value("version", 0) > kVersion) throw std::runtime_error("scene file is from a newer engine version");
+
+    scene.clear();
+    const Codec codec{scene.assets()};
+    for (const json& je : doc.value("entities", json::array()))
+        readEntity(scene.registry(), scene.create(), je, codec, SerializedComponents{});
+}
+
+bool save(const Scene& scene, const std::filesystem::path& file) {
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << toJson(scene);
+    return static_cast<bool>(out);
+}
+
+bool load(Scene& scene, const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return false;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    try {
+        fromJson(scene, ss.str());
+        return true;
+    } catch (const std::exception& err) {
+        TraceLog(LOG_ERROR, "SCENE: %s (%s)", err.what(), file.c_str());
+        return false;
+    }
+}
+
+} // namespace scene_io
+} // namespace eng

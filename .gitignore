@@ -1,0 +1,14 @@
+build/
+cmake-build-*/
+.cache/
+compile_commands.json
+
+# JetBrains: keep shared settings (cmake.xml, codeStyles), drop per-user state
+.idea/workspace.xml
+.idea/usage.statistics.xml
+.idea/shelf/
+.idea/tasks.xml
+*.iml
+
+imgui.ini
+*.dwo

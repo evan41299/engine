@@ -67,9 +67,13 @@ void EditorLayer::save() {
 
 void EditorLayer::onFixedUpdate(float dt) { scene_->fixedUpdate(dt); }
 
-void EditorLayer::onUpdate(float) {
-    camera_.update(viewportHovered_);
+void EditorLayer::onUpdate(float dt) {
+    camera_.update(viewportHovered_, dt);
     if (IsKeyDown(KEY_LEFT_CONTROL) && IsKeyPressed(KEY_S)) save();
+    if (viewportHovered_ && !camera_.capturingMouse() && IsKeyPressed(KEY_F)) {
+        if (const auto* t = scene_->registry().try_get<TransformComponent>(selected_))
+            camera_.focus(t->position, Vector3Length(t->scale) * 0.5f);
+    }
 }
 
 void EditorLayer::onRender(float alpha) {
@@ -117,7 +121,12 @@ void EditorLayer::drawViewport() {
         viewportH_ = static_cast<int>(size.y);
         if (viewport_.id) rlImGuiImageRenderTexture(&viewport_);
         viewportHovered_ = ImGui::IsWindowHovered();
-        if (viewportHovered_) app_->allowInputThroughUi();
+        // While dragging the camera, keyboard goes to the viewport even if the cursor leaves it,
+        // and ImGui must not treat WASD/QE as text navigation.
+        if (viewportHovered_ || camera_.capturingMouse()) {
+            app_->allowInputThroughUi();
+            ImGui::SetNextFrameWantCaptureKeyboard(false);
+        }
     } else {
         viewportHovered_ = false;
     }
@@ -131,6 +140,8 @@ void EditorLayer::drawStats() {
         ImGui::Text("Entities: %zu", scene_->registry().view<const Tag>().size());
         ImGui::Text("Bodies: %u", scene_->physics().bodyCount());
         ImGui::Text("Draw calls: %u", drawCalls_);
+        ImGui::Text("Fly speed: %.1f", static_cast<double>(camera_.flySpeed()));
+        ImGui::TextDisabled("RMB look + WASD/QE fly, Shift fast\nAlt+LMB orbit, MMB pan, wheel zoom, F focus");
     }
     ImGui::End();
 }

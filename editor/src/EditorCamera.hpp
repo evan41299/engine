@@ -5,36 +5,94 @@
 #include <raylib.h>
 #include <raymath.h>
 
-/// Orbit camera: RMB orbit, MMB pan, wheel zoom. Only reacts while `active`.
+/// Editor camera (Unreal/Unity style).
+///  RMB drag: look         RMB + WASD: fly, E/Q up/down, Shift fast, wheel = fly speed
+///  Alt+LMB drag: orbit    MMB drag: pan    wheel: zoom    F: focus selection
+/// A drag that starts in the viewport keeps control until the button is released,
+/// even if the cursor leaves the viewport.
 class EditorCamera {
 public:
-    void update(bool active) {
-        if (active) {
-            const Vector2 d = GetMouseDelta();
-            if (IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
-                yaw_ -= d.x * kOrbitSpeed;
-                pitch_ = std::clamp(pitch_ + d.y * kOrbitSpeed, -1.55f, 1.55f);
-            }
-            if (IsMouseButtonDown(MOUSE_BUTTON_MIDDLE)) {
-                const Vector3 fwd = Vector3Normalize(target_ - cam_.position);
-                const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, cam_.up));
-                const Vector3 up = Vector3CrossProduct(right, fwd);
-                target_ += (right * -d.x + up * d.y) * (distance_ * kPanSpeed);
-            }
+    void update(bool hovered, float dt) {
+        if (hovered && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) flying_ = true;
+        if (hovered && IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) panning_ = true;
+        if (hovered && IsKeyDown(KEY_LEFT_ALT) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) orbiting_ = true;
+        if (!IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) flying_ = false;
+        if (!IsMouseButtonDown(MOUSE_BUTTON_MIDDLE)) panning_ = false;
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) orbiting_ = false;
+
+        const Vector2 d = GetMouseDelta();
+        const Vector3 fwd = Vector3Normalize(target_ - cam_.position);
+        const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, {0, 1, 0}));
+        const Vector3 up = Vector3CrossProduct(right, fwd);
+
+        if (orbiting_) rotate(d); // pivot fixed, camera circles it
+
+        if (flying_) {
+            const Vector3 eye = cam_.position;
+            rotate(d);
+            target_ = eye - offset() * distance_; // look in place: keep the eye, move the pivot
+            flySpeed_ = std::clamp(flySpeed_ * (1.0f + GetMouseWheelMove() * 0.15f), 0.5f, 500.0f);
+
+            Vector3 move{};
+            if (IsKeyDown(KEY_W)) move += fwd;
+            if (IsKeyDown(KEY_S)) move -= fwd;
+            if (IsKeyDown(KEY_D)) move += right;
+            if (IsKeyDown(KEY_A)) move -= right;
+            if (IsKeyDown(KEY_E)) move.y += 1.0f;
+            if (IsKeyDown(KEY_Q)) move.y -= 1.0f;
+            const float boost = IsKeyDown(KEY_LEFT_SHIFT) ? 3.0f : 1.0f;
+            // Moving the pivot moves the whole rig, so orbit/zoom stay consistent after flying.
+            if (Vector3LengthSqr(move) > 0) target_ += Vector3Normalize(move) * (flySpeed_ * boost * dt);
+        } else if (hovered) {
             distance_ = std::clamp(distance_ * (1.0f - GetMouseWheelMove() * 0.1f), 0.5f, 500.0f);
         }
-        const float cp = std::cos(pitch_);
+        if (panning_) target_ += (right * -d.x + up * d.y) * (distance_ * kPanSpeed);
+
+        // Smooth focus transition (F).
+        if (focusing_) {
+            const float k = 1.0f - std::exp(-12.0f * dt);
+            target_ = Vector3Lerp(target_, focusTarget_, k);
+            distance_ = Lerp(distance_, focusDistance_, k);
+            focusing_ = Vector3Distance(target_, focusTarget_) > 0.01f && !capturingMouse();
+        }
+
         cam_.target = target_;
-        cam_.position = target_ + Vector3{cp * std::sin(yaw_), std::sin(pitch_), cp * std::cos(yaw_)} * distance_;
+        cam_.position = target_ + offset() * distance_;
     }
 
+    void focus(Vector3 point, float radius) {
+        focusTarget_ = point;
+        focusDistance_ = std::max(radius * 3.0f, 2.0f);
+        focusing_ = true;
+    }
+
+    [[nodiscard]] bool capturingMouse() const noexcept { return flying_ || panning_ || orbiting_; }
+    [[nodiscard]] float flySpeed() const noexcept { return flySpeed_; }
     [[nodiscard]] const Camera3D& camera() const noexcept { return cam_; }
 
 private:
-    static constexpr float kOrbitSpeed = 0.005f;
+    /// Unit vector from pivot to eye.
+    [[nodiscard]] Vector3 offset() const noexcept {
+        const float cp = std::cos(pitch_);
+        return {cp * std::sin(yaw_), std::sin(pitch_), cp * std::cos(yaw_)};
+    }
+
+    void rotate(Vector2 d) noexcept {
+        yaw_ -= d.x * kLookSpeed;
+        pitch_ = std::clamp(pitch_ + d.y * kLookSpeed, -1.55f, 1.55f);
+    }
+
+    static constexpr float kLookSpeed = 0.004f;
     static constexpr float kPanSpeed = 0.0015f;
 
     Vector3 target_{0, 0, 0};
     float yaw_ = 0.8f, pitch_ = 0.45f, distance_ = 18.0f;
+    float flySpeed_ = 8.0f;
+    bool flying_ = false, panning_ = false, orbiting_ = false;
+
+    bool focusing_ = false;
+    Vector3 focusTarget_{};
+    float focusDistance_ = 0.0f;
+
     Camera3D cam_{{0, 0, 0}, {0, 0, 0}, {0, 1, 0}, 50.0f, CAMERA_PERSPECTIVE};
 };

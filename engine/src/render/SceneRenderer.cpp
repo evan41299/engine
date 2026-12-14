@@ -5,6 +5,7 @@
 #include "engine/assets/AssetManager.hpp"
 #include "engine/render/MaterialLibrary.hpp"
 #include "engine/scene/Components.hpp"
+#include "engine/scene/CameraRig.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
 
@@ -17,8 +18,10 @@ std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha) {
         const auto pose = hierarchy::worldPose(reg, e, alpha); // a camera attached to a player follows it
         const Camera3D c{pose.position, Vector3Add(pose.position, forwardOf(pose.rotation)),
                          Vector3RotateByQuaternion({0, 1, 0}, pose.rotation), cam.fov, CAMERA_PERSPECTIVE};
-        if (cam.primary) return c;
-        if (!fallback) fallback = c;
+        const auto* shake = reg.try_get<CameraShake>(e);
+        const Camera3D view = shake ? applyShake(c, shake->trauma, GetTime()) : c;
+        if (cam.primary) return view;
+        if (!fallback) fallback = view;
     }
     return fallback;
 }

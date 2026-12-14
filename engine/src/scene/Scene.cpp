@@ -1,6 +1,10 @@
 #include "engine/scene/Scene.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 #include "engine/scene/Components.hpp"
+#include "engine/scene/CameraRig.hpp"
 #include "engine/scene/Hierarchy.hpp"
 
 namespace eng {
@@ -44,7 +48,7 @@ void Scene::clear() {
 void Scene::setSimulating(bool on) {
     if (on == simulating_) return;
     simulating_ = on;
-    if (!on) registry_.clear<PhysicsBody, PreviousPose>(); // destroys every body
+    if (!on) registry_.clear<PhysicsBody, PreviousPose, ArmState, CameraShake>(); // destroys every body
 }
 
 void Scene::invalidateBody(entt::entity e) { registry_.remove<PhysicsBody>(e); }
@@ -115,6 +119,36 @@ void Scene::fixedUpdate(float dt) {
             t.position = pos;
             t.rotation = rot;
         }
+    }
+
+    updateCameraArms(dt);
+    for (auto [e, shake] : registry_.view<CameraShake>().each()) shake.trauma = std::max(0.0f, shake.trauma - 1.4f * dt);
+}
+
+void Scene::updateCameraArms(float dt) {
+    for (auto [e, arm] : registry_.view<const CameraArm>(entt::exclude<Inactive>).each()) {
+        const ArmPose want = armPose(registry_, e, arm);
+        Vector3 target = want.position;
+        // Pull in when something's between the pivot and the camera (skipping the body it hangs from).
+        if (arm.collide && arm.length > 0.0f) {
+            const entt::entity parent = hierarchy::parentOf(registry_, e);
+            const uint32_t ignore = parent == entt::null ? 0u : entt::to_integral(parent);
+            if (const auto hit = physics_.sphereCast(toPhys(want.pivot), arm.probeRadius, toPhys(Vector3Subtract(want.position, want.pivot)), ignore))
+                target = Vector3Lerp(want.pivot, want.position, hit->fraction);
+        }
+        auto* state = registry_.try_get<ArmState>(e);
+        if (!state) {
+            state = &registry_.emplace<ArmState>(e, target);
+            if (const auto* t = registry_.try_get<TransformComponent>(e)) registry_.emplace_or_replace<PreviousPose>(e, t->position, t->rotation);
+        }
+        // Lag: ease toward the target, but never stay inside a wall (closer always wins at once).
+        const float k = arm.lag > 0.0f ? 1.0f - std::exp(-arm.lag * dt) : 1.0f;
+        Vector3 pos = Vector3Lerp(state->position, target, k);
+        if (Vector3Distance(want.pivot, target) < Vector3Distance(want.pivot, pos)) pos = target;
+        state->position = pos;
+        hierarchy::setWorldPose(registry_, e, pos, want.rotation);
+        // Rendering interpolates it between steps like a physics body.
+        if (!registry_.all_of<PreviousPose>(e)) registry_.emplace<PreviousPose>(e, registry_.get<TransformComponent>(e).position, registry_.get<TransformComponent>(e).rotation);
     }
 }
 

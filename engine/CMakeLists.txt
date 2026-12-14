@@ -18,6 +18,7 @@ add_library(engine STATIC
     src/core/Log.cpp
     src/project/Project.cpp
     src/assets/AssetManager.cpp
+    src/scene/CameraRig.cpp
     src/scene/Hierarchy.cpp
     src/scene/Scene.cpp
     src/scene/SceneSerializer.cpp

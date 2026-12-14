@@ -1,0 +1,103 @@
+{
+  "entities": [
+    {
+      "Collider": {
+        "halfExtents": [
+          0.4,
+          0.9,
+          0.4
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.0,
+        "lockRotation": true,
+        "restitution": 0.0,
+        "type": "dynamic"
+      },
+      "Script": {
+        "path": "firstperson.swag"
+      },
+      "Tag": "FirstPersonPlayer",
+      "Transform": {
+        "position": [
+          0,
+          1.0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "MeshRenderer": {
+        "material": "materials/Player.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          255,
+          255,
+          255,
+          255
+        ]
+      },
+      "Parent": 0,
+      "Tag": "Body",
+      "Transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          0.8,
+          1.8,
+          0.8
+        ]
+      }
+    },
+    {
+      "Camera": {
+        "fov": 75.0,
+        "primary": true
+      },
+      "Parent": 0,
+      "Tag": "Camera",
+      "Transform": {
+        "position": [
+          0,
+          0.7,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  ]
+}

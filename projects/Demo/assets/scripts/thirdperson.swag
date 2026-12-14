@@ -1,0 +1,55 @@
+// Third-person controller. WASD/arrows move relative to the camera, Shift sprints, Space jumps.
+// Hold the right mouse button to look around (or set lockMouse; Esc frees it in the editor).
+// Needs on this entity: RigidBody (Lock Rotation on) + Collider. Attached under it: an entity named
+// "Camera" with Camera + CameraArm components. Speed builds up and dies down (momentum), the body
+// turns to face where it's going, and hard landings shake the camera.
+include "transform"
+include "tween"
+
+arg speed = 5.0         // @range(0,20) Walk speed, m/s
+arg sprintSpeed = 9.0   // @range(0,30) Speed with Shift held
+arg acceleration = 8.0  // @range(1,40) How quickly it reaches speed: lower feels heavier
+arg jump = 5.5          // @range(0,15) Jump strength
+arg turnSpeed = 10.0    // @range(1,40) How quickly the body turns toward where it's going
+arg lookSpeed = 0.2     // @range(0.02,1) Degrees per pixel of mouse movement
+arg lockMouse = false   // Capture the mouse for looking
+arg landShake = 0.7     // @range(0,2) Camera shake on hard landings
+
+cam is me
+vel is vec3(0, 0, 0)
+fallSpeed is 0.0
+wasGrounded is true
+
+on begin
+    found is me.findChild("Camera")
+    if found != null then cam = found
+    input.bind("left", "a"); input.bind("left", "left")
+    input.bind("right", "d"); input.bind("right", "right")
+    input.bind("forward", "w"); input.bind("forward", "up")
+    input.bind("back", "s"); input.bind("back", "down")
+    input.bind("sprint", "shift")
+    input.bind("jump", "space")
+    if lockMouse then input.lockMouse(true)
+
+when tick
+    // Look: the arm turns, the body doesn't have to.
+    if input.key("mouse2") or input.mouseLocked
+        cam.armYaw = cam.armYaw - input.mouseDX * lookSpeed
+        cam.armPitch = clamp(cam.armPitch - input.mouseDY * lookSpeed, -75, 40)
+
+    // Move: toward where the camera looks, easing in and out (momentum).
+    wish is relativeTo(cam, input.axis("left", "right"), input.axis("back", "forward"))
+    top is speed
+    if input.down("sprint") then top = sprintSpeed
+    vel = dampv(vel, times(wish, top), acceleration)
+    me.setVelocity(vel.x, me.vy, vel.z)
+    if length(vel) > 0.5 then me.yaw = dampAngle(me.yaw, math.deg(math.atan2(-vel.x, -vel.z)), turnSpeed)
+
+    // Jump, and shake the camera by how hard we land.
+    grounded is me.grounded
+    if not grounded then fallSpeed = max(fallSpeed, -me.vy)
+    if grounded and not wasGrounded
+        if fallSpeed > 4 then me.shake(min(1.0, (fallSpeed - 4) / 10) * landShake)
+        fallSpeed = 0.0
+    wasGrounded = grounded
+    if grounded and input.pressed("jump") then me.impulse(0, jump, 0)

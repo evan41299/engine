@@ -510,6 +510,20 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     } lastRay;
     std::vector<entt::entity> lastOverlap;           // world.overlap results (world.overlapAt(i))
     entt::entity current = entt::null;               // entity whose script is running now (casts skip it)
+    Vector2 mouseStep{};                             // mouse movement since the last step (input.mouseDX/DY)
+
+    /// The camera a shake on `e` means: e's own camera, else one attached under it, else the primary.
+    entt::entity cameraFor(entt::entity e) const {
+        const auto& reg = scene->registry();
+        for (const entt::entity x : hierarchy::subtree(reg, e))
+            if (reg.all_of<CameraComponent>(x)) return x;
+        entt::entity any = entt::null;
+        for (auto [c, cam] : reg.view<const CameraComponent>().each()) {
+            if (cam.primary) return c;
+            if (any == entt::null) any = c;
+        }
+        return any;
+    }
 
     // Pools: world.take reuses recycled entities of the same prefab instead of spawning.
     std::unordered_map<std::string, std::vector<entt::entity>> pools;
@@ -634,6 +648,13 @@ struct ScriptSystem::Impl::Call {
     bool retInt(int64_t v) const { out = FSwagValue::MakeInt(v); return true; }
     bool retValue(FSwagValue v) const { out = std::move(v); return true; }
     [[nodiscard]] Color color(int i) const { return colorOf(args[i]); }
+    /// A device argument as an entity (null if it isn't one).
+    [[nodiscard]] entt::entity entity(int i) const {
+        if (args[i].Type != EType::Device) return entt::null;
+        entt::entity e = entt::null;
+        return sys.classOf(lower(args[i].GetName().S), &e) == &sys.entityClass ? e : entt::entity{entt::null};
+    }
+    [[nodiscard]] CameraArm* arm() const { return reg().try_get<CameraArm>(self); }
     /// After a cast: remember the hit for world.hitX/Y/Z, hitNormalX/Y/Z, hitDistance; return the device.
     bool retHit(const std::optional<RayHit>& hit, float length) const {
         sys.lastRay.hit = hit.has_value();
@@ -790,6 +811,60 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
               const Vector3 o = c.pos(), d = c.vec(0);
               return c.retHit(c.sys.scene->physics().raycast({o.x, o.y, o.z}, {d.x, d.y, d.z}, entt::to_integral(c.self)), Vector3Length(d));
           });
+    // ---- hierarchy: parents and children ----
+    const auto D = EType::Device;
+    E.add("getParent", {}, "device", "What this is attached to, or null", [](Call& c) { return c.retDevice(hierarchy::parentOf(c.reg(), c.self)); });
+    E.add("getRoot", {}, "device", "The top of the chain this is attached under (itself if not attached)",
+          [](Call& c) {
+              entt::entity e = c.self;
+              for (entt::entity p = hierarchy::parentOf(c.reg(), e); p != entt::null; p = hierarchy::parentOf(c.reg(), p)) e = p;
+              return c.retDevice(e);
+          });
+    E.add("getChildCount", {}, "int", "How many things are attached directly to this",
+          [](Call& c) { return c.retInt(static_cast<int64_t>(hierarchy::childrenOf(c.reg(), c.self).size())); });
+    E.add("child", {Param("index", EType::Int)}, "device", "The index-th thing attached to this (0 first), or null",
+          [](Call& c) {
+              const auto kids = hierarchy::childrenOf(c.reg(), c.self);
+              const int64_t i = c.args[0].I;
+              return c.retDevice(i >= 0 && i < static_cast<int64_t>(kids.size()) ? kids[static_cast<size_t>(i)] : entt::null);
+          });
+    E.add("findChild", {Param("name", S)}, "device", "Something attached under this (at any depth) by name, or null",
+          [](Call& c) {
+              const std::string want = lower(c.str(0));
+              for (const entt::entity x : hierarchy::subtree(c.reg(), c.self))
+                  if (const auto* tag = c.reg().try_get<Tag>(x); x != c.self && tag && lower(tag->name) == want) return c.retDevice(x);
+              return c.retDevice(entt::null);
+          });
+    E.add("isChildOf", {Param("other", D)}, "true/false", "Attached under other (at any depth)",
+          [](Call& c) { return c.retBool(hierarchy::isAncestor(c.reg(), c.entity(0), c.self)); });
+    E.add("attachTo", {Param("parent", D)}, "true/false", "Attach to parent, staying where it is in the world (false if that would loop)",
+          [](Call& c) {
+              const entt::entity p = c.entity(0);
+              if (p == entt::null) return c.fail("attachTo needs an entity, like: me.attachTo(Player)");
+              const bool ok = hierarchy::attach(c.reg(), c.self, p);
+              if (ok && c.body()) c.sys.scene->invalidateBody(c.self);
+              return c.retBool(ok);
+          });
+    E.add("detach", {}, "", "Let go of the parent, staying where it is in the world",
+          [](Call& c) { hierarchy::attach(c.reg(), c.self, entt::null); return c.ok(); });
+
+    // ---- camera arm and shake ----
+    static constexpr auto noArm = "This entity has no CameraArm (add one in the inspector)";
+    E.add("getArmYaw", {}, "float", "Camera arm turn, degrees", [](Call& c) { return c.arm() ? c.retFloat(c.arm()->yaw) : c.fail(noArm); });
+    E.add("setArmYaw", {Param("degrees", F)}, "", "", [](Call& c) { return c.arm() ? (c.arm()->yaw = c.num(0), c.ok()) : c.fail(noArm); });
+    E.add("getArmPitch", {}, "float", "Camera arm tilt, degrees (negative looks down)", [](Call& c) { return c.arm() ? c.retFloat(c.arm()->pitch) : c.fail(noArm); });
+    E.add("setArmPitch", {Param("degrees", F)}, "", "", [](Call& c) { return c.arm() ? (c.arm()->pitch = std::clamp(c.num(0), -89.0f, 89.0f), c.ok()) : c.fail(noArm); });
+    E.add("getArmLength", {}, "float", "Camera arm length, meters", [](Call& c) { return c.arm() ? c.retFloat(c.arm()->length) : c.fail(noArm); });
+    E.add("setArmLength", {Param("meters", F)}, "", "", [](Call& c) { return c.arm() ? (c.arm()->length = std::max(0.0f, c.num(0)), c.ok()) : c.fail(noArm); });
+    E.add("shake", {Param("amount", F)}, "", "Shake the camera (this one, the one attached under this, or the main one): 0.1 bump .. 1 explosion",
+          [](Call& c) {
+              const entt::entity cam = c.sys.cameraFor(c.self);
+              if (cam == entt::null) return c.ok();
+              auto& shake = c.reg().get_or_emplace<CameraShake>(cam);
+              shake.trauma = std::clamp(shake.trauma + c.num(0), 0.0f, 1.0f);
+              return c.ok();
+          });
+
     E.add("destroy", {}, "", "Remove from the scene at the end of this step",
           [](Call& c) { c.sys.toDestroy.push_back(c.self); return c.ok(); });
 
@@ -811,6 +886,17 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           [](Call& c) {
               return c.retFloat(static_cast<float>(c.sys.input.down(actionId(c.str(1)))) - static_cast<float>(c.sys.input.down(actionId(c.str(0)))));
           });
+    I.add("getMouseDX", {}, "float", "Mouse movement right since the last tick, pixels",
+          [](Call& c) { return c.retFloat(c.sys.input.blocked() ? 0.0f : c.sys.mouseStep.x); });
+    I.add("getMouseDY", {}, "float", "Mouse movement down since the last tick, pixels",
+          [](Call& c) { return c.retFloat(c.sys.input.blocked() ? 0.0f : c.sys.mouseStep.y); });
+    I.add("lockMouse", {Param("on", EType::Bool)}, "", "Hide and capture the mouse for looking around (Esc in the editor frees it)",
+          [](Call& c) {
+              if (c.args[0].B) DisableCursor();
+              else EnableCursor();
+              return c.ok();
+          });
+    I.add("getMouseLocked", {}, "true/false", "", [](Call& c) { return c.retBool(IsCursorHidden()); });
     I.add("key", {Param("key", S)}, "true/false", "Is a key held (no binding needed)",
           [](Call& c) {
               const auto key = parseKey(c.str(0));
@@ -1079,6 +1165,7 @@ void ScriptSystem::fixedUpdate(float dt) {
     s.syncRunners();       // new Script components and spawned entities start here
 
     s.hudBuild.clear();
+    s.mouseStep = s.input.takeMouseDelta();
     const auto& reg = s.scene->registry();
     for (auto& [e, r] : s.runners) {
         if (r.vm->HasFailed() || reg.all_of<Inactive>(e)) continue; // switched off: paused

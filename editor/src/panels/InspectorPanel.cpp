@@ -256,6 +256,23 @@ bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
     return changed;
 }
 
+bool editArm(CameraArm& a) {
+    bool changed = ImGui::DragFloat3("Pivot Offset", &a.offset.x, 0.02f);
+    ImGui::SetItemTooltip("Point on the parent the arm hangs from (head height), relative to the parent");
+    changed |= ImGui::SliderFloat("Length", &a.length, 0.0f, 30.0f, "%.2f m");
+    changed |= ImGui::SliderFloat("Yaw", &a.yaw, -180.0f, 180.0f, "%.0f deg");
+    changed |= ImGui::SliderFloat("Pitch", &a.pitch, -89.0f, 89.0f, "%.0f deg");
+    changed |= ImGui::Checkbox("Turn With Parent", &a.followParentYaw);
+    ImGui::SetItemTooltip("Off: the character can turn without swinging the camera (third person)");
+    changed |= ImGui::SliderFloat("Lag", &a.lag, 0.0f, 40.0f, a.lag == 0.0f ? "rigid" : "%.1f");
+    ImGui::SetItemTooltip("How quickly the camera catches up: lower = floatier");
+    changed |= ImGui::Checkbox("Collide", &a.collide);
+    ImGui::SameLine();
+    changed |= ImGui::SliderFloat("##probe", &a.probeRadius, 0.05f, 1.0f, "probe %.2f m");
+    ImGui::TextDisabled("Moves the camera during Play; the orange line shows where.");
+    return changed;
+}
+
 bool editCamera(CameraComponent& c) {
     bool changed = ImGui::SliderFloat("FOV", &c.fov, 10.0f, 120.0f);
     changed |= ImGui::Checkbox("Primary", &c.primary);
@@ -300,6 +317,7 @@ void inspectorContents(EditorContext& ctx) {
     if (section<Script>(reg, e, true, [&](Script& sc) { return editScript(ctx.scripts, e, sc); }, removed) || removed)
         if (!ctx.scripts.running()) ctx.scripts.validate(scene); // report errors as soon as a script is picked
     section<CameraComponent>(reg, e, true, editCamera, removed);
+    section<CameraArm>(reg, e, true, editArm, removed);
     if (!editRequest.empty()) ctx.openCode(std::exchange(editRequest, {}), 0);
 
     // Any physics-relevant edit while simulating rebuilds the body from current data.
@@ -313,6 +331,7 @@ void inspectorContents(EditorContext& ctx) {
         addItem<Collider>(reg, e, [] { return Collider{}; });
         addItem<Script>(reg, e, [] { return Script{}; });
         addItem<CameraComponent>(reg, e, [] { return CameraComponent{}; });
+        addItem<CameraArm>(reg, e, [] { return CameraArm{}; });
         ImGui::EndPopup();
     }
 }

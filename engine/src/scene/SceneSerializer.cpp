@@ -50,7 +50,7 @@ constexpr int kVersion = 1;
 
 template <class... C>
 struct ComponentList {};
-using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent>;
+using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm>;
 
 /// Per-component encode/decode. Reads use value() defaults so older files stay loadable.
 struct Codec {
@@ -119,6 +119,21 @@ struct Codec {
                 else if (v.is_string()) c.args[name] = v.get<std::string>();
                 else if (v.is_array() && v.size() == 4) c.args[name] = v.get<Color>();
             }
+    }
+
+    json write(const CameraArm& c) const {
+        return {{"offset", c.offset}, {"length", c.length}, {"yaw", c.yaw}, {"pitch", c.pitch}, {"followParentYaw", c.followParentYaw},
+                {"lag", c.lag}, {"probeRadius", c.probeRadius}, {"collide", c.collide}};
+    }
+    void read(const json& j, CameraArm& c) const {
+        c.offset = j.value("offset", c.offset);
+        c.length = j.value("length", c.length);
+        c.yaw = j.value("yaw", c.yaw);
+        c.pitch = j.value("pitch", c.pitch);
+        c.followParentYaw = j.value("followParentYaw", c.followParentYaw);
+        c.lag = j.value("lag", c.lag);
+        c.probeRadius = j.value("probeRadius", c.probeRadius);
+        c.collide = j.value("collide", c.collide);
     }
 
     json write(const CameraComponent& c) const { return {{"fov", c.fov}, {"primary", c.primary}}; }

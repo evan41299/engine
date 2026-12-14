@@ -1,7 +1,34 @@
-// Pickup: put on an entity whose Collider is a trigger. Disappears when something enters it.
+// Pickup: put on an entity whose Collider is a trigger. Bobs and spins; when something enters it,
+// it counts the pickup (the best count survives restarts via save) and hops somewhere else.
+include "tween"
+include "random"
+include "transform"
+
+arg spin = 120.0      // @range(0,720) Degrees per second
+arg hopRadius = 6.0   // @range(1,20) How far away it reappears
+
+picked is 0
+best is 0
+baseY is me.y
+pop is Timer(0.4)
+
+on begin
+    best = save.get("coinBest", 0)
+
 when tick
-    me.turn(120 * deltaTime)
+    me.turn(spin * deltaTime)
+    if pop.running                             // pops back in after a hop
+        finished(pop)
+        me.scale = 0.6 * easeOutBack(progress(pop)) // (scaling rebuilds the trigger: only while popping)
+    me.y = baseY + 0.15 * math.sin(world.time * 3)
+    hud.text("Coins {picked}   Best {best}", 20, 20, 24, rgb(255, 205, 60))
+    hud.bar(20, 52, 160, 10, progress(pop), yellow)
 
 when me.enter
-    print "{me.lastHit} picked up {me}"
-    me.destroy
+    picked += 1
+    if picked > best
+        best = picked
+        save.set("coinBest", best)
+    p is insideCircle(hopRadius)
+    me.moveTo(p.x, baseY, p.z)
+    restart(pop)

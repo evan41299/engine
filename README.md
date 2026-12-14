@@ -207,12 +207,26 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 | `input` | `bind("jump", "space")` (several keys per action are fine), `down/pressed/released("jump")`, `axis("left", "right")` (-1/0/1), `key("w")` |
 | `world` | `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
 | `audio` | `play("hit.wav")` (from `assets/audio`; build with `-DENGINE_AUDIO=ON`) |
-| `math` | `sin cos tan asin acos atan2(y, x)` (radians), `rad(deg)`, `deg(rad)`, `sign(x)`, `pi` |
+| `math` | `sin cos tan asin acos atan2(y, x)` (radians), `rad(deg)`, `deg(rad)`, `sign(x)`, `pi`, `seed(n)` + `rand(min, max)` / `randInt(min, max)` (repeatable), `noise(x, y)` / `noise3(x, y, z)` (smooth, -1 to 1) |
+| `hud` | `text("Score {score}", x, y, size, color)`, `rect(x, y, w, h, color)`, `bar(x, y, w, h, fraction, color)`, `width`, `height`. Pixels from the top-left. Immediate mode: draw every tick what should show. |
+| `save` | `set(key, value)`, `get(key, default)`, `has`, `remove`, `clear`, `write()`. Keeps bools, numbers, text and colors. Written when the game stops. Editor Play uses `<project>/.engine/save.json`, a shipped game uses `~/.local/share/<game>/save.json`. |
+
+More entity and world functions:
+- **Physics queries:** `me.grounded`, `me.cast(dx, dy, dz)` (a ray that skips itself),
+  `world.sphereCast(x, y, z, radius, dx, dy, dz)`, `world.overlap(x, y, z, radius)` then
+  `world.overlapAt(i)`. Every cast fills `world.hitX/Y/Z`, `hitNormalX/Y/Z` and `hitDistance`.
+  `world.raycast` now skips the calling script's own entity.
+- **Pools:** `world.take("Bullet", x, y, z)` works like `spawnAt` but reuses an entity given back with
+  `me.recycle()`, so there's no spawning cost. A reused entity's script starts fresh.
+  `me.active = false` switches an entity off (not drawn, no physics, script paused).
 
 **Engine libraries** (`content/swag/lib`, read-only) work like your own `scripts/lib`: `include
 "transform"` or `import transform`. A file of the same name in your project's `scripts/lib` takes
 precedence. **Ctrl+click** a name in the code editor to jump to its definition (in the file, a library
 or an engine library), or to read what a built-in does.
+
+Engine libraries: `transform` (vectors and spaces), `tween` (easing, `damp`, `Timer`, `Cooldown`),
+`state` (state machines), `random` (chances, random points, weighted picks). See `content/swag/README.md`.
 
 `transform` gives you `vec3` and, once included, `me.position`, `me.forward`, `me.right`, `me.up`,
 `me.back`, `me.left` and `me.velocity` as vectors. It also has `plus minus times dot cross length

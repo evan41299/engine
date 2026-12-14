@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 #include <span>
 
 // Engine-facing physics API. Box3D types stay in the .cpp, so this header has no
@@ -74,6 +75,12 @@ public:
 
     /// Closest hit along origin -> origin + translation (sensors are ignored).
     [[nodiscard]] std::optional<RayHit> raycast(Vec3f origin, Vec3f translation) const noexcept;
+    /// Same, skipping bodies whose userData is `ignore` (e.g. the caster itself).
+    [[nodiscard]] std::optional<RayHit> raycast(Vec3f origin, Vec3f translation, uint32_t ignore) const noexcept;
+    /// A sphere swept along the translation: the first thing it would touch (sensors and `ignore` skipped).
+    [[nodiscard]] std::optional<RayHit> sphereCast(Vec3f origin, float radius, Vec3f translation, uint32_t ignore = 0) const noexcept;
+    /// userData of every body touching the sphere (sensors included), each once.
+    [[nodiscard]] std::vector<uint32_t> overlapSphere(Vec3f center, float radius) const;
 
     void step(float dt, int subSteps = 4);
 

@@ -9,6 +9,7 @@
 
 #include <entt/entity/fwd.hpp>
 
+#include "engine/script/Hud.hpp"
 #include "engine/script/ScriptValue.hpp"
 
 namespace eng {
@@ -77,6 +78,14 @@ public:
     [[nodiscard]] const std::vector<ScriptArgInfo>& args(const std::string& path);
     /// While running: pushes the entity's Script arg values into its script now (live tuning).
     void applyArgs(entt::entity e);
+
+    /// What scripts drew with the `hud` device in the last step: drawHud() it over the game view.
+    [[nodiscard]] std::span<const HudCommand> hud() const noexcept;
+    /// The game view's size in pixels (hud.width / hud.height in scripts).
+    void setScreenSize(int width, int height) noexcept;
+    /// Where the `save` device keeps its data (default <project>/.engine/save.json, so editor Play
+    /// doesn't touch a shipped game's saves). Written by save.write() and when scripts stop.
+    void setSavePath(std::filesystem::path file);
 
     /// Watches script files; changed ones are recompiled and, while running, restarted.
     /// Cheap to call every frame (polls the disk twice a second).

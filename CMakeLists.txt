@@ -21,6 +21,29 @@ include(Dependencies)     # raylib, imgui+rlImGui+ImGuizmo, EnTT, json, box3d, m
 if(NOT EXISTS ${PROJECT_SOURCE_DIR}/extern/swag/CMakeLists.txt)
     message(FATAL_ERROR "extern/swag is empty. Run: git submodule update --init")
 endif()
+# A pull that doesn't update submodules leaves an older Swag than the engine expects: say so
+# clearly instead of failing later on a missing function. (`git config submodule.recurse true`
+# makes every pull update it.) The check re-runs whenever the engine's commit changes.
+find_package(Git QUIET)
+if(GIT_FOUND AND EXISTS ${PROJECT_SOURCE_DIR}/.git)
+    execute_process(COMMAND ${GIT_EXECUTABLE} submodule status extern/swag
+                    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} OUTPUT_VARIABLE _swag_status ERROR_QUIET)
+    if(_swag_status MATCHES "^\\+")
+        message(FATAL_ERROR "extern/swag is at a different commit than this engine version expects.\n"
+                            "Run: git submodule update   (once: git config submodule.recurse true)")
+    endif()
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --git-path HEAD WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+                    OUTPUT_VARIABLE _git_head OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --symbolic-full-name HEAD WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+                    OUTPUT_VARIABLE _git_ref OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --git-path ${_git_ref} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+                    OUTPUT_VARIABLE _git_ref_file OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    foreach(_f ${_git_head} ${_git_ref_file})
+        if(EXISTS ${PROJECT_SOURCE_DIR}/${_f})
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/${_f})
+        endif()
+    endforeach()
+endif()
 set(SWAG_BUILD_TESTS ${ENGINE_BUILD_TESTS}) # its tests join ctest
 add_subdirectory(extern/swag)
 add_subdirectory(engine)

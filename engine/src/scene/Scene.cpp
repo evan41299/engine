@@ -60,7 +60,7 @@ void Scene::onBodyDestroyed(entt::registry& reg, entt::entity e) {
 }
 
 void Scene::createPendingBodies() {
-    auto pending = registry_.view<const TransformComponent, const RigidBody, const Collider>(entt::exclude<PhysicsBody>);
+    auto pending = registry_.view<const TransformComponent, const RigidBody, const Collider>(entt::exclude<PhysicsBody, Inactive>);
     if (pending.begin() == pending.end()) return;
 
     // Collect first: adding PhysicsBody while iterating a view that excludes it is unsafe.

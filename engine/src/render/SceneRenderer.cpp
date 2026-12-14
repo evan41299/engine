@@ -31,7 +31,7 @@ RenderStats SceneRenderer::draw(const Scene& scene, float alpha, const Camera3D&
     materials_.setEnvironment(scene.world().environment);
     materials_.beginFrame(view.position, static_cast<float>(GetTime()));
 
-    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>().each()) {
+    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each()) {
         const Model* src = assets.get(mr.model);
         if (!src) continue;
 

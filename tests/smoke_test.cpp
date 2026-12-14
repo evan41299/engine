@@ -1,4 +1,5 @@
 // Headless physics tests (links eng::physics only: no window or GPU needed).
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -45,7 +46,27 @@ void staticBodiesNeverReportMoves() {
 
 } // namespace
 
+void queries() {
+    eng::PhysicsWorld world;
+    (void)world.createBody({.type = eng::BodyType::Static, .halfExtents = {10, 0.5f, 10}, .userData = 1});
+    (void)world.createBody({.type = eng::BodyType::Static, .position = {0, 2, 0}, .userData = 2});
+    (void)world.createBody({.type = eng::BodyType::Static, .position = {5, 1, 0}, .sensor = true, .userData = 3});
+    world.step(1.0f / 60.0f);
+    const auto down = world.raycast({0, 5, 0}, {0, -10, 0});
+    check(down && down->userData == 2, "ray hits the box above the ground first");
+    const auto skip = world.raycast({0, 5, 0}, {0, -10, 0}, 2);
+    check(skip && skip->userData == 1 && std::abs(skip->point.y - 0.5f) < 0.01f, "ray ignoring the box reaches the ground top");
+    const auto sweep = world.sphereCast({3, 5, 0}, 0.5f, {0, -10, 0});
+    check(sweep && sweep->userData == 1 && std::abs(sweep->fraction * 10.0f - 4.0f) < 0.05f, "sphere cast stops when its surface touches the ground");
+    const auto sensorMiss = world.raycast({5, 5, 0}, {0, -10, 0});
+    check(sensorMiss && sensorMiss->userData == 1, "casts pass through sensors");
+    auto near = world.overlapSphere({0, 1.2f, 0}, 1.0f);
+    std::ranges::sort(near);
+    check(near.size() == 2 && near[0] == 1 && near[1] == 2, "overlap finds ground and box once each");
+}
+
 int main() {
+    queries();
     bodyFallsAndRestsOnGround();
     staticBodiesNeverReportMoves();
     if (failures == 0) std::puts("all physics tests passed");

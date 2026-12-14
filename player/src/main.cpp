@@ -1,4 +1,5 @@
 // The shipped game: load a scene, simulate it, run its Swag scripts, render through its camera.
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 
@@ -16,6 +17,15 @@ namespace {
 
 using namespace eng;
 
+/// ~/.local/share/<game>/save.json (XDG_DATA_HOME respected).
+std::filesystem::path saveFile() {
+    std::filesystem::path base;
+    if (const char* x = std::getenv("XDG_DATA_HOME"); x && *x) base = x;
+    else if (const char* h = std::getenv("HOME"); h && *h) base = std::filesystem::path(h) / ".local" / "share";
+    else base = std::filesystem::temp_directory_path();
+    return base / ENGINE_GAME_ID / "save.json";
+}
+
 class PlayerLayer final : public Layer {
 public:
     explicit PlayerLayer(std::filesystem::path scenePath) : scenePath_(std::move(scenePath)) {}
@@ -23,6 +33,7 @@ public:
     void onAttach(Application& app) override {
         scene_ = std::make_unique<Scene>(app.assets());
         scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
+        scripts_->setSavePath(saveFile()); // the player's saves live with the user, not the game files
         renderer_ = std::make_unique<SceneRenderer>(app.materials());
         loaded_ = scene_io::load(*scene_, scenePath_);
         if (!loaded_) return;
@@ -59,6 +70,8 @@ public:
         BeginMode3D(cam);
         renderer_->draw(*scene_, alpha, cam);
         EndMode3D();
+        scripts_->setScreenSize(GetScreenWidth(), GetScreenHeight());
+        drawHud(scripts_->hud());
     }
 
     void onImGui() override {

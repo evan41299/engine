@@ -32,6 +32,15 @@ public:
     [[nodiscard]] const WorldSettings& world() const noexcept { return world_; }
     void applyWorld();
 
+    /// Hours the sky has moved past WorldSettings::sky.timeOfDay (runtime, never saved): time
+    /// passing during Play or while previewing in the editor.
+    [[nodiscard]] double skyClock() const noexcept { return skyClock_; }
+    void setSkyClock(double hours) noexcept { skyClock_ = hours; }
+    void advanceSky(float realSeconds) noexcept { skyClock_ += static_cast<double>(realSeconds) * world_.sky.timeScale / 3600.0; }
+    /// Editor preview of passing time (the viewport's play button). Runtime only.
+    [[nodiscard]] bool skyPreview() const noexcept { return skyPreview_; }
+    void setSkyPreview(bool on) noexcept { skyPreview_ = on; }
+
     void fixedUpdate(float dt);
 
     void setSimulating(bool on);
@@ -58,6 +67,8 @@ private:
     PhysicsWorld physics_;    // declared before registry_: outlives it
     entt::registry registry_;
     WorldSettings world_;
+    double skyClock_ = 0.0;
+    bool skyPreview_ = false;
     bool simulating_ = false;
 };
 

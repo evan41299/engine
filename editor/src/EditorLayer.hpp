@@ -102,7 +102,8 @@ private:
     RenderTexture2D viewport_{};
     int viewportW_ = 0, viewportH_ = 0;
     bool viewportHovered_ = false;
-    int gizmoOp_ = 0; // ImGuizmo::OPERATION (kept as int: ImGuizmo stays out of this header)
+    int gizmoOp_ = 0;
+    double skyClockAtPlay_ = 0.0; // ImGuizmo::OPERATION (kept as int: ImGuizmo stays out of this header)
 
     bool paused_ = false;
     bool stepOnce_ = false;

@@ -28,7 +28,15 @@ RenderStats SceneRenderer::draw(const Scene& scene, float alpha, const Camera3D&
     const auto& reg = scene.registry();
     const auto& assets = scene.assets();
     draws_.clear();
-    materials_.setEnvironment(scene.world().environment);
+    // Sky first (behind everything); when it drives the light, materials see its sun/moon.
+    const WorldSettings& world = scene.world();
+    Environment env = world.environment;
+    if (world.sky.enabled) {
+        const SkyState sky = evaluateSky(world.sky, scene.skyClock());
+        if (world.sky.drivesLight) env = skyEnvironment(env, sky);
+        sky_.draw(view, world.sky, sky, env.exposure, static_cast<float>(GetTime()));
+    }
+    materials_.setEnvironment(env);
     materials_.beginFrame(view.position, static_cast<float>(GetTime()));
 
     for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each()) {

@@ -1203,10 +1203,19 @@ void ScriptSystem::applyArgs(entt::entity e) {
     if (prog == s.programs.end() || !prog->second.program.IsValid()) return;
     const FSwagProgram& program = *prog->second.program;
     const TArray<FSwagValue> values = s.argValues(program, e);
-    for (int32 i = 0; i < program.Args.Num(); ++i) {
-        const FSwagArgSpec& spec = program.Args[i];
-        it->second.vm->SetArg(spec.Name, i < values.Num() && !values[i].IsNull() ? values[i] : spec.Default);
-    }
+    // A Swag older than FSwagRunner::SetArg (submodule not updated): restart the script with the
+    // new values instead of changing them in place, so the engine still builds and works.
+    const auto apply = [&](auto& vm) {
+        if constexpr (requires { vm.SetArg(FName(), FSwagValue()); }) {
+            for (int32 i = 0; i < program.Args.Num(); ++i) {
+                const FSwagArgSpec& spec = program.Args[i];
+                vm.SetArg(spec.Name, i < values.Num() && !values[i].IsNull() ? values[i] : spec.Default);
+            }
+        } else {
+            it->second.vm = s.makeRunner(prog->second, e);
+        }
+    };
+    apply(*it->second.vm);
 }
 
 std::vector<ScriptMessage> ScriptSystem::diagnose(const std::string& path, std::string_view source) {

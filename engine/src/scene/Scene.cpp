@@ -37,6 +37,7 @@ void Scene::clear() {
     registry_ = entt::registry{};
     registry_.on_destroy<PhysicsBody>().connect<&Scene::onBodyDestroyed>(*this);
     world_ = {};
+    skyClock_ = 0.0;
     applyWorld();
 }
 

@@ -55,5 +55,7 @@ void console(EditorContext& ctx, bool* open);
 
 /// The open level's World Settings: sun, sky, fog, exposure, background, gravity (saved in the scene).
 void worldSettings(EditorContext& ctx, bool* open);
+/// Time-of-day slider with play/pause (World Settings and the viewport toolbar). `compact` = toolbar size.
+void skyTime(EditorContext& ctx, bool compact);
 
 } // namespace panels

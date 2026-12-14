@@ -1,0 +1,142 @@
+#include "engine/render/Sky.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include <raymath.h>
+#include <rlgl.h>
+
+#include "engine/core/Log.hpp"
+#include "engine/render/MaterialLibrary.hpp"
+#include "engine/render/ShaderBuild.hpp"
+
+namespace eng {
+
+namespace {
+
+enum Loc { SunDir, MoonDir, SunSize, CloudCover, CloudSpeed, SkyTime, Exposure, MoonFraction };
+constexpr std::array<const char*, 8> kUniforms{"sunDir", "moonDir", "sunSize", "cloudCover", "cloudSpeed", "skyTime", "exposure", "moonFraction"};
+
+float smooth(float a, float b, float x) {
+    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3 - 2 * t);
+}
+
+Color mix(Color a, Color b, float t) {
+    const auto l = [t](unsigned char x, unsigned char y) { return static_cast<unsigned char>(std::lround(x + (y - x) * t)); };
+    return {l(a.r, b.r), l(a.g, b.g), l(a.b, b.b), 255};
+}
+
+std::filesystem::file_time_type stampOf(const std::filesystem::path& p) {
+    std::error_code ec;
+    const auto t = std::filesystem::last_write_time(p, ec);
+    return ec ? std::filesystem::file_time_type{} : t;
+}
+
+} // namespace
+
+SkyState evaluateSky(const SkySettings& s, double extraHours) {
+    SkyState out;
+    const double total = s.timeOfDay + extraHours;
+    const double dayShift = std::floor(total / 24.0);
+    out.localHours = static_cast<float>(total - dayShift * 24.0);
+    out.date = astro::addDays({s.year, s.month, s.day}, static_cast<int>(dayShift));
+    const double days = astro::daysSinceJ2000(out.date, out.localHours - s.utcOffset);
+    out.sun = astro::sun(days, s.latitude, s.longitude);
+    out.moon = astro::moon(days, s.latitude, s.longitude);
+    out.sunDir = astro::toDirection(out.sun);
+    out.moonDir = astro::toDirection(out.moon);
+    out.moonPhase = astro::moonPhase(days);
+    return out;
+}
+
+Environment skyEnvironment(const Environment& base, const SkyState& sky) {
+    Environment env = base;
+    const float sunUp = smooth(-0.1f, 0.12f, sky.sunDir.y);
+    const float moonUp = smooth(-0.05f, 0.1f, sky.moonDir.y) * sky.moonPhase.fraction;
+    if (sunUp > 0.02f || moonUp <= 0.0f) { // daylight (or no moon: keep the last of the sun)
+        env.lightDir = Vector3Negate(sky.sunDir);
+        env.lightColor = mix({255, 120, 60, 255}, {255, 244, 230, 255}, smooth(0.0f, 0.45f, sky.sunDir.y));
+        env.lightIntensity = base.lightIntensity * sunUp;
+    } else { // moonlight
+        env.lightDir = Vector3Negate(sky.moonDir);
+        env.lightColor = {150, 170, 220, 255};
+        env.lightIntensity = 0.35f * moonUp;
+    }
+    const float dusk = 1.0f - smooth(0.0f, 0.3f, std::abs(sky.sunDir.y + 0.03f));
+    env.ambientSky = mix(mix({14, 18, 36, 255}, {165, 190, 225, 255}, sunUp), {230, 150, 110, 255}, dusk * 0.35f);
+    env.ambientGround = mix({10, 10, 14, 255}, {70, 62, 55, 255}, sunUp);
+    env.ambientIntensity = std::lerp(0.25f, base.ambientIntensity, sunUp);
+    env.fogColor = mix(mix({8, 10, 18, 255}, {150, 175, 210, 255}, sunUp), {230, 140, 90, 255}, dusk * 0.5f);
+    return env;
+}
+
+SkyRenderer::~SkyRenderer() {
+    if (valid_) UnloadShader(shader_);
+    if (cube_.vertexCount) UnloadMesh(cube_);
+    if (material_.maps) MemFree(material_.maps);
+}
+
+void SkyRenderer::compile() {
+    tried_ = true;
+    const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
+    const auto vs = shader::preprocess("engine:shaders/sky.vs", read, shader::native());
+    const auto fs = shader::preprocess("engine:shaders/sky.fs", read, shader::native());
+    files_.clear();
+    stamps_.clear();
+    for (const auto* b : {&vs, &fs})
+        for (const auto& key : b->files) {
+            files_.push_back(materials_.assets().path(key));
+            stamps_.push_back(stampOf(files_.back()));
+        }
+    if (!vs.problems.empty() || !fs.problems.empty()) {
+        TraceLog(LOG_WARNING, "SKY: can't build the sky shader (missing include?)");
+        return;
+    }
+    const Shader s = LoadShaderFromMemory(vs.code.c_str(), fs.code.c_str());
+    if (s.id == 0 || s.id == rlGetShaderIdDefault()) {
+        TraceLog(LOG_WARNING, "SKY: sky shader failed to compile (see above); %s", valid_ ? "keeping the last one" : "no sky");
+        return;
+    }
+    if (valid_) UnloadShader(shader_);
+    shader_ = s;
+    valid_ = true;
+    for (size_t i = 0; i < kUniforms.size(); ++i) locs_[i] = GetShaderLocation(shader_, kUniforms[i]);
+}
+
+void SkyRenderer::draw(const Camera3D& camera, const SkySettings& settings, const SkyState& state, float exposure, float seconds) {
+    if (GetTime() >= nextPoll_) { // hot reload when the shader files change
+        nextPoll_ = GetTime() + 0.5;
+        bool changed = !tried_;
+        for (size_t i = 0; i < files_.size() && !changed; ++i) changed = stampOf(files_[i]) != stamps_[i];
+        if (changed) compile();
+    }
+    if (!valid_) return;
+    if (!cube_.vertexCount) cube_ = GenMeshCube(2.0f, 2.0f, 2.0f);
+    if (!material_.maps) material_ = LoadMaterialDefault();
+    material_.shader = shader_;
+
+    const auto set = [&](Loc l, const void* v, int type) {
+        if (locs_[l] >= 0) SetShaderValue(shader_, locs_[l], v, type);
+    };
+    set(SunDir, &state.sunDir, SHADER_UNIFORM_VEC3);
+    set(MoonDir, &state.moonDir, SHADER_UNIFORM_VEC3);
+    set(SunSize, &settings.sunSize, SHADER_UNIFORM_FLOAT);
+    set(CloudCover, &settings.cloudCover, SHADER_UNIFORM_FLOAT);
+    set(CloudSpeed, &settings.cloudSpeed, SHADER_UNIFORM_FLOAT);
+    set(SkyTime, &seconds, SHADER_UNIFORM_FLOAT);
+    set(Exposure, &exposure, SHADER_UNIFORM_FLOAT);
+    set(MoonFraction, &state.moonPhase.fraction, SHADER_UNIFORM_FLOAT);
+
+    rlDrawRenderBatchActive();
+    rlDisableDepthTest();
+    rlDisableDepthMask();
+    rlDisableBackfaceCulling(); // we're inside the cube
+    DrawMesh(cube_, material_, MatrixTranslate(camera.position.x, camera.position.y, camera.position.z));
+    rlDrawRenderBatchActive();
+    rlEnableBackfaceCulling();
+    rlEnableDepthMask();
+    rlEnableDepthTest();
+}
+
+} // namespace eng

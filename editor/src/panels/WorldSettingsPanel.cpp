@@ -1,10 +1,13 @@
 #include "panels/Panels.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include <imgui.h>
 #include <raymath.h>
 
+#include <engine/render/Sky.hpp>
 #include <engine/scene/Scene.hpp>
 
 #include "EditActions.hpp"
@@ -33,6 +36,37 @@ bool edit(bool& changed, F&& widget) {
 
 } // namespace
 
+void skyTime(EditorContext& ctx, bool compact) {
+    Scene& scene = ctx.scene;
+    SkySettings& sky = scene.world().sky;
+    const SkyState st = evaluateSky(sky, scene.skyClock());
+    ImGui::PushID("skyTime");
+    const bool running = scene.skyPreview();
+    if (ImGui::Button(running ? (compact ? "||" : "Pause") : (compact ? ">" : "Play"))) {
+        if (running && !scene.simulating()) { // pausing in the editor keeps the time you stopped at
+            sky.timeOfDay = st.localHours;
+            sky.year = st.date.year, sky.month = st.date.month, sky.day = st.date.day;
+            scene.setSkyClock(0.0);
+            ctx.actions->commit();
+        }
+        scene.setSkyPreview(!running);
+    }
+    ImGui::SetItemTooltip(running ? "Stop time (keeps the current time of day)" : "Let time pass (speed: World Settings)");
+    ImGui::SameLine();
+    float hours = st.localHours;
+    const int minutes = static_cast<int>(hours * 60.0f) % (24 * 60);
+    char label[32];
+    std::snprintf(label, sizeof label, "%02d:%02d  %d-%02d-%02d", minutes / 60, minutes % 60, st.date.year, st.date.month, st.date.day);
+    ImGui::SetNextItemWidth(compact ? 190.0f : -1.0f);
+    if (ImGui::SliderFloat("##time", &hours, 0.0f, 23.99f, label)) {
+        sky.timeOfDay = hours;
+        sky.year = st.date.year, sky.month = st.date.month, sky.day = st.date.day;
+        scene.setSkyClock(0.0);
+    }
+    ImGui::SetItemTooltip("Time of day (local). The sun and moon move to where they'd really be.");
+    ImGui::PopID();
+}
+
 void worldSettings(EditorContext& ctx, bool* open) {
     if (!*open) return;
     if (!ImGui::Begin("World Settings", open)) return ImGui::End();
@@ -43,10 +77,62 @@ void worldSettings(EditorContext& ctx, bool* open) {
     bool changed = false, done = false;
     ImGui::TextDisabled("This level's settings: saved with the scene, undoable.");
 
+    // ---- Sky & time of day ----
+    SkySettings& sky = w.sky;
+    if (ImGui::CollapsingHeader("Sky & Time of Day", ImGuiTreeNodeFlags_DefaultOpen)) {
+        done |= edit(changed, [&] { return ImGui::Checkbox("Sky", &sky.enabled); });
+        ImGui::SameLine();
+        done |= edit(changed, [&] { return ImGui::Checkbox("Sky lights the scene", &sky.drivesLight); });
+        ImGui::SetItemTooltip("Sunlight by day, moonlight at night; ambient and fog follow the sky");
+        skyTime(ctx, false);
+
+        int date[3] = {sky.year, sky.month, sky.day};
+        if (ImGui::InputInt3("Date (Y M D)", date)) {
+            sky.year = std::clamp(date[0], 1900, 2100);
+            sky.month = std::clamp(date[1], 1, 12);
+            sky.day = std::clamp(date[2], 1, 31);
+            changed = true;
+        }
+        done |= ImGui::IsItemDeactivatedAfterEdit();
+
+        struct Place { const char* name; float lat, lon, utc; };
+        static constexpr Place kPlaces[] = {{"San Francisco", 37.77f, -122.42f, -7}, {"New York", 40.71f, -74.01f, -4},
+                                            {"London", 51.51f, -0.13f, 1},          {"Tokyo", 35.68f, 139.69f, 9},
+                                            {"Sydney", -33.87f, 151.21f, 10},       {"Reykjavik", 64.15f, -21.94f, 0},
+                                            {"Equator (Quito)", -0.18f, -78.47f, -5}};
+        if (ImGui::BeginCombo("Place", "Pick a city...")) {
+            for (const Place& p : kPlaces)
+                if (ImGui::Selectable(p.name)) sky.latitude = p.lat, sky.longitude = p.lon, sky.utcOffset = p.utc, changed = done = true;
+            ImGui::EndCombo();
+        }
+        done |= edit(changed, [&] { return ImGui::SliderFloat("Latitude", &sky.latitude, -90.0f, 90.0f, "%.2f deg"); });
+        done |= edit(changed, [&] { return ImGui::SliderFloat("Longitude", &sky.longitude, -180.0f, 180.0f, "%.2f deg"); });
+        done |= edit(changed, [&] { return ImGui::SliderFloat("UTC Offset", &sky.utcOffset, -12.0f, 14.0f, "%+.1f h"); });
+        ImGui::SetItemTooltip("Local clock time = UTC + this (include daylight saving)");
+
+        done |= edit(changed, [&] { return ImGui::Checkbox("Time passes in Play", &sky.timeRunning); });
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-1);
+        done |= edit(changed, [&] { return ImGui::SliderFloat("##speed", &sky.timeScale, 1.0f, 3600.0f, "%.0fx speed", ImGuiSliderFlags_Logarithmic); });
+        ImGui::SetItemTooltip("Sky seconds per real second: 60 = a minute every second, 3600 = an hour");
+        done |= edit(changed, [&] { return ImGui::SliderFloat("Clouds", &sky.cloudCover, 0.0f, 1.0f); });
+        done |= edit(changed, [&] { return ImGui::SliderFloat("Cloud Speed", &sky.cloudSpeed, 0.0f, 5.0f); });
+        done |= edit(changed, [&] { return ImGui::SliderFloat("Sun Size", &sky.sunSize, 0.3f, 4.0f); });
+
+        const SkyState st = evaluateSky(sky, scene.skyClock());
+        ImGui::TextDisabled("Sun %.0f deg up, bearing %.0f | Moon %.0f deg up, %s, %.0f%% lit", st.sun.altitude * RAD2DEG,
+                            st.sun.azimuth * RAD2DEG, st.moon.altitude * RAD2DEG, astro::phaseName(st.moonPhase.phase),
+                            st.moonPhase.fraction * 100.0f);
+    }
+    const bool skyLights = sky.enabled && sky.drivesLight;
+    if (skyLights) ImGui::TextDisabled("The sky sets the sun direction and colors below (turn off \"Sky lights the scene\" to set them by hand).");
+
     if (ImGui::CollapsingHeader("Sun", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::BeginDisabled(skyLights);
         // Direction as compass heading + elevation: easier to aim than a vector.
         const Vector3 d = Vector3Normalize(env.lightDir);
-        float heading = std::atan2(-d.x, -d.z) * RAD2DEG, elevation = std::asin(std::clamp(-d.y, -1.0f, 1.0f)) * RAD2DEG;
+        // Compass heading of the sun (0 = north/-Z, 90 = east/+X); the light travels the other way.
+        float heading = std::atan2(-d.x, d.z) * RAD2DEG, elevation = std::asin(std::clamp(-d.y, -1.0f, 1.0f)) * RAD2DEG;
         const bool h = ImGui::SliderFloat("Heading", &heading, -180.0f, 180.0f, "%.0f deg");
         done |= ImGui::IsItemDeactivatedAfterEdit();
         const bool el = ImGui::SliderFloat("Elevation", &elevation, -10.0f, 90.0f, "%.0f deg");
@@ -54,19 +140,24 @@ void worldSettings(EditorContext& ctx, bool* open) {
         ImGui::SetItemTooltip("How high the sun is: 90 = straight down, 5 = sunset");
         if (h || el) {
             const float hr = heading * DEG2RAD, er = elevation * DEG2RAD;
-            env.lightDir = {std::sin(hr) * std::cos(er), -std::sin(er), std::cos(hr) * std::cos(er)};
+            env.lightDir = {-std::sin(hr) * std::cos(er), -std::sin(er), std::cos(hr) * std::cos(er)};
             changed = true;
         }
         done |= color("Color##sun", env.lightColor, changed);
+        ImGui::EndDisabled();
         done |= edit(changed, [&] { return ImGui::SliderFloat("Intensity##sun", &env.lightIntensity, 0.0f, 10.0f); });
     }
     if (ImGui::CollapsingHeader("Sky Light", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::BeginDisabled(skyLights);
         done |= color("Sky", env.ambientSky, changed);
         done |= color("Ground", env.ambientGround, changed);
         done |= edit(changed, [&] { return ImGui::SliderFloat("Intensity##sky", &env.ambientIntensity, 0.0f, 3.0f); });
+        ImGui::EndDisabled();
     }
     if (ImGui::CollapsingHeader("Fog", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::BeginDisabled(skyLights);
         done |= color("Color##fog", env.fogColor, changed);
+        ImGui::EndDisabled();
         done |= edit(changed, [&] { return ImGui::SliderFloat("Density", &env.fogDensity, 0.0f, 0.1f, "%.3f"); });
         if (ImGui::SmallButton("Background = fog color")) w.background = env.fogColor, changed = done = true;
     }

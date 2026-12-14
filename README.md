@@ -169,6 +169,16 @@ at the top level are attached to the prefab's root when you save.
 **Content Browser:** the zoom slider (or Ctrl+wheel over the files) sets the tile size. Names are drawn
 at half the UI text size and scale with the zoom.
 
+**Sky and time of day:** each level has a procedural sky (World Settings > Sky & Time of Day). It
+has a day/dusk/night gradient, a sun disk and glow, stars, drifting clouds, and a moon lit from the
+sun's direction, so its phase and lit side come out right. Sun and moon positions come from the
+level's latitude, longitude, UTC offset, date and time, using real astronomy (checked against
+suncalc). With "Sky lights the scene" on, the sun (or moon at night) sets the light direction, color
+and intensity, plus ambient and fog. A time slider with play/pause sits at the top of World Settings
+and in the viewport's top-right corner. Pausing keeps the time you stopped at (one undo step).
+"Time passes in Play" runs a day/night cycle in the game at the speed you set. The shader lives in
+`content/shaders/sky.fs` and reloads when you save it.
+
 **World Settings** (tabbed with the Inspector, also under Window) belong to the open level and save
 with its scene: sun heading/elevation, color and intensity; sky and ground light; fog color and
 density; exposure; background color; gravity. Changes are undoable and apply immediately, gravity

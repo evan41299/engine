@@ -42,9 +42,9 @@ entt::entity pick(const Scene& scene, const Camera3D& cam, Vector2 local, int w,
         const Model* m = scene.assets().get(mr.model);
         if (!m) continue;
         const Matrix world = MatrixMultiply(m->transform, hierarchy::worldMatrix(reg, e));
-        const Vector3 local = Vector3Transform(ray.position, MatrixInvert(world));
+        const Vector3 eye = Vector3Transform(ray.position, MatrixInvert(world)); // the view, in the mesh's space
         for (int i = 0; i < m->meshCount; ++i)
-            if (!inside(local, GetMeshBoundingBox(m->meshes[i]))) consider(GetRayCollisionMesh(ray, m->meshes[i], world), e);
+            if (!inside(eye, GetMeshBoundingBox(m->meshes[i]))) consider(GetRayCollisionMesh(ray, m->meshes[i], world), e);
     }
     for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer, Inactive>).each()) {
         const Vector3 half = Vector3Scale(kHelperSize, 0.5f), at = hierarchy::worldPose(reg, e).position;

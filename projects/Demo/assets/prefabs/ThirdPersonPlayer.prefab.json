@@ -1,0 +1,149 @@
+{
+  "entities": [
+    {
+      "Collider": {
+        "halfExtents": [
+          0.4,
+          0.9,
+          0.4
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.0,
+        "lockRotation": true,
+        "restitution": 0.0,
+        "type": "dynamic"
+      },
+      "Script": {
+        "path": "thirdperson.swag"
+      },
+      "Tag": "ThirdPersonPlayer",
+      "Transform": {
+        "position": [
+          0,
+          1.0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "MeshRenderer": {
+        "material": "materials/Player.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          255,
+          255,
+          255,
+          255
+        ]
+      },
+      "Parent": 0,
+      "Tag": "Body",
+      "Transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          0.8,
+          1.8,
+          0.8
+        ]
+      }
+    },
+    {
+      "MeshRenderer": {
+        "material": "materials/Gold.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          255,
+          200,
+          60,
+          255
+        ]
+      },
+      "Parent": 0,
+      "Tag": "Nose",
+      "Transform": {
+        "position": [
+          0,
+          0.55,
+          -0.42
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          0.25,
+          0.15,
+          0.2
+        ]
+      }
+    },
+    {
+      "Camera": {
+        "fov": 60.0,
+        "primary": true
+      },
+      "CameraArm": {
+        "collide": true,
+        "followParentYaw": false,
+        "lag": 12.0,
+        "length": 5.0,
+        "offset": [
+          0,
+          0.6,
+          0
+        ],
+        "pitch": -15.0,
+        "probeRadius": 0.25,
+        "yaw": 0.0
+      },
+      "Parent": 0,
+      "Tag": "Camera",
+      "Transform": {
+        "position": [
+          0,
+          2.5,
+          5
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  ]
+}

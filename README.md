@@ -169,6 +169,19 @@ at the top level are attached to the prefab's root when you save.
 **Content Browser:** the zoom slider (or Ctrl+wheel over the files) sets the tile size. Names are drawn
 at half the UI text size and scale with the zoom.
 
+**Camera arm and controllers:** a **CameraArm** component keeps a camera behind whatever it's
+attached to, like Unreal's spring arm. Set its pivot offset, length, yaw and pitch. Lag smooths the
+follow, and when something gets between the pivot and the camera it pulls in so it never ends up
+behind a wall. It moves the camera during Play; in the editor an orange line shows where it will be.
+`prefabs/ThirdPersonPlayer` and `prefabs/FirstPersonPlayer` are ready-made controllers, and
+`scenes/ThirdPerson` and `scenes/FirstPerson` are levels to try them in. Both controllers:
+- hold the right mouse button to look (or set the `lockMouse` arg; Esc frees it in the editor)
+- WASD/arrows to move, with speed that builds up and dies down; Shift sprints, Space jumps
+- hard landings shake the camera in proportion to how fast you were falling
+The third-person body turns toward where it's moving without swinging the camera. The first-person
+head bobs with your actual speed. The scripts are `scripts/thirdperson.swag` and
+`scripts/firstperson.swag`, and every tuning value is an arg you can change in the inspector.
+
 **Sky and time of day:** each level has a procedural sky (World Settings > Sky & Time of Day). It
 has a day/dusk/night gradient, a sun disk and glow, stars, drifting clouds, and a moon lit from the
 sun's direction, so its phase and lit side come out right. Sun and moon positions come from the
@@ -217,6 +230,8 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 | `input` | `bind("jump", "space")` (several keys per action are fine), `down/pressed/released("jump")`, `axis("left", "right")` (-1/0/1), `key("w")` |
 | `world` | `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
 | `audio` | `play("hit.wav")` (from `assets/audio`; build with `-DENGINE_AUDIO=ON`) |
+| hierarchy | `me.parent`, `me.root`, `me.childCount`, `me.child(i)`, `me.findChild("Camera")` (any depth), `me.isChildOf(other)`, `me.attachTo(other)`, `me.detach()` (both keep the world position) |
+| camera | `cam.armYaw`, `cam.armPitch`, `cam.armLength` (CameraArm), `me.shake(amount)` (0.1 bump .. 1 explosion; shakes its own camera, one attached under it, or the main one), `input.mouseDX/DY`, `input.lockMouse(on)`, `input.mouseLocked` |
 | `math` | `sin cos tan asin acos atan2(y, x)` (radians), `rad(deg)`, `deg(rad)`, `sign(x)`, `pi`, `seed(n)` + `rand(min, max)` / `randInt(min, max)` (repeatable), `noise(x, y)` / `noise3(x, y, z)` (smooth, -1 to 1) |
 | `hud` | `text("Score {score}", x, y, size, color)`, `rect(x, y, w, h, color)`, `bar(x, y, w, h, fraction, color)`, `width`, `height`. Pixels from the top-left. Immediate mode: draw every tick what should show. |
 | `save` | `set(key, value)`, `get(key, default)`, `has`, `remove`, `clear`, `write()`. Keeps bools, numbers, text and colors. Written when the game stops. Editor Play uses `<project>/.engine/save.json`, a shipped game uses `~/.local/share/<game>/save.json`. |

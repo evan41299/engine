@@ -1,0 +1,68 @@
+// First-person controller. Hold the right mouse button to look (or set lockMouse; Esc frees it in
+// the editor), WASD/arrows move where you face, Shift sprints, Space jumps. Speed builds up and dies
+// down (momentum); the head bobs with how fast you're actually moving, and hard landings shake the view.
+// Needs on this entity: RigidBody (Lock Rotation on) + Collider. Attached under it: an entity named
+// "Camera" (Camera component) at eye height.
+include "transform"
+include "tween"
+
+arg speed = 4.5         // @range(0,20) Walk speed, m/s
+arg sprintSpeed = 8.0   // @range(0,30) Speed with Shift held
+arg acceleration = 10.0 // @range(1,40) How quickly it reaches speed: lower feels heavier
+arg jump = 5.0          // @range(0,15) Jump strength
+arg lookSpeed = 0.15    // @range(0.02,1) Degrees per pixel of mouse movement
+arg lockMouse = false   // Capture the mouse for looking
+arg bob = 0.05          // @range(0,0.2) Head bob height, meters
+arg landShake = 0.6     // @range(0,2) Camera shake on hard landings
+
+cam is me
+eye is 0.7
+pitch is 0.0
+vel is vec3(0, 0, 0)
+bobTime is 0.0
+bobAmount is 0.0
+fallSpeed is 0.0
+wasGrounded is true
+
+on begin
+    found is me.findChild("Camera")
+    if found != null then cam = found
+    eye = cam.localY
+    input.bind("left", "a"); input.bind("left", "left")
+    input.bind("right", "d"); input.bind("right", "right")
+    input.bind("forward", "w"); input.bind("forward", "up")
+    input.bind("back", "s"); input.bind("back", "down")
+    input.bind("sprint", "shift")
+    input.bind("jump", "space")
+    if lockMouse then input.lockMouse(true)
+
+when tick
+    // Look: turn the body left/right, tilt only the head (camera) up/down.
+    if input.key("mouse2") or input.mouseLocked
+        me.turn(-input.mouseDX * lookSpeed)
+        pitch = clamp(pitch - input.mouseDY * lookSpeed, -85, 85)
+    cam.pitch = pitch
+
+    // Move where we face, with momentum.
+    wish is relativeTo(me, input.axis("left", "right"), input.axis("back", "forward"))
+    top is speed
+    if input.down("sprint") then top = sprintSpeed
+    vel = dampv(vel, times(wish, top), acceleration)
+    me.setVelocity(vel.x, me.vy, vel.z)
+
+    // Head bob: faster and bigger the faster we really move; eases away when we stop or leave the ground.
+    grounded is me.grounded
+    moving is length(vec3(vel.x, 0, vel.z))
+    target is 0.0
+    if grounded then target = bob * min(1.0, moving / speed)
+    bobAmount = damp(bobAmount, target, 8)
+    bobTime += deltaTime * (4 + moving * 1.4)
+    cam.moveLocal(math.cos(bobTime) * bobAmount * 0.5, eye + math.sin(bobTime * 2) * bobAmount, 0)
+
+    // Jump, and shake the view by how hard we land.
+    if not grounded then fallSpeed = max(fallSpeed, -me.vy)
+    if grounded and not wasGrounded
+        if fallSpeed > 4 then me.shake(min(1.0, (fallSpeed - 4) / 10) * landShake)
+        fallSpeed = 0.0
+    wasGrounded = grounded
+    if grounded and input.pressed("jump") then me.impulse(0, jump, 0)

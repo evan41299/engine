@@ -1,5 +1,6 @@
 #pragma once
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <entt/core/hashed_string.hpp>
@@ -23,6 +24,11 @@ public:
     [[nodiscard]] bool released(Action a) const noexcept { return query(a, IsKeyReleased, IsMouseButtonReleased); }
 
     void setBlocked(bool blocked) noexcept { blocked_ = blocked; }
+
+    /// Mouse movement is gathered every frame (Application) and taken by whoever runs at the
+    /// fixed rate (scripts), so none is lost or counted twice when frames and steps don't line up.
+    void addMouseDelta(Vector2 d) noexcept { mouse_.x += d.x, mouse_.y += d.y; }
+    [[nodiscard]] Vector2 takeMouseDelta() noexcept { return std::exchange(mouse_, Vector2{}); }
     [[nodiscard]] bool blocked() const noexcept { return blocked_; }
 
 private:
@@ -42,6 +48,7 @@ private:
 
     std::unordered_map<Action, std::vector<Binding>> bindings_;
     bool blocked_ = false;
+    Vector2 mouse_{};
 };
 
 } // namespace eng

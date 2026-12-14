@@ -61,6 +61,7 @@ public:
 
 private:
     void createPendingBodies();
+    void updateCameraArms(float dt);
     void onBodyDestroyed(entt::registry& reg, entt::entity e);
 
     AssetManager& assets_;

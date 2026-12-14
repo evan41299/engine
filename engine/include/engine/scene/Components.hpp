@@ -79,7 +79,33 @@ struct Parent {
     entt::entity id = entt::null;
 };
 
+/// Keeps this entity (a camera) on an arm behind its parent, like Unreal's spring arm: at `length`
+/// from a pivot point on the parent, aimed by yaw/pitch, smoothed (lag) and pulled in when
+/// something gets between the pivot and the camera. Active during Play; scripts steer yaw/pitch.
+struct CameraArm {
+    static constexpr const char* kName = "CameraArm";
+    Vector3 offset{0.0f, 1.2f, 0.0f}; // pivot, relative to the parent (e.g. head height)
+    float length = 5.0f;
+    float yaw = 0.0f;    // degrees around the up axis, 0 = looking north (-Z)
+    float pitch = -15.0f; // degrees, negative looks down
+    bool followParentYaw = false; // turn with the parent (else the body can turn under the camera)
+    float lag = 12.0f;   // how quickly the camera catches up (0 = rigid)
+    float probeRadius = 0.25f;
+    bool collide = true;
+};
+
 // --- Runtime-only (never serialized) -----------------------------------------
+
+/// Where a camera arm actually is (after lag and collision).
+struct ArmState {
+    Vector3 position{};
+};
+
+/// Camera shake: trauma 0..1 from impacts (script: cam.shake(0.3)), decays over time. The view
+/// shakes by trauma squared, so small bumps are subtle and big hits are strong.
+struct CameraShake {
+    float trauma = 0.0f;
+};
 
 /// Live Box3D body. Removing it destroys the body; Scene recreates it next fixed step.
 struct PhysicsBody {

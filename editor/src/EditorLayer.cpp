@@ -210,6 +210,7 @@ void EditorLayer::play() {
 
 void EditorLayer::stop() {
     scripts_->stop();
+    if (IsCursorHidden()) EnableCursor(); // a script may have locked the mouse
     scene_->setSkyClock(skyClockAtPlay_); // the sky goes back with the rest of the level
     scene_->setSimulating(false);
     paused_ = false;
@@ -343,6 +344,7 @@ void EditorLayer::onUpdate(float dt) {
 }
 
 void EditorLayer::shortcuts() {
+    if (IsCursorHidden() && IsKeyPressed(KEY_ESCAPE)) EnableCursor(); // free a mouse a script locked
     if (IsKeyPressed(KEY_F5)) playing() ? stop() : play();
     if (IsKeyPressed(KEY_F6) && playing()) paused_ = !paused_;
     if (IsKeyPressed(KEY_F7) && playing()) paused_ = stepOnce_ = true;

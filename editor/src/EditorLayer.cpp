@@ -12,6 +12,7 @@
 // ImGuizmo.h needs imgui.h first (kept in its own block so include sorting can't swap them).
 #include <ImGuizmo.h>
 
+#include <imgui_stdlib.h>
 #include <rlImGui.h>
 #include <rlgl.h>
 
@@ -108,6 +109,7 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     browser_.setRoot(project->assets(), project->scratch() / "trash");
     ctx_->prefabDir = project->assets() / "prefabs";
     project_ = std::move(*project);
+    applyProjectSettings();
     workspace_->addRecentProject(project_.root.string());
     TraceLog(LOG_INFO, "EDITOR: opened project %s (%s)", project_.name.c_str(), project_.root.c_str());
 
@@ -203,11 +205,13 @@ void EditorLayer::setMouseCaptured(bool on) {
     ImGuiIO& io = ImGui::GetIO();
     if (on) {
         DisableCursor();
-        io.ConfigFlags |= ImGuiConfigFlags_NoMouse; // clicks go to the game, not the panels
+        // Clicks go to the game, not the panels. NoMouseCursorChange matters too: otherwise the
+        // ImGui backend shows the cursor again every frame, undoing the capture.
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoMouseCursorChange;
         focusViewport_ = true;
     } else {
         if (IsCursorHidden()) EnableCursor();
-        io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+        io.ConfigFlags &= ~(ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoMouseCursorChange);
     }
 }
 
@@ -215,6 +219,7 @@ void EditorLayer::play() {
     actions_->commit(); // the pre-play state is an undo step of its own
     if (workspace_->prefs().captureMouse) setMouseCaptured(true);
     skyClockAtPlay_ = scene_->skyClock();
+    scriptClock_ = 0.0f;
     snapshot_ = scene_io::toJson(*scene_);
     scripts_->clearMessages();
     paused_ = false;
@@ -238,7 +243,13 @@ void EditorLayer::save() {
         openPopup_ = Popup::SaveAs;
         return;
     }
-    if (playing()) stop(); // save the edited scene, never mid-simulation state
+    if (playing()) { // save the level as it was before Play (never mid-simulation), and keep playing
+        std::ofstream out(scenePath_, std::ios::binary | std::ios::trunc);
+        if (!(out << snapshot_)) return TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", scenePath_.c_str());
+        actions_->markSaved(); // the snapshot is the last committed (pre-Play) state
+        TraceLog(LOG_INFO, "EDITOR: saved %s (the level as it was before Play)", scenePath_.c_str());
+        return;
+    }
     actions_->commit();
     if (!scene_io::save(*scene_, scenePath_)) {
         TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", scenePath_.c_str());
@@ -340,8 +351,17 @@ void EditorLayer::onFileDropped(const FileDropped& e) { browser_.importFiles({e.
 void EditorLayer::onFixedUpdate(float dt) {
     if (paused_ && !stepOnce_) return;
     stepOnce_ = false;
-    scene_->fixedUpdate(dt);   // physics step + transform sync
-    scripts_->fixedUpdate(dt); // physics events -> scripts, then scripts tick
+    scene_->fixedUpdate(dt); // physics step + transform sync
+    if (!playing()) return;
+    // Scripts tick at their own rate (project setting); physics events wait for the next tick.
+    scripts_->collectPhysicsEvents();
+    const float scriptDt = 1.0f / static_cast<float>(project_.settings.scriptRate);
+    scriptClock_ += dt;
+    for (int i = 0; i < 8 && scriptClock_ >= scriptDt; ++i) {
+        scripts_->fixedUpdate(scriptDt); // physics events -> scripts, then scripts tick
+        scriptClock_ -= scriptDt;
+    }
+    scriptClock_ = std::min(scriptClock_, scriptDt); // never build up a backlog
 }
 
 void EditorLayer::onUpdate(float dt) {
@@ -360,7 +380,7 @@ void EditorLayer::onUpdate(float dt) {
 void EditorLayer::shortcuts() {
     // Play: Esc stops (and gives the mouse back); Shift+F1 frees the mouse but keeps playing.
     if (playing() && IsKeyPressed(KEY_ESCAPE)) return stop();
-    if (playing() && mouseCaptured_ && shiftDown() && IsKeyPressed(KEY_F1)) setMouseCaptured(false);
+    if (playing() && shiftDown() && IsKeyPressed(KEY_F1)) setMouseCaptured(!mouseCaptured_); // free / take back
     if (!playing() && IsCursorHidden() && IsKeyPressed(KEY_ESCAPE)) EnableCursor(); // a script locked it
     if (IsKeyPressed(KEY_F5)) playing() ? stop() : play();
     if (IsKeyPressed(KEY_F6) && playing()) paused_ = !paused_;
@@ -383,8 +403,8 @@ void EditorLayer::shortcuts() {
     if (!viewportHovered_ || camera_.capturingMouse() || ctrl) return;
     if (IsKeyPressed(KEY_G)) workspace_->prefs().showGizmos = !workspace_->prefs().showGizmos; // works in Play too
 
-    // Tool keys only while the viewport has the mouse (and not while flying with WASD, or playing).
-    if (playing()) return;
+    // Tool keys only while the viewport has the mouse (not while flying, or while the game has the mouse).
+    if (playing() && mouseCaptured_) return;
     if (IsKeyPressed(KEY_W)) gizmoOp_ = ImGuizmo::TRANSLATE;
     if (IsKeyPressed(KEY_E)) gizmoOp_ = ImGuizmo::ROTATE;
     if (IsKeyPressed(KEY_R)) gizmoOp_ = ImGuizmo::SCALE;
@@ -395,9 +415,13 @@ void EditorLayer::shortcuts() {
 
 void EditorLayer::onRender(float alpha) {
     if (viewportW_ <= 0 || viewportH_ <= 0) return;
-    if (viewport_.texture.width != viewportW_ || viewport_.texture.height != viewportH_) {
+    // The 3D view renders at the project's render scale and is stretched to the panel.
+    const float scale = project_.settings.renderScale;
+    const int rw = std::max(1, static_cast<int>(static_cast<float>(viewportW_) * scale)), rh = std::max(1, static_cast<int>(static_cast<float>(viewportH_) * scale));
+    if (viewport_.texture.width != rw || viewport_.texture.height != rh) {
         if (viewport_.id) UnloadRenderTexture(viewport_);
-        viewport_ = LoadRenderTexture(viewportW_, viewportH_);
+        viewport_ = LoadRenderTexture(rw, rh);
+        SetTextureFilter(viewport_.texture, TEXTURE_FILTER_BILINEAR);
     }
 
     // No blending outside simulation or while paused: there's no motion between steps to show.
@@ -414,13 +438,13 @@ void EditorLayer::onRender(float alpha) {
     ClearBackground(scene_->world().background);
     BeginMode3D(renderCam_);
     drawCalls_ = renderer_->draw(*scene_, blend, renderCam_).drawCalls;
-    if (!gameCamActive_ && workspace_->prefs().showGizmos) {
-        DrawGrid(40, 1.0f);
-        viewport::drawHelpers(scene_->registry(), ctx_->selected);
+    if (editingView() && workspace_->prefs().showGizmos) {
+        if (!gameCamActive_) DrawGrid(40, 1.0f);
+        viewport::drawHelpers(*scene_, ctx_->selected);
     }
     EndMode3D();
     if (playing()) {
-        scripts_->setScreenSize(viewportW_, viewportH_);
+        scripts_->setScreenSize(rw, rh);
         drawHud(scripts_->hud()); // what scripts drew with `hud`
     }
     EndTextureMode();
@@ -471,7 +495,7 @@ entt::entity EditorLayer::hitTest(Vector2 local) const { return viewport::pick(*
 
 void EditorLayer::drawGizmo(Vector2 origin, Vector2 size) {
     const Workspace::Prefs& p = workspace_->prefs();
-    if (gameCamActive_ || !p.showGizmos) return;
+    if (!editingView() || !p.showGizmos) return;
     viewport::gizmo(*scene_, ctx_->selected, renderCam_, origin, size, {gizmoOp_, p.gizmoWorld, p.snap, p.snapMove, p.snapRotate, p.snapScale}, this);
 }
 
@@ -492,7 +516,8 @@ void EditorLayer::drawViewport() {
         viewportW_ = static_cast<int>(size.x);
         viewportH_ = static_cast<int>(size.y);
         if (viewport_.id) {
-            rlImGuiImageRenderTexture(&viewport_);
+            rlImGuiImageRect(&viewport_.texture, viewportW_, viewportH_,
+                             {0, 0, static_cast<float>(viewport_.texture.width), -static_cast<float>(viewport_.texture.height)});
             const ImVec2 min = ImGui::GetItemRectMin();
             const bool imageHovered = ImGui::IsItemHovered();
             viewportDrop({min.x, min.y});
@@ -509,21 +534,30 @@ void EditorLayer::drawViewport() {
                 overOverlay = m.x >= at.x - 4 && m.x <= at.x + 246 && m.y >= at.y - 3 && m.y <= at.y + ImGui::GetFrameHeight() + 3;
             }
 
+            // Mouse freed during Play: you're editing live; a button (or Shift+F1) hands it back.
+            if (playing() && !mouseCaptured_) {
+                ImGui::SetCursorScreenPos({min.x + 8.0f, min.y + 6.0f});
+                if (ImGui::Button("Back to game (Shift+F1)")) setMouseCaptured(true);
+                overOverlay |= ImGui::IsItemHovered();
+                ImGui::SameLine();
+                ImGui::TextColored({1, 0.85f, 0.4f, 1}, "Editing live: click to select, W/E/R gizmos");
+            }
+
             const ImGuiIO& io = ImGui::GetIO();
             if (imageHovered && !overOverlay && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !ImGuizmo::IsOver() &&
-                !ImGuizmo::IsUsing() && !gameCamActive_)
+                !ImGuizmo::IsUsing() && editingView())
                 ctx_->selected = hitTest({io.MousePos.x - min.x, io.MousePos.y - min.y});
         }
         viewportHovered_ = ImGui::IsWindowHovered();
-        // Freed with Shift+F1 during Play: clicking the game takes the mouse back.
-        if (playing() && !mouseCaptured_ && workspace_->prefs().captureMouse && viewportHovered_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-            setMouseCaptured(true);
         if (mouseCaptured_) viewportHovered_ = true; // the hidden cursor is "in" the game
         // While dragging the camera (or playing), keyboard goes to the viewport, and ImGui must not
         // treat WASD/QE as text navigation.
-        if (viewportHovered_ || camera_.capturingMouse()) {
+        // Freed during Play (Shift+F1) the game doesn't get input: you're editing, and W/E/R/F are tools.
+        if ((viewportHovered_ || camera_.capturingMouse()) && !(playing() && !mouseCaptured_)) {
             app_->allowInputThroughUi();
             ImGui::SetNextFrameWantCaptureKeyboard(false);
+        } else if (viewportHovered_) {
+            ImGui::SetNextFrameWantCaptureKeyboard(false); // tool keys still reach the editor
         }
     } else {
         viewportW_ = viewportH_ = 0;
@@ -729,11 +763,7 @@ void EditorLayer::fileMenu() {
         }
         ImGui::EndMenu();
     }
-    if (ImGui::MenuItem("Project Settings...")) {
-        setText(text1_, project_.name);
-        setText(text2_, project_.startupScene);
-        openPopup_ = Popup::ProjectSettings;
-    }
+    if (ImGui::MenuItem("Project Settings...")) *workspace_->open(Workspace::ProjectSettings) = true;
     if (ImGui::MenuItem("Show Project Folder")) OpenURL(("file://" + project_.root.string()).c_str());
     ImGui::Separator();
     if (ImGui::MenuItem("Quit", "Ctrl+Q")) requestClose();
@@ -829,25 +859,68 @@ void EditorLayer::popups() {
         ImGui::EndPopup();
     }
 
-    if (modal(Popup::ProjectSettings)) {
-        focusFirst();
-        ImGui::InputText("Name", text1_.data(), text1_.size());
-        if (ImGui::BeginCombo("Startup scene", text2_.data())) {
-            for (const std::string& rel : sceneFiles(project_.assets()))
-                if (ImGui::Selectable(rel.c_str(), rel == text2_.data())) setText(text2_, rel);
-            ImGui::EndCombo();
-        }
-        ImGui::TextDisabled("%s", project_.file().c_str());
-        error();
-        if (const Choice c = okCancel("Save", text1_[0] != '\0'); c == Choice::Ok) {
-            project_.name = text1_.data();
-            project_.startupScene = text2_.data();
-            if (project_.save(&popupError_)) ImGui::CloseCurrentPopup();
-        } else if (c == Choice::Cancel) {
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::EndPopup();
+}
+
+void EditorLayer::applyProjectSettings() {
+    const ProjectSettings& s = project_.settings;
+    app_->setFixedDt(1.0f / static_cast<float>(s.physicsRate));
+    scene_->setSubSteps(s.physicsSubSteps);
+}
+
+// Project-wide settings, saved in project.json the moment an edit finishes.
+void EditorLayer::drawProjectSettings() {
+    bool* open = workspace_->open(Workspace::ProjectSettings);
+    if (!*open) return;
+    if (!ImGui::Begin(Workspace::kWindow[Workspace::ProjectSettings], open)) return ImGui::End();
+    ProjectSettings& s = project_.settings;
+    bool done = false;
+    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
+
+    ImGui::SeparatorText("Project");
+    if (ImGui::InputText("Name", &project_.name)) {}
+    track();
+    if (ImGui::BeginCombo("Startup Scene", project_.startupScene.c_str())) {
+        for (const std::string& rel : sceneFiles(project_.assets()))
+            if (ImGui::Selectable(rel.c_str(), rel == project_.startupScene)) project_.startupScene = rel, done = true;
+        ImGui::EndCombo();
     }
+    ImGui::SetItemTooltip("The scene the shipped game opens with");
+
+    ImGui::SeparatorText("Simulation");
+    ImGui::SliderInt("Physics Rate", &s.physicsRate, 15, 240, "%d steps/s");
+    track();
+    ImGui::SetItemTooltip("Physics steps per second. Higher = steadier fast objects and stacks, more CPU.");
+    ImGui::SliderInt("Physics Sub-steps", &s.physicsSubSteps, 1, 8);
+    track();
+    ImGui::SetItemTooltip("Solver iterations inside each step: more = stiffer stacks and joints");
+    ImGui::SliderInt("Script Rate", &s.scriptRate, 10, 240, "%d ticks/s");
+    track();
+    ImGui::SetItemTooltip("How often `when tick` runs (deltaTime = 1 / rate). Collisions between ticks still arrive.");
+
+    ImGui::SeparatorText("Rendering");
+    ImGui::SliderFloat("Render Scale", &s.renderScale, 0.25f, 2.0f, "%.2fx");
+    track();
+    ImGui::SetItemTooltip("3D resolution as a fraction of the window (or viewport): 0.5 renders a quarter of the pixels");
+    ImGui::SliderInt("Max FPS", &s.maxFps, 0, 360, s.maxFps == 0 ? "unlimited" : "%d");
+    track();
+    done |= ImGui::Checkbox("VSync", &s.vsync);
+    ImGui::TextDisabled("Max FPS and VSync apply to the shipped game (the editor keeps its own).");
+
+    ImGui::SeparatorText("Game Window");
+    int size[2] = {s.windowWidth, s.windowHeight};
+    if (ImGui::InputInt2("Size", size)) s.windowWidth = std::max(320, size[0]), s.windowHeight = std::max(200, size[1]);
+    track();
+    done |= ImGui::Checkbox("Fullscreen", &s.fullscreen);
+    ImGui::SameLine();
+    done |= ImGui::Checkbox("Anti-aliasing (MSAA 4x)", &s.msaa);
+
+    applyProjectSettings(); // live: the editor's Play uses them right away
+    if (done) {
+        std::string error;
+        if (!project_.save(&error)) TraceLog(LOG_ERROR, "EDITOR: %s", error.c_str());
+    }
+    ImGui::TextDisabled("Saved to %s", project_.file().c_str());
+    ImGui::End();
 }
 
 void EditorLayer::drawStats() {
@@ -891,6 +964,7 @@ void EditorLayer::onImGui() {
     material_.draw(*ctx_, workspace_->open(Workspace::Material));
     prefab_->draw(*ctx_, workspace_->open(Workspace::Prefab));
     drawStats();
+    drawProjectSettings();
 
     workspace_->popups();
     popups();

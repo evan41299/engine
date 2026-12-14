@@ -1,7 +1,7 @@
 // First-person controller. The mouse looks around (it's captured: in the editor, Play takes it and Esc
 // stops), WASD/arrows move where you face, Shift sprints, Space jumps. Speed builds up and dies
 // down (momentum); the head bobs with how fast you're actually moving, and hard landings shake the view.
-// Needs on this entity: RigidBody (Lock Rotation on) + Collider. Attached under it: an entity named
+// Needs on this entity: RigidBody (Lock Rotation on) + a Capsule Collider. Attached under it: an entity named
 // "Camera" (Camera component) at eye height.
 include "transform"
 include "tween"
@@ -9,7 +9,7 @@ include "tween"
 arg speed = 4.5         // @range(0,20) Walk speed, m/s
 arg sprintSpeed = 8.0   // @range(0,30) Speed with Shift held
 arg acceleration = 10.0 // @range(1,40) How quickly it reaches speed: lower feels heavier
-arg jump = 5.0          // @range(0,15) Jump strength
+arg jump = 5.0          // @range(0,15) Jump speed, m/s
 arg lookSpeed = 0.15    // @range(0.02,1) Degrees per pixel of mouse movement
 arg lockMouse = true    // Capture the mouse (a shipped game); the editor captures it in Play anyway
 arg bob = 0.05          // @range(0,0.2) Head bob height, meters
@@ -23,6 +23,8 @@ bobTime is 0.0
 bobAmount is 0.0
 fallSpeed is 0.0
 wasGrounded is true
+airTime is 0.0
+jumpBuffer is 0.0
 
 on begin
     found is me.findChild("Camera")
@@ -60,10 +62,17 @@ when tick
     bobTime += deltaTime * (4 + moving * 1.4)
     cam.moveLocal(math.cos(bobTime) * bobAmount * 0.5, eye + math.sin(bobTime * 2) * bobAmount, 0)
 
-    // Jump, and shake the view by how hard we land.
+    // Jump (forgiving: just after leaving a ledge or just before landing still counts), and shake
+    // the view by how hard we land.
+    if grounded then airTime = 0.0 else airTime += deltaTime
+    jumpBuffer = max(0.0, jumpBuffer - deltaTime)
+    if input.pressed("jump") then jumpBuffer = 0.15
+    if jumpBuffer > 0 and airTime < 0.12 and me.vy < 2
+        me.setVelocity(me.vx, jump, me.vz)
+        jumpBuffer = 0.0
+        airTime = 1.0
     if not grounded then fallSpeed = max(fallSpeed, -me.vy)
     if grounded and not wasGrounded
         if fallSpeed > 4 then me.shake(min(1.0, (fallSpeed - 4) / 10) * landShake)
         fallSpeed = 0.0
     wasGrounded = grounded
-    if grounded and input.pressed("jump") then me.impulse(0, jump, 0)

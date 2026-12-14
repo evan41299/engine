@@ -127,7 +127,7 @@ void PrefabEditor::render() {
     BeginMode3D(cam);
     renderer_->draw(*scene_, 1.0f, cam);
     DrawGrid(20, 0.5f);
-    viewport::drawHelpers(scene_->registry(), ctx_->selected);
+    viewport::drawHelpers(*scene_, ctx_->selected);
     EndMode3D();
     EndTextureMode();
     needsFrame_ = false;

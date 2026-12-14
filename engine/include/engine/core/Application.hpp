@@ -58,6 +58,8 @@ public:
 
     void run();
     void quit() noexcept { quit_ = true; }
+    /// Change the fixed (physics) step at runtime, e.g. from project settings.
+    void setFixedDt(float seconds) noexcept { cfg_.fixedDt = seconds; }
 
     /// Let input reach gameplay this frame even while ImGui wants it (e.g. editor viewport hovered).
     void allowInputThroughUi() noexcept { passthrough_ = true; }

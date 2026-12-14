@@ -59,6 +59,9 @@ public:
     [[nodiscard]] bool running() const noexcept;
 
     void fixedUpdate(float dt);
+    /// Call after every physics step when scripts tick at a different rate than physics, so no
+    /// collision or trigger event between two script ticks is lost. (At equal rates it's automatic.)
+    void collectPhysicsEvents();
 
     /// Compile without running: reports errors for the scene's scripts (editor edit mode).
     void validate(const Scene& scene);

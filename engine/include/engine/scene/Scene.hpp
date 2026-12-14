@@ -32,6 +32,11 @@ public:
     [[nodiscard]] const WorldSettings& world() const noexcept { return world_; }
     void applyWorld();
 
+    /// Solver sub-steps per physics step (project setting).
+    void setSubSteps(int n) noexcept { subSteps_ = n; }
+    /// Physics steps taken since the scene started simulating (lets others notice new steps).
+    [[nodiscard]] uint64_t physicsSteps() const noexcept { return physicsSteps_; }
+
     /// Hours the sky has moved past WorldSettings::sky.timeOfDay (runtime, never saved): time
     /// passing during Play or while previewing in the editor.
     [[nodiscard]] double skyClock() const noexcept { return skyClock_; }
@@ -70,6 +75,8 @@ private:
     WorldSettings world_;
     double skyClock_ = 0.0;
     bool skyPreview_ = false;
+    int subSteps_ = 4;
+    uint64_t physicsSteps_ = 0;
     bool simulating_ = false;
 };
 

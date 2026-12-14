@@ -81,7 +81,8 @@ void Scene::createPendingBodies() {
             .rotation = toPhys(world.rotation),
             .shape = col.shape,
             .halfExtents = toPhys(Vector3Multiply(col.halfExtents, world.scale)),
-            .radius = col.radius * std::max({world.scale.x, world.scale.y, world.scale.z}),
+            .radius = col.radius * (col.shape == ColliderShape::Capsule ? std::max(world.scale.x, world.scale.z)
+                                                                        : std::max({world.scale.x, world.scale.y, world.scale.z})),
             .density = rb.density,
             .friction = rb.friction,
             .restitution = rb.restitution,
@@ -104,7 +105,8 @@ void Scene::fixedUpdate(float dt) {
     for (auto [e, p, body, rb] : registry_.view<const Parent, const PhysicsBody, const RigidBody>().each())
         if (rb.type != BodyType::Dynamic) syncBodyToTransform(e);
 
-    physics_.step(dt);
+    physics_.step(dt, subSteps_);
+    ++physicsSteps_;
 
     // Only bodies that actually moved are touched (Box3D move events, contiguous).
     for (const BodyMove& m : physics_.moves()) {

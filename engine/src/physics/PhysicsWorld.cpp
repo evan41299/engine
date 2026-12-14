@@ -96,6 +96,10 @@ BodyId PhysicsWorld::createBody(const BodyDesc& d) {
     if (d.shape == ColliderShape::Box) {
         const b3BoxHull hull = b3MakeBoxHull(extent(d.halfExtents.x), extent(d.halfExtents.y), extent(d.halfExtents.z));
         b3CreateHullShape(body, &sd, &hull.base); // Box3D copies + dedups hull data
+    } else if (d.shape == ColliderShape::Capsule) {
+        const float r = extent(d.radius), half = std::max(extent(d.halfExtents.y) - r, 0.001f);
+        const b3Capsule capsule{{0, -half, 0}, {0, half, 0}, r};
+        b3CreateCapsuleShape(body, &sd, &capsule);
     } else {
         const b3Sphere sphere{{0, 0, 0}, extent(d.radius)};
         b3CreateSphereShape(body, &sd, &sphere);

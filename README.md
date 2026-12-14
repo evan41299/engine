@@ -145,9 +145,18 @@ Play/Stop (F5), Pause (F6), Step one physics tick (F7), and Game camera.
 | Alt+LMB, MMB, wheel | Orbit, pan, zoom |
 | Ctrl while dragging a gizmo | Flip snapping |
 
-**Play** focuses the viewport and hides the mouse for the game; **Esc stops Play**. Shift+F1 frees
-the mouse but keeps playing, and clicking the game captures it again. Turn this off under View >
-Capture Mouse in Play.
+**Play** focuses the viewport and hides the mouse for the game; **Esc stops Play**. Ctrl+S during
+Play saves the level as it was before Play (and keeps playing). **Shift+F1 frees the mouse to edit
+live**: click objects to select them (outlined in orange, with what's attached under them outlined
+fainter), move them with the gizmo (W/E/R), change anything in the inspector. The game keeps
+running but doesn't get input until you press Shift+F1 again or "Back to game".
+Turn capturing off under View > Capture Mouse in Play.
+
+**Project Settings** (File > Project Settings, or Window): name and startup scene; physics rate and
+sub-steps; script rate (`when tick` runs at its own rate, and collisions between ticks still arrive);
+render scale (the 3D view renders at a fraction of the resolution and is stretched up, while the HUD
+stays sharp); max FPS and VSync; the shipped game's window size, fullscreen and anti-aliasing.
+Saved in `project.json` as soon as an edit finishes. The editor's Play uses them right away.
 
 **Style palette** (Settings > Style): turn on "Use palette" and four colors (Background, Surface,
 Text, Accent) set every color in the editor. Presets: Charcoal, Midnight, Nord, Forest, Ember,
@@ -187,6 +196,9 @@ behind a wall. It moves the camera during Play; in the editor an orange line sho
   stops (Shift+F1 frees it while still playing; click the game to take it back)
 - WASD/arrows to move, with speed that builds up and dies down; Shift sprints, Space jumps
 - hard landings shake the camera in proportion to how fast you were falling
+- jumping is forgiving: a press just before landing, or just after walking off a ledge, still jumps
+- the third-person camera eases round behind you while you move (`cameraFollow`, 0 = off)
+- capsule colliders, so turning never catches on walls
 The third-person body turns toward where it's moving without swinging the camera. The first-person
 head bobs with your actual speed. The scripts are `scripts/thirdperson.swag` and
 `scripts/firstperson.swag`, and every tuning value is an arg you can change in the inspector.

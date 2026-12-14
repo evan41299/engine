@@ -39,7 +39,7 @@ std::string acceptAsset(std::initializer_list<AssetKind> kinds) {
 }
 
 constexpr std::array kBodyTypes{"Static", "Kinematic", "Dynamic"};
-constexpr std::array kShapes{"Box", "Sphere"};
+constexpr std::array kShapes{"Box", "Sphere", "Capsule"};
 
 template <class E, size_t N>
 bool enumCombo(const char* label, E& value, const std::array<const char*, N>& names) {
@@ -156,8 +156,15 @@ bool editBody(RigidBody& rb) {
 
 bool editCollider(Collider& col) {
     bool changed = enumCombo("Shape", col.shape, kShapes);
-    if (col.shape == ColliderShape::Box) changed |= ImGui::DragFloat3("Half Extents", &col.halfExtents.x, 0.01f, 0.01f, 1000.0f);
-    else changed |= ImGui::DragFloat("Radius", &col.radius, 0.01f, 0.01f, 1000.0f);
+    if (col.shape == ColliderShape::Box) {
+        changed |= ImGui::DragFloat3("Half Extents", &col.halfExtents.x, 0.01f, 0.01f, 1000.0f);
+    } else {
+        changed |= ImGui::DragFloat("Radius", &col.radius, 0.01f, 0.01f, 1000.0f);
+        if (col.shape == ColliderShape::Capsule) {
+            changed |= ImGui::DragFloat("Half Height", &col.halfExtents.y, 0.01f, 0.01f, 1000.0f);
+            ImGui::SetItemTooltip("Center to the top of the cap (a 1.8 m character: 0.9). Best shape for characters.");
+        }
+    }
     changed |= ImGui::Checkbox("Trigger", &col.trigger);
     if (col.trigger) ImGui::TextDisabled("Overlaps fire `when me.enter` / `when me.exit`");
     return changed;

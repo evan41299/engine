@@ -106,10 +106,11 @@ private:
     double skyClockAtPlay_ = 0.0;
     bool mouseCaptured_ = false, focusViewport_ = false;
     float scriptClock_ = 0.0f;
-    /// Selecting, gizmos and outlines: in edit mode, and in Play once the mouse is freed (Shift+F1).
+    /// Selecting, gizmos and selection boxes: in edit mode, and in Play once the mouse is freed (Shift+F1).
     [[nodiscard]] bool editingView() const noexcept { return !playing() || !mouseCaptured_; }
     void applyProjectSettings();
     void drawProjectSettings();
+    bool drawLightingSettings(eng::LightingSettings& lighting);
     void setMouseCaptured(bool on); // ImGuizmo::OPERATION (kept as int: ImGuizmo stays out of this header)
 
     bool paused_ = false;
@@ -127,5 +128,5 @@ private:
     std::string popupError_;
 
     std::string osTitle_;
-    uint32_t drawCalls_ = 0;
+    eng::RenderStats renderStats_;
 };

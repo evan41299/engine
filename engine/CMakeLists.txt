@@ -27,6 +27,8 @@ add_library(engine STATIC
     src/render/Hud.cpp
     src/render/Sky.cpp
     src/render/SceneRenderer.cpp
+    src/render/Cascades.cpp
+    src/render/Shadows.cpp
     src/script/ScriptFileSystem.cpp
     src/script/ScriptSystem.cpp
     src/ui/ImGuiLayer.cpp)

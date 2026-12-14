@@ -1,4 +1,5 @@
-// One directional light + sky/ground ambient, Cook-Torrance GGX. The renderer sets these.
+// One directional light (shadowed per the project's Illumination setting) + sky/ground ambient,
+// Cook-Torrance GGX. The renderer sets these. Add new illumination terms in shade().
 #include "color.glsl"
 #include "surface.glsl"
 
@@ -11,6 +12,8 @@ uniform vec3 fogColor;      // linear
 uniform float fogDensity;   // 0 = off
 uniform float exposure;
 uniform float time;
+
+#include "shadows.glsl"
 
 float distributionGgx(float NoH, float a) {
     float a2 = a * a;
@@ -58,7 +61,8 @@ vec3 shade(Surface s, SurfaceInput i) {
 
     vec3 F = fresnelSchlick(f0, VoH);
     vec3 specular = distributionGgx(NoH, a) * visibilitySmithGgx(NoV, NoL, a) * F;
-    vec3 direct = (diffuseColor / PI * (vec3(1.0) - F) + specular) * lightColor * NoL;
+    float shadow = NoL > 0.0 ? shadowFactor(i.worldPos, i.normal) : 1.0; // no lookups where it's unlit anyway
+    vec3 direct = (diffuseColor / PI * (vec3(1.0) - F) + specular) * lightColor * (NoL * shadow);
 
     vec3 ambient = diffuseColor * hemisphere(n)
                  + envBrdf(f0, rough, NoV) * hemisphere(reflect(-v, n));

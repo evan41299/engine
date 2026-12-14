@@ -1,5 +1,6 @@
 #include "PrefabEditor.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 
@@ -43,6 +44,14 @@ void PrefabEditor::open(const fs::path& file) {
     load(file);
 }
 
+void PrefabEditor::setLighting(LightingSettings lighting) {
+    lighting.shadows.resolution = std::min(lighting.shadows.resolution, 1024);
+    lighting.shadows.cascades = std::min(lighting.shadows.cascades, 2);
+    lighting.shadows.distance = std::min(lighting.shadows.distance, 30.0f);
+    lighting_ = lighting;
+    if (renderer_) renderer_->setLighting(lighting_);
+}
+
 void PrefabEditor::close() {
     actions_.reset();
     ctx_.reset();
@@ -73,6 +82,7 @@ void PrefabEditor::load(const fs::path& file) {
     ctx_->actions = actions_.get();
     actions_->reset(true);
     renderer_ = std::make_unique<SceneRenderer>(materials_);
+    renderer_->setLighting(lighting_);
     scripts_->validate(*scene_);
     file_ = file;
     status_.clear();
@@ -122,10 +132,11 @@ void PrefabEditor::render() {
         target_ = LoadRenderTexture(width_, height_);
     }
     const Camera3D& cam = camera_.camera();
+    renderer_->prepare(*scene_, 1.0f, cam, static_cast<float>(width_) / static_cast<float>(height_));
     BeginTextureMode(target_);
     ClearBackground(scene_->world().background);
     BeginMode3D(cam);
-    renderer_->draw(*scene_, 1.0f, cam);
+    renderer_->draw(*scene_, cam);
     DrawGrid(20, 0.5f);
     viewport::drawHelpers(*scene_, ctx_->selected);
     EndMode3D();

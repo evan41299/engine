@@ -435,10 +435,11 @@ void EditorLayer::onRender(float alpha) {
             gameCamActive_ = true;
         }
 
+    renderer_->prepare(*scene_, blend, renderCam_, static_cast<float>(rw) / static_cast<float>(rh));
     BeginTextureMode(viewport_);
     ClearBackground(scene_->world().background);
     BeginMode3D(renderCam_);
-    drawCalls_ = renderer_->draw(*scene_, blend, renderCam_).drawCalls;
+    renderStats_ = renderer_->draw(*scene_, renderCam_);
     if (editingView() && workspace_->prefs().showGizmos) {
         if (!gameCamActive_) DrawGrid(40, 1.0f);
         viewport::drawHelpers(*scene_, ctx_->selected);
@@ -866,6 +867,57 @@ void EditorLayer::applyProjectSettings() {
     const ProjectSettings& s = project_.settings;
     app_->setFixedDt(1.0f / static_cast<float>(s.physicsRate));
     scene_->setSubSteps(s.physicsSubSteps);
+    renderer_->setLighting(s.lighting);
+    prefab_->setLighting(s.lighting);
+}
+
+// The Lighting section of Project Settings. True when an edit finished (save now).
+bool EditorLayer::drawLightingSettings(LightingSettings& l) {
+    bool done = false;
+    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
+    ImGui::SeparatorText("Lighting");
+    int method = static_cast<int>(l.method);
+    if (ImGui::Combo("Illumination", &method, kIlluminationLabels.data(), static_cast<int>(kIlluminationLabels.size())))
+        l.method = static_cast<Illumination>(method), done = true;
+    ImGui::SetItemTooltip("How the sun/moon light is blocked and bounced. More methods (GI) slot in here.");
+    if (l.method != Illumination::CascadedShadows) return done;
+
+    ShadowSettings& s = l.shadows;
+    ImGui::PushID("shadows");
+    ImGui::SliderInt("Cascades", &s.cascades, 1, ShadowSettings::kMaxCascades);
+    track();
+    ImGui::SetItemTooltip("Slices of the view, near to far, each with its own shadow map: more = sharper far shadows, more draws");
+    static constexpr int kSizes[] = {512, 1024, 2048, 4096};
+    if (ImGui::BeginCombo("Resolution", TextFormat("%d", s.resolution))) {
+        for (const int size : kSizes)
+            if (ImGui::Selectable(TextFormat("%d", size), size == s.resolution)) s.resolution = size, done = true;
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("Texels per cascade side. Memory: %.0f MB", static_cast<double>(s.resolution) * s.resolution *
+                          (s.cascades > 1 ? 2 : 1) * (s.cascades > 2 ? 2 : 1) * 4.0 / (1024.0 * 1024.0));
+    ImGui::SliderFloat("Distance", &s.distance, 5.0f, 500.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
+    track();
+    ImGui::SetItemTooltip("How far from the camera shadows reach (they fade out at the end)");
+    ImGui::SliderFloat("Split Distribution", &s.splitLambda, 0.0f, 1.0f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("0 = even slices, 1 = logarithmic (most detail close to the camera)");
+    static constexpr const char* kSoftness[] = {"Hard", "Soft", "Softer", "Softest"};
+    ImGui::SliderInt("Softness", &s.softness, 0, 3, kSoftness[std::clamp(s.softness, 0, 3)]);
+    track();
+    ImGui::SetItemTooltip("Filter width: 2x2, 4x4, 6x6 or 8x8 shadow-map taps per pixel");
+    ImGui::SliderFloat("Strength", &s.strength, 0.0f, 1.0f, "%.2f");
+    track();
+    ImGui::SliderFloat("Cascade Blend", &s.blend, 0.0f, 0.5f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("Fraction of each cascade cross-faded into the next, hiding the seam");
+    ImGui::SliderFloat("Depth Bias", &s.bias, 0.0f, 5.0f, "%.2f texels");
+    track();
+    ImGui::SetItemTooltip("Raise if surfaces shadow themselves in stripes (acne); lower if shadows detach from their casters");
+    ImGui::SliderFloat("Normal Bias", &s.normalBias, 0.0f, 5.0f, "%.2f texels");
+    track();
+    ImGui::SetItemTooltip("Pushes the lookup off the surface: fixes acne on slopes with less detaching than depth bias");
+    ImGui::PopID();
+    return done;
 }
 
 // Project-wide settings, saved in project.json the moment an edit finishes.
@@ -907,6 +959,8 @@ void EditorLayer::drawProjectSettings() {
     done |= ImGui::Checkbox("VSync", &s.vsync);
     ImGui::TextDisabled("Max FPS and VSync apply to the shipped game (the editor keeps its own).");
 
+    done |= drawLightingSettings(s.lighting);
+
     ImGui::SeparatorText("Game Window");
     int size[2] = {s.windowWidth, s.windowHeight};
     if (ImGui::InputInt2("Size", size)) s.windowWidth = std::max(320, size[0]), s.windowHeight = std::max(200, size[1]);
@@ -931,7 +985,7 @@ void EditorLayer::drawStats() {
         ImGui::Text("FPS: %d  (%.2f ms)", GetFPS(), static_cast<double>(GetFrameTime()) * 1000.0);
         ImGui::Text("Entities: %zu", scene_->registry().view<const Tag>().size());
         ImGui::Text("Bodies: %u", scene_->physics().bodyCount());
-        ImGui::Text("Draw calls: %u", drawCalls_);
+        ImGui::Text("Draw calls: %u (+%u shadow)", renderStats_.drawCalls, renderStats_.shadowDrawCalls);
         ImGui::Text("Script instructions/step: %u", scripts_->instructionsLastStep());
         ImGui::Text("Fly speed: %.1f", static_cast<double>(camera_.flySpeed()));
         ImGui::TextDisabled("RMB look + WASD/QE fly, Shift fast\nAlt+LMB orbit, MMB pan, wheel zoom, F focus\n"

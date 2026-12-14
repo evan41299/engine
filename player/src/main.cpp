@@ -38,6 +38,7 @@ public:
         scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
         scripts_->setSavePath(saveFile()); // the player's saves live with the user, not the game files
         renderer_ = std::make_unique<SceneRenderer>(app.materials());
+        renderer_->setLighting(settings_.lighting);
         app.setFixedDt(1.0f / static_cast<float>(settings_.physicsRate));
         scene_->setSubSteps(settings_.physicsSubSteps);
         if (settings_.fullscreen) ToggleFullscreen();
@@ -91,10 +92,11 @@ public:
             target_ = LoadRenderTexture(rw, rh);
             SetTextureFilter(target_.texture, TEXTURE_FILTER_BILINEAR);
         }
+        renderer_->prepare(*scene_, alpha, cam, static_cast<float>(rw) / static_cast<float>(rh));
         if (scaled) BeginTextureMode(target_);
         ClearBackground(scene_->world().background);
         BeginMode3D(cam);
-        renderer_->draw(*scene_, alpha, cam);
+        renderer_->draw(*scene_, cam);
         EndMode3D();
         if (scaled) {
             EndTextureMode();

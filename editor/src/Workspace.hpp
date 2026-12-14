@@ -18,7 +18,7 @@ public:
         bool customTitleBar = true;
         bool gameCamera = true; // Play looks through the scene's camera
         bool gizmoWorld = false;
-        bool showGizmos = true; // G: grid, helpers, selection outline and transform gizmo
+        bool showGizmos = true; // G: grid, helpers, selection boxes and transform gizmo
         bool snap = false;      // Ctrl inverts
         float snapMove = 0.5f, snapRotate = 15.0f, snapScale = 0.1f;
 

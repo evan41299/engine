@@ -3,6 +3,8 @@
 #include <optional>
 #include <string>
 
+#include "engine/render/Lighting.hpp"
+
 namespace eng {
 
 /// A game project on disk:
@@ -27,6 +29,8 @@ struct ProjectSettings {
     int windowWidth = 1280, windowHeight = 720;
     bool fullscreen = false;
     bool msaa = true;
+    // Lighting: the illumination method and its settings
+    LightingSettings lighting;
 };
 
 struct Project {

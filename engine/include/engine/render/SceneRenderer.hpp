@@ -5,6 +5,9 @@
 
 #include <raylib.h>
 
+#include "engine/render/Environment.hpp"
+#include "engine/render/Lighting.hpp"
+#include "engine/render/Shadows.hpp"
 #include "engine/render/Sky.hpp"
 
 namespace eng {
@@ -15,6 +18,7 @@ struct MeshRenderer;
 
 struct RenderStats {
     uint32_t drawCalls = 0;
+    uint32_t shadowDrawCalls = 0;
 };
 
 /// The scene's primary CameraComponent as a raylib camera, interpolated like rendering.
@@ -22,14 +26,27 @@ struct RenderStats {
 [[nodiscard]] std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha);
 
 /// Draws every TransformComponent + MeshRenderer with its material, interpolating physics
-/// bodies between fixed steps. Call inside BeginMode3D so callers can add grids/gizmos.
+/// bodies between fixed steps. A frame is two calls:
+///
+///   renderer.prepare(scene, alpha, cam, aspect); // outside any render target: lighting passes
+///   BeginTextureMode(...); BeginMode3D(cam);
+///   renderer.draw(scene, cam);                    // sky + meshes; add grids/gizmos after
 class SceneRenderer {
 public:
     explicit SceneRenderer(MaterialLibrary& materials) noexcept : materials_(materials), sky_(materials) {}
 
-    /// `view` is the camera the frame is drawn from (for lighting and fog).
-    RenderStats draw(const Scene& scene, float alpha, const Camera3D& view);
+    /// The project's illumination method and its settings.
+    void setLighting(const LightingSettings& lighting);
+    [[nodiscard]] const LightingSettings& lighting() const noexcept { return lighting_; }
+
+    /// Collects what to draw and runs the illumination method's passes (shadow maps...). Binds
+    /// its own framebuffers, so call it before BeginTextureMode. `aspect` = target width / height.
+    void prepare(const Scene& scene, float alpha, const Camera3D& view, float aspect);
+    /// Draws what prepare collected from `view` (the same camera). Call inside BeginMode3D.
+    RenderStats draw(const Scene& scene, const Camera3D& view);
+
     [[nodiscard]] MaterialLibrary& materials() noexcept { return materials_; }
+    [[nodiscard]] const ShadowRenderer& shadows() const noexcept { return shadows_; }
 
 private:
     struct Draw {
@@ -39,7 +56,13 @@ private:
     };
     MaterialLibrary& materials_;
     SkyRenderer sky_;
-    std::vector<Draw> draws_; // reused every frame
+    ShadowRenderer shadows_;
+    LightingSettings lighting_;
+    Environment env_;
+    std::optional<SkyState> skyState_;
+    bool shadowed_ = false;
+    std::vector<Draw> draws_;                      // reused every frame
+    std::vector<ShadowRenderer::Caster> casters_;  // ditto
 };
 
 } // namespace eng

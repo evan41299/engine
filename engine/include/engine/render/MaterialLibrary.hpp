@@ -14,8 +14,11 @@
 #include "engine/render/Environment.hpp"
 #include "engine/render/MaterialParams.hpp"
 #include "engine/render/ShaderBuild.hpp"
+#include "engine/render/Shadows.hpp"
 
 namespace eng {
+
+inline constexpr size_t kGlobalCount = 20; // engine uniforms every material may use (MaterialLibrary.cpp)
 
 /// A compiled material ("master material"): the material's GLSL put into the lit template.
 struct MaterialProgram {
@@ -32,7 +35,7 @@ struct MaterialProgram {
     std::vector<int> locs;  // per param
     std::vector<int> slots; // per param: material map slot for textures, else -1
     std::vector<std::filesystem::file_time_type> stamps;
-    std::array<int, 9> globals{};
+    std::array<int, kGlobalCount> globals{};
     const void* boundInstance = nullptr;
     uint64_t boundRevision = 0, boundFrame = 0;
 };
@@ -100,8 +103,11 @@ public:
 
     void setEnvironment(const Environment& env) noexcept;
     [[nodiscard]] const Environment& environment() const noexcept { return env_; }
-    /// Call once per rendered view, before binding: camera position and shader time.
-    void beginFrame(Vector3 viewPos, float time) noexcept;
+    /// Call once per rendered view, before binding: camera position/forward and shader time.
+    /// Clears shadows: a view with shadows calls setShadows after this.
+    void beginFrame(Vector3 viewPos, Vector3 viewForward, float time) noexcept;
+    /// This view's shadow maps (copied; the texture must live until the view is drawn).
+    void setShadows(const ShadowFrame& frame) noexcept;
 
     /// Ready to pass to DrawMesh: the instance's shader, uniforms and textures, tinted.
     /// The returned material is shared scratch: valid until the next bind.
@@ -125,7 +131,8 @@ private:
     Material scratch_{};
     Environment env_;
     uint64_t frame_ = 1;
-    Vector3 viewPos_{};
+    Vector3 viewPos_{}, viewForward_{0, 0, -1};
+    ShadowFrame shadows_;
     float time_ = 0.0f;
     double nextPoll_ = 0.0;
 };

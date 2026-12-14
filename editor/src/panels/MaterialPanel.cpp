@@ -188,7 +188,7 @@ void MaterialPanel::drawPreview(EditorContext& ctx) {
     BeginTextureMode(preview_);
     ClearBackground({38, 40, 46, 255});
     BeginMode3D(cam);
-    lib.beginFrame(eye, static_cast<float>(GetTime()));
+    lib.beginFrame(eye, Vector3Negate(eye), static_cast<float>(GetTime())); // looks at the origin; no shadows
     if (model) {
         const Material& m = lib.bind(key_, WHITE);
         const Matrix xf = previewShape_ == 2 ? MatrixScale(1.6f, 1.6f, 1.6f) : MatrixScale(1.2f, 1.2f, 1.2f);

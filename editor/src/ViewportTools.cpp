@@ -77,29 +77,19 @@ void gizmo(Scene& scene, entt::entity sel, const Camera3D& cam, Vector2 origin, 
     ImGuizmo::PopID();
 }
 
-void drawOutline(const Scene& scene, entt::entity e, Color color, float width) {
+void drawSelectionBox(const Scene& scene, entt::entity e, Color color) {
     const auto& reg = scene.registry();
     const auto* mr = reg.try_get<MeshRenderer>(e);
     const Model* model = mr ? scene.assets().get(mr->model) : nullptr;
-    if (!model) return;
-    static Material flat = LoadMaterialDefault(); // raylib's unlit shader: just the color
-    flat.maps[MATERIAL_MAP_DIFFUSE].color = color;
-    const Matrix world = MatrixMultiply(model->transform, hierarchy::worldMatrix(reg, e));
-    const Vector3 scale = hierarchy::worldPose(reg, e).scale;
-    rlDrawRenderBatchActive();
-    rlSetCullFace(RL_CULL_FACE_FRONT); // draw the back of a slightly bigger copy: only its rim shows
-    for (int i = 0; i < model->meshCount; ++i) {
-        const BoundingBox box = GetMeshBoundingBox(model->meshes[i]);
-        const Vector3 center = Vector3Scale(Vector3Add(box.min, box.max), 0.5f), size = Vector3Subtract(box.max, box.min);
-        // Grow by `width` in world units on every axis, whatever the object's scale.
-        const auto grow = [&](float extent, float s) { return 1.0f + 2.0f * width / std::max(extent * std::fabs(s), 1e-3f); };
-        const Matrix local = MatrixMultiply(MatrixMultiply(MatrixTranslate(-center.x, -center.y, -center.z),
-                                                           MatrixScale(grow(size.x, scale.x), grow(size.y, scale.y), grow(size.z, scale.z))),
-                                            MatrixTranslate(center.x, center.y, center.z));
-        DrawMesh(model->meshes[i], flat, MatrixMultiply(local, world));
+    if (!model) { // mesh-less: highlight its helper box
+        DrawCubeWiresV(hierarchy::worldPose(reg, e).position, Vector3Scale(kHelperSize, 1.1f), color);
+        return;
     }
-    rlDrawRenderBatchActive();
-    rlSetCullFace(RL_CULL_FACE_BACK);
+    // The mesh's own bounds, drawn in its space: the box turns and scales with the object.
+    rlPushMatrix();
+    rlMultMatrixf(MatrixToFloatV(MatrixMultiply(model->transform, hierarchy::worldMatrix(reg, e))).v);
+    for (int i = 0; i < model->meshCount; ++i) DrawBoundingBox(GetMeshBoundingBox(model->meshes[i]), color);
+    rlPopMatrix();
 }
 
 void drawHelpers(const Scene& scene, entt::entity selected) {
@@ -122,9 +112,9 @@ void drawHelpers(const Scene& scene, entt::entity selected) {
     for (const entt::entity e : hierarchy::subtree(reg, selected))
         if (const entt::entity p = hierarchy::parentOf(reg, e); p != entt::null)
             DrawLine3D(hierarchy::worldPose(reg, e).position, hierarchy::worldPose(reg, p).position, ORANGE);
-    // Selection: an outline around it, and a dimmer one around what's attached under it.
+    // Selection: a box around it, and dimmer ones around what's attached under it.
     for (const entt::entity x : hierarchy::subtree(reg, selected))
-        drawOutline(scene, x, x == selected ? Color{255, 170, 40, 255} : Color{255, 170, 40, 120}, x == selected ? 0.035f : 0.02f);
+        drawSelectionBox(scene, x, x == selected ? Color{255, 200, 40, 255} : Color{255, 170, 40, 110});
 }
 
 } // namespace viewport

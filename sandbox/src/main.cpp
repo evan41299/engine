@@ -40,8 +40,9 @@ public:
     }
 
     void onRender(float alpha) override {
+        renderer_->prepare(*scene_, alpha, camera_, static_cast<float>(GetScreenWidth()) / static_cast<float>(GetScreenHeight()));
         BeginMode3D(camera_);
-        renderer_->draw(*scene_, alpha, camera_);
+        renderer_->draw(*scene_, camera_);
         EndMode3D();
     }
 

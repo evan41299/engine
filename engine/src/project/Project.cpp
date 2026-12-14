@@ -51,6 +51,22 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             s.windowHeight = std::max(200, it->value("windowHeight", s.windowHeight));
             s.fullscreen = it->value("fullscreen", s.fullscreen);
             s.msaa = it->value("msaa", s.msaa);
+            if (const auto l = it->find("lighting"); l != it->end() && l->is_object()) {
+                LightingSettings& lt = s.lighting;
+                lt.method = illuminationFrom(l->value("method", std::string(toString(lt.method)))).value_or(lt.method);
+                if (const auto sh = l->find("shadows"); sh != l->end() && sh->is_object()) {
+                    ShadowSettings& d = lt.shadows;
+                    d.cascades = std::clamp(sh->value("cascades", d.cascades), 1, ShadowSettings::kMaxCascades);
+                    d.resolution = std::clamp(sh->value("resolution", d.resolution), 256, 8192);
+                    d.distance = std::clamp(sh->value("distance", d.distance), 1.0f, 1000.0f);
+                    d.splitLambda = std::clamp(sh->value("splitLambda", d.splitLambda), 0.0f, 1.0f);
+                    d.bias = sh->value("bias", d.bias);
+                    d.normalBias = sh->value("normalBias", d.normalBias);
+                    d.softness = std::clamp(sh->value("softness", d.softness), 0, 3);
+                    d.strength = std::clamp(sh->value("strength", d.strength), 0.0f, 1.0f);
+                    d.blend = std::clamp(sh->value("blend", d.blend), 0.0f, 0.5f);
+                }
+            }
         }
         return p;
     } catch (const json::exception& ex) {
@@ -61,13 +77,20 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
 
 bool Project::save(std::string* error) const {
     const ProjectSettings& s = settings;
+    const ShadowSettings& sh = s.lighting.shadows;
     const json j{{"format", kFormat},
                  {"name", name},
                  {"startupScene", startupScene},
                  {"settings",
                   {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate},
                    {"renderScale", s.renderScale}, {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
-                   {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen}, {"msaa", s.msaa}}}};
+                   {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen}, {"msaa", s.msaa},
+                   {"lighting",
+                    {{"method", toString(s.lighting.method)},
+                     {"shadows",
+                      {{"cascades", sh.cascades}, {"resolution", sh.resolution}, {"distance", sh.distance},
+                       {"splitLambda", sh.splitLambda}, {"bias", sh.bias}, {"normalBias", sh.normalBias},
+                       {"softness", sh.softness}, {"strength", sh.strength}, {"blend", sh.blend}}}}}}}};
     std::ofstream out(file(), std::ios::binary | std::ios::trunc);
     out << j.dump(2) << '\n';
     return out ? true : fail(error, "Couldn't write " + file().string());

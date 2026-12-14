@@ -110,7 +110,7 @@ struct Expander {
     }
 
     void emitVersion() {
-        if (dialect == Dialect::Es300) out.code += "#version 300 es\nprecision highp float;\nprecision highp int;\n";
+        if (dialect == Dialect::Es300) out.code += "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n";
         else out.code += "#version 330\n";
     }
 };

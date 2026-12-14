@@ -117,6 +117,18 @@ Unreal's material → material instance split, in GLSL:
 - **Content Browser:** New Material / New Material Instance; right-click a material > Create Material
   Instance. The tree also shows **engine** (`content/`): files every project can use, addressed as
   `engine:<path>`. `dist` ships it next to the game.
+- **Lighting and shadows:** Project Settings > Lighting picks the **Illumination** method. *Cascaded
+  Shadow Maps* (default) splits the view into 1–4 slices, each with its own map in one depth atlas.
+  Each slice is fitted with a bounding sphere and snapped to whole texels, so shadows don't shimmer as
+  the camera moves. Lookups use smooth PCF and cross-fade between cascades. Settings: cascades,
+  resolution, distance, split distribution, softness, strength, cascade blend, depth and normal bias
+  (in texels, so they hold across cascades). *None* turns shadows off. The light is the World
+  Settings sun (or the sky's sun/moon); casters are every visible MeshRenderer, culled per cascade.
+  Code: `engine/render/Shadows.*` (fitting + depth pass), `content/shaders/shadow.vs/.fs` (depth),
+  `content/shaders/include/shadows.glsl` (`shadowFactor()`, used by `shade()` in `lighting.glsl`).
+  To add a method (e.g. GI): add an `Illumination` value and settings in `engine/render/Lighting.hpp`,
+  a case in `SceneRenderer::prepare` for its passes, and its term in `shade()`.
+  Every material picks it up, since they're all lit by `shade()`.
 - **WebGL2-ready:** authored as `#version 330`; on the web the template is rewritten to GLSL ES 3.00
   (`#version 300 es` + precision, uniform initializers stripped). Things desktop GL accepts but
   WebGL2 doesn't (like `float x = 1;`) are flagged as warnings while you type.
@@ -147,15 +159,16 @@ Play/Stop (F5), Pause (F6), Step one physics tick (F7), and Game camera.
 
 **Play** focuses the viewport and hides the mouse for the game; **Esc stops Play**. Ctrl+S during
 Play saves the level as it was before Play (and keeps playing). **Shift+F1 frees the mouse to edit
-live**: click objects to select them (outlined in orange, with what's attached under them outlined
-fainter), move them with the gizmo (W/E/R), change anything in the inspector. The game keeps
+live**: click objects to select them (a yellow box that turns with the object, with fainter boxes
+around what's attached under it), move them with the gizmo (W/E/R), change anything in the inspector. The game keeps
 running but doesn't get input until you press Shift+F1 again or "Back to game".
 Turn capturing off under View > Capture Mouse in Play.
 
 **Project Settings** (File > Project Settings, or Window): name and startup scene; physics rate and
 sub-steps; script rate (`when tick` runs at its own rate, and collisions between ticks still arrive);
 render scale (the 3D view renders at a fraction of the resolution and is stretched up, while the HUD
-stays sharp); max FPS and VSync; the shipped game's window size, fullscreen and anti-aliasing.
+stays sharp); max FPS and VSync; lighting (illumination method and shadow settings); the shipped game's window
+size, fullscreen and anti-aliasing.
 Saved in `project.json` as soon as an edit finishes. The editor's Play uses them right away.
 
 **Style palette** (Settings > Style): turn on "Use palette" and four colors (Background, Surface,

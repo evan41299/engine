@@ -26,37 +26,57 @@ std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha) {
     return fallback;
 }
 
-RenderStats SceneRenderer::draw(const Scene& scene, float alpha, const Camera3D& view) {
-    RenderStats stats;
+void SceneRenderer::setLighting(const LightingSettings& lighting) {
+    lighting_ = lighting;
+    if (lighting_.method != Illumination::CascadedShadows) shadows_.release(); // give the atlas back
+}
+
+void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& view, float aspect) {
     const auto& reg = scene.registry();
     const auto& assets = scene.assets();
-    draws_.clear();
-    // Sky first (behind everything); when it drives the light, materials see its sun/moon.
+    // Lighting first: when the sky drives the light, materials (and shadows) follow its sun/moon.
     const WorldSettings& world = scene.world();
-    Environment env = world.environment;
+    env_ = world.environment;
+    skyState_.reset();
     if (world.sky.enabled) {
-        const SkyState sky = evaluateSky(world.sky, scene.skyClock());
-        if (world.sky.drivesLight) env = skyEnvironment(env, sky);
-        sky_.draw(view, world.sky, sky, env.exposure, static_cast<float>(GetTime()));
-    }
-    materials_.setEnvironment(env);
-    materials_.beginFrame(view.position, static_cast<float>(GetTime()));
-
-    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each()) {
-        const Model* src = assets.get(mr.model);
-        if (!src) continue;
-
-        draws_.push_back({&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha))});
+        skyState_ = evaluateSky(world.sky, scene.skyClock());
+        if (world.sky.drivesLight) env_ = skyEnvironment(env_, *skyState_);
     }
 
+    draws_.clear();
+    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each())
+        if (const Model* src = assets.get(mr.model))
+            draws_.push_back({&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha))});
     // Grouped by material so each instance's parameters are uploaded once per frame.
     std::ranges::sort(draws_, {}, [](const Draw& d) -> const std::string& { return d.renderer->material; });
+
+    shadowed_ = false;
+    switch (lighting_.method) {
+    case Illumination::None: break;
+    case Illumination::CascadedShadows: {
+        if (env_.lightIntensity <= 0.0f) break; // nothing to block
+        casters_.clear();
+        for (const Draw& d : draws_) casters_.push_back({d.model, d.transform});
+        const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
+        shadowed_ = shadows_.render(casters_, view, aspect, env_.lightDir, lighting_.shadows, read).count > 0;
+        break;
+    }
+    }
+}
+
+RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
+    RenderStats stats;
+    if (skyState_) sky_.draw(view, scene.world().sky, *skyState_, env_.exposure, static_cast<float>(GetTime())); // behind everything
+    materials_.setEnvironment(env_);
+    materials_.beginFrame(view.position, Vector3Subtract(view.target, view.position), static_cast<float>(GetTime()));
+    if (shadowed_) materials_.setShadows(shadows_.frame());
+
     for (const Draw& d : draws_) {
         const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
         for (int i = 0; i < d.model->meshCount; ++i) DrawMesh(d.model->meshes[i], material, d.transform);
         stats.drawCalls += static_cast<uint32_t>(d.model->meshCount);
     }
-    draws_.clear();
+    stats.shadowDrawCalls = shadowed_ ? shadows_.drawCalls() : 0;
     return stats;
 }
 

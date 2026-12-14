@@ -19,11 +19,17 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// Material map slots raylib binds as 2D textures (7..9 are cubemap slots).
-constexpr std::array<int, 9> kTextureSlots{0, 1, 2, 3, 4, 5, 6, 10, 11};
-constexpr std::array<const char*, 9> kGlobals{"viewPos",    "lightDir",   "lightColor", "ambientSky", "ambientGround",
-                                              "fogColor",   "fogDensity", "exposure",   "time"};
-enum Global { ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time };
+// Material map slots raylib binds as 2D textures (7..9 are cubemap slots); 11 is the shadow map.
+constexpr std::array<int, 8> kTextureSlots{0, 1, 2, 3, 4, 5, 6, 10};
+constexpr int kShadowSlot = 11;
+constexpr std::array<const char*, kGlobalCount> kGlobals{
+    "viewPos",      "lightDir",     "lightColor",   "ambientSky",   "ambientGround", "fogColor",     "fogDensity",
+    "exposure",     "time",         "viewForward",  "shadowCount",  "shadowAtlas",   "shadowSplits", "shadowTexels",
+    "shadowParams", "shadowMap",    "shadowMatrix[0]", "shadowMatrix[1]", "shadowMatrix[2]", "shadowMatrix[3]"};
+enum Global {
+    ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
+    ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0
+};
 constexpr double kPollInterval = 0.5;
 constexpr int kMaxMaps = 12; // raylib MAX_MATERIAL_MAPS (config.h, not public)
 
@@ -188,13 +194,14 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
         p.locs[i] = GetShaderLocation(p.shader, p.params[i].name.c_str());
         if (p.params[i].type != ParamType::Texture || p.locs[i] < 0) continue;
         if (nextSlot == kTextureSlots.size()) {
-            p.diagnostics.push_back({p.key, p.params[i].line, false, "Too many textures: only 9 per material"});
+            p.diagnostics.push_back({p.key, p.params[i].line, false, "Too many textures: only 8 per material"});
             continue;
         }
         p.slots[i] = kTextureSlots[nextSlot++];
         p.shader.locs[SHADER_LOC_MAP_DIFFUSE + p.slots[i]] = p.locs[i];
     }
     for (size_t g = 0; g < kGlobals.size(); ++g) p.globals[g] = GetShaderLocation(p.shader, kGlobals[g]);
+    p.shader.locs[SHADER_LOC_MAP_DIFFUSE + kShadowSlot] = p.globals[ShadowMap]; // raylib binds it with the maps
     p.boundInstance = nullptr;
     p.boundFrame = 0;
     ++p.revision;
@@ -282,9 +289,16 @@ void MaterialLibrary::setEnvironment(const Environment& env) noexcept {
     ++frame_; // re-upload globals
 }
 
-void MaterialLibrary::beginFrame(Vector3 viewPos, float time) noexcept {
+void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float time) noexcept {
     viewPos_ = viewPos;
+    viewForward_ = Vector3Normalize(viewForward);
     time_ = time;
+    shadows_ = {};
+    ++frame_;
+}
+
+void MaterialLibrary::setShadows(const ShadowFrame& frame) noexcept {
+    shadows_ = frame;
     ++frame_;
 }
 
@@ -363,6 +377,17 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
         set(FogDensity, &env_.fogDensity, SHADER_UNIFORM_FLOAT);
         set(Exposure, &env_.exposure, SHADER_UNIFORM_FLOAT);
         set(Time, &time_, SHADER_UNIFORM_FLOAT);
+        set(ViewForward, &viewForward_, SHADER_UNIFORM_VEC3);
+        set(ShadowCount, &shadows_.count, SHADER_UNIFORM_INT);
+        if (shadows_.count > 0) {
+            const auto n = static_cast<size_t>(shadows_.count);
+            if (p->globals[ShadowAtlas] >= 0) SetShaderValueV(p->shader, p->globals[ShadowAtlas], shadows_.atlas.data(), SHADER_UNIFORM_VEC4, shadows_.count);
+            set(ShadowSplits, shadows_.splits.data(), SHADER_UNIFORM_VEC4);
+            set(ShadowTexels, shadows_.texels.data(), SHADER_UNIFORM_VEC4);
+            set(ShadowParams, &shadows_.params, SHADER_UNIFORM_VEC4);
+            for (size_t c = 0; c < n; ++c) // one at a time: raylib's array upload transposes wrongly on WebGL
+                if (const int loc = p->globals[static_cast<size_t>(ShadowMatrix0) + c]; loc >= 0) SetShaderValueMatrix(p->shader, loc, shadows_.matrices[c]);
+        }
         p->boundFrame = frame_;
     }
     if (p->boundInstance != inst || p->boundRevision != inst->revision) {
@@ -371,6 +396,7 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
         p->boundRevision = inst->revision;
     }
     for (const auto& [slot, tex] : inst->textures) scratch_.maps[slot].texture = tex;
+    if (shadows_.count > 0) scratch_.maps[kShadowSlot].texture = shadows_.map;
     return scratch_;
 }
 

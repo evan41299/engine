@@ -15,10 +15,10 @@ using It = TextEditor::Iterator;
 // --- Swag ------------------------------------------------------------------------------------
 
 // SwagLexer.cpp Keywords(), plus the event names `tick` (when tick) colored like keywords
-constexpr std::array<std::string_view, 34> kSwagKeywords{
+constexpr std::array<std::string_view, 35> kSwagKeywords{
     "and", "are", "arg", "as", "async", "await", "break", "continue", "do", "else", "enum", "false",
     "fn", "foreach", "function", "if", "import", "in", "include", "is", "me", "not", "null", "on",
-    "or", "repeat", "return", "struct", "then", "true", "until", "when", "while", "tick"};
+    "or", "repeat", "return", "struct", "then", "this", "true", "until", "when", "while", "tick"};
 
 // Type names (SwagCompiler.cpp)
 constexpr std::array<std::string_view, 9> kSwagTypes{"int", "float", "bool", "string", "text", "color", "void", "auto", "device"};

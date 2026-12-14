@@ -120,7 +120,7 @@ Add a **Script** component and pick a `.swag` file from `assets/scripts`. Saving
 hot-reloads it (state resets, `on begin` runs again); errors show in the Console with file:line.
 
 Every entity is a device named after it (spaces etc. become `_`, duplicates get `_2`): a script can
-say `Door.moveTo(0, 3, 0)`. Inside a script, `me` is its own entity.
+say `Door.moveTo(0, 3, 0)`. Inside a script, `me` (or `this`, same thing) is its own entity.
 
 | Device | Functions (properties read `getX` as `me.x`, write `setX` as `me.x = 1`) |
 |---|---|

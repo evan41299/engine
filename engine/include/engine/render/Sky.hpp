@@ -1,0 +1,56 @@
+#pragma once
+#include <array>
+#include <filesystem>
+#include <vector>
+
+#include <raylib.h>
+
+#include "engine/render/Astronomy.hpp"
+#include "engine/render/Environment.hpp"
+#include "engine/scene/WorldSettings.hpp"
+
+namespace eng {
+
+class MaterialLibrary;
+
+/// The sky at one moment: where the sun and moon are and how full the moon is.
+struct SkyState {
+    astro::Date date;          // local date (after time has rolled past midnight)
+    float localHours = 12;     // 0..24
+    astro::Horizontal sun, moon;
+    Vector3 sunDir{0, 1, 0}, moonDir{0, -1, 0}; // toward them, world space
+    astro::MoonPhase moonPhase;
+};
+
+/// `settings` plus `extraHours` of passing time (Scene::skyClock), dates rolling over.
+[[nodiscard]] SkyState evaluateSky(const SkySettings& settings, double extraHours);
+/// Light, ambient and fog that match the sky (sunlight by day, moonlight at night).
+[[nodiscard]] Environment skyEnvironment(const Environment& base, const SkyState& sky);
+
+/// Draws the procedural sky (content/shaders/sky.vs/.fs) behind everything: a cube around the
+/// camera with depth off. Recompiles when the shader files change.
+class SkyRenderer {
+public:
+    explicit SkyRenderer(MaterialLibrary& materials) noexcept : materials_(materials) {}
+    ~SkyRenderer();
+    SkyRenderer(const SkyRenderer&) = delete;
+    SkyRenderer& operator=(const SkyRenderer&) = delete;
+
+    /// Call inside BeginMode3D, before the scene.
+    void draw(const Camera3D& camera, const SkySettings& settings, const SkyState& state, float exposure, float seconds);
+
+private:
+    void compile();
+
+    MaterialLibrary& materials_;
+    Shader shader_{};
+    bool valid_ = false, tried_ = false;
+    Mesh cube_{};
+    Material material_{};
+    std::array<int, 8> locs_{};
+    std::vector<std::filesystem::path> files_;
+    std::vector<std::filesystem::file_time_type> stamps_;
+    double nextPoll_ = 0;
+};
+
+} // namespace eng

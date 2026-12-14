@@ -173,9 +173,31 @@ std::vector<entt::entity> readEntities(Scene& scene, const Codec& codec, const j
     return made;
 }
 
+json writeSky(const SkySettings& s) {
+    return {{"enabled", s.enabled},       {"drivesLight", s.drivesLight}, {"latitude", s.latitude},   {"longitude", s.longitude},
+            {"utcOffset", s.utcOffset},   {"date", {s.year, s.month, s.day}},  {"timeOfDay", s.timeOfDay}, {"timeRunning", s.timeRunning},
+            {"timeScale", s.timeScale},   {"cloudCover", s.cloudCover}, {"cloudSpeed", s.cloudSpeed}, {"sunSize", s.sunSize}};
+}
+
+void readSky(const json& j, SkySettings& s) {
+    s.enabled = j.value("enabled", s.enabled);
+    s.drivesLight = j.value("drivesLight", s.drivesLight);
+    s.latitude = j.value("latitude", s.latitude);
+    s.longitude = j.value("longitude", s.longitude);
+    s.utcOffset = j.value("utcOffset", s.utcOffset);
+    if (const auto it = j.find("date"); it != j.end() && it->is_array() && it->size() == 3)
+        s.year = (*it)[0].get<int>(), s.month = (*it)[1].get<int>(), s.day = (*it)[2].get<int>();
+    s.timeOfDay = j.value("timeOfDay", s.timeOfDay);
+    s.timeRunning = j.value("timeRunning", s.timeRunning);
+    s.timeScale = j.value("timeScale", s.timeScale);
+    s.cloudCover = j.value("cloudCover", s.cloudCover);
+    s.cloudSpeed = j.value("cloudSpeed", s.cloudSpeed);
+    s.sunSize = j.value("sunSize", s.sunSize);
+}
+
 json writeWorld(const WorldSettings& w) {
     const Environment& e = w.environment;
-    return {{"lightDir", e.lightDir},         {"lightColor", e.lightColor}, {"lightIntensity", e.lightIntensity},
+    return {{"sky", writeSky(w.sky)},{"lightDir", e.lightDir},         {"lightColor", e.lightColor}, {"lightIntensity", e.lightIntensity},
             {"ambientSky", e.ambientSky},     {"ambientGround", e.ambientGround}, {"ambientIntensity", e.ambientIntensity},
             {"fogColor", e.fogColor},         {"fogDensity", e.fogDensity}, {"exposure", e.exposure},
             {"background", w.background},     {"gravity", w.gravity}};
@@ -194,6 +216,7 @@ void readWorld(const json& j, WorldSettings& w) {
     e.exposure = j.value("exposure", e.exposure);
     w.background = j.value("background", w.background);
     w.gravity = j.value("gravity", w.gravity);
+    if (const auto it = j.find("sky"); it != j.end() && it->is_object()) readSky(*it, w.sky);
 }
 
 json parse(std::string_view text, const char* what) {

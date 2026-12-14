@@ -22,7 +22,9 @@ add_library(engine STATIC
     src/scene/Scene.cpp
     src/scene/SceneSerializer.cpp
     src/render/MaterialLibrary.cpp
+    src/render/Astronomy.cpp
     src/render/Hud.cpp
+    src/render/Sky.cpp
     src/render/SceneRenderer.cpp
     src/script/ScriptFileSystem.cpp
     src/script/ScriptSystem.cpp

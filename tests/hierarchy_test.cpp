@@ -3,6 +3,7 @@
 #include <cstdio>
 
 #include <engine/scene/Components.hpp> // raylib.h before raymath.h
+#include <engine/render/Astronomy.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <raymath.h>
 
@@ -80,9 +81,25 @@ void worldSetters() {
     check(near(hierarchy::worldPose(reg, child).position, {4, 5, 6}, 1e-3f), "setWorldMatrix (gizmo path)");
 }
 
+void sunAndMoon() {
+    // Reference values from suncalc's own tests: 2013-03-05 00:00 UTC at 50.5 N, 30.5 E.
+    const double d = astro::daysSinceJ2000({2013, 3, 5}, 0.0);
+    const auto s = astro::sun(d, 50.5f, 30.5f);
+    check(std::abs(s.azimuth - (-2.5003175907168385 + PI)) < 1e-4 && std::abs(s.altitude - -0.7000406838781611) < 1e-4, "sun position");
+    const auto m = astro::moon(d, 50.5f, 30.5f);
+    check(std::abs(m.azimuth - (-0.9783999522438226 + PI)) < 1e-3, "moon azimuth");
+    const auto p = astro::moonPhase(d);
+    check(std::abs(p.fraction - 0.4848068202456373) < 1e-3 && std::abs(p.phase - 0.7548368838538762) < 1e-3, "moon phase");
+    const auto leap = astro::addDays({2024, 2, 28}, 2), year = astro::addDays({2026, 12, 31}, 1);
+    check(leap.month == 3 && leap.day == 1 && year.year == 2027 && year.month == 1 && year.day == 1, "calendar rollover");
+    const Vector3 east = astro::toDirection({PI / 2, 0});
+    check(near(east, {1, 0, 0}), "azimuth 90 deg is +X (east)");
+}
+
 } // namespace
 
 int main() {
+    sunAndMoon();
     attachKeepsWorldPose();
     cyclesAndSubtrees();
     worldSetters();

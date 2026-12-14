@@ -200,6 +200,7 @@ void EditorLayer::buildDemoScene() {
 
 void EditorLayer::play() {
     actions_->commit(); // the pre-play state is an undo step of its own
+    skyClockAtPlay_ = scene_->skyClock();
     snapshot_ = scene_io::toJson(*scene_);
     scripts_->clearMessages();
     paused_ = false;
@@ -209,6 +210,7 @@ void EditorLayer::play() {
 
 void EditorLayer::stop() {
     scripts_->stop();
+    scene_->setSkyClock(skyClockAtPlay_); // the sky goes back with the rest of the level
     scene_->setSimulating(false);
     paused_ = false;
     scene_io::fromJson(*scene_, snapshot_); // entity ids change: drop selection
@@ -330,6 +332,8 @@ void EditorLayer::onFixedUpdate(float dt) {
 void EditorLayer::onUpdate(float dt) {
     scripts_->pollHotReload(dt);
     if (!gameCamActive_) camera_.update(viewportHovered_, dt);
+    // Time of day moves while previewing, or in Play when the level says time passes.
+    if (scene_->skyPreview() || (playing() && !paused_ && scene_->world().sky.timeRunning)) scene_->advanceSky(dt);
     shortcuts();
 
     if (const std::string title = windowTitle(); title != osTitle_) {
@@ -471,8 +475,19 @@ void EditorLayer::drawViewport() {
             viewportDrop({min.x, min.y});
             drawGizmo({min.x, min.y}, {size.x, size.y});
 
+            // Time of day, top-right of the viewport (when the level has a sky).
+            bool overOverlay = false;
+            if (scene_->world().sky.enabled) {
+                const ImVec2 at{min.x + size.x - 250.0f, min.y + 6.0f};
+                ImGui::SetCursorScreenPos(at);
+                ImGui::GetWindowDrawList()->AddRectFilled({at.x - 4, at.y - 3}, {at.x + 246, at.y + ImGui::GetFrameHeight() + 3}, IM_COL32(20, 20, 24, 170), 4.0f);
+                panels::skyTime(*ctx_, true);
+                const ImVec2 m = ImGui::GetIO().MousePos;
+                overOverlay = m.x >= at.x - 4 && m.x <= at.x + 246 && m.y >= at.y - 3 && m.y <= at.y + ImGui::GetFrameHeight() + 3;
+            }
+
             const ImGuiIO& io = ImGui::GetIO();
-            if (imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !ImGuizmo::IsOver() &&
+            if (imageHovered && !overOverlay && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !ImGuizmo::IsOver() &&
                 !ImGuizmo::IsUsing() && !gameCamActive_)
                 ctx_->selected = hitTest({io.MousePos.x - min.x, io.MousePos.y - min.y});
         }

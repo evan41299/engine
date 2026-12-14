@@ -5,9 +5,26 @@
 
 namespace eng {
 
+/// Procedural sky with a real sun and moon for a place on Earth and a moment in time.
+struct SkySettings {
+    bool enabled = true;
+    bool drivesLight = true;              // sun/moon set the light, ambient and fog (else Environment's)
+    float latitude = 37.77f;              // degrees, north positive
+    float longitude = -122.42f;           // degrees, east positive
+    float utcOffset = -7.0f;              // hours: local clock time = UTC + this
+    int year = 2026, month = 6, day = 21;
+    float timeOfDay = 15.0f;              // local hours 0..24
+    bool timeRunning = false;             // time passes during Play
+    float timeScale = 60.0f;              // sky seconds per real second (60 = a minute every second)
+    float cloudCover = 0.45f;             // 0 clear .. 1 overcast
+    float cloudSpeed = 1.0f;
+    float sunSize = 1.0f;
+};
+
 /// Per-level settings (Unreal's World Settings), saved in the scene file under "world".
 struct WorldSettings {
-    Environment environment;               // sun, sky/ground ambient, fog, exposure
+    SkySettings sky;
+    Environment environment;               // sun, sky/ground ambient, fog, exposure (when the sky doesn't drive them)
     Color background{24, 24, 28, 255};     // what's behind everything
     Vector3 gravity{0.0f, -9.81f, 0.0f};   // m/s^2
 };

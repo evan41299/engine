@@ -56,6 +56,7 @@ public:
     void onUpdate(float dt) override {
         scripts_->pollHotReload(dt); // handy when run from the build folder against the source assets
         if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
+        if (scene_->world().sky.timeRunning) scene_->advanceSky(dt); // day/night cycle
     }
 
     void onRender(float alpha) override {

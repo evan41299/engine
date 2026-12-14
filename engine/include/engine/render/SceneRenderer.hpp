@@ -5,6 +5,8 @@
 
 #include <raylib.h>
 
+#include "engine/render/Sky.hpp"
+
 namespace eng {
 
 class Scene;
@@ -23,7 +25,7 @@ struct RenderStats {
 /// bodies between fixed steps. Call inside BeginMode3D so callers can add grids/gizmos.
 class SceneRenderer {
 public:
-    explicit SceneRenderer(MaterialLibrary& materials) noexcept : materials_(materials) {}
+    explicit SceneRenderer(MaterialLibrary& materials) noexcept : materials_(materials), sky_(materials) {}
 
     /// `view` is the camera the frame is drawn from (for lighting and fog).
     RenderStats draw(const Scene& scene, float alpha, const Camera3D& view);
@@ -36,6 +38,7 @@ private:
         Matrix transform;
     };
     MaterialLibrary& materials_;
+    SkyRenderer sky_;
     std::vector<Draw> draws_; // reused every frame
 };
 

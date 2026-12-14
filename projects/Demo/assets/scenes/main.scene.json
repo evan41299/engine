@@ -12,14 +12,14 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
         "model": "builtin:cube",
         "tint": [
           90,
           95,
           105,
           255
-        ],
-        "material": "materials/Stone.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
@@ -59,14 +59,14 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Player.mat.json",
         "model": "builtin:cube",
         "tint": [
           70,
           140,
           240,
           255
-        ],
-        "material": "materials/Player.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
@@ -109,14 +109,14 @@
         "trigger": true
       },
       "MeshRenderer": {
+        "material": "materials/Gold.mat.json",
         "model": "builtin:sphere",
         "tint": [
           250,
           200,
           40,
           255
-        ],
-        "material": "materials/Gold.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
@@ -159,14 +159,14 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Lava.mat.json",
         "model": "builtin:cube",
         "tint": [
           200,
           90,
           160,
           255
-        ],
-        "material": "materials/Lava.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
@@ -233,14 +233,14 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
         "tint": [
           216,
           157,
           97,
           255
-        ],
-        "material": "materials/Wood.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
@@ -280,14 +280,14 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
         "tint": [
           216,
           180,
           97,
           255
-        ],
-        "material": "materials/Wood.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
@@ -327,14 +327,14 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
         "tint": [
           216,
           204,
           97,
           255
-        ],
-        "material": "materials/Wood.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
@@ -374,14 +374,14 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
         "tint": [
           204,
           216,
           97,
           255
-        ],
-        "material": "materials/Wood.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
@@ -394,7 +394,7 @@
         "position": [
           4.0,
           3.5,
-          2.0
+          1.9504402875900269
         ],
         "rotation": [
           0.0,

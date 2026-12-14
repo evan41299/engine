@@ -2,23 +2,26 @@
   "material": "engine:materials/MasterLit.material.glsl",
   "params": {
     "baseColor": [
-      1,
-      1,
-      1
+      1.0,
+      1.0,
+      1.0
     ],
-    "secondColor": [
-      0.55,
-      0.38,
-      0.24
-    ],
+    "bumpStrength": 1.3890000581741333,
     "colorVariation": 1.0,
-    "pattern": 3,
-    "patternScale": 2.5,
-    "octaves": 3,
-    "contrast": 1.4,
+    "emissiveMask": 0.0,
+    "emissiveStrength": 0.0,
+    "invertPattern": false,
+    "metallic": 0.0,
     "objectSpace": true,
-    "roughness": 0.7,
-    "bumpStrength": 0.25,
-    "occlusionFromPattern": 0.2
+    "occlusionFromPattern": 0.5920000076293945,
+    "octaves": 3.0,
+    "pattern": 2.0,
+    "patternScale": 3.9579999446868896,
+    "roughness": 0.699999988079071,
+    "secondColor": [
+      0.550000011920929,
+      0.3799999952316284,
+      0.23999999463558197
+    ]
   }
 }

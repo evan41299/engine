@@ -6,7 +6,7 @@
 // @group(Look)
 uniform vec3 coreColor = vec3(0.05, 0.06, 0.12);  // @color
 uniform vec3 glowColor = vec3(0.2, 0.9, 1.0);     // @color
-uniform float glow = 4.0;                         // @range(0,20)
+uniform float glow = 1.0;                         // @range(0,20)
 uniform float fresnelPower = 2.5;                 // @range(0.5,8)
 
 // @group(Bands)

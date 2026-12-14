@@ -149,7 +149,7 @@ Play/Stop (F5), Pause (F6), Step one physics tick (F7), and Game camera.
 Play saves the level as it was before Play (and keeps playing). **Shift+F1 frees the mouse to edit
 live**: click objects to select them (outlined in orange, with what's attached under them outlined
 fainter), move them with the gizmo (W/E/R), change anything in the inspector. The game keeps
-running but doesn't get input until you press Shift+F1 again or "Back to game". Shift+F1 frees
+running but doesn't get input until you press Shift+F1 again or "Back to game".
 Turn capturing off under View > Capture Mouse in Play.
 
 **Project Settings** (File > Project Settings, or Window): name and startup scene; physics rate and

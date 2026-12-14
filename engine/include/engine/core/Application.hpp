@@ -14,7 +14,10 @@
 
 namespace eng {
 
-/// <executable dir>/assets if it exists (a shipped build), else the source tree's assets (development).
+/// The folder holding project.json next to the executable (a shipped game), else the engine
+/// repo's Demo project (development).
+[[nodiscard]] std::filesystem::path defaultProjectDir();
+/// defaultProjectDir()/assets.
 [[nodiscard]] std::filesystem::path defaultAssetRoot();
 
 struct AppConfig {

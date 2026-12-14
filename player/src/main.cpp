@@ -6,6 +6,7 @@
 
 #include <engine/core/Application.hpp>
 #include <engine/core/Log.hpp>
+#include <engine/project/Project.hpp>
 #include <engine/render/SceneRenderer.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
@@ -49,7 +50,7 @@ public:
     void onRender(float alpha) override {
         if (!loaded_) {
             DrawText(TextFormat("No scene at %s", scenePath_.c_str()), 20, 20, 20, RAYWHITE);
-            DrawText("Save one in the editor (Ctrl+S), or pass a scene file as the first argument.", 20, 50, 20, GRAY);
+            DrawText("Open the project in the editor, save a scene and use File > Set as Startup Scene.", 20, 50, 20, GRAY);
             return;
         }
         static constexpr Camera3D kFallback{{0, 8, 14}, {0, 0, 0}, {0, 1, 0}, 60.0f, CAMERA_PERSPECTIVE};
@@ -82,9 +83,24 @@ private:
 } // namespace
 
 int main(int argc, char** argv) {
-    eng::log::init(eng::log::defaultFile(ENGINE_GAME_NAME));
-    eng::Application app({.title = ENGINE_GAME_NAME});
-    const auto scene = argc > 1 ? std::filesystem::path(argv[1]) : app.assets().root() / "scenes" / "main.scene.json";
-    app.push<PlayerLayer>(scene);
+    eng::log::init(eng::log::defaultFile(ENGINE_GAME_ID));
+
+    // A project folder on the command line, else project.json beside the executable (shipped),
+    // else the project this player was configured for (development).
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path beside = GetApplicationDirectory();
+    const fs::path where = argc > 1                                         ? fs::path(argv[1])
+                           : fs::exists(beside / eng::Project::kFileName, ec) ? beside
+                                                                           : fs::path(ENGINE_PLAYER_PROJECT);
+    std::string error;
+    const auto project = eng::Project::load(where, &error);
+    if (!project) {
+        TraceLog(LOG_ERROR, "PLAYER: %s", error.c_str());
+        return 1;
+    }
+
+    eng::Application app({.title = project->name, .assetRoot = project->assets()});
+    app.push<PlayerLayer>(project->startupScenePath());
     app.run();
 }

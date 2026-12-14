@@ -11,7 +11,7 @@
 /// Create after the ImGui context exists and before the first frame; destroy before ImGui shuts down.
 class Workspace {
 public:
-    enum Panel { Viewport, Hierarchy, Inspector, Console, Stats, PanelCount };
+    enum Panel { Viewport, Hierarchy, Inspector, Console, Stats, ContentBrowser, PanelCount };
 
     struct Prefs {
         bool customTitleBar = true;
@@ -29,11 +29,18 @@ public:
     Workspace& operator=(const Workspace&) = delete;
 
     [[nodiscard]] bool* open(Panel p) noexcept { return &open_[p]; }
+
+    /// Recently opened project folders, most recent first.
+    [[nodiscard]] const std::vector<std::string>& recentProjects() const noexcept { return recent_; }
+    void addRecentProject(const std::string& folder);
+    void removeRecentProject(const std::string& folder);
     [[nodiscard]] Prefs& prefs() noexcept { return prefs_; }
 
     /// Window title used for docking: ImGui::Begin must use exactly this string.
-    static constexpr std::array<const char*, PanelCount> kWindow{"Viewport", "Hierarchy", "Inspector", "###Console", "Stats"};
-    static constexpr std::array<const char*, PanelCount> kLabel{"Viewport", "Hierarchy", "Inspector", "Console", "Stats"};
+    static constexpr std::array<const char*, PanelCount> kWindow{"Viewport", "Hierarchy", "Inspector",
+                                                                 "###Console", "Stats", "Content Browser"};
+    static constexpr std::array<const char*, PanelCount> kLabel{"Viewport", "Hierarchy", "Inspector",
+                                                                "Console", "Stats", "Content Browser"};
 
     /// Applies a pending layout switch. Must run before ImGui::NewFrame (Layer::onBeforeImGui).
     void beforeFrame();
@@ -57,7 +64,9 @@ private:
     void buildDefaultLayout(unsigned int dockId);
     [[nodiscard]] std::filesystem::path layoutFile(const std::string& name) const;
 
-    std::array<bool, PanelCount> open_{true, true, true, true, true};
+    std::array<bool, PanelCount> open_{true, true, true, true, true, true};
+    std::vector<std::string> recent_;
+    static constexpr size_t kMaxRecent = 10;
     Prefs prefs_;
     std::array<bool, PanelCount> savedOpen_{open_}; // last state ImGui was told about
     Prefs savedPrefs_{};

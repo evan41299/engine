@@ -1,5 +1,9 @@
 #pragma once
 #include <filesystem>
+#include <functional>
+#include <string>
+
+#include <raylib.h>
 
 #include <entt/entity/entity.hpp>
 
@@ -17,6 +21,11 @@ struct EditorContext {
     entt::entity selected = entt::null;
     std::filesystem::path prefabDir;
     EditActions* actions = nullptr;
+
+    // Things only the editor layer can do (they may ask about unsaved changes first).
+    std::function<void(const std::filesystem::path&)> openScene;
+    /// Put a prefab or model (path relative to assets/) into the scene at a world position.
+    std::function<void(const std::string& asset, Vector3 at)> placeAsset;
 };
 
 namespace panels {

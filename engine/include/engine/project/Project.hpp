@@ -1,0 +1,42 @@
+#pragma once
+#include <filesystem>
+#include <optional>
+#include <string>
+
+namespace eng {
+
+/// A game project on disk:
+///
+///   MyGame/
+///     project.json   name, startup scene
+///     assets/        scenes/ scripts/ prefabs/ models/ textures/ audio/  (everything the game loads)
+///     .engine/       editor scratch (trash, caches): never shipped, safe to delete, gitignored
+///
+/// Asset paths everywhere (scenes, Script components, prefabs) are relative to assets/.
+struct Project {
+    static constexpr const char* kFileName = "project.json";
+    static constexpr int kFormat = 1;
+
+    std::filesystem::path root; // the folder holding project.json
+    std::string name = "Untitled";
+    std::string startupScene = "scenes/main.scene.json"; // relative to assets/
+
+    [[nodiscard]] std::filesystem::path file() const { return root / kFileName; }
+    [[nodiscard]] std::filesystem::path assets() const { return root / "assets"; }
+    [[nodiscard]] std::filesystem::path scratch() const { return root / ".engine"; }
+    [[nodiscard]] std::filesystem::path startupScenePath() const { return assets() / startupScene; }
+
+    /// `path` may be the project folder or its project.json.
+    [[nodiscard]] static std::optional<Project> load(const std::filesystem::path& path, std::string* error = nullptr);
+    bool save(std::string* error = nullptr) const;
+
+    /// New project folder with project.json, the standard asset folders and a .gitignore.
+    /// Fails if `root` already contains a project.
+    [[nodiscard]] static std::optional<Project> create(const std::filesystem::path& root, std::string name,
+                                                       std::string* error = nullptr);
+
+    /// The standard folders under assets/.
+    static constexpr const char* kAssetFolders[] = {"scenes", "scripts", "prefabs", "models", "textures", "audio"};
+};
+
+} // namespace eng

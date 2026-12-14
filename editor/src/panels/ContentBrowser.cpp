@@ -1,0 +1,349 @@
+#include "panels/ContentBrowser.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+
+#include <imgui.h>
+#include <raylib.h>
+
+#include "panels/Panels.hpp"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr float kTile = 76.0f;
+constexpr double kRescanSeconds = 1.0; // pick up files changed outside the editor
+
+ImU32 colorOf(AssetKind k) {
+    switch (k) {
+    case AssetKind::Folder: return IM_COL32(200, 160, 70, 255);
+    case AssetKind::Scene: return IM_COL32(80, 150, 230, 255);
+    case AssetKind::Prefab: return IM_COL32(90, 190, 140, 255);
+    case AssetKind::Script: return IM_COL32(190, 110, 220, 255);
+    case AssetKind::Model3D: return IM_COL32(230, 130, 70, 255);
+    case AssetKind::Picture: return IM_COL32(220, 90, 120, 255);
+    case AssetKind::Audio: return IM_COL32(80, 190, 200, 255);
+    case AssetKind::Other: return IM_COL32(120, 120, 120, 255);
+    }
+    return 0;
+}
+
+std::string lowered(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+/// `name` if free in `dir`, else name_2, name_3... (keeps compound extensions like .scene.json).
+fs::path freeName(const fs::path& dir, const std::string& name) {
+    std::error_code ec;
+    if (!fs::exists(dir / name, ec)) return dir / name;
+    const size_t dot = name.find('.');
+    const std::string stem = name.substr(0, dot), ext = dot == std::string::npos ? "" : name.substr(dot);
+    for (int i = 2;; ++i)
+        if (auto p = dir / (stem + "_" + std::to_string(i) + ext); !fs::exists(p, ec)) return p;
+}
+
+/// Text clipped to `width` with an ellipsis.
+std::string fit(const std::string& text, float width) {
+    if (ImGui::CalcTextSize(text.c_str()).x <= width) return text;
+    std::string s = text;
+    while (!s.empty() && ImGui::CalcTextSize((s + "...").c_str()).x > width) s.pop_back();
+    return s + "...";
+}
+
+void openExternally(const fs::path& p) { OpenURL(("file://" + p.string()).c_str()); }
+
+} // namespace
+
+void ContentBrowser::setRoot(fs::path assets, fs::path trash) {
+    root_ = std::move(assets);
+    trash_ = std::move(trash);
+    current_ = root_;
+    filter_.fill('\0');
+    status_.clear();
+    dirty_ = true;
+}
+
+void ContentBrowser::navigate(fs::path dir) {
+    current_ = std::move(dir);
+    dirty_ = true;
+}
+
+std::string ContentBrowser::relative(const fs::path& p) const { return fs::relative(p, root_).generic_string(); }
+
+void ContentBrowser::scan() {
+    items_.clear();
+    std::error_code ec;
+    if (!fs::is_directory(current_, ec)) current_ = root_;
+
+    const std::string filter = lowered(filter_.data());
+    auto add = [&](const fs::directory_entry& e) {
+        const std::string name = e.path().filename().string();
+        if (name.starts_with('.') || name.ends_with(".tmp")) return;
+        if (!filter.empty() && lowered(name).find(filter) == std::string::npos) return;
+        items_.push_back({e.path(), name, kindOf(e.path(), e.is_directory())});
+    };
+    if (filter.empty()) {
+        for (const auto& e : fs::directory_iterator(current_, ec)) add(e);
+    } else { // searching looks through the whole project
+        for (const auto& e : fs::recursive_directory_iterator(root_, ec))
+            if (items_.size() < 500) add(e);
+    }
+    std::ranges::sort(items_, [](const Item& a, const Item& b) {
+        if ((a.kind == AssetKind::Folder) != (b.kind == AssetKind::Folder)) return a.kind == AssetKind::Folder;
+        return lowered(a.name) < lowered(b.name);
+    });
+    dirty_ = false;
+    lastScan_ = ImGui::GetTime();
+}
+
+void ContentBrowser::drawTree(const fs::path& dir) {
+    std::error_code ec;
+    std::vector<fs::path> children;
+    for (const auto& e : fs::directory_iterator(dir, ec))
+        if (e.is_directory() && !e.path().filename().string().starts_with('.')) children.push_back(e.path());
+    std::ranges::sort(children);
+
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+    if (children.empty()) flags |= ImGuiTreeNodeFlags_Leaf;
+    if (dir == current_) flags |= ImGuiTreeNodeFlags_Selected;
+    if (dir == root_) flags |= ImGuiTreeNodeFlags_DefaultOpen;
+
+    const std::string label = dir == root_ ? "assets" : dir.filename().string();
+    const bool open = ImGui::TreeNodeEx(dir.c_str(), flags, "%s", label.c_str());
+    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) navigate(dir);
+    if (open) {
+        for (const auto& c : children) drawTree(c);
+        ImGui::TreePop();
+    }
+}
+
+void ContentBrowser::drawBar() {
+    ImGui::BeginDisabled(current_ == root_);
+    if (ImGui::ArrowButton("##up", ImGuiDir_Up)) navigate(current_.parent_path());
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("Up one folder");
+
+    // Breadcrumb: assets > scripts > lib
+    ImGui::SameLine();
+    fs::path walk = root_;
+    if (ImGui::SmallButton("assets")) navigate(root_);
+    for (const auto& part : fs::relative(current_, root_)) {
+        if (part == ".") continue;
+        walk /= part;
+        ImGui::SameLine(0, 2);
+        ImGui::TextDisabled(">");
+        ImGui::SameLine(0, 2);
+        ImGui::PushID(walk.c_str());
+        if (ImGui::SmallButton(part.c_str())) navigate(walk);
+        ImGui::PopID();
+    }
+
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x * 0.3f));
+    if (ImGui::InputTextWithHint("##filter", "Search all assets", filter_.data(), filter_.size())) dirty_ = true;
+    if (!status_.empty()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", status_.c_str());
+    }
+}
+
+void ContentBrowser::open(EditorContext& ctx, const Item& item) {
+    switch (item.kind) {
+    case AssetKind::Folder: navigate(item.path); break;
+    case AssetKind::Scene: ctx.openScene(item.path); break;
+    case AssetKind::Prefab:
+    case AssetKind::Model3D: ctx.placeAsset(relative(item.path), {0, 0, 0}); break;
+    default: openExternally(item.path); // .swag opens in your editor (e.g. Rider), images in a viewer...
+    }
+}
+
+void ContentBrowser::itemMenu(EditorContext& ctx, const Item& item) {
+    if (!ImGui::BeginPopupContextItem()) return;
+    if (ImGui::MenuItem(item.kind == AssetKind::Scene    ? "Open Scene"
+                        : item.kind == AssetKind::Folder ? "Open Folder"
+                        : item.kind == AssetKind::Prefab || item.kind == AssetKind::Model3D ? "Place in Scene"
+                                                                                          : "Open"))
+        open(ctx, item);
+    if (item.kind != AssetKind::Folder && ImGui::MenuItem("Open in Default App")) openExternally(item.path);
+    if (ImGui::MenuItem("Show in File Manager")) openExternally(item.path.parent_path());
+    if (ImGui::MenuItem("Copy Path")) SetClipboardText(relative(item.path).c_str());
+    ImGui::Separator();
+    if (ImGui::MenuItem("Rename...")) ask(Ask::Rename, item.path);
+    if (ImGui::MenuItem("Delete...")) ask(Ask::Delete, item.path);
+    ImGui::EndPopup();
+}
+
+void ContentBrowser::drawTiles(EditorContext& ctx) {
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float lineH = ImGui::GetTextLineHeight();
+    const ImVec2 size{kTile, kTile + lineH + style.ItemInnerSpacing.y};
+    const int columns = std::max(1, static_cast<int>((ImGui::GetContentRegionAvail().x + style.ItemSpacing.x) /
+                                                     (size.x + style.ItemSpacing.x)));
+    const Item* toOpen = nullptr;
+    int column = 0;
+    for (const Item& item : items_) {
+        ImGui::PushID(item.path.c_str());
+        if (column++ % columns != 0) ImGui::SameLine();
+
+        ImGui::InvisibleButton("##tile", size);
+        const bool hovered = ImGui::IsItemHovered();
+        if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) toOpen = &item;
+        if (hovered) ImGui::SetTooltip("%s", relative(item.path).c_str());
+
+        if (item.kind != AssetKind::Folder && ImGui::BeginDragDropSource()) {
+            const std::string rel = relative(item.path);
+            ImGui::SetDragDropPayload(kAssetPayload, rel.c_str(), rel.size() + 1);
+            ImGui::Text("%s %s", labelOf(item.kind), item.name.c_str());
+            ImGui::EndDragDropSource();
+        }
+        itemMenu(ctx, item);
+
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 a = ImGui::GetItemRectMin();
+        if (hovered) dl->AddRectFilled(a, {a.x + size.x, a.y + size.y}, ImGui::GetColorU32(ImGuiCol_HeaderHovered), 4.0f);
+        const float pad = 10.0f;
+        const ImVec2 iconA{a.x + pad, a.y + pad}, iconB{a.x + kTile - pad, a.y + kTile - pad};
+        dl->AddRectFilled(iconA, iconB, colorOf(item.kind), 6.0f);
+        const char* label = labelOf(item.kind);
+        const ImVec2 ls = ImGui::CalcTextSize(label);
+        dl->AddText({(iconA.x + iconB.x - ls.x) * 0.5f, (iconA.y + iconB.y - ls.y) * 0.5f}, IM_COL32(20, 20, 24, 255), label);
+        const std::string name = fit(item.name, size.x - 4.0f);
+        const float nameW = ImGui::CalcTextSize(name.c_str()).x;
+        dl->AddText({a.x + (size.x - nameW) * 0.5f, a.y + kTile}, ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+        ImGui::PopID();
+    }
+    if (items_.empty()) ImGui::TextDisabled(filter_[0] ? "Nothing matches" : "Empty folder: right-click to create, or drop files on the window");
+    if (toOpen) open(ctx, *toOpen); // after the loop: opening a folder rescans items_
+
+    if (ImGui::BeginPopupContextWindow("##folderMenu", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
+        if (ImGui::MenuItem("New Folder...")) ask(Ask::NewFolder);
+        if (ImGui::MenuItem("New Script...")) ask(Ask::NewScript);
+        if (ImGui::MenuItem("New Scene...")) ask(Ask::NewScene);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Show in File Manager")) openExternally(current_);
+        if (ImGui::MenuItem("Refresh")) dirty_ = true;
+        ImGui::EndPopup();
+    }
+}
+
+void ContentBrowser::ask(Ask what, fs::path target) {
+    ask_ = what;
+    target_ = std::move(target);
+    openAsk_ = true;
+    name_.fill('\0');
+    const std::string start = what == Ask::Rename ? target_.filename().string() : "";
+    std::copy_n(start.begin(), std::min(start.size(), name_.size() - 1), name_.begin());
+}
+
+void ContentBrowser::apply(const std::string& name) {
+    std::error_code ec;
+    switch (ask_) {
+    case Ask::NewFolder: fs::create_directories(freeName(current_, name), ec); break;
+    case Ask::NewScript: {
+        const std::string file = name.ends_with(".swag") ? name : name + ".swag";
+        std::ofstream(freeName(current_, file)) << templates::script(fs::path(file).stem().string());
+        break;
+    }
+    case Ask::NewScene: {
+        const std::string file = name.ends_with(".scene.json") ? name : name + ".scene.json";
+        std::ofstream(freeName(current_, file)) << templates::kScene;
+        break;
+    }
+    case Ask::Rename:
+        if (fs::exists(target_.parent_path() / name, ec)) ec = std::make_error_code(std::errc::file_exists);
+        else fs::rename(target_, target_.parent_path() / name, ec);
+        break;
+    case Ask::Delete: {
+        // To the project's trash, not gone: <project>/.engine/trash/<time>-<name>
+        const auto stamp = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        fs::create_directories(trash_, ec);
+        fs::rename(target_, trash_ / (std::to_string(stamp) + "-" + target_.filename().string()), ec);
+        if (!ec && current_.string().starts_with(target_.string())) current_ = target_.parent_path();
+        break;
+    }
+    case Ask::None: break;
+    }
+    status_ = ec ? "Couldn't do that: " + ec.message() : (ask_ == Ask::Delete ? "Moved to .engine/trash" : "");
+    dirty_ = true;
+}
+
+void ContentBrowser::drawPopups() {
+    if (openAsk_) {
+        ImGui::OpenPopup(ask_ == Ask::Delete ? "Delete Asset" : "Asset Name");
+        openAsk_ = false;
+    }
+    if (ImGui::BeginPopupModal("Delete Asset", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("Delete %s?", relative(target_).c_str());
+        ImGui::TextDisabled("It goes to %s, so you can get it back.", relative(trash_.parent_path()).c_str());
+        if (ImGui::Button("Delete")) {
+            apply({});
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    if (ImGui::BeginPopupModal("Asset Name", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        static constexpr const char* kTitle[] = {"", "New folder", "New script", "New scene", "Rename", ""};
+        ImGui::TextUnformatted(kTitle[static_cast<int>(ask_)]);
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        const bool enter = ImGui::InputText("##name", name_.data(), name_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+        const std::string name = name_.data();
+        const bool valid = !name.empty() && name.find('/') == std::string::npos && name != "." && name != "..";
+        ImGui::BeginDisabled(!valid);
+        const bool ok = ImGui::Button("OK") || (enter && valid);
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ok) {
+            apply(name);
+            ImGui::CloseCurrentPopup();
+        } else if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+}
+
+void ContentBrowser::importFiles(const std::vector<std::string>& paths) {
+    int copied = 0;
+    for (const std::string& src : paths) {
+        std::error_code ec;
+        const fs::path from(src);
+        fs::copy(from, freeName(current_, from.filename().string()), fs::copy_options::recursive, ec);
+        if (!ec) ++copied;
+    }
+    status_ = "Imported " + std::to_string(copied) + " of " + std::to_string(paths.size()) + " into " +
+              (current_ == root_ ? "assets" : relative(current_));
+    dirty_ = true;
+}
+
+void ContentBrowser::draw(EditorContext& ctx, bool* open) {
+    if (!*open) return;
+    if (!ImGui::Begin("Content Browser", open)) return ImGui::End();
+    if (root_.empty()) {
+        ImGui::TextDisabled("No project open");
+        return ImGui::End();
+    }
+    if (dirty_ || ImGui::GetTime() - lastScan_ > kRescanSeconds) scan();
+
+    drawBar();
+    ImGui::Separator();
+    if (ImGui::BeginTable("##browser", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV)) {
+        ImGui::TableSetupColumn("tree", ImGuiTableColumnFlags_WidthFixed, 170.0f);
+        ImGui::TableSetupColumn("files", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableNextColumn();
+        ImGui::BeginChild("##tree");
+        drawTree(root_);
+        ImGui::EndChild();
+        ImGui::TableNextColumn();
+        ImGui::BeginChild("##files");
+        drawTiles(ctx);
+        ImGui::EndChild();
+        ImGui::EndTable();
+    }
+    drawPopups();
+    ImGui::End();
+}

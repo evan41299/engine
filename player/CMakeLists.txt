@@ -1,22 +1,25 @@
-# The shipped game: runs assets/scenes/main.scene.json (or a scene passed on the command line) with its
-# scripts, through the scene's primary camera. No editor.
-set(ENGINE_GAME_NAME "Game" CACHE STRING "Window title of the shipped game")
-string(MAKE_C_IDENTIFIER "${ENGINE_GAME_NAME}" GAME_ID)
+# The shipped game: runs a project's startup scene with its scripts, through its camera. No editor.
+set(ENGINE_PROJECT "${PROJECT_SOURCE_DIR}/projects/Demo" CACHE PATH "Project the player runs in development and `dist` packages")
+file(READ "${ENGINE_PROJECT}/project.json" _project_json)
+string(JSON GAME_NAME GET "${_project_json}" name)
+string(MAKE_C_IDENTIFIER "${GAME_NAME}" GAME_ID)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ENGINE_PROJECT}/project.json") # rename -> reconfigure
 
 add_executable(player src/main.cpp)
 set_target_properties(player PROPERTIES OUTPUT_NAME ${GAME_ID})
-target_compile_definitions(player PRIVATE ENGINE_GAME_NAME="${ENGINE_GAME_NAME}")
+target_compile_definitions(player PRIVATE ENGINE_GAME_ID="${GAME_ID}" ENGINE_PLAYER_PROJECT="${ENGINE_PROJECT}")
 target_link_libraries(player PRIVATE eng::engine eng::warnings)
+set_target_properties(player PROPERTIES ENABLE_EXPORTS ON) # -rdynamic: function names in crash stack traces
 
-# `cmake --build --preset release --target dist` -> build/release/dist/<Game>/ with the executable and
-# assets side by side. The player finds assets next to itself, so the folder runs anywhere.
+# `cmake --build --preset release --target dist` -> build/release/dist/<Game>/: the executable next to the
+# project's project.json and assets/. The player finds project.json beside itself, so the folder runs anywhere.
 set(DIST_DIR ${CMAKE_BINARY_DIR}/dist/${GAME_ID})
 add_custom_target(dist
     COMMAND ${CMAKE_COMMAND} -E rm -rf ${DIST_DIR}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${DIST_DIR}
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:player> ${DIST_DIR}/
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/assets ${DIST_DIR}/assets
-    COMMAND ${CMAKE_COMMAND} -E echo "Packaged ${ENGINE_GAME_NAME} in ${DIST_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy ${ENGINE_PROJECT}/project.json ${DIST_DIR}/
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${ENGINE_PROJECT}/assets ${DIST_DIR}/assets
+    COMMAND ${CMAKE_COMMAND} -E echo "Packaged ${GAME_NAME} in ${DIST_DIR}"
     DEPENDS player
     VERBATIM)
-set_target_properties(player PROPERTIES ENABLE_EXPORTS ON) # -rdynamic: function names in crash stack traces

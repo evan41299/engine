@@ -9,6 +9,7 @@ target_link_libraries(engine_physics PRIVATE box3d::box3d eng::warnings)
 add_library(engine STATIC
     src/core/Application.cpp
     src/core/Log.cpp
+    src/project/Project.cpp
     src/assets/AssetManager.cpp
     src/scene/Scene.cpp
     src/scene/SceneSerializer.cpp
@@ -33,5 +34,6 @@ target_link_libraries(engine
     PUBLIC  eng::physics raylib deps::imgui EnTT::EnTT
     PRIVATE nlohmann_json::nlohmann_json swag::core eng::warnings)
 
-target_compile_definitions(engine PUBLIC ENGINE_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets")
+# Development fallback when no project is given: the engine repo's own Demo project.
+target_compile_definitions(engine PUBLIC ENGINE_DEFAULT_PROJECT="${PROJECT_SOURCE_DIR}/projects/Demo")
 target_precompile_headers(engine PRIVATE src/pch.hpp)

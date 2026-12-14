@@ -2,13 +2,17 @@
 
 #include <imgui.h>
 
+#include "engine/project/Project.hpp"
+
 namespace eng {
 
-std::filesystem::path defaultAssetRoot() {
+std::filesystem::path defaultProjectDir() {
     std::error_code ec;
-    const std::filesystem::path beside = std::filesystem::path(GetApplicationDirectory()) / "assets";
-    return std::filesystem::is_directory(beside, ec) ? beside : std::filesystem::path(ENGINE_ASSET_DIR);
+    const std::filesystem::path beside = GetApplicationDirectory();
+    return std::filesystem::exists(beside / Project::kFileName, ec) ? beside : std::filesystem::path(ENGINE_DEFAULT_PROJECT);
 }
+
+std::filesystem::path defaultAssetRoot() { return defaultProjectDir() / "assets"; }
 
 Window::Window(const AppConfig& cfg) {
     unsigned flags = FLAG_WINDOW_RESIZABLE;

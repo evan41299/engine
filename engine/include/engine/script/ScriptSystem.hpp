@@ -38,6 +38,9 @@ public:
     ScriptSystem(const ScriptSystem&) = delete;
     ScriptSystem& operator=(const ScriptSystem&) = delete;
 
+    /// Switch to another project's assets (stops scripts, forgets compiled programs and prefabs).
+    void setAssetRoot(const std::filesystem::path& assetRoot);
+
     /// Compile every script the scene uses and start running them (scene should be simulating).
     /// Call stop() before the scene is destroyed.
     void start(Scene& scene);

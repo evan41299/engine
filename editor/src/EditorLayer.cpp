@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <fstream>
+#include <iterator>
+#include <utility>
 
 #include <imgui.h>
 #include <imgui_internal.h> // BeginViewportSideBar
@@ -14,6 +17,8 @@
 #include <engine/core/Application.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/SceneSerializer.hpp>
+
+#include "Assets.hpp"
 
 using namespace eng;
 
@@ -43,24 +48,29 @@ bool toggleButton(const char* label, bool active) {
 
 void EditorLayer::onAttach(Application& app) {
     app_ = &app;
-    const auto& root = app.assets().root();
     workspace_ = std::make_unique<Workspace>(); // before the first ImGui frame: loads the saved layout
     scene_ = std::make_unique<Scene>(app.assets());
-    scripts_ = std::make_unique<ScriptSystem>(root, app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, entt::null, root / "prefabs"});
+    scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, entt::null, {}, nullptr, {}, {}});
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
+    ctx_->openScene = [this](const std::filesystem::path& f) { openScene(f); };
+    ctx_->placeAsset = [this](const std::string& asset, Vector3 at) { placeAsset(asset, at); };
     renderer_ = std::make_unique<SceneRenderer>();
-    scenePath_ = root / "scenes" / "main.scene.json";
     gizmoOp_ = ImGuizmo::TRANSLATE;
+    app.events().sink<FileDropped>().connect<&EditorLayer::onFileDropped>(*this);
 
-    const bool loaded = scene_io::load(*scene_, scenePath_);
-    if (!loaded) buildDemoScene();
-    actions_->reset(loaded);
-    scripts_->validate(*scene_);
+    // Which project: the one asked for, else the most recent that still exists, else the Demo.
+    bool opened = requested_ && openProject(*requested_);
+    for (const std::string& recent : workspace_->recentProjects()) {
+        if (opened) break;
+        opened = openProject(recent);
+    }
+    if (!opened && !openProject(defaultProjectDir())) TraceLog(LOG_ERROR, "EDITOR: no project could be opened");
 }
 
 void EditorLayer::onDetach() {
+    app_->events().sink<FileDropped>().disconnect<&EditorLayer::onFileDropped>(*this);
     scripts_->stop(); // before the scene it points at goes away
     if (viewport_.id) UnloadRenderTexture(viewport_);
     actions_.reset();
@@ -69,6 +79,57 @@ void EditorLayer::onDetach() {
     scripts_.reset();
     renderer_.reset();
     workspace_.reset(); // saves imgui.ini; must happen before ImGui shuts down
+}
+
+// ---- projects and scene files ------------------------------------------------------------------
+
+bool EditorLayer::openProject(const std::filesystem::path& path) {
+    std::string error;
+    auto project = Project::load(path, &error);
+    if (!project) {
+        TraceLog(LOG_WARNING, "EDITOR: can't open project %s: %s", path.c_str(), error.c_str());
+        return false;
+    }
+    if (playing()) stop();
+    scene_->clear(); // every asset handle is about to become invalid
+    ctx_->selected = entt::null;
+    app_->assets().setRoot(project->assets());
+    scripts_->setAssetRoot(project->assets());
+    browser_.setRoot(project->assets(), project->scratch() / "trash");
+    ctx_->prefabDir = project->assets() / "prefabs";
+    project_ = std::move(*project);
+    workspace_->addRecentProject(project_.root.string());
+    TraceLog(LOG_INFO, "EDITOR: opened project %s (%s)", project_.name.c_str(), project_.root.c_str());
+
+    std::error_code ec;
+    if (std::filesystem::exists(project_.startupScenePath(), ec)) loadScene(project_.startupScenePath());
+    else newScene();
+    return true;
+}
+
+void EditorLayer::openScene(const std::filesystem::path& file) {
+    guard([this, file] { loadScene(file); });
+}
+
+void EditorLayer::loadScene(const std::filesystem::path& file) {
+    if (playing()) stop();
+    ctx_->selected = entt::null;
+    if (!scene_io::load(*scene_, file)) {
+        TraceLog(LOG_ERROR, "EDITOR: couldn't load scene %s", file.c_str());
+        return;
+    }
+    scenePath_ = file;
+    actions_->reset(true);
+    scripts_->validate(*scene_);
+}
+
+void EditorLayer::newScene() {
+    if (playing()) stop();
+    ctx_->selected = entt::null;
+    scene_io::fromJson(*scene_, templates::kScene);
+    scenePath_.clear(); // untitled until Save As
+    actions_->reset(false);
+    scripts_->validate(*scene_);
 }
 
 void EditorLayer::buildDemoScene() {
@@ -145,27 +206,78 @@ void EditorLayer::stop() {
 }
 
 void EditorLayer::save() {
+    if (scenePath_.empty()) { // untitled: ask for a name first
+        openPopup_ = Popup::SaveAs;
+        return;
+    }
     if (playing()) stop(); // save the edited scene, never mid-simulation state
     actions_->commit();
-    if (!scene_io::save(*scene_, scenePath_)) return;
+    if (!scene_io::save(*scene_, scenePath_)) {
+        TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", scenePath_.c_str());
+        return;
+    }
     actions_->markSaved();
     TraceLog(LOG_INFO, "EDITOR: saved %s", scenePath_.c_str());
+    if (afterSave_) std::exchange(afterSave_, nullptr)(); // "Save" in the unsaved-changes prompt
+}
+
+void EditorLayer::saveAs(const std::string& name) {
+    const std::string file = name.ends_with(".scene.json") ? name : name + ".scene.json";
+    scenePath_ = project_.assets() / "scenes" / file;
+    save();
 }
 
 void EditorLayer::reload() {
+    if (scenePath_.empty()) return;
     if (playing()) stop();
     ctx_->selected = entt::null;
-    const bool loaded = scene_io::load(*scene_, scenePath_);
-    if (!loaded) TraceLog(LOG_WARNING, "EDITOR: no saved scene yet");
-    actions_->reset(loaded);
+    if (!scene_io::load(*scene_, scenePath_)) TraceLog(LOG_WARNING, "EDITOR: couldn't reload %s", scenePath_.c_str());
+    actions_->reset(true);
     scripts_->validate(*scene_);
 }
 
-void EditorLayer::requestClose() {
+void EditorLayer::guard(std::function<void()> then) {
     actions_->commit();
-    if (actions_->dirty()) confirmClose_ = true;
-    else app_->quit();
+    if (!actions_->dirty()) return then();
+    afterSave_ = std::move(then);
+    openPopup_ = Popup::Discard;
 }
+
+void EditorLayer::requestClose() {
+    guard([this] { app_->quit(); });
+}
+
+std::string EditorLayer::sceneLabel() const {
+    return scenePath_.empty() ? "Untitled scene" : std::filesystem::relative(scenePath_, project_.assets()).generic_string();
+}
+
+void EditorLayer::placeAsset(const std::string& asset, Vector3 at) {
+    const std::filesystem::path file = project_.assets() / asset;
+    entt::entity e = entt::null;
+    switch (kindOf(file, false)) {
+    case AssetKind::Prefab: {
+        std::ifstream in(file, std::ios::binary);
+        const std::string text{std::istreambuf_iterator<char>(in), {}};
+        try {
+            e = scene_io::instantiate(*scene_, text);
+        } catch (const std::exception& ex) {
+            TraceLog(LOG_ERROR, "EDITOR: %s: %s", asset.c_str(), ex.what());
+            return;
+        }
+        break;
+    }
+    case AssetKind::Model3D:
+        e = scene_->create(file.stem().string());
+        scene_->registry().emplace<MeshRenderer>(e, app_->assets().model(asset));
+        break;
+    default: return;
+    }
+    scene_->registry().get<TransformComponent>(e).position = at;
+    ctx_->selected = e;
+    actions_->commit();
+}
+
+void EditorLayer::onFileDropped(const FileDropped& e) { browser_.importFiles({e.path}); }
 
 // ---- per frame ---------------------------------------------------------------------------------
 
@@ -265,7 +377,37 @@ void EditorLayer::drawEditorHelpers() {
 
 // ---- viewport: picking + gizmo -----------------------------------------------------------------
 
-void EditorLayer::pick(Vector2 local) {
+void EditorLayer::viewportDrop(Vector2 origin) {
+    if (!ImGui::BeginDragDropTarget()) return;
+    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload)) {
+        const std::string asset = static_cast<const char*>(payload->Data);
+        const ImVec2 m = ImGui::GetMousePos();
+        const Vector2 local{m.x - origin.x, m.y - origin.y};
+        switch (kindOf(asset, false)) {
+        case AssetKind::Scene: openScene(project_.assets() / asset); break;
+        case AssetKind::Prefab:
+        case AssetKind::Model3D: {
+            // Where the mouse ray meets the ground plane (y = 0), or 10 m ahead if it never does.
+            const Ray ray = GetScreenToWorldRayEx(local, renderCam_, viewportW_, viewportH_);
+            const float t = ray.direction.y < -1e-4f ? -ray.position.y / ray.direction.y : 10.0f;
+            placeAsset(asset, Vector3Add(ray.position, Vector3Scale(ray.direction, t)));
+            break;
+        }
+        case AssetKind::Script: // onto an entity: give it that script
+            if (const entt::entity e = hitTest(local); e != entt::null && asset.starts_with("scripts/")) {
+                scene_->registry().emplace_or_replace<Script>(e, asset.substr(std::string_view("scripts/").size()));
+                ctx_->selected = e;
+                actions_->commit();
+                scripts_->validate(*scene_);
+            }
+            break;
+        default: break;
+        }
+    }
+    ImGui::EndDragDropTarget();
+}
+
+entt::entity EditorLayer::hitTest(Vector2 local) const {
     const Ray ray = GetScreenToWorldRayEx(local, renderCam_, viewportW_, viewportH_);
     const auto& reg = scene_->registry();
     float best = FLT_MAX;
@@ -287,7 +429,7 @@ void EditorLayer::pick(Vector2 local) {
         const Vector3 h = Vector3Scale(kHelperSize, 0.5f);
         consider(GetRayCollisionBox(ray, {Vector3Subtract(t.position, h), Vector3Add(t.position, h)}), e);
     }
-    ctx_->selected = hit;
+    return hit;
 }
 
 void EditorLayer::drawGizmo(Vector2 origin, Vector2 size) {
@@ -333,12 +475,13 @@ void EditorLayer::drawViewport() {
             rlImGuiImageRenderTexture(&viewport_);
             const ImVec2 min = ImGui::GetItemRectMin();
             const bool imageHovered = ImGui::IsItemHovered();
+            viewportDrop({min.x, min.y});
             drawGizmo({min.x, min.y}, {size.x, size.y});
 
             const ImGuiIO& io = ImGui::GetIO();
             if (imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !ImGuizmo::IsOver() &&
                 !ImGuizmo::IsUsing() && !gameCamActive_)
-                pick({io.MousePos.x - min.x, io.MousePos.y - min.y});
+                ctx_->selected = hitTest({io.MousePos.x - min.x, io.MousePos.y - min.y});
         }
         viewportHovered_ = ImGui::IsWindowHovered();
         // While dragging the camera (or playing), keyboard goes to the viewport, and ImGui must not
@@ -357,7 +500,7 @@ void EditorLayer::drawViewport() {
 // ---- UI ----------------------------------------------------------------------------------------
 
 std::string EditorLayer::windowTitle() const {
-    std::string t = "Engine Editor - " + scenePath_.filename().string();
+    std::string t = project_.name + " - " + sceneLabel();
     if (actions_->dirty()) t += " *";
     if (playing()) t += paused_ ? "  [Paused]" : "  [Playing]";
     return t;
@@ -369,17 +512,7 @@ void EditorLayer::menuBar() {
     EditActions& edit = *actions_;
 
     if (ImGui::BeginMenu("File")) {
-        if (ImGui::MenuItem("Save", "Ctrl+S")) save();
-        if (ImGui::MenuItem("Reload From Disk")) reload();
-        if (ImGui::MenuItem("New Demo Scene")) {
-            if (playing()) stop();
-            ctx_->selected = entt::null;
-            buildDemoScene();
-            actions_->commit();
-            scripts_->validate(*scene_);
-        }
-        ImGui::Separator();
-        if (ImGui::MenuItem("Quit", "Ctrl+Q")) requestClose();
+        fileMenu();
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {
@@ -473,23 +606,204 @@ void EditorLayer::toolBar() {
     ImGui::End();
 }
 
-void EditorLayer::closePrompt() {
-    if (confirmClose_) {
-        ImGui::OpenPopup("Unsaved Changes");
-        confirmClose_ = false;
-    }
-    if (!ImGui::BeginPopupModal("Unsaved Changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
-    ImGui::Text("Save changes to %s before closing?", scenePath_.filename().c_str());
+namespace {
+
+template <size_t N>
+void setText(std::array<char, N>& buf, std::string_view text) {
+    buf.fill('\0');
+    std::copy_n(text.begin(), std::min(text.size(), N - 1), buf.begin());
+}
+
+/// Every scene file in the project, relative to assets/.
+std::vector<std::string> sceneFiles(const std::filesystem::path& assets) {
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (const auto& e : std::filesystem::recursive_directory_iterator(assets, ec))
+        if (e.is_regular_file() && kindOf(e.path(), false) == AssetKind::Scene)
+            out.push_back(std::filesystem::relative(e.path(), assets).generic_string());
+    std::ranges::sort(out);
+    return out;
+}
+
+enum class Choice { None, Ok, Cancel };
+
+/// OK / Cancel row; Enter (when `submitted`) counts as OK, Escape as Cancel.
+Choice okCancel(const char* ok, bool enabled, bool submitted = false) {
     ImGui::Spacing();
-    if (ImGui::Button("Save")) {
-        save();
-        app_->quit();
+    ImGui::BeginDisabled(!enabled);
+    const bool pressed = ImGui::Button(ok) || (submitted && enabled);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (pressed) return Choice::Ok;
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) return Choice::Cancel;
+    return Choice::None;
+}
+
+} // namespace
+
+void EditorLayer::fileMenu() {
+    if (ImGui::MenuItem("New Scene")) guard([this] { newScene(); });
+    if (ImGui::BeginMenu("Open Scene")) {
+        const auto scenes = sceneFiles(project_.assets());
+        if (scenes.empty()) ImGui::TextDisabled("No scenes in this project yet");
+        for (const std::string& rel : scenes)
+            if (ImGui::MenuItem(rel.c_str(), nullptr, project_.assets() / rel == scenePath_)) openScene(project_.assets() / rel);
+        ImGui::EndMenu();
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Don't Save")) app_->quit();
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
+    if (ImGui::MenuItem("Save Scene", "Ctrl+S")) save();
+    if (ImGui::MenuItem("Save Scene As...")) {
+        setText(text1_, scenePath_.empty() ? "main" : scenePath_.filename().string());
+        openPopup_ = Popup::SaveAs;
+    }
+    if (ImGui::MenuItem("Reload Scene", nullptr, false, !scenePath_.empty())) guard([this] { reload(); });
+    if (ImGui::MenuItem("Set as Startup Scene", nullptr, false, !scenePath_.empty())) {
+        project_.startupScene = sceneLabel();
+        project_.save();
+    }
+    ImGui::SetItemTooltip("The scene the game opens with (now: %s)", project_.startupScene.c_str());
+    if (ImGui::MenuItem("New Demo Scene"))
+        guard([this] {
+            newScene();
+            buildDemoScene();
+            actions_->reset(false);
+            scripts_->validate(*scene_);
+        });
+    ImGui::Separator();
+    if (ImGui::MenuItem("New Project...")) {
+        setText(text1_, "MyGame");
+        setText(text2_, project_.root.parent_path().string());
+        openPopup_ = Popup::NewProject;
+    }
+    if (ImGui::MenuItem("Open Project...")) {
+        setText(text1_, project_.root.parent_path().string() + "/");
+        openPopup_ = Popup::OpenProject;
+    }
+    if (ImGui::BeginMenu("Recent Projects", workspace_->recentProjects().size() > 1)) {
+        const std::vector<std::string> recent = workspace_->recentProjects(); // copy: opening reorders the list
+        for (const std::string& entry : recent) {
+            const std::filesystem::path path = entry;
+            if (path == project_.root) continue;
+            if (ImGui::MenuItem(path.filename().c_str(), path.c_str()))
+                guard([this, path] {
+                    if (!openProject(path)) workspace_->removeRecentProject(path.string());
+                });
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem("Project Settings...")) {
+        setText(text1_, project_.name);
+        setText(text2_, project_.startupScene);
+        openPopup_ = Popup::ProjectSettings;
+    }
+    if (ImGui::MenuItem("Show Project Folder")) OpenURL(("file://" + project_.root.string()).c_str());
+    ImGui::Separator();
+    if (ImGui::MenuItem("Quit", "Ctrl+Q")) requestClose();
+}
+
+void EditorLayer::popups() {
+    static constexpr const char* kTitle[] = {"", "Unsaved Changes", "Save Scene As", "New Project", "Open Project", "Project Settings"};
+    if (openPopup_ != Popup::None) {
+        ImGui::OpenPopup(kTitle[static_cast<int>(openPopup_)]);
+        openPopup_ = Popup::None;
+        popupError_.clear();
+    }
+    auto modal = [](Popup p) { return ImGui::BeginPopupModal(kTitle[static_cast<int>(p)], nullptr, ImGuiWindowFlags_AlwaysAutoResize); };
+    auto focusFirst = [] { if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(); };
+    auto error = [this] { if (!popupError_.empty()) ImGui::TextColored({1.0f, 0.45f, 0.4f, 1}, "%s", popupError_.c_str()); };
+
+    if (modal(Popup::Discard)) {
+        ImGui::Text("Save changes to %s?", sceneLabel().c_str());
+        ImGui::Spacing();
+        if (ImGui::Button("Save")) {
+            ImGui::CloseCurrentPopup();
+            if (scenePath_.empty()) { // name it first; save() then runs the waiting action
+                setText(text1_, "main");
+                openPopup_ = Popup::SaveAs;
+            } else {
+                save();
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Don't Save")) {
+            ImGui::CloseCurrentPopup();
+            if (auto then = std::exchange(afterSave_, nullptr)) then();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            afterSave_ = nullptr;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    if (modal(Popup::SaveAs)) {
+        ImGui::TextDisabled("Saved in assets/scenes/");
+        focusFirst();
+        const bool enter = ImGui::InputText("Name", text1_.data(), text1_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+        const std::string name = text1_.data();
+        const bool valid = !name.empty() && name.find('/') == std::string::npos;
+        switch (okCancel("Save", valid, enter)) {
+        case Choice::Ok: ImGui::CloseCurrentPopup(); saveAs(name); break;
+        case Choice::Cancel: afterSave_ = nullptr; ImGui::CloseCurrentPopup(); break;
+        case Choice::None: break;
+        }
+        ImGui::EndPopup();
+    }
+
+    if (modal(Popup::NewProject)) {
+        focusFirst();
+        ImGui::InputText("Name", text1_.data(), text1_.size());
+        ImGui::InputText("Location", text2_.data(), text2_.size());
+        const std::filesystem::path root = std::filesystem::path(text2_.data()) / text1_.data();
+        ImGui::TextDisabled("Creates %s", root.c_str());
+        error();
+        if (const Choice c = okCancel("Create", text1_[0] && text2_[0]); c == Choice::Ok) {
+            if (auto created = Project::create(root, text1_.data(), &popupError_)) {
+                ImGui::CloseCurrentPopup();
+                guard([this, root] { openProject(root); });
+            }
+        } else if (c == Choice::Cancel) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    if (modal(Popup::OpenProject)) {
+        ImGui::TextDisabled("The folder that holds project.json");
+        focusFirst();
+        const bool enter = ImGui::InputText("Folder", text1_.data(), text1_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+        error();
+        if (const Choice c = okCancel("Open", text1_[0] != '\0', enter); c == Choice::Ok) {
+            const std::filesystem::path path = text1_.data();
+            if (Project::load(path, &popupError_)) {
+                ImGui::CloseCurrentPopup();
+                guard([this, path] { openProject(path); });
+            }
+        } else if (c == Choice::Cancel) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    if (modal(Popup::ProjectSettings)) {
+        focusFirst();
+        ImGui::InputText("Name", text1_.data(), text1_.size());
+        if (ImGui::BeginCombo("Startup scene", text2_.data())) {
+            for (const std::string& rel : sceneFiles(project_.assets()))
+                if (ImGui::Selectable(rel.c_str(), rel == text2_.data())) setText(text2_, rel);
+            ImGui::EndCombo();
+        }
+        ImGui::TextDisabled("%s", project_.file().c_str());
+        error();
+        if (const Choice c = okCancel("Save", text1_[0] != '\0'); c == Choice::Ok) {
+            project_.name = text1_.data();
+            project_.startupScene = text2_.data();
+            if (project_.save(&popupError_)) ImGui::CloseCurrentPopup();
+        } else if (c == Choice::Cancel) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
 }
 
 void EditorLayer::drawStats() {
@@ -522,10 +836,11 @@ void EditorLayer::onImGui() {
     panels::hierarchy(*ctx_, workspace_->open(Workspace::Hierarchy));
     panels::inspector(*ctx_, workspace_->open(Workspace::Inspector));
     panels::console(*ctx_, workspace_->open(Workspace::Console));
+    browser_.draw(*ctx_, workspace_->open(Workspace::ContentBrowser));
     drawStats();
 
     workspace_->popups();
-    closePrompt();
+    popups();
     chrome_.edges();
 
     // An edit is "done" when the mouse or Enter/Tab is released: record it as one undo step.

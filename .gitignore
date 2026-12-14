@@ -13,3 +13,6 @@ compile_commands.json
 imgui.ini
 *.dwo
 *.tmp
+
+# per-project editor scratch (trash, caches)
+projects/*/.engine/

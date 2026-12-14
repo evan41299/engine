@@ -17,6 +17,7 @@ namespace {
 
 constexpr const char* kPanelsSection = "EditorPanels"; // travels with saved layouts
 constexpr const char* kPrefsSection = "EditorPrefs";   // stays in imgui.ini only
+constexpr const char* kRecentSection = "EditorRecent"; // stays in imgui.ini only
 
 fs::path configDir() {
     if (const char* x = std::getenv("XDG_CONFIG_HOME"); x && *x) return fs::path(x) / "engine-editor";
@@ -89,6 +90,7 @@ Workspace::~Workspace() {
     ImGui::GetIO().IniFilename = nullptr; // the string dies with us; ImGui must not save on shutdown
     ImGui::RemoveSettingsHandler(kPanelsSection);
     ImGui::RemoveSettingsHandler(kPrefsSection);
+    ImGui::RemoveSettingsHandler(kRecentSection);
 }
 
 void Workspace::registerSettings() {
@@ -142,6 +144,38 @@ void Workspace::registerSettings() {
         buf->append("\n");
     };
     ImGui::AddSettingsHandler(&prefs);
+
+    ImGuiSettingsHandler recent; // no ClearAllFn: switching layouts never forgets projects
+    recent.TypeName = kRecentSection;
+    recent.TypeHash = ImHashStr(kRecentSection);
+    recent.UserData = this;
+    recent.ReadOpenFn = [](ImGuiContext*, ImGuiSettingsHandler* h, const char*) -> void* {
+        static_cast<Workspace*>(h->UserData)->recent_.clear();
+        return h->UserData;
+    };
+    recent.ReadLineFn = [](ImGuiContext*, ImGuiSettingsHandler* h, void*, const char* line) {
+        constexpr std::string_view key = "Project=";
+        if (const std::string_view l = line; l.starts_with(key) && l.size() > key.size())
+            static_cast<Workspace*>(h->UserData)->recent_.emplace_back(l.substr(key.size()));
+    };
+    recent.WriteAllFn = [](ImGuiContext*, ImGuiSettingsHandler* h, ImGuiTextBuffer* buf) {
+        buf->appendf("[%s][Projects]\n", kRecentSection);
+        for (const std::string& p : static_cast<Workspace*>(h->UserData)->recent_) buf->appendf("Project=%s\n", p.c_str());
+        buf->append("\n");
+    };
+    ImGui::AddSettingsHandler(&recent);
+}
+
+void Workspace::addRecentProject(const std::string& folder) {
+    std::erase(recent_, folder);
+    recent_.insert(recent_.begin(), folder);
+    if (recent_.size() > kMaxRecent) recent_.resize(kMaxRecent);
+    ImGui::MarkIniSettingsDirty();
+}
+
+void Workspace::removeRecentProject(const std::string& folder) {
+    std::erase(recent_, folder);
+    ImGui::MarkIniSettingsDirty();
 }
 
 void Workspace::beforeFrame() {
@@ -187,6 +221,7 @@ void Workspace::buildDefaultLayout(unsigned int id) {
     ImGui::DockBuilderDockWindow(kWindow[Hierarchy], left);
     ImGui::DockBuilderDockWindow(kWindow[Inspector], right);
     ImGui::DockBuilderDockWindow(kWindow[Console], bottom);
+    ImGui::DockBuilderDockWindow(kWindow[ContentBrowser], bottom); // tabbed with the console
     ImGui::DockBuilderDockWindow(kWindow[Stats], rightBottom);
     ImGui::DockBuilderFinish(id);
 }
@@ -256,7 +291,7 @@ std::vector<std::string> Workspace::layouts() const {
 }
 
 bool Workspace::saveLayout(const std::string& name) {
-    const std::string ini = withoutSection(ImGui::SaveIniSettingsToMemory(), kPrefsSection);
+    const std::string ini = withoutSection(withoutSection(ImGui::SaveIniSettingsToMemory(), kPrefsSection), kRecentSection);
     std::ofstream out(layoutFile(name), std::ios::binary | std::ios::trunc);
     out << ini;
     return static_cast<bool>(out);

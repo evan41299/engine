@@ -655,6 +655,19 @@ void ScriptSystem::stop() {
 
 bool ScriptSystem::running() const noexcept { return impl_->running; }
 
+void ScriptSystem::setAssetRoot(const fs::path& assetRoot) {
+    stop();
+    Impl& s = *impl_;
+    s.files.setRoot(assetRoot / "scripts");
+    s.prefabRoot = assetRoot / "prefabs";
+    s.audioRoot = assetRoot / "audio";
+    s.programs.clear();
+    s.prefabCache.clear();
+    s.byName.clear();
+    s.nameOf.clear();
+    clearMessages();
+}
+
 void ScriptSystem::fixedUpdate(float dt) {
     Impl& s = *impl_;
     if (!s.running) return;

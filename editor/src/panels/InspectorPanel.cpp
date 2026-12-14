@@ -9,11 +9,27 @@
 #include <engine/scene/Scene.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
+#include "Assets.hpp"
+
 namespace panels {
 
 namespace {
 
 using namespace eng;
+
+/// Accepts an asset dragged from the Content Browser onto the last item, if it's of `kind`.
+/// Returns its path relative to assets/, or empty.
+std::string acceptAsset(AssetKind kind) {
+    std::string result;
+    if (!ImGui::BeginDragDropTarget()) return result;
+    if (const ImGuiPayload* p = ImGui::GetDragDropPayload(); p && p->IsDataType(kAssetPayload)) {
+        const std::string path = static_cast<const char*>(p->Data);
+        if (kindOf(path, false) == kind)
+            if (ImGui::AcceptDragDropPayload(kAssetPayload)) result = path;
+    }
+    ImGui::EndDragDropTarget();
+    return result;
+}
 
 constexpr std::array kBodyTypes{"Static", "Kinematic", "Dynamic"};
 constexpr std::array kShapes{"Box", "Sphere"};
@@ -72,6 +88,11 @@ bool editMesh(AssetManager& assets, MeshRenderer& mr) {
             }
         ImGui::EndCombo();
     }
+    if (const std::string dropped = acceptAsset(AssetKind::Model3D); !dropped.empty()) {
+        mr.model = assets.model(dropped);
+        changed = true;
+    }
+    ImGui::SetItemTooltip("Drop a model from the Content Browser here");
     float c[4] = {mr.tint.r / 255.0f, mr.tint.g / 255.0f, mr.tint.b / 255.0f, mr.tint.a / 255.0f};
     if (ImGui::ColorEdit4("Tint", c)) {
         mr.tint = ColorFromNormalized({c[0], c[1], c[2], c[3]});
@@ -107,6 +128,12 @@ bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
             }
         ImGui::EndCombo();
     }
+    // Script paths are relative to assets/scripts; the browser hands out paths relative to assets/.
+    if (const std::string dropped = acceptAsset(AssetKind::Script); dropped.starts_with("scripts/")) {
+        s.path = dropped.substr(std::string_view("scripts/").size());
+        changed = true;
+    }
+    ImGui::SetItemTooltip("Drop a .swag from the Content Browser here (scripts live in assets/scripts)");
     if (const std::string name = scripts.deviceName(e); !name.empty())
         ImGui::TextDisabled("Other scripts call this entity: %s", name.c_str());
     ImGui::TextDisabled("Files live in %s", scripts.scriptRoot().c_str());

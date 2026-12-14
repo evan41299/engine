@@ -13,6 +13,7 @@ public:
     explicit ScriptFileSystem(std::filesystem::path root) : root_(std::move(root)) {}
 
     [[nodiscard]] const std::filesystem::path& root() const noexcept { return root_; }
+    void setRoot(std::filesystem::path root) { root_ = std::move(root); }
 
     /// In-game path -> real path. False (with OutError) if the path is unsafe.
     bool resolve(FStringView path, std::filesystem::path& out, FString* outError = nullptr) const;

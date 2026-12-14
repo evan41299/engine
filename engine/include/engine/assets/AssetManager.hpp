@@ -81,6 +81,10 @@ public:
     AssetManager(const AssetManager&) = delete;
     AssetManager& operator=(const AssetManager&) = delete;
 
+    /// Serve assets from another folder (switching projects). Unloads everything: every handle
+    /// from before is invalid, so clear scenes first.
+    void setRoot(std::filesystem::path root);
+
     [[nodiscard]] ModelHandle model(std::string_view key);
     [[nodiscard]] TextureHandle texture(std::string_view key);
 

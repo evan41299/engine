@@ -22,6 +22,40 @@ scene_io ── JSON save/load (assets/scenes/*.scene.json)
 - **Input:** bind actions, not keys: `input.bind("jump"_hs, KEY_SPACE); input.pressed("jump"_hs)`.
 - **Audio:** off by default (`-DENGINE_AUDIO=ON` builds the miniaudio backend; same API).
 
+## Projects
+
+A game is a project folder; the editor and the player open projects, not loose files.
+
+```
+MyGame/
+  project.json   {"name": "MyGame", "startupScene": "scenes/main.scene.json"}
+  assets/        scenes/ scripts/ prefabs/ models/ textures/ audio/
+  .engine/       editor scratch (trash): safe to delete, gitignored
+```
+
+Every path inside the project (scenes, Script components, prefabs, models) is relative to
+`assets/`, so a project can live anywhere and be its own git repo. `projects/Demo` is the engine's
+own demo project: put demo scenes and sample content there.
+
+- `editor [path/to/project]` opens a project (default: the last one opened, else Demo).
+- **File** menu: New/Open/Save/Save As scene, Set as Startup Scene, New Project, Open Project,
+  Recent Projects, Project Settings (name, startup scene), Show Project Folder.
+- Switching scenes or projects, and quitting, ask first if there are unsaved changes.
+
+### Content Browser
+
+The project's `assets/` folder as a panel: folder tree, tiles, breadcrumb, search across the whole
+project. Double-click opens (scenes load, prefabs and models are placed, scripts open in your
+default editor, so set Rider as the handler for `.swag`). Drag a tile:
+
+- into the **viewport**: prefabs/models are placed where the mouse meets the ground; a `.swag`
+  dropped on an entity becomes its script; a scene opens;
+- onto the inspector's **Script file** or **Model** field.
+
+Right-click for New Folder/Script/Scene, Rename, Delete (moves to `.engine/trash`), Copy Path, Show
+in File Manager. Drop files from your file manager onto the editor window to import them into the
+open folder.
+
 ## Editor
 
 The window has its own title bar (drag to move, double-click to maximize, edges to resize, and
@@ -88,13 +122,14 @@ submodule pointer to the new commit.
 ## Shipping
 
 ```bash
-cmake --preset release -DENGINE_GAME_NAME="My Game"
+cmake --preset release -DENGINE_PROJECT=/path/to/MyGame   # default: projects/Demo
 cmake --build --preset release --target dist
-./build/release/dist/My_Game/My_Game
+./build/release/dist/MyGame/MyGame
 ```
 
-The player runs `assets/scenes/main.scene.json` (or a scene path passed as the first argument) and
-finds `assets/` next to its executable, so the dist folder runs anywhere. F11 toggles fullscreen.
+The executable is named after the project. `dist` puts it next to the project's `project.json` and
+`assets/`; the player looks for `project.json` beside itself, so the folder runs anywhere. It opens the
+project's startup scene (or a project folder passed as the first argument). F11 toggles fullscreen.
 
 ## Layout
 
@@ -108,7 +143,7 @@ player/       the shipped game executable (+ `dist` target)
 sandbox/      C++-only test app
 extern/swag/  Swag language core: git submodule of evan41299/Swag
 tests/        unit/smoke tests (ctest)
-assets/       scenes, scripts (.swag), prefabs, audio, models, textures
+projects/Demo/ the engine's demo project (demo scenes, sample scripts): see Projects below
 tools/        asset pipeline, codegen, scripts
 ```
 

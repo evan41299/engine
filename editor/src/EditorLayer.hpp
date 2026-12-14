@@ -1,9 +1,14 @@
 #pragma once
+#include <array>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
+#include <engine/core/Events.hpp>
 #include <engine/core/Layer.hpp>
+#include <engine/project/Project.hpp>
 #include <engine/render/SceneRenderer.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/script/ScriptSystem.hpp>
@@ -12,12 +17,16 @@
 #include "EditorCamera.hpp"
 #include "WindowChrome.hpp"
 #include "Workspace.hpp"
+#include "panels/ContentBrowser.hpp"
 #include "panels/Panels.hpp"
 
 namespace eng { class Application; }
 
 class EditorLayer final : public eng::Layer {
 public:
+    /// `project`: a project folder or project.json to open; otherwise the most recent one, else Demo.
+    explicit EditorLayer(std::optional<std::filesystem::path> project = std::nullopt) : requested_(std::move(project)) {}
+
     void onAttach(eng::Application& app) override;
     void onDetach() override;
     void onFixedUpdate(float dt) override;
@@ -27,36 +36,53 @@ public:
     void onImGui() override;
 
 private:
-    // scene / play mode
+    // projects and scene files
+    bool openProject(const std::filesystem::path& path);
+    void openScene(const std::filesystem::path& file); // asks about unsaved changes first
+    void loadScene(const std::filesystem::path& file); // doesn't
+    void newScene();
     void buildDemoScene();
+    void save();
+    void saveAs(const std::string& name);
+    void reload();
+    void placeAsset(const std::string& asset, Vector3 at);
+    void onFileDropped(const eng::FileDropped& e);
+    /// Runs `then` now, or after asking to save if there are unsaved changes.
+    void guard(std::function<void()> then);
+    [[nodiscard]] std::string sceneLabel() const;
+
+    // play mode
     void play();
     void stop();
-    void save();
-    void reload();
-    void requestClose();
     [[nodiscard]] bool playing() const { return scene_->simulating(); }
 
     // input
     void shortcuts();
+    void requestClose();
 
     // UI
     void menuBar();
+    void fileMenu();
     void toolBar();
-    void closePrompt();
+    void popups();
     void drawViewport();
+    void viewportDrop(Vector2 origin);
     void drawGizmo(Vector2 origin, Vector2 size);
-    void pick(Vector2 local);
+    [[nodiscard]] entt::entity hitTest(Vector2 local) const; // entity under a viewport point
     void drawEditorHelpers();
     void drawStats();
     [[nodiscard]] std::string windowTitle() const;
 
+    std::optional<std::filesystem::path> requested_;
     eng::Application* app_ = nullptr;
+    eng::Project project_;
     std::unique_ptr<eng::Scene> scene_;
     std::unique_ptr<eng::ScriptSystem> scripts_;
     std::unique_ptr<EditorContext> ctx_;
     std::unique_ptr<EditActions> actions_;
     std::unique_ptr<Workspace> workspace_;
     std::unique_ptr<eng::SceneRenderer> renderer_;
+    ContentBrowser browser_;
     WindowChrome chrome_;
 
     EditorCamera camera_;
@@ -70,10 +96,17 @@ private:
 
     bool paused_ = false;
     bool stepOnce_ = false;
-    bool confirmClose_ = false;
 
-    std::string snapshot_; // scene state captured on Play, restored on Stop
-    std::filesystem::path scenePath_;
+    std::string snapshot_;               // scene state captured on Play, restored on Stop
+    std::filesystem::path scenePath_;    // empty = untitled
+    std::function<void()> afterSave_;    // continuation waiting on the unsaved-changes prompt
+
+    // popups (opened from menus; drawn in popups())
+    enum class Popup { None, Discard, SaveAs, NewProject, OpenProject, ProjectSettings };
+    Popup openPopup_ = Popup::None;
+    std::array<char, 256> text1_{}, text2_{};
+    std::string popupError_;
+
     std::string osTitle_;
     uint32_t drawCalls_ = 0;
 };

@@ -17,9 +17,12 @@ Model loadBuiltin(std::string_view name) {
 
 AssetManager::AssetManager(std::filesystem::path root) : root_(std::move(root)) {}
 
-AssetManager::~AssetManager() {
+AssetManager::~AssetManager() { setRoot({}); }
+
+void AssetManager::setRoot(std::filesystem::path root) {
     models_.clear([](Model& m) { UnloadModel(m); });
     textures_.clear([](Texture2D& t) { UnloadTexture(t); });
+    root_ = std::move(root);
 }
 
 ModelHandle AssetManager::model(std::string_view key) {

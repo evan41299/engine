@@ -237,6 +237,7 @@ void Workspace::buildDefaultLayout(unsigned int id) {
     ImGui::DockBuilderDockWindow(kWindow[Hierarchy], left);
     ImGui::DockBuilderDockWindow(kWindow[Material], right); // tabbed with the inspector
     ImGui::DockBuilderDockWindow(kWindow[WorldSettings], right);
+    ImGui::DockBuilderDockWindow(kWindow[ProjectSettings], right);
     ImGui::DockBuilderDockWindow(kWindow[Inspector], right); // docked last: the tab in front
     ImGui::DockBuilderDockWindow(kWindow[Console], bottom);
     ImGui::DockBuilderDockWindow(kWindow[ContentBrowser], bottom); // tabbed with the console

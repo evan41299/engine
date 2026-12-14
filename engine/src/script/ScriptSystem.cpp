@@ -401,21 +401,33 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         for (auto& [_, r] : runners) r.vm->Emit(device, name);
     }
 
-    void emitPhysicsEvents() {
+    struct PendingEvent {
+        BodyPair pair;
+        const char* name;
+    };
+    std::vector<PendingEvent> pendingEvents; // collected each physics step, sent at the next script tick
+    uint64_t collectedStep = ~0ull;
+
+    void collectPhysicsEvents() {
+        if (!scene || collectedStep == scene->physicsSteps()) return;
+        collectedStep = scene->physicsSteps();
         const PhysicsWorld& phys = scene->physics();
-        auto pairs = [&](std::span<const BodyPair> events, const char* name) {
-            for (const BodyPair& p : events) {
-                const entt::entity a = entityOf(p.a), b = entityOf(p.b);
-                if (a == entt::null || b == entt::null) continue;
-                lastHit[a] = b;
-                lastHit[b] = a;
-                emit(a, name);
-                emit(b, name);
-            }
-        };
-        pairs(phys.contactsBegan(), "hit");
-        pairs(phys.sensorsEntered(), "enter");
-        pairs(phys.sensorsExited(), "exit");
+        for (const BodyPair& p : phys.contactsBegan()) pendingEvents.push_back({p, "hit"});
+        for (const BodyPair& p : phys.sensorsEntered()) pendingEvents.push_back({p, "enter"});
+        for (const BodyPair& p : phys.sensorsExited()) pendingEvents.push_back({p, "exit"});
+    }
+
+    void emitPhysicsEvents() {
+        collectPhysicsEvents(); // the step that just ran, if nobody collected it yet
+        for (const PendingEvent& ev : pendingEvents) {
+            const entt::entity a = entityOf(ev.pair.a), b = entityOf(ev.pair.b);
+            if (a == entt::null || b == entt::null) continue;
+            lastHit[a] = b;
+            lastHit[b] = a;
+            emit(a, ev.name);
+            emit(b, ev.name);
+        }
+        pendingEvents.clear();
     }
 
     entt::entity spawn(std::string_view prefab, FString& err) {
@@ -1135,6 +1147,8 @@ void ScriptSystem::stop() {
     s.lastHit.clear();
     s.toDestroy.clear();
     s.toRecycle.clear();
+    s.pendingEvents.clear();
+    s.collectedStep = ~0ull;
     s.pools.clear();
     s.lastOverlap.clear();
     s.hudBuild.clear();
@@ -1147,6 +1161,10 @@ void ScriptSystem::stop() {
 }
 
 bool ScriptSystem::running() const noexcept { return impl_->running; }
+
+void ScriptSystem::collectPhysicsEvents() {
+    if (impl_->running) impl_->collectPhysicsEvents();
+}
 
 std::span<const HudCommand> ScriptSystem::hud() const noexcept { return impl_->hudShown; }
 

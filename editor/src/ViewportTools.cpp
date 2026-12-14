@@ -1,6 +1,8 @@
 #include "ViewportTools.hpp"
 
+#include <algorithm>
 #include <cfloat>
+#include <cmath>
 
 #include <imgui.h>
 #include <ImGuizmo.h>
@@ -67,7 +69,33 @@ void gizmo(Scene& scene, entt::entity sel, const Camera3D& cam, Vector2 origin, 
     ImGuizmo::PopID();
 }
 
-void drawHelpers(const entt::registry& reg, entt::entity selected) {
+void drawOutline(const Scene& scene, entt::entity e, Color color, float width) {
+    const auto& reg = scene.registry();
+    const auto* mr = reg.try_get<MeshRenderer>(e);
+    const Model* model = mr ? scene.assets().get(mr->model) : nullptr;
+    if (!model) return;
+    static Material flat = LoadMaterialDefault(); // raylib's unlit shader: just the color
+    flat.maps[MATERIAL_MAP_DIFFUSE].color = color;
+    const Matrix world = MatrixMultiply(model->transform, hierarchy::worldMatrix(reg, e));
+    const Vector3 scale = hierarchy::worldPose(reg, e).scale;
+    rlDrawRenderBatchActive();
+    rlSetCullFace(RL_CULL_FACE_FRONT); // draw the back of a slightly bigger copy: only its rim shows
+    for (int i = 0; i < model->meshCount; ++i) {
+        const BoundingBox box = GetMeshBoundingBox(model->meshes[i]);
+        const Vector3 center = Vector3Scale(Vector3Add(box.min, box.max), 0.5f), size = Vector3Subtract(box.max, box.min);
+        // Grow by `width` in world units on every axis, whatever the object's scale.
+        const auto grow = [&](float extent, float s) { return 1.0f + 2.0f * width / std::max(extent * std::fabs(s), 1e-3f); };
+        const Matrix local = MatrixMultiply(MatrixMultiply(MatrixTranslate(-center.x, -center.y, -center.z),
+                                                           MatrixScale(grow(size.x, scale.x), grow(size.y, scale.y), grow(size.z, scale.z))),
+                                            MatrixTranslate(center.x, center.y, center.z));
+        DrawMesh(model->meshes[i], flat, MatrixMultiply(local, world));
+    }
+    rlDrawRenderBatchActive();
+    rlSetCullFace(RL_CULL_FACE_BACK);
+}
+
+void drawHelpers(const Scene& scene, entt::entity selected) {
+    const auto& reg = scene.registry();
     // Entities you can't otherwise see (spawners, cameras) get a small box; cameras a facing line.
     for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer>).each()) {
         const auto pose = hierarchy::worldPose(reg, e);
@@ -86,13 +114,9 @@ void drawHelpers(const entt::registry& reg, entt::entity selected) {
     for (const entt::entity e : hierarchy::subtree(reg, selected))
         if (const entt::entity p = hierarchy::parentOf(reg, e); p != entt::null)
             DrawLine3D(hierarchy::worldPose(reg, e).position, hierarchy::worldPose(reg, p).position, ORANGE);
-    // Selection: an oriented box that follows rotation and scale.
-    if (reg.all_of<TransformComponent, MeshRenderer>(selected)) {
-        rlPushMatrix();
-        rlMultMatrixf(MatrixToFloatV(hierarchy::worldMatrix(reg, selected)).v);
-        DrawCubeWires({0, 0, 0}, 1.02f, 1.02f, 1.02f, YELLOW);
-        rlPopMatrix();
-    }
+    // Selection: an outline around it, and a dimmer one around what's attached under it.
+    for (const entt::entity x : hierarchy::subtree(reg, selected))
+        drawOutline(scene, x, x == selected ? Color{255, 170, 40, 255} : Color{255, 170, 40, 120}, x == selected ? 0.035f : 0.02f);
 }
 
 } // namespace viewport

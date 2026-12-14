@@ -1,5 +1,7 @@
 #include "engine/project/Project.hpp"
 
+#include <algorithm>
+
 #include <fstream>
 #include <sstream>
 
@@ -37,6 +39,19 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
         p.root = fs::absolute(file.parent_path(), ec).lexically_normal();
         p.name = j.value("name", p.root.filename().string());
         p.startupScene = j.value("startupScene", p.startupScene);
+        if (const auto it = j.find("settings"); it != j.end() && it->is_object()) {
+            ProjectSettings& s = p.settings;
+            s.physicsRate = std::clamp(it->value("physicsRate", s.physicsRate), 10, 1000);
+            s.physicsSubSteps = std::clamp(it->value("physicsSubSteps", s.physicsSubSteps), 1, 16);
+            s.scriptRate = std::clamp(it->value("scriptRate", s.scriptRate), 1, 1000);
+            s.renderScale = std::clamp(it->value("renderScale", s.renderScale), 0.1f, 2.0f);
+            s.maxFps = std::max(0, it->value("maxFps", s.maxFps));
+            s.vsync = it->value("vsync", s.vsync);
+            s.windowWidth = std::max(320, it->value("windowWidth", s.windowWidth));
+            s.windowHeight = std::max(200, it->value("windowHeight", s.windowHeight));
+            s.fullscreen = it->value("fullscreen", s.fullscreen);
+            s.msaa = it->value("msaa", s.msaa);
+        }
         return p;
     } catch (const json::exception& ex) {
         fail(error, std::string(kFileName) + ": " + ex.what());
@@ -45,7 +60,14 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
 }
 
 bool Project::save(std::string* error) const {
-    const json j{{"format", kFormat}, {"name", name}, {"startupScene", startupScene}};
+    const ProjectSettings& s = settings;
+    const json j{{"format", kFormat},
+                 {"name", name},
+                 {"startupScene", startupScene},
+                 {"settings",
+                  {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate},
+                   {"renderScale", s.renderScale}, {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
+                   {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen}, {"msaa", s.msaa}}}};
     std::ofstream out(file(), std::ios::binary | std::ios::trunc);
     out << j.dump(2) << '\n';
     return out ? true : fail(error, "Couldn't write " + file().string());

@@ -105,6 +105,11 @@ private:
     int gizmoOp_ = 0;
     double skyClockAtPlay_ = 0.0;
     bool mouseCaptured_ = false, focusViewport_ = false;
+    float scriptClock_ = 0.0f;
+    /// Selecting, gizmos and outlines: in edit mode, and in Play once the mouse is freed (Shift+F1).
+    [[nodiscard]] bool editingView() const noexcept { return !playing() || !mouseCaptured_; }
+    void applyProjectSettings();
+    void drawProjectSettings();
     void setMouseCaptured(bool on); // ImGuizmo::OPERATION (kept as int: ImGuizmo stays out of this header)
 
     bool paused_ = false;

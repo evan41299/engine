@@ -1,4 +1,6 @@
 // The shipped game: load a scene, simulate it, run its Swag scripts, render through its camera.
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -28,13 +30,16 @@ std::filesystem::path saveFile() {
 
 class PlayerLayer final : public Layer {
 public:
-    explicit PlayerLayer(std::filesystem::path scenePath) : scenePath_(std::move(scenePath)) {}
+    PlayerLayer(std::filesystem::path scenePath, ProjectSettings settings) : scenePath_(std::move(scenePath)), settings_(settings) {}
 
     void onAttach(Application& app) override {
         scene_ = std::make_unique<Scene>(app.assets());
         scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
         scripts_->setSavePath(saveFile()); // the player's saves live with the user, not the game files
         renderer_ = std::make_unique<SceneRenderer>(app.materials());
+        app.setFixedDt(1.0f / static_cast<float>(settings_.physicsRate));
+        scene_->setSubSteps(settings_.physicsSubSteps);
+        if (settings_.fullscreen) ToggleFullscreen();
         loaded_ = scene_io::load(*scene_, scenePath_);
         if (!loaded_) return;
         scene_->setSimulating(true);
@@ -46,11 +51,19 @@ public:
         scene_.reset();
         scripts_.reset();
         renderer_.reset();
+        if (target_.id) UnloadRenderTexture(target_);
     }
 
     void onFixedUpdate(float dt) override {
         scene_->fixedUpdate(dt);
-        scripts_->fixedUpdate(dt);
+        scripts_->collectPhysicsEvents();
+        const float scriptDt = 1.0f / static_cast<float>(settings_.scriptRate); // scripts at their own rate
+        scriptClock_ += dt;
+        for (int i = 0; i < 8 && scriptClock_ >= scriptDt; ++i) {
+            scripts_->fixedUpdate(scriptDt);
+            scriptClock_ -= scriptDt;
+        }
+        scriptClock_ = std::min(scriptClock_, scriptDt);
     }
 
     void onUpdate(float dt) override {
@@ -67,10 +80,25 @@ public:
         }
         static constexpr Camera3D kFallback{{0, 8, 14}, {0, 0, 0}, {0, 1, 0}, 60.0f, CAMERA_PERSPECTIVE};
         const Camera3D cam = primaryCamera(*scene_, alpha).value_or(kFallback);
+        // Below 1x render scale, the 3D view renders smaller and is stretched up; the HUD stays sharp.
+        const float scale = settings_.renderScale;
+        const bool scaled = std::abs(scale - 1.0f) > 0.01f;
+        const int rw = std::max(1, static_cast<int>(GetScreenWidth() * scale)), rh = std::max(1, static_cast<int>(GetScreenHeight() * scale));
+        if (scaled && (target_.texture.width != rw || target_.texture.height != rh)) {
+            if (target_.id) UnloadRenderTexture(target_);
+            target_ = LoadRenderTexture(rw, rh);
+            SetTextureFilter(target_.texture, TEXTURE_FILTER_BILINEAR);
+        }
+        if (scaled) BeginTextureMode(target_);
         ClearBackground(scene_->world().background);
         BeginMode3D(cam);
         renderer_->draw(*scene_, alpha, cam);
         EndMode3D();
+        if (scaled) {
+            EndTextureMode();
+            DrawTexturePro(target_.texture, {0, 0, static_cast<float>(rw), -static_cast<float>(rh)},
+                           {0, 0, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight())}, {0, 0}, 0.0f, WHITE);
+        }
         scripts_->setScreenSize(GetScreenWidth(), GetScreenHeight());
         drawHud(scripts_->hud());
     }
@@ -93,6 +121,9 @@ private:
     std::unique_ptr<Scene> scene_;
     std::unique_ptr<ScriptSystem> scripts_;
     std::unique_ptr<SceneRenderer> renderer_;
+    ProjectSettings settings_;
+    RenderTexture2D target_{};
+    float scriptClock_ = 0.0f;
     bool loaded_ = false;
 };
 
@@ -116,7 +147,10 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    eng::Application app({.title = project->name, .assetRoot = project->assets()});
-    app.push<PlayerLayer>(project->startupScenePath());
+    const eng::ProjectSettings& s = project->settings;
+    eng::Application app({.title = project->name, .width = s.windowWidth, .height = s.windowHeight, .vsync = s.vsync,
+                          .targetFps = s.maxFps, .msaa4x = s.msaa, .fixedDt = 1.0f / static_cast<float>(s.physicsRate),
+                          .assetRoot = project->assets()});
+    app.push<PlayerLayer>(project->startupScenePath(), s);
     app.run();
 }

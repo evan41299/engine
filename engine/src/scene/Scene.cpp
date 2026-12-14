@@ -105,7 +105,8 @@ void Scene::fixedUpdate(float dt) {
     for (auto [e, p, body, rb] : registry_.view<const Parent, const PhysicsBody, const RigidBody>().each())
         if (rb.type != BodyType::Dynamic) syncBodyToTransform(e);
 
-    physics_.step(dt);
+    physics_.step(dt, subSteps_);
+    ++physicsSteps_;
 
     // Only bodies that actually moved are touched (Box3D move events, contiguous).
     for (const BodyMove& m : physics_.moves()) {

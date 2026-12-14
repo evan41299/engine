@@ -13,7 +13,9 @@ struct Vec3f { float x = 0, y = 0, z = 0; };
 struct Quatf { float x = 0, y = 0, z = 0, w = 1; };
 
 enum class BodyType : uint8_t { Static, Kinematic, Dynamic };
-enum class ColliderShape : uint8_t { Box, Sphere };
+/// Capsule: upright (along Y), `radius` around, `halfExtents.y` from its center to the top of the cap.
+/// Turning a capsule around Y never pushes into walls, which makes it the shape for characters.
+enum class ColliderShape : uint8_t { Box, Sphere, Capsule };
 
 using BodyId = uint64_t; // 0 = invalid
 

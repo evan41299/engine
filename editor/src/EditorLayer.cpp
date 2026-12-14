@@ -203,11 +203,13 @@ void EditorLayer::setMouseCaptured(bool on) {
     ImGuiIO& io = ImGui::GetIO();
     if (on) {
         DisableCursor();
-        io.ConfigFlags |= ImGuiConfigFlags_NoMouse; // clicks go to the game, not the panels
+        // Clicks go to the game, not the panels. NoMouseCursorChange matters too: otherwise the
+        // ImGui backend shows the cursor again every frame, undoing the capture.
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoMouseCursorChange;
         focusViewport_ = true;
     } else {
         if (IsCursorHidden()) EnableCursor();
-        io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+        io.ConfigFlags &= ~(ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoMouseCursorChange);
     }
 }
 
@@ -238,7 +240,13 @@ void EditorLayer::save() {
         openPopup_ = Popup::SaveAs;
         return;
     }
-    if (playing()) stop(); // save the edited scene, never mid-simulation state
+    if (playing()) { // save the level as it was before Play (never mid-simulation), and keep playing
+        std::ofstream out(scenePath_, std::ios::binary | std::ios::trunc);
+        if (!(out << snapshot_)) return TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", scenePath_.c_str());
+        actions_->markSaved(); // the snapshot is the last committed (pre-Play) state
+        TraceLog(LOG_INFO, "EDITOR: saved %s (the level as it was before Play)", scenePath_.c_str());
+        return;
+    }
     actions_->commit();
     if (!scene_io::save(*scene_, scenePath_)) {
         TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", scenePath_.c_str());

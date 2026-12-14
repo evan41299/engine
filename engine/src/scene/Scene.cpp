@@ -81,7 +81,8 @@ void Scene::createPendingBodies() {
             .rotation = toPhys(world.rotation),
             .shape = col.shape,
             .halfExtents = toPhys(Vector3Multiply(col.halfExtents, world.scale)),
-            .radius = col.radius * std::max({world.scale.x, world.scale.y, world.scale.z}),
+            .radius = col.radius * (col.shape == ColliderShape::Capsule ? std::max(world.scale.x, world.scale.z)
+                                                                        : std::max({world.scale.x, world.scale.y, world.scale.z})),
             .density = rb.density,
             .friction = rb.friction,
             .restitution = rb.restitution,

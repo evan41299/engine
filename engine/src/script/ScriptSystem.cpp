@@ -698,10 +698,23 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     E.add("move", {Param("dx", F), Param("dy", F), Param("dz", F)}, "", "Move by an offset (world axes)",
           [](Call& c) { c.setPos(c.pos() + c.vec(0)); return c.moved(); });
 
-    E.add("getYaw", {}, "float", "Turn around the up axis, degrees", [](Call& c) { return c.retFloat(eulerDeg(c.tf()).y); });
+    // Yaw from the heading, not Euler angles: Euler decompositions jump (yaw 100 can come back as
+    // 80 with pitch and roll 180), which made characters twitch while turning.
+    static constexpr auto headingDeg = [](const TransformComponent& t) {
+        const Vector3 r = Vector3RotateByQuaternion({1, 0, 0}, t.rotation);
+        return std::atan2(-r.z, r.x) * RAD2DEG;
+    };
+    E.add("getYaw", {}, "float", "Turn around the up axis, degrees (0 = facing north/-Z)", [](Call& c) { return c.retFloat(headingDeg(c.tf())); });
     E.add("getPitch", {}, "float", "Tilt up/down, degrees", [](Call& c) { return c.retFloat(eulerDeg(c.tf()).x); });
     E.add("getRoll", {}, "float", "Roll, degrees", [](Call& c) { return c.retFloat(eulerDeg(c.tf()).z); });
-    E.add("setYaw", {Param("degrees", F)}, "", "", [](Call& c) { auto e = eulerDeg(c.tf()); e.y = c.num(0); setEulerDeg(c.tf(), e); return c.moved(); });
+    E.add("setYaw", {Param("degrees", F)}, "", "Face a heading (turns around the up axis, keeps tilt)",
+          [](Call& c) {
+              auto& t = c.tf();
+              float delta = c.num(0) - headingDeg(t);
+              delta -= 360.0f * std::floor((delta + 180.0f) / 360.0f); // the short way round
+              t.rotation = QuaternionNormalize(QuaternionMultiply(QuaternionFromAxisAngle({0, 1, 0}, delta * DEG2RAD), t.rotation));
+              return c.moved();
+          });
     E.add("setPitch", {Param("degrees", F)}, "", "", [](Call& c) { auto e = eulerDeg(c.tf()); e.x = c.num(0); setEulerDeg(c.tf(), e); return c.moved(); });
     E.add("setRoll", {Param("degrees", F)}, "", "", [](Call& c) { auto e = eulerDeg(c.tf()); e.z = c.num(0); setEulerDeg(c.tf(), e); return c.moved(); });
     E.add("turn", {Param("degrees", F)}, "", "Turn around the up axis",
@@ -793,18 +806,29 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           [](Call& c) { c.sys.setActive(c.self, c.args[0].B); return c.ok(); });
     E.add("recycle", {}, "", "Give it back to its pool (from world.take) at the end of this step; otherwise destroy",
           [](Call& c) { c.sys.toRecycle.push_back(c.self); return c.ok(); });
-    E.add("getGrounded", {}, "true/false", "Standing on something (a short sweep down from its collider)",
+    E.add("getGrounded", {}, "true/false", "Standing on something walkable (a short sweep down from its collider)",
           [](Call& c) {
               const auto* col = c.reg().try_get<Collider>(c.self);
               const auto pose = hierarchy::worldPose(c.reg(), c.self);
-              const float halfY = col ? (col->shape == ColliderShape::Sphere ? col->radius * pose.scale.y : col->halfExtents.y * pose.scale.y) : 0.5f;
-              const float halfXZ = col ? (col->shape == ColliderShape::Sphere ? col->radius * pose.scale.x
-                                                                                : std::min(col->halfExtents.x * pose.scale.x, col->halfExtents.z * pose.scale.z))
-                                       : 0.5f;
-              const float r = std::min(halfXZ, halfY) * 0.9f, travel = halfY - r + 0.08f;
+              float halfY = 0.5f, halfXZ = 0.5f; // bottom distance from the center, footprint radius
+              if (col) {
+                  switch (col->shape) {
+                  case ColliderShape::Sphere: halfY = halfXZ = col->radius * std::max({pose.scale.x, pose.scale.y, pose.scale.z}); break;
+                  case ColliderShape::Capsule:
+                      halfXZ = col->radius * std::max(pose.scale.x, pose.scale.z);
+                      halfY = std::max(col->halfExtents.y * pose.scale.y, halfXZ);
+                      break;
+                  case ColliderShape::Box:
+                      halfY = col->halfExtents.y * pose.scale.y;
+                      halfXZ = std::min(col->halfExtents.x * pose.scale.x, col->halfExtents.z * pose.scale.z);
+                      break;
+                  }
+              }
+              // A ball a bit narrower than the body, swept from the center to just below the feet.
+              const float r = std::min(halfXZ, halfY) * 0.85f, travel = halfY - r + 0.12f;
               const auto hit = c.sys.scene->physics().sphereCast({pose.position.x, pose.position.y, pose.position.z}, r, {0, -travel, 0},
                                                                   entt::to_integral(c.self));
-              return c.retBool(hit.has_value());
+              return c.retBool(hit && hit->normal.y > 0.5f); // floors and gentle slopes, not walls
           });
     E.add("cast", {Param("dx", F), Param("dy", F), Param("dz", F)}, "device", "Ray from this entity along (dx,dy,dz), skipping itself",
           [](Call& c) {
@@ -871,8 +895,9 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     // ---- input ----
     auto& I = inputClass;
     I.add("down", {Param("action", S)}, "true/false", "Is a bound action held", [](Call& c) { return c.retBool(c.sys.input.down(actionId(c.str(0)))); });
-    I.add("pressed", {Param("action", S)}, "true/false", "Was it pressed this frame", [](Call& c) { return c.retBool(c.sys.input.pressed(actionId(c.str(0)))); });
-    I.add("released", {Param("action", S)}, "true/false", "", [](Call& c) { return c.retBool(c.sys.input.released(actionId(c.str(0)))); });
+    // Pressed/released since the last tick: a tap between two physics steps is never missed.
+    I.add("pressed", {Param("action", S)}, "true/false", "Was it pressed since the last tick", [](Call& c) { return c.retBool(c.sys.input.pressedThisStep(actionId(c.str(0)))); });
+    I.add("released", {Param("action", S)}, "true/false", "Was it let go since the last tick", [](Call& c) { return c.retBool(c.sys.input.releasedThisStep(actionId(c.str(0)))); });
     I.add("bind", {Param("action", S), Param("key", S)}, "", "Map a key: bind(\"jump\", \"space\")",
           [](Call& c) {
               const auto key = parseKey(c.str(1));
@@ -1166,6 +1191,7 @@ void ScriptSystem::fixedUpdate(float dt) {
 
     s.hudBuild.clear();
     s.mouseStep = s.input.takeMouseDelta();
+    s.input.beginStep();
     const auto& reg = s.scene->registry();
     for (auto& [e, r] : s.runners) {
         if (r.vm->HasFailed() || reg.all_of<Inactive>(e)) continue; // switched off: paused

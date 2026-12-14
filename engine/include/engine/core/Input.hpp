@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -25,6 +26,23 @@ public:
 
     void setBlocked(bool blocked) noexcept { blocked_ = blocked; }
 
+    /// Once per frame (Application): remembers every action pressed or released this frame until
+    /// the next fixed step takes it, so code that runs at the fixed rate never misses a tap.
+    void update() {
+        if (blocked_) return;
+        for (const auto& [action, list] : bindings_) {
+            if (query(action, IsKeyPressed, IsMouseButtonPressed)) latchedPressed_.push_back(action);
+            if (query(action, IsKeyReleased, IsMouseButtonReleased)) latchedReleased_.push_back(action);
+        }
+    }
+    /// Start of a fixed step: what was pressed/released since the last one.
+    void beginStep() {
+        stepPressed_ = std::exchange(latchedPressed_, {});
+        stepReleased_ = std::exchange(latchedReleased_, {});
+    }
+    [[nodiscard]] bool pressedThisStep(Action a) const noexcept { return !blocked_ && std::ranges::find(stepPressed_, a) != stepPressed_.end(); }
+    [[nodiscard]] bool releasedThisStep(Action a) const noexcept { return !blocked_ && std::ranges::find(stepReleased_, a) != stepReleased_.end(); }
+
     /// Mouse movement is gathered every frame (Application) and taken by whoever runs at the
     /// fixed rate (scripts), so none is lost or counted twice when frames and steps don't line up.
     void addMouseDelta(Vector2 d) noexcept { mouse_.x += d.x, mouse_.y += d.y; }
@@ -49,6 +67,7 @@ private:
     std::unordered_map<Action, std::vector<Binding>> bindings_;
     bool blocked_ = false;
     Vector2 mouse_{};
+    std::vector<Action> latchedPressed_, latchedReleased_, stepPressed_, stepReleased_;
 };
 
 } // namespace eng

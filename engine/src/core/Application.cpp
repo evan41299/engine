@@ -55,6 +55,7 @@ void Application::pollEvents() {
     input_.addMouseDelta(GetMouseDelta());
     const ImGuiIO& io = ImGui::GetIO();
     input_.setBlocked(!passthrough_ && (io.WantCaptureKeyboard || io.WantCaptureMouse));
+    input_.update();
     passthrough_ = false; // layers re-request it each frame
 }
 

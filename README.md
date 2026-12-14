@@ -145,7 +145,8 @@ Play/Stop (F5), Pause (F6), Step one physics tick (F7), and Game camera.
 | Alt+LMB, MMB, wheel | Orbit, pan, zoom |
 | Ctrl while dragging a gizmo | Flip snapping |
 
-**Play** focuses the viewport and hides the mouse for the game; **Esc stops Play**. Shift+F1 frees
+**Play** focuses the viewport and hides the mouse for the game; **Esc stops Play**. Ctrl+S during
+Play saves the level as it was before Play (and keeps playing). Shift+F1 frees
 the mouse but keeps playing, and clicking the game captures it again. Turn this off under View >
 Capture Mouse in Play.
 
@@ -187,6 +188,9 @@ behind a wall. It moves the camera during Play; in the editor an orange line sho
   stops (Shift+F1 frees it while still playing; click the game to take it back)
 - WASD/arrows to move, with speed that builds up and dies down; Shift sprints, Space jumps
 - hard landings shake the camera in proportion to how fast you were falling
+- jumping is forgiving: a press just before landing, or just after walking off a ledge, still jumps
+- the third-person camera eases round behind you while you move (`cameraFollow`, 0 = off)
+- capsule colliders, so turning never catches on walls
 The third-person body turns toward where it's moving without swinging the camera. The first-person
 head bobs with your actual speed. The scripts are `scripts/thirdperson.swag` and
 `scripts/firstperson.swag`, and every tuning value is an arg you can change in the inspector.

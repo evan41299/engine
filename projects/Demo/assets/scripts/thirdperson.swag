@@ -1,18 +1,20 @@
 // Third-person controller. WASD/arrows move relative to the camera, Shift sprints, Space jumps.
 // The mouse orbits the camera (it's captured: in the editor, Play takes it and Esc stops; without a
 // captured mouse, hold the right button to look).
-// Needs on this entity: RigidBody (Lock Rotation on) + Collider. Attached under it: an entity named
-// "Camera" with Camera + CameraArm components. Speed builds up and dies down (momentum), the body
-// turns to face where it's going, and hard landings shake the camera.
+// Needs on this entity: RigidBody (Lock Rotation on) + a Capsule Collider (it turns without catching
+// on walls). Attached under it: an entity named "Camera" with Camera + CameraArm components.
+// Speed builds up and dies down (momentum), the body turns to face where it's going, the camera
+// swings in behind you while you move, and hard landings shake it.
 include "transform"
 include "tween"
 
 arg speed = 5.0         // @range(0,20) Walk speed, m/s
 arg sprintSpeed = 9.0   // @range(0,30) Speed with Shift held
 arg acceleration = 8.0  // @range(1,40) How quickly it reaches speed: lower feels heavier
-arg jump = 5.5          // @range(0,15) Jump strength
+arg jump = 5.5          // @range(0,15) Jump speed, m/s
 arg turnSpeed = 10.0    // @range(1,40) How quickly the body turns toward where it's going
 arg lookSpeed = 0.2     // @range(0.02,1) Degrees per pixel of mouse movement
+arg cameraFollow = 3.0  // @range(0,20) While moving, the camera swings round behind the player (0 = off)
 arg lockMouse = true    // Capture the mouse (a shipped game); the editor captures it in Play anyway
 arg landShake = 0.7     // @range(0,2) Camera shake on hard landings
 
@@ -20,6 +22,8 @@ cam is me
 vel is vec3(0, 0, 0)
 fallSpeed is 0.0
 wasGrounded is true
+airTime is 0.0      // seconds since we last stood on something (a short grace period still allows a jump)
+jumpBuffer is 0.0   // a press just before landing still jumps when we land
 
 on begin
     found is me.findChild("Camera")
@@ -33,24 +37,42 @@ on begin
     if lockMouse then input.lockMouse(true)
 
 when tick
-    // Look: the arm turns, the body doesn't have to.
+    // Look: the mouse turns the camera arm; the body doesn't have to follow.
+    looking is false
     if input.mouseLocked or input.key("mouse2")
-        cam.armYaw = cam.armYaw - input.mouseDX * lookSpeed
-        cam.armPitch = clamp(cam.armPitch - input.mouseDY * lookSpeed, -75, 40)
+        dx is input.mouseDX
+        dy is input.mouseDY
+        looking = abs(dx) + abs(dy) > 0.01
+        cam.armYaw = cam.armYaw - dx * lookSpeed
+        cam.armPitch = clamp(cam.armPitch - dy * lookSpeed, -75, 40)
 
     // Move: toward where the camera looks, easing in and out (momentum).
-    wish is relativeTo(cam, input.axis("left", "right"), input.axis("back", "forward"))
+    ix is input.axis("left", "right")
+    iz is input.axis("back", "forward")
+    wish is relativeTo(cam, ix, iz)
     top is speed
     if input.down("sprint") then top = sprintSpeed
     vel = dampv(vel, times(wish, top), acceleration)
     me.setVelocity(vel.x, me.vy, vel.z)
-    if length(vel) > 0.5 then me.yaw = dampAngle(me.yaw, math.deg(math.atan2(-vel.x, -vel.z)), turnSpeed)
+    moving is length(vel)
+    if moving > 0.5 then me.yaw = dampAngle(me.yaw, math.deg(math.atan2(-vel.x, -vel.z)), turnSpeed)
+    // While moving (and not steering the camera), the camera eases round behind the player;
+    // gentler when only strafing so sideways steps don't send it circling.
+    if cameraFollow > 0 and moving > 0.5 and not looking
+        cam.armYaw = dampAngle(cam.armYaw, me.yaw, cameraFollow * min(1.0, moving / speed) * (0.25 + 0.75 * abs(iz)))
 
-    // Jump, and shake the camera by how hard we land.
+    // Jump (forgiving: a moment after walking off a ledge, or just before landing, still counts),
+    // and shake the camera by how hard we land.
     grounded is me.grounded
+    if grounded then airTime = 0.0 else airTime += deltaTime
+    jumpBuffer = max(0.0, jumpBuffer - deltaTime)
+    if input.pressed("jump") then jumpBuffer = 0.15
+    if jumpBuffer > 0 and airTime < 0.12 and me.vy < 2
+        me.setVelocity(me.vx, jump, me.vz)
+        jumpBuffer = 0.0
+        airTime = 1.0
     if not grounded then fallSpeed = max(fallSpeed, -me.vy)
     if grounded and not wasGrounded
         if fallSpeed > 4 then me.shake(min(1.0, (fallSpeed - 4) / 10) * landShake)
         fallSpeed = 0.0
     wasGrounded = grounded
-    if grounded and input.pressed("jump") then me.impulse(0, jump, 0)

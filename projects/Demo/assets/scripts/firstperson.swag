@@ -1,5 +1,5 @@
-// First-person controller. Hold the right mouse button to look (or set lockMouse; Esc frees it in
-// the editor), WASD/arrows move where you face, Shift sprints, Space jumps. Speed builds up and dies
+// First-person controller. The mouse looks around (it's captured: in the editor, Play takes it and Esc
+// stops), WASD/arrows move where you face, Shift sprints, Space jumps. Speed builds up and dies
 // down (momentum); the head bobs with how fast you're actually moving, and hard landings shake the view.
 // Needs on this entity: RigidBody (Lock Rotation on) + Collider. Attached under it: an entity named
 // "Camera" (Camera component) at eye height.
@@ -11,7 +11,7 @@ arg sprintSpeed = 8.0   // @range(0,30) Speed with Shift held
 arg acceleration = 10.0 // @range(1,40) How quickly it reaches speed: lower feels heavier
 arg jump = 5.0          // @range(0,15) Jump strength
 arg lookSpeed = 0.15    // @range(0.02,1) Degrees per pixel of mouse movement
-arg lockMouse = false   // Capture the mouse for looking
+arg lockMouse = true    // Capture the mouse (a shipped game); the editor captures it in Play anyway
 arg bob = 0.05          // @range(0,0.2) Head bob height, meters
 arg landShake = 0.6     // @range(0,2) Camera shake on hard landings
 
@@ -37,8 +37,9 @@ on begin
     if lockMouse then input.lockMouse(true)
 
 when tick
-    // Look: turn the body left/right, tilt only the head (camera) up/down.
-    if input.key("mouse2") or input.mouseLocked
+    // Look: turn the body left/right, tilt only the head (camera) up/down. Without a captured mouse
+    // (lockMouse off, Shift+F1 in the editor) hold the right button to look.
+    if input.mouseLocked or input.key("mouse2")
         me.turn(-input.mouseDX * lookSpeed)
         pitch = clamp(pitch - input.mouseDY * lookSpeed, -85, 85)
     cam.pitch = pitch

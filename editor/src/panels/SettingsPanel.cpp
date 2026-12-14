@@ -34,15 +34,22 @@ void SettingsPanel::init(const std::filesystem::path& configDir) {
     styleFile_ = configDir / "style.ini";
     if (!editor_style::load(styleFile_, meta_)) editor_style::applyTheme(editor_style::Theme::Engine);
     lastSaved_ = reference_ = ImGui::GetStyle();
+    lastMeta_ = meta_;
 }
 
 void SettingsPanel::autosave() {
     // Saved a second after the last change, so dragging a slider doesn't write the file every frame.
     if (ImGui::GetTime() - lastCheck_ < 1.0 || ImGui::IsAnyItemActive()) return;
     lastCheck_ = ImGui::GetTime();
-    if (std::memcmp(&lastSaved_, &ImGui::GetStyle(), sizeof(ImGuiStyle)) == 0) return;
+    const auto same4 = [](ImVec4 a, ImVec4 b) { return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w; };
+    const auto& p = meta_.palette;
+    const auto& q = lastMeta_.palette;
+    const bool metaSame = meta_.theme == lastMeta_.theme && same4(meta_.accent, lastMeta_.accent) && p.enabled == q.enabled &&
+                          same4(p.background, q.background) && same4(p.surface, q.surface) && same4(p.text, q.text) && same4(p.accent, q.accent);
+    if (metaSame && std::memcmp(&lastSaved_, &ImGui::GetStyle(), sizeof(ImGuiStyle)) == 0) return;
     editor_style::save(styleFile_, meta_);
     lastSaved_ = ImGui::GetStyle();
+    lastMeta_ = meta_;
 }
 
 void SettingsPanel::draw(Workspace& ws, bool* open) {
@@ -119,7 +126,30 @@ void SettingsPanel::code(Workspace& ws) {
 
 void SettingsPanel::style() {
     ImGuiStyle& s = ImGui::GetStyle();
+    ImGui::SeparatorText("Palette");
+    editor_style::Palette& pal = meta_.palette;
+    if (ImGui::Checkbox("Use palette", &pal.enabled) && pal.enabled) editor_style::applyPalette(pal);
+    hint("Four colors set every color in the editor. Turn it off to fine-tune single colors (they start from the palette).");
+    ImGui::BeginDisabled(!pal.enabled);
+    bool repaint = false;
+    if (ImGui::BeginCombo("Preset", "Pick a starting point...")) {
+        for (const auto& preset : editor_style::palettePresets())
+            if (ImGui::Selectable(preset.name)) pal = preset.palette, repaint = true;
+        ImGui::EndCombo();
+    }
+    constexpr ImGuiColorEditFlags kSwatch = ImGuiColorEditFlags_NoInputs;
+    repaint |= ImGui::ColorEdit3("Background", &pal.background.x, kSwatch);
+    ImGui::SameLine();
+    repaint |= ImGui::ColorEdit3("Surface", &pal.surface.x, kSwatch);
+    ImGui::SameLine();
+    repaint |= ImGui::ColorEdit3("Text", &pal.text.x, kSwatch);
+    ImGui::SameLine();
+    repaint |= ImGui::ColorEdit3("Accent##palette", &pal.accent.x, kSwatch);
+    ImGui::EndDisabled();
+    if (repaint && pal.enabled) editor_style::applyPalette(pal);
+
     ImGui::SeparatorText("Theme");
+    ImGui::BeginDisabled(pal.enabled);
     int theme = static_cast<int>(meta_.theme);
     if (ImGui::Combo("Theme", &theme, editor_style::kThemeNames.data(), static_cast<int>(editor_style::kThemeNames.size()))) {
         meta_.theme = static_cast<editor_style::Theme>(theme);
@@ -129,6 +159,8 @@ void SettingsPanel::style() {
     hint("Selection, active tabs, checkmarks, sliders, drop targets.");
     ImGui::SameLine();
     if (ImGui::Button("Reset to Theme")) editor_style::applyTheme(meta_.theme, meta_.accent);
+    ImGui::EndDisabled();
+    if (pal.enabled) hint("The palette is on: turn it off to use a theme instead.");
 
     ImGui::SeparatorText("Size and shape");
     ImGui::SliderFloat("Text size", &s.FontScaleMain, 0.75f, 2.0f, "%.2fx");
@@ -147,12 +179,13 @@ void SettingsPanel::style() {
     if (ImGui::Checkbox("Control borders", &frames)) s.FrameBorderSize = frames ? 1.0f : 0.0f;
 
     if (ImGui::CollapsingHeader("All colors")) {
+        if (pal.enabled) ImGui::TextDisabled("Editing a color here turns the palette off (so your change sticks).");
         colorFilter_.Draw("Filter##colors", 200.0f);
         for (int i = 0; i < ImGuiCol_COUNT; ++i) {
             const char* name = ImGui::GetStyleColorName(i);
             if (!colorFilter_.PassFilter(name)) continue;
             ImGui::PushID(i);
-            ImGui::ColorEdit4(name, &s.Colors[i].x, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf);
+            if (ImGui::ColorEdit4(name, &s.Colors[i].x, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf)) pal.enabled = false;
             ImGui::PopID();
         }
     }

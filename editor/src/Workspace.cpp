@@ -74,6 +74,7 @@ const PrefField kPrefFields[] = {
     {"CodeFontSize", nullptr, &P::codeFontSize},
     {"CodeTabSize", nullptr, &P::codeTabSize},
     {"BrowserZoom", nullptr, &P::browserZoom},
+    {"CaptureMouse", &P::captureMouse},
     {"CodeWhitespace", &P::codeWhitespace},
     {"CodeMiniMap", &P::codeMiniMap},
     {"CodeLight", &P::codeLight},

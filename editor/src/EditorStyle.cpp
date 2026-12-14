@@ -83,6 +83,8 @@ void engineTheme(ImGuiStyle& s) {
     c[ImGuiCol_ModalWindowDimBg] = {0, 0, 0, 0.55f};
 }
 
+float luminance(ImVec4 c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; }
+
 bool parseFloats(const char* text, float* out, int n) {
     for (int i = 0; i < n; ++i) {
         char* end = nullptr;
@@ -123,6 +125,73 @@ void setAccent(ImVec4 a) {
     c[ImGuiCol_PlotHistogram] = a;
 }
 
+const std::array<PalettePreset, 7>& palettePresets() {
+    static const std::array<PalettePreset, 7> kPresets{{
+        {"Charcoal", {true, {0.135f, 0.140f, 0.160f, 1}, {0.180f, 0.185f, 0.210f, 1}, {0.88f, 0.89f, 0.92f, 1}, {0.26f, 0.55f, 0.96f, 1}}},
+        {"Midnight", {true, {0.075f, 0.085f, 0.125f, 1}, {0.120f, 0.135f, 0.195f, 1}, {0.85f, 0.88f, 0.96f, 1}, {0.55f, 0.42f, 0.98f, 1}}},
+        {"Nord", {true, {0.180f, 0.204f, 0.251f, 1}, {0.231f, 0.259f, 0.322f, 1}, {0.847f, 0.871f, 0.914f, 1}, {0.533f, 0.753f, 0.816f, 1}}},
+        {"Forest", {true, {0.105f, 0.130f, 0.115f, 1}, {0.150f, 0.185f, 0.160f, 1}, {0.86f, 0.90f, 0.86f, 1}, {0.40f, 0.78f, 0.45f, 1}}},
+        {"Ember", {true, {0.130f, 0.110f, 0.105f, 1}, {0.190f, 0.155f, 0.145f, 1}, {0.93f, 0.89f, 0.86f, 1}, {0.96f, 0.50f, 0.22f, 1}}},
+        {"Paper", {true, {0.950f, 0.950f, 0.955f, 1}, {0.880f, 0.885f, 0.900f, 1}, {0.12f, 0.13f, 0.15f, 1}, {0.20f, 0.45f, 0.90f, 1}}},
+        {"Sand", {true, {0.960f, 0.935f, 0.880f, 1}, {0.900f, 0.865f, 0.790f, 1}, {0.22f, 0.18f, 0.14f, 1}, {0.80f, 0.40f, 0.20f, 1}}},
+    }};
+    return kPresets;
+}
+
+void applyPalette(const Palette& p) {
+    ImVec4* c = ImGui::GetStyle().Colors;
+    const ImVec4 bg = alpha(p.background, 1), sf = alpha(p.surface, 1), tx = alpha(p.text, 1);
+    const bool dark = luminance(bg) < 0.5f;
+    // "Toward the text color" means more contrast on any background; "deep" is the frame around panels.
+    const auto toText = [&](ImVec4 base, float t) { return mix(base, tx, t); };
+    const ImVec4 deep = mix(bg, {0, 0, 0, 1}, dark ? 0.22f : 0.07f);
+    const ImVec4 border = toText(bg, dark ? 0.12f : 0.18f);
+
+    c[ImGuiCol_Text] = tx;
+    c[ImGuiCol_TextDisabled] = mix(tx, bg, 0.45f);
+    c[ImGuiCol_WindowBg] = bg;
+    c[ImGuiCol_ChildBg] = {0, 0, 0, 0};
+    c[ImGuiCol_PopupBg] = alpha(toText(bg, 0.03f), 0.98f);
+    c[ImGuiCol_Border] = border;
+    c[ImGuiCol_BorderShadow] = {0, 0, 0, 0};
+    c[ImGuiCol_FrameBg] = sf;
+    c[ImGuiCol_FrameBgHovered] = toText(sf, 0.08f);
+    c[ImGuiCol_FrameBgActive] = toText(sf, 0.15f);
+    c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgCollapsed] = deep;
+    c[ImGuiCol_TitleBgActive] = mix(deep, bg, 0.5f);
+    c[ImGuiCol_MenuBarBg] = deep;
+    c[ImGuiCol_ScrollbarBg] = {0, 0, 0, 0};
+    c[ImGuiCol_ScrollbarGrab] = toText(sf, 0.12f);
+    c[ImGuiCol_ScrollbarGrabHovered] = toText(sf, 0.22f);
+    c[ImGuiCol_ScrollbarGrabActive] = toText(sf, 0.32f);
+    c[ImGuiCol_CheckboxSelectedBg] = sf;
+    c[ImGuiCol_Button] = toText(sf, 0.04f);
+    c[ImGuiCol_Separator] = border;
+    c[ImGuiCol_InputTextCursor] = tx;
+    c[ImGuiCol_Tab] = c[ImGuiCol_TabDimmed] = deep;
+    c[ImGuiCol_TabDimmedSelected] = bg;
+    c[ImGuiCol_DockingEmptyBg] = deep;
+    c[ImGuiCol_PlotLines] = mix(tx, bg, 0.3f);
+    c[ImGuiCol_PlotLinesHovered] = tx;
+    c[ImGuiCol_PlotHistogramHovered] = tx;
+    c[ImGuiCol_TableHeaderBg] = sf;
+    c[ImGuiCol_TableBorderStrong] = border;
+    c[ImGuiCol_TableBorderLight] = toText(bg, 0.07f);
+    c[ImGuiCol_TableRowBg] = {0, 0, 0, 0};
+    c[ImGuiCol_TableRowBgAlt] = alpha(tx, 0.04f);
+    c[ImGuiCol_TreeLines] = border;
+    c[ImGuiCol_DragDropTargetBg] = {0, 0, 0, 0};
+    c[ImGuiCol_UnsavedMarker] = tx;
+    c[ImGuiCol_NavWindowingHighlight] = alpha(tx, 0.7f);
+    c[ImGuiCol_NavWindowingDimBg] = {0, 0, 0, 0.25f};
+    c[ImGuiCol_ModalWindowDimBg] = {0, 0, 0, dark ? 0.55f : 0.30f};
+    setAccent(p.accent); // everything that highlights
+    if (!dark) { // on light backgrounds a lightened accent washes out: deepen the small marks instead
+        const ImVec4 strong = mix(alpha(p.accent, 1), {0, 0, 0, 1}, 0.15f);
+        c[ImGuiCol_CheckMark] = c[ImGuiCol_SliderGrabActive] = c[ImGuiCol_DragDropTarget] = c[ImGuiCol_TextLink] = strong;
+    }
+}
+
 void applyTheme(Theme theme, ImVec4 accent) {
     ImGuiStyle& style = ImGui::GetStyle();
     const float fontBase = style.FontSizeBase, fontMain = style.FontScaleMain, fontDpi = style.FontScaleDpi;
@@ -143,8 +212,15 @@ void applyTheme(Theme theme, ImVec4 accent) {
 bool save(const std::filesystem::path& file, const Saved& meta) {
     const ImGuiStyle& s = ImGui::GetStyle();
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out << "[Meta]\nTheme=" << static_cast<int>(meta.theme) << "\nAccent=" << meta.accent.x << ',' << meta.accent.y << ','
-        << meta.accent.z << "\n\n[Style]\n";
+    const auto rgb = [&out](const char* key, ImVec4 c) { out << key << '=' << c.x << ',' << c.y << ',' << c.z << '\n'; };
+    out << "[Meta]\nTheme=" << static_cast<int>(meta.theme) << '\n';
+    rgb("Accent", meta.accent);
+    out << "Palette=" << (meta.palette.enabled ? 1 : 0) << '\n';
+    rgb("PaletteBackground", meta.palette.background);
+    rgb("PaletteSurface", meta.palette.surface);
+    rgb("PaletteText", meta.palette.text);
+    rgb("PaletteAccent", meta.palette.accent);
+    out << "\n[Style]\n";
     for (const Field& f : kFields) {
         if (f.f) out << f.name << '=' << s.*f.f << '\n';
         else out << f.name << '=' << (s.*f.v).x << ',' << (s.*f.v).y << '\n';
@@ -176,6 +252,11 @@ bool load(const std::filesystem::path& file, Saved& meta) {
         if (section == "[Meta]") {
             if (key == "Theme" && parseFloats(value, v, 1)) meta.theme = static_cast<Theme>(std::clamp(static_cast<int>(v[0]), 0, 3));
             if (key == "Accent" && parseFloats(value, v, 3)) meta.accent = {v[0], v[1], v[2], 1};
+            if (key == "Palette" && parseFloats(value, v, 1)) meta.palette.enabled = v[0] != 0.0f;
+            if (key == "PaletteBackground" && parseFloats(value, v, 3)) meta.palette.background = {v[0], v[1], v[2], 1};
+            if (key == "PaletteSurface" && parseFloats(value, v, 3)) meta.palette.surface = {v[0], v[1], v[2], 1};
+            if (key == "PaletteText" && parseFloats(value, v, 3)) meta.palette.text = {v[0], v[1], v[2], 1};
+            if (key == "PaletteAccent" && parseFloats(value, v, 3)) meta.palette.accent = {v[0], v[1], v[2], 1};
         } else if (section == "[Style]") {
             for (const Field& f : kFields) {
                 if (key != f.name) continue;

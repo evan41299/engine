@@ -198,8 +198,22 @@ void EditorLayer::buildDemoScene() {
 
 // ---- scene / play mode -------------------------------------------------------------------------
 
+void EditorLayer::setMouseCaptured(bool on) {
+    mouseCaptured_ = on;
+    ImGuiIO& io = ImGui::GetIO();
+    if (on) {
+        DisableCursor();
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouse; // clicks go to the game, not the panels
+        focusViewport_ = true;
+    } else {
+        if (IsCursorHidden()) EnableCursor();
+        io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+    }
+}
+
 void EditorLayer::play() {
     actions_->commit(); // the pre-play state is an undo step of its own
+    if (workspace_->prefs().captureMouse) setMouseCaptured(true);
     skyClockAtPlay_ = scene_->skyClock();
     snapshot_ = scene_io::toJson(*scene_);
     scripts_->clearMessages();
@@ -210,7 +224,7 @@ void EditorLayer::play() {
 
 void EditorLayer::stop() {
     scripts_->stop();
-    if (IsCursorHidden()) EnableCursor(); // a script may have locked the mouse
+    setMouseCaptured(false); // also frees a mouse a script locked
     scene_->setSkyClock(skyClockAtPlay_); // the sky goes back with the rest of the level
     scene_->setSimulating(false);
     paused_ = false;
@@ -344,7 +358,10 @@ void EditorLayer::onUpdate(float dt) {
 }
 
 void EditorLayer::shortcuts() {
-    if (IsCursorHidden() && IsKeyPressed(KEY_ESCAPE)) EnableCursor(); // free a mouse a script locked
+    // Play: Esc stops (and gives the mouse back); Shift+F1 frees the mouse but keeps playing.
+    if (playing() && IsKeyPressed(KEY_ESCAPE)) return stop();
+    if (playing() && mouseCaptured_ && shiftDown() && IsKeyPressed(KEY_F1)) setMouseCaptured(false);
+    if (!playing() && IsCursorHidden() && IsKeyPressed(KEY_ESCAPE)) EnableCursor(); // a script locked it
     if (IsKeyPressed(KEY_F5)) playing() ? stop() : play();
     if (IsKeyPressed(KEY_F6) && playing()) paused_ = !paused_;
     if (IsKeyPressed(KEY_F7) && playing()) paused_ = stepOnce_ = true;
@@ -466,6 +483,10 @@ void EditorLayer::drawViewport() {
         return;
     }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+    if (focusViewport_) {
+        ImGui::SetNextWindowFocus();
+        focusViewport_ = false;
+    }
     if (ImGui::Begin(Workspace::kWindow[Workspace::Viewport], open)) {
         const ImVec2 size = ImGui::GetContentRegionAvail();
         viewportW_ = static_cast<int>(size.x);
@@ -494,6 +515,10 @@ void EditorLayer::drawViewport() {
                 ctx_->selected = hitTest({io.MousePos.x - min.x, io.MousePos.y - min.y});
         }
         viewportHovered_ = ImGui::IsWindowHovered();
+        // Freed with Shift+F1 during Play: clicking the game takes the mouse back.
+        if (playing() && !mouseCaptured_ && workspace_->prefs().captureMouse && viewportHovered_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            setMouseCaptured(true);
+        if (mouseCaptured_) viewportHovered_ = true; // the hidden cursor is "in" the game
         // While dragging the camera (or playing), keyboard goes to the viewport, and ImGui must not
         // treat WASD/QE as text navigation.
         if (viewportHovered_ || camera_.capturingMouse()) {
@@ -544,6 +569,8 @@ void EditorLayer::menuBar() {
     }
     if (ImGui::BeginMenu("View")) {
         ImGui::MenuItem("Show Gizmos", "G", &prefs.showGizmos);
+        ImGui::MenuItem("Capture Mouse in Play", nullptr, &prefs.captureMouse);
+        ImGui::SetItemTooltip("Play focuses the viewport and hides the mouse for the game. Esc stops; Shift+F1 frees the mouse.");
         ImGui::MenuItem("Game Camera in Play", nullptr, &prefs.gameCamera);
         ImGui::MenuItem("Gizmo in World Space", nullptr, &prefs.gizmoWorld);
         ImGui::MenuItem("Snap", nullptr, &prefs.snap);

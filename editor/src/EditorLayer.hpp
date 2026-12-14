@@ -103,7 +103,9 @@ private:
     int viewportW_ = 0, viewportH_ = 0;
     bool viewportHovered_ = false;
     int gizmoOp_ = 0;
-    double skyClockAtPlay_ = 0.0; // ImGuizmo::OPERATION (kept as int: ImGuizmo stays out of this header)
+    double skyClockAtPlay_ = 0.0;
+    bool mouseCaptured_ = false, focusViewport_ = false;
+    void setMouseCaptured(bool on); // ImGuizmo::OPERATION (kept as int: ImGuizmo stays out of this header)
 
     bool paused_ = false;
     bool stepOnce_ = false;

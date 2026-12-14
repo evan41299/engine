@@ -25,7 +25,7 @@ private:
 
     Section section_ = Section::General;
     std::filesystem::path styleFile_;
-    editor_style::Saved meta_;
+    editor_style::Saved meta_, lastMeta_; // lastMeta_: what's in style.ini
     ImGuiStyle lastSaved_{}; // what's in style.ini (autosave compares against it)
     ImGuiStyle reference_{}; // ImGui style editor's own "Save Ref / Revert Ref" slot
     double lastCheck_ = 0.0;

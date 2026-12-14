@@ -28,6 +28,7 @@ public:
         float codeFontSize = 0.0f;     // 0 = UI size
         float codeTabSize = 4.0f;
         float browserZoom = 76.0f;     // Content Browser tile size
+        bool captureMouse = true;      // Play focuses the viewport and hides the mouse (Esc stops)
         bool codeWhitespace = false;
         bool codeMiniMap = true;
         bool codeLight = false;

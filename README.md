@@ -145,6 +145,14 @@ Play/Stop (F5), Pause (F6), Step one physics tick (F7), and Game camera.
 | Alt+LMB, MMB, wheel | Orbit, pan, zoom |
 | Ctrl while dragging a gizmo | Flip snapping |
 
+**Play** focuses the viewport and hides the mouse for the game; **Esc stops Play**. Shift+F1 frees
+the mouse but keeps playing, and clicking the game captures it again. Turn this off under View >
+Capture Mouse in Play.
+
+**Style palette** (Settings > Style): turn on "Use palette" and four colors (Background, Surface,
+Text, Accent) set every color in the editor. Presets: Charcoal, Midnight, Nord, Forest, Ember,
+Paper, Sand. Turn it off, or edit any single color under "All colors", to fine-tune from there.
+
 Undo records the whole scene each time an edit finishes (mouse release, Enter, Tab), up to 200
 steps; Play/Stop never touches history. The title shows `*` while there are unsaved changes.
 
@@ -175,7 +183,8 @@ follow, and when something gets between the pivot and the camera it pulls in so 
 behind a wall. It moves the camera during Play; in the editor an orange line shows where it will be.
 `prefabs/ThirdPersonPlayer` and `prefabs/FirstPersonPlayer` are ready-made controllers, and
 `scenes/ThirdPerson` and `scenes/FirstPerson` are levels to try them in. Both controllers:
-- hold the right mouse button to look (or set the `lockMouse` arg; Esc frees it in the editor)
+- the mouse looks around: Play in the editor focuses the viewport and captures the mouse until Esc
+  stops (Shift+F1 frees it while still playing; click the game to take it back)
 - WASD/arrows to move, with speed that builds up and dies down; Shift sprints, Space jumps
 - hard landings shake the camera in proportion to how fast you were falling
 The third-person body turns toward where it's moving without swinging the camera. The first-person

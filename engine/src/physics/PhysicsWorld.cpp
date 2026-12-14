@@ -133,10 +133,53 @@ void PhysicsWorld::setVelocity(BodyId id, Vec3f v) noexcept {
     withBody(id, [&](b3BodyId b) { b3Body_SetLinearVelocity(b, toB3v(v)); });
 }
 
-std::optional<RayHit> PhysicsWorld::raycast(Vec3f origin, Vec3f translation) const noexcept {
-    const b3RayResult r = b3World_CastRayClosest(impl_->world, toB3(origin), toB3v(translation), b3DefaultQueryFilter());
-    if (!r.hit) return std::nullopt;
-    return RayHit{shapeUser(r.shapeId), fromB3(r.point), fromB3v(r.normal), r.fraction};
+std::optional<RayHit> PhysicsWorld::raycast(Vec3f origin, Vec3f translation) const noexcept { return raycast(origin, translation, 0); }
+
+namespace {
+
+/// Keeps the closest hit, skipping sensors and one body (Box3D clips the cast to what we return).
+struct ClosestHit {
+    uint32_t ignore;
+    std::optional<RayHit> hit;
+
+    static float collect(b3ShapeId shape, b3Pos point, b3Vec3 normal, float fraction, uint64_t, int, int, void* ctx) {
+        auto& self = *static_cast<ClosestHit*>(ctx);
+        const uint32_t user = shapeUser(shape);
+        if (b3Shape_IsSensor(shape) || (self.ignore != 0 && user == self.ignore)) return -1.0f; // ignore, keep going
+        self.hit = RayHit{user, fromB3(point), fromB3v(normal), fraction};
+        return fraction; // only closer hits from now on
+    }
+};
+
+} // namespace
+
+std::optional<RayHit> PhysicsWorld::raycast(Vec3f origin, Vec3f translation, uint32_t ignore) const noexcept {
+    ClosestHit c{ignore, std::nullopt};
+    b3World_CastRay(impl_->world, toB3(origin), toB3v(translation), b3DefaultQueryFilter(), &ClosestHit::collect, &c);
+    return c.hit;
+}
+
+std::optional<RayHit> PhysicsWorld::sphereCast(Vec3f origin, float radius, Vec3f translation, uint32_t ignore) const noexcept {
+    const b3Vec3 center{0, 0, 0};
+    const b3ShapeProxy proxy{&center, 1, std::max(radius, 0.001f)};
+    ClosestHit c{ignore, std::nullopt};
+    b3World_CastShape(impl_->world, toB3(origin), &proxy, toB3v(translation), b3DefaultQueryFilter(), &ClosestHit::collect, &c);
+    return c.hit;
+}
+
+std::vector<uint32_t> PhysicsWorld::overlapSphere(Vec3f center, float radius) const {
+    const b3Vec3 origin{0, 0, 0};
+    const b3ShapeProxy proxy{&origin, 1, std::max(radius, 0.001f)};
+    std::vector<uint32_t> out;
+    b3World_OverlapShape(impl_->world, toB3(center), &proxy, b3DefaultQueryFilter(),
+                         [](b3ShapeId shape, void* ctx) {
+                             auto& list = *static_cast<std::vector<uint32_t>*>(ctx);
+                             const uint32_t user = shapeUser(shape);
+                             if (std::ranges::find(list, user) == list.end()) list.push_back(user);
+                             return true; // keep going
+                         },
+                         &out);
+    return out;
 }
 
 void PhysicsWorld::step(float dt, int subSteps) {

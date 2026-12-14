@@ -1,0 +1,41 @@
+// state: a small state machine for characters, doors, game flow.
+//   include "state"
+//   brain is machine("idle")
+//   when tick
+//       advance(brain)
+//       if brain.name == "idle"
+//           if enter(brain) then print "start idling"
+//           if timeIn(brain) > 3 then go(brain, "patrol")
+struct State
+    string name = ""
+    string previous = ""
+    float time = 0.0
+    bool fresh = true
+
+State machine(string start)
+    return State(start, "", 0.0, true)
+
+// Switch state (no-op if already there). enter() is true once afterwards; timeIn restarts.
+void go(State s, string name)
+    if s.name == name then return
+    s.previous = s.name
+    s.name = name
+    s.time = 0.0
+    s.fresh = true
+
+// True the first time it's asked after a change: run setup for the new state.
+bool enter(State s)
+    if not s.fresh then return false
+    s.fresh = false
+    return true
+
+// Call once every tick: counts time spent in the current state.
+void advance(State s)
+    s.time += deltaTime
+
+float timeIn(State s)
+    return s.time
+
+// Back to the state before the last go().
+void goBack(State s)
+    if s.previous != "" then go(s, s.previous)

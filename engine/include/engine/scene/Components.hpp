@@ -86,6 +86,14 @@ struct PhysicsBody {
     BodyId id = 0;
 };
 
+/// Switched off: not drawn, no physics body, its script paused (`me.active = false`, pooled entities).
+struct Inactive {};
+
+/// Came from world.take("Prefab"): me.recycle() returns it to that prefab's pool.
+struct Pooled {
+    std::string prefab; // lowercase prefab name
+};
+
 /// Pose at the previous fixed step, used to interpolate rendering between steps.
 struct PreviousPose {
     Vector3 position;

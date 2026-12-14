@@ -396,6 +396,10 @@ void EditorLayer::onRender(float alpha) {
         viewport::drawHelpers(scene_->registry(), ctx_->selected);
     }
     EndMode3D();
+    if (playing()) {
+        scripts_->setScreenSize(viewportW_, viewportH_);
+        drawHud(scripts_->hud()); // what scripts drew with `hud`
+    }
     EndTextureMode();
 }
 

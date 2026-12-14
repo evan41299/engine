@@ -14,6 +14,7 @@
 #include <unordered_map>
 
 #include <entt/core/hashed_string.hpp>
+#include <nlohmann/json.hpp>
 #include <entt/entity/registry.hpp>
 #include <raylib.h>
 #include <raymath.h>
@@ -25,6 +26,7 @@
 #include "engine/scene/Scene.hpp"
 #include "engine/scene/SceneSerializer.hpp"
 
+#include "script/Noise.hpp"
 #include "script/ScriptFileSystem.hpp"
 #include <SwagAst.h>
 #include <SwagBindings.h>
@@ -46,11 +48,11 @@ std::string lower(std::string_view s) {
 }
 
 // Swag keywords and the global devices can't be entity device names.
-constexpr std::array<std::string_view, 37> kReserved{
+constexpr std::array<std::string_view, 39> kReserved{
     "if", "else", "while", "foreach", "in", "return", "true", "false", "null", "me", "and", "or",
     "not", "is", "are", "then", "do", "arg", "when", "on", "await", "enum", "async", "as",
     "import", "include", "struct", "repeat", "break", "continue", "fn", "function", "until",
-    "input", "world", "audio", "math"};
+    "input", "world", "audio", "math", "hud", "save"};
 
 // ---- script args <-> inspector values ----
 ScriptValue fromSwag(const FSwagValue& v) {
@@ -83,6 +85,23 @@ std::optional<FSwagValue> toSwag(const ScriptValue& v, FSwagValue::EType type) {
     if (type == T::String) if (const auto* str = std::get_if<std::string>(&v)) return FSwagValue::MakeString(FString(*str));
     if (type == T::Color) if (const Color* c = std::get_if<Color>(&v)) return FSwagValue::MakeColor(c->r, c->g, c->b, c->a);
     return std::nullopt;
+}
+
+/// Any stored value as Swag sees it (save.get).
+FSwagValue toSwagAny(const ScriptValue& v) {
+    return std::visit([](const auto& x) -> FSwagValue {
+        using T = std::decay_t<decltype(x)>;
+        if constexpr (std::is_same_v<T, bool>) return FSwagValue::MakeBool(x);
+        else if constexpr (std::is_same_v<T, int64_t>) return FSwagValue::MakeInt(x);
+        else if constexpr (std::is_same_v<T, double>) return FSwagValue::MakeFloat(x);
+        else if constexpr (std::is_same_v<T, std::string>) return FSwagValue::MakeString(FString(x));
+        else return FSwagValue::MakeColor(x.r, x.g, x.b, x.a);
+    }, v);
+}
+
+Color colorOf(const FSwagValue& v) {
+    if (v.Type != FSwagValue::EType::Color) return WHITE;
+    return std::get<Color>(fromSwag(v));
 }
 
 /// `arg speed = 6.0  // @range(0,20) @label(Run Speed) How fast` -> slider range, label, tooltip.
@@ -362,7 +381,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
             const Script* s = reg.valid(kv.first) ? reg.try_get<Script>(kv.first) : nullptr;
             return !s || s->path != kv.second.rawPath;
         });
-        for (auto [e, script] : reg.view<const Script>().each()) {
+        for (auto [e, script] : reg.view<const Script>(entt::exclude<Inactive>).each()) {
             if (script.path.empty() || runners.contains(e)) continue;
             const auto path = gamePath(script.path);
             if (!path) continue;
@@ -422,6 +441,19 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     }
 
     void flushDestroyed() {
+        auto& reg = scene->registry();
+        for (const entt::entity e : toRecycle) {
+            if (!reg.valid(e) || reg.all_of<Inactive>(e)) continue;
+            const auto* pooled = reg.try_get<Pooled>(e);
+            if (!pooled) { // never came from a pool: recycling means destroying
+                toDestroy.push_back(e);
+                continue;
+            }
+            for (const entt::entity x : hierarchy::subtree(reg, e)) runners.erase(x), lastHit.erase(x);
+            setActive(e, false);
+            pools[pooled->prefab].push_back(e);
+        }
+        toRecycle.clear();
         for (const entt::entity e : toDestroy) {
             if (!scene->registry().valid(e)) continue; // already gone with its parent
             for (const entt::entity x : hierarchy::subtree(scene->registry(), e)) { // children go too
@@ -451,7 +483,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     Scene* scene = nullptr;
     bool running = false;
 
-    DeviceClass entityClass, inputClass, worldClass, audioClass, mathClass;
+    DeviceClass entityClass, inputClass, worldClass, audioClass, mathClass, hudClass, saveClass;
     std::unordered_map<std::string, const DeviceClass*> globals;
 
     std::unordered_map<std::string, entt::entity> byName; // lowercase device name -> entity
@@ -473,8 +505,99 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     const std::vector<ScriptArgInfo> noArgs;
     struct {
         bool hit = false;
-        Vector3 point{};
+        Vector3 point{}, normal{};
+        float distance = 0.0f;
     } lastRay;
+    std::vector<entt::entity> lastOverlap;           // world.overlap results (world.overlapAt(i))
+    entt::entity current = entt::null;               // entity whose script is running now (casts skip it)
+
+    // Pools: world.take reuses recycled entities of the same prefab instead of spawning.
+    std::unordered_map<std::string, std::vector<entt::entity>> pools;
+    std::vector<entt::entity> toRecycle;
+
+    std::vector<HudCommand> hudBuild, hudShown;      // drawn this step / last complete step
+    int screenW = 1280, screenH = 720;
+
+    noise::Pcg32 rng;
+
+    // save: a small key-value store, kept in a JSON file.
+    std::map<std::string, ScriptValue> saveData;
+    fs::path savePath;
+    bool saveLoaded = false, saveDirty = false;
+
+    void loadSave() {
+        if (saveLoaded) return;
+        saveLoaded = true;
+        std::ifstream in(savePath, std::ios::binary);
+        if (!in) return;
+        const auto j = nlohmann::json::parse(in, nullptr, false);
+        if (!j.is_object()) return;
+        for (const auto& [key, v] : j.items()) {
+            if (v.is_boolean()) saveData[key] = v.get<bool>();
+            else if (v.is_number_integer()) saveData[key] = v.get<int64_t>();
+            else if (v.is_number()) saveData[key] = v.get<double>();
+            else if (v.is_string()) saveData[key] = v.get<std::string>();
+            else if (v.is_object() && v.contains("color")) {
+                const auto c = v["color"];
+                if (c.is_array() && c.size() == 4) saveData[key] = Color{c[0].get<unsigned char>(), c[1].get<unsigned char>(), c[2].get<unsigned char>(), c[3].get<unsigned char>()};
+            }
+        }
+    }
+
+    bool writeSave() {
+        loadSave();
+        nlohmann::json j = nlohmann::json::object();
+        for (const auto& [key, v] : saveData)
+            std::visit([&](const auto& x) {
+                using T = std::decay_t<decltype(x)>;
+                if constexpr (std::is_same_v<T, Color>) j[key] = {{"color", {x.r, x.g, x.b, x.a}}};
+                else j[key] = x;
+            }, v);
+        std::error_code ec;
+        fs::create_directories(savePath.parent_path(), ec);
+        const fs::path tmp = savePath.string() + ".tmp";
+        {
+            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+            out << j.dump(2);
+            if (!out) return false;
+        }
+        fs::rename(tmp, savePath, ec);
+        saveDirty = ec.operator bool();
+        return !ec;
+    }
+
+    // ---- active / pools ----
+    void setActive(entt::entity e, bool on) {
+        auto& reg = scene->registry();
+        for (const entt::entity x : hierarchy::subtree(reg, e)) {
+            if (on) {
+                reg.remove<Inactive>(x);
+            } else {
+                reg.emplace_or_replace<Inactive>(x);
+                reg.remove<PhysicsBody>(x); // recreated (at rest) when it's switched back on
+            }
+        }
+    }
+
+    entt::entity take(const std::string& prefab, Vector3 at, FString& err) {
+        const std::string key = lower(prefab);
+        auto& reg = scene->registry();
+        auto& pool = pools[key];
+        while (!pool.empty()) {
+            const entt::entity e = pool.back();
+            pool.pop_back();
+            if (!reg.valid(e)) continue;
+            setActive(e, true);
+            hierarchy::setWorldPosition(reg, e, at);
+            if (auto* t = reg.try_get<TransformComponent>(e)) reg.emplace_or_replace<PreviousPose>(e, t->position, t->rotation); // no streak
+            return e; // its script starts fresh next step (syncRunners), like a new spawn
+        }
+        const entt::entity e = spawn(prefab, err);
+        if (e == entt::null) return e;
+        hierarchy::setWorldPosition(reg, e, at);
+        reg.emplace<Pooled>(e, key);
+        return e;
+    }
 
     double time = 0.0;
     uint32_t instructions = 0;
@@ -508,6 +631,18 @@ struct ScriptSystem::Impl::Call {
     bool retString(std::string v) const { out = FSwagValue::MakeString(FString(std::move(v))); return true; }
     bool retDevice(entt::entity e) const { out = e == entt::null ? FSwagValue() : sys.deviceValue(e); return true; }
     bool fail(std::string message) const { err = FString(std::move(message)); return false; }
+    bool retInt(int64_t v) const { out = FSwagValue::MakeInt(v); return true; }
+    bool retValue(FSwagValue v) const { out = std::move(v); return true; }
+    [[nodiscard]] Color color(int i) const { return colorOf(args[i]); }
+    /// After a cast: remember the hit for world.hitX/Y/Z, hitNormalX/Y/Z, hitDistance; return the device.
+    bool retHit(const std::optional<RayHit>& hit, float length) const {
+        sys.lastRay.hit = hit.has_value();
+        if (!hit) return retDevice(entt::null);
+        sys.lastRay.point = {hit->point.x, hit->point.y, hit->point.z};
+        sys.lastRay.normal = {hit->normal.x, hit->normal.y, hit->normal.z};
+        sys.lastRay.distance = hit->fraction * length;
+        return retDevice(sys.entityOf(hit->userData));
+    }
 
     /// After a script moves an entity, its physics body jumps along.
     bool moved() const { sys.scene->syncBodyToTransform(self); return true; }
@@ -524,6 +659,7 @@ struct ScriptSystem::Impl::Call {
 // ---------------------------------------------------------------------------------------------
 ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     : files(assetRoot / "scripts"), prefabRoot(assetRoot / "prefabs"), audioRoot(assetRoot / "audio"), input(in), audio(au) {
+    savePath = assetRoot.parent_path() / ".engine" / "save.json";
     using SwagBindings::Param;
     const auto F = EType::Float;
     const auto S = EType::String;
@@ -630,6 +766,30 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
               const auto it = c.sys.lastHit.find(c.self);
               return c.retDevice(it != c.sys.lastHit.end() && c.reg().valid(it->second) ? it->second : entt::null);
           });
+    E.add("getActive", {}, "true/false", "Switched on (drawn, physics, script running)",
+          [](Call& c) { return c.retBool(!c.reg().all_of<Inactive>(c.self)); });
+    E.add("setActive", {Param("on", EType::Bool)}, "", "Switch on/off with everything attached to it (its script pauses while off)",
+          [](Call& c) { c.sys.setActive(c.self, c.args[0].B); return c.ok(); });
+    E.add("recycle", {}, "", "Give it back to its pool (from world.take) at the end of this step; otherwise destroy",
+          [](Call& c) { c.sys.toRecycle.push_back(c.self); return c.ok(); });
+    E.add("getGrounded", {}, "true/false", "Standing on something (a short sweep down from its collider)",
+          [](Call& c) {
+              const auto* col = c.reg().try_get<Collider>(c.self);
+              const auto pose = hierarchy::worldPose(c.reg(), c.self);
+              const float halfY = col ? (col->shape == ColliderShape::Sphere ? col->radius * pose.scale.y : col->halfExtents.y * pose.scale.y) : 0.5f;
+              const float halfXZ = col ? (col->shape == ColliderShape::Sphere ? col->radius * pose.scale.x
+                                                                                : std::min(col->halfExtents.x * pose.scale.x, col->halfExtents.z * pose.scale.z))
+                                       : 0.5f;
+              const float r = std::min(halfXZ, halfY) * 0.9f, travel = halfY - r + 0.08f;
+              const auto hit = c.sys.scene->physics().sphereCast({pose.position.x, pose.position.y, pose.position.z}, r, {0, -travel, 0},
+                                                                  entt::to_integral(c.self));
+              return c.retBool(hit.has_value());
+          });
+    E.add("cast", {Param("dx", F), Param("dy", F), Param("dz", F)}, "device", "Ray from this entity along (dx,dy,dz), skipping itself",
+          [](Call& c) {
+              const Vector3 o = c.pos(), d = c.vec(0);
+              return c.retHit(c.sys.scene->physics().raycast({o.x, o.y, o.z}, {d.x, d.y, d.z}, entt::to_integral(c.self)), Vector3Length(d));
+          });
     E.add("destroy", {}, "", "Remove from the scene at the end of this step",
           [](Call& c) { c.sys.toDestroy.push_back(c.self); return c.ok(); });
 
@@ -673,15 +833,43 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
               return c.retDevice(e);
           });
     W.add("raycast", {Param("x", F), Param("y", F), Param("z", F), Param("dx", F), Param("dy", F), Param("dz", F)}, "device",
-          "First thing along (x,y,z) + (dx,dy,dz), or null. world.hitX/Y/Z give the point",
+          "First thing along (x,y,z) + (dx,dy,dz), or null (skips the calling script's own entity). world.hitX/Y/Z give the point",
           [](Call& c) {
               const Vector3 o = c.vec(0), d = c.vec(3);
-              const auto hit = c.sys.scene->physics().raycast({o.x, o.y, o.z}, {d.x, d.y, d.z});
-              c.sys.lastRay.hit = hit.has_value();
-              if (!hit) return c.retDevice(entt::null);
-              c.sys.lastRay.point = {hit->point.x, hit->point.y, hit->point.z};
-              return c.retDevice(c.sys.entityOf(hit->userData));
+              const auto hit = c.sys.scene->physics().raycast({o.x, o.y, o.z}, {d.x, d.y, d.z}, entt::to_integral(c.sys.current));
+              return c.retHit(hit, Vector3Length(d));
           });
+    W.add("sphereCast", {Param("x", F), Param("y", F), Param("z", F), Param("radius", F), Param("dx", F), Param("dy", F), Param("dz", F)},
+          "device", "Sweep a ball along (dx,dy,dz): the first thing it would touch, or null. Fills hitX/Y/Z like raycast",
+          [](Call& c) {
+              const Vector3 o = c.vec(0), d = c.vec(4);
+              const auto hit = c.sys.scene->physics().sphereCast({o.x, o.y, o.z}, c.num(3), {d.x, d.y, d.z}, entt::to_integral(c.sys.current));
+              return c.retHit(hit, Vector3Length(d));
+          });
+    W.add("overlap", {Param("x", F), Param("y", F), Param("z", F), Param("radius", F)}, "int",
+          "How many things touch the ball at (x,y,z); world.overlapAt(i) gives each one (0 to count-1)",
+          [](Call& c) {
+              const Vector3 o = c.vec(0);
+              c.sys.lastOverlap.clear();
+              for (const uint32_t user : c.sys.scene->physics().overlapSphere({o.x, o.y, o.z}, c.num(3)))
+                  if (const entt::entity e = c.sys.entityOf(user); e != entt::null) c.sys.lastOverlap.push_back(e);
+              return c.retInt(static_cast<int64_t>(c.sys.lastOverlap.size()));
+          });
+    W.add("overlapAt", {Param("index", EType::Int)}, "device", "One result of the last world.overlap",
+          [](Call& c) {
+              const auto i = static_cast<size_t>(std::max<int64_t>(0, c.args[0].I));
+              return c.retDevice(i < c.sys.lastOverlap.size() && c.reg().valid(c.sys.lastOverlap[i]) ? c.sys.lastOverlap[i] : entt::null);
+          });
+    W.add("take", {Param("prefab", S), Param("x", F), Param("y", F), Param("z", F)}, "device",
+          "Like spawnAt, but reuses one given back with me.recycle (bullets, coins, effects: no spawning cost)",
+          [](Call& c) {
+              const entt::entity e = c.sys.take(c.str(0), c.vec(1), c.err);
+              return e != entt::null && c.retDevice(e);
+          });
+    W.add("getHitNormalX", {}, "float", "Surface direction at the last hit", [](Call& c) { return c.retFloat(c.sys.lastRay.normal.x); });
+    W.add("getHitNormalY", {}, "float", "", [](Call& c) { return c.retFloat(c.sys.lastRay.normal.y); });
+    W.add("getHitNormalZ", {}, "float", "", [](Call& c) { return c.retFloat(c.sys.lastRay.normal.z); });
+    W.add("getHitDistance", {}, "float", "How far along the last cast it hit", [](Call& c) { return c.retFloat(c.sys.lastRay.distance); });
     W.add("getHitX", {}, "float", "", [](Call& c) { return c.retFloat(c.sys.lastRay.point.x); });
     W.add("getHitY", {}, "float", "", [](Call& c) { return c.retFloat(c.sys.lastRay.point.y); });
     W.add("getHitZ", {}, "float", "", [](Call& c) { return c.retFloat(c.sys.lastRay.point.z); });
@@ -705,8 +893,66 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     M.add("atan2", {Param("y", F), Param("x", F)}, "float", "Angle (radians) of the direction (x, y)",
           [](Call& c) { return c.retFloat(std::atan2(c.num(0), c.num(1))); });
     M.add("getPi", {}, "float", "3.14159...", [](Call& c) { return c.retFloat(PI); });
+    M.add("seed", {Param("n", EType::Int)}, "", "Make math.rand repeat the same sequence (same seed, same level)",
+          [](Call& c) { c.sys.rng.seed(static_cast<uint64_t>(c.args[0].I)); return c.ok(); });
+    M.add("rand", {Param("min", F), Param("max", F)}, "float", "Seeded random number between min and max",
+          [](Call& c) { return c.retFloat(c.num(0) + (c.num(1) - c.num(0)) * c.sys.rng.unit()); });
+    M.add("randInt", {Param("min", EType::Int), Param("max", EType::Int)}, "int", "Seeded random whole number, min to max inclusive",
+          [](Call& c) {
+              const int64_t lo = std::min(c.args[0].I, c.args[1].I), hi = std::max(c.args[0].I, c.args[1].I);
+              return c.retInt(lo + static_cast<int64_t>(c.sys.rng.next() % static_cast<uint64_t>(hi - lo + 1)));
+          });
+    M.add("noise", {Param("x", F), Param("y", F)}, "float", "Smooth noise, -1 to 1 (terrain, wobble, flicker)",
+          [](Call& c) { return c.retFloat(noise::perlin(c.num(0), c.num(1), 0.37f)); });
+    M.add("noise3", {Param("x", F), Param("y", F), Param("z", F)}, "float", "3D smooth noise, -1 to 1",
+          [](Call& c) { return c.retFloat(noise::perlin(c.num(0), c.num(1), c.num(2))); });
 
-    globals = {{"input", &inputClass}, {"world", &worldClass}, {"audio", &audioClass}, {"math", &mathClass}};
+    // ---- hud: draw on screen. Immediate mode: draw every tick what should show (pixels, top-left) ----
+    const auto C = EType::Color;
+    auto& H = hudClass;
+    H.add("text", {Param("text", S), Param("x", F), Param("y", F), Param("size", F), Param("color", C)}, "", "Text on screen this tick",
+          [](Call& c) {
+              c.sys.hudBuild.push_back({HudCommand::Kind::Text, c.num(1), c.num(2), 0, 0, c.num(3), 0, c.color(4), c.str(0)});
+              return c.ok();
+          });
+    H.add("rect", {Param("x", F), Param("y", F), Param("w", F), Param("h", F), Param("color", C)}, "", "Filled box on screen this tick",
+          [](Call& c) {
+              c.sys.hudBuild.push_back({HudCommand::Kind::Rect, c.num(0), c.num(1), c.num(2), c.num(3), 0, 0, c.color(4), {}});
+              return c.ok();
+          });
+    H.add("bar", {Param("x", F), Param("y", F), Param("w", F), Param("h", F), Param("fraction", F), Param("color", C)}, "",
+          "Health/progress bar, fraction 0 to 1",
+          [](Call& c) {
+              c.sys.hudBuild.push_back({HudCommand::Kind::Bar, c.num(0), c.num(1), c.num(2), c.num(3), 0, c.num(4), c.color(5), {}});
+              return c.ok();
+          });
+    H.add("getWidth", {}, "float", "Screen width in pixels", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.screenW)); });
+    H.add("getHeight", {}, "float", "Screen height in pixels", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.screenH)); });
+
+    // ---- save: values that outlive the game (high score, unlocked levels, settings) ----
+    const auto Any = EType::Null;
+    auto& V = saveClass;
+    V.add("set", {Param("key", S), Param("value", Any)}, "", "Remember a bool, number, text or color under a name",
+          [](Call& c) {
+              if (c.args[1].Type == EType::Null || c.args[1].Type == EType::Device || c.args[1].Type == EType::Array || c.args[1].Type == EType::Struct)
+                  return c.fail("save.set can keep true/false, numbers, text and colors");
+              c.sys.loadSave();
+              c.sys.saveData[c.str(0)] = fromSwag(c.args[1]);
+              c.sys.saveDirty = true;
+              return c.ok();
+          });
+    V.add("get", {Param("key", S), Param("default", Any)}, "any", "The value saved under a name, or the default",
+          [](Call& c) {
+              c.sys.loadSave();
+              const auto it = c.sys.saveData.find(c.str(0));
+              return c.retValue(it == c.sys.saveData.end() ? c.args[1] : toSwagAny(it->second));
+          });
+    V.add("has", {Param("key", S)}, "true/false", "", [](Call& c) { c.sys.loadSave(); return c.retBool(c.sys.saveData.contains(c.str(0))); });
+    V.add("remove", {Param("key", S)}, "", "", [](Call& c) { c.sys.loadSave(); c.sys.saveDirty |= c.sys.saveData.erase(c.str(0)) > 0; return c.ok(); });
+    V.add("clear", {}, "", "Forget everything saved", [](Call& c) { c.sys.loadSave(); c.sys.saveData.clear(); c.sys.saveDirty = true; return c.ok(); });
+    V.add("write", {}, "true/false", "Write to disk now (also happens when the game stops)", [](Call& c) { return c.retBool(c.sys.writeSave()); });
+
+    globals = {{"input", &inputClass}, {"world", &worldClass}, {"audio", &audioClass}, {"math", &mathClass}, {"hud", &hudClass}, {"save", &saveClass}};
 }
 
 bool ScriptSystem::Impl::CallMethod(FName device, FName method, Args args, FSwagValue& out, FString& err) {
@@ -777,6 +1023,12 @@ void ScriptSystem::stop() {
     s.runners.clear();
     s.lastHit.clear();
     s.toDestroy.clear();
+    s.toRecycle.clear();
+    s.pools.clear();
+    s.lastOverlap.clear();
+    s.hudBuild.clear();
+    s.hudShown.clear();
+    if (s.saveDirty) s.writeSave();
     s.scene->registry().on_construct<Tag>().disconnect<&Impl::markDirty>(s);
     s.scene->registry().on_destroy<Tag>().disconnect<&Impl::markDirty>(s);
     s.scene = nullptr;
@@ -785,12 +1037,30 @@ void ScriptSystem::stop() {
 
 bool ScriptSystem::running() const noexcept { return impl_->running; }
 
+std::span<const HudCommand> ScriptSystem::hud() const noexcept { return impl_->hudShown; }
+
+void ScriptSystem::setScreenSize(int width, int height) noexcept {
+    impl_->screenW = width;
+    impl_->screenH = height;
+}
+
+void ScriptSystem::setSavePath(fs::path file) {
+    Impl& s = *impl_;
+    if (s.saveDirty) s.writeSave();
+    s.savePath = std::move(file);
+    s.saveData.clear();
+    s.saveLoaded = s.saveDirty = false;
+}
+
 void ScriptSystem::setAssetRoot(const fs::path& assetRoot) {
     stop();
     Impl& s = *impl_;
     s.files.setRoot(assetRoot / "scripts");
     s.prefabRoot = assetRoot / "prefabs";
     s.audioRoot = assetRoot / "audio";
+    s.savePath = assetRoot.parent_path() / ".engine" / "save.json";
+    s.saveData.clear();
+    s.saveLoaded = false;
     s.programs.clear();
     s.prefabCache.clear();
     s.byName.clear();
@@ -808,13 +1078,18 @@ void ScriptSystem::fixedUpdate(float dt) {
     s.emitPhysicsEvents(); // from the physics step that just ran
     s.syncRunners();       // new Script components and spawned entities start here
 
+    s.hudBuild.clear();
+    const auto& reg = s.scene->registry();
     for (auto& [e, r] : s.runners) {
-        if (r.vm->HasFailed()) continue;
+        if (r.vm->HasFailed() || reg.all_of<Inactive>(e)) continue; // switched off: paused
         s.currentFile = &r.path;
+        s.current = e;
         r.vm->Tick(dt, kBudgetPerStep, s);
         s.instructions += static_cast<uint32_t>(r.vm->InstructionsLastTick());
     }
+    s.current = entt::null;
     s.currentFile = nullptr;
+    s.hudShown.swap(s.hudBuild); // what shows until the next step
     s.flushDestroyed();
 }
 

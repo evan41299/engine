@@ -1,0 +1,125 @@
+// tween: easing curves, smooth following, timers and cooldowns.
+//   include "tween"
+//   when tick
+//       me.x = damp(me.x, target, 8)            // glide toward target, same feel at any frame rate
+//       if finished(spawnTimer) then ...         // spawnTimer is Timer(2): true once, when it runs out
+include "transform"
+
+// ---- easing: t from 0 to 1 -> a curve from 0 to 1 (feed it a Timer's progress) ----
+float easeInQuad(float t)
+    return t * t
+
+float easeOutQuad(float t)
+    return t * (2 - t)
+
+float easeInOutQuad(float t)
+    if t < 0.5 then return 2 * t * t
+    return -1 + (4 - 2 * t) * t
+
+float easeInCubic(float t)
+    return t * t * t
+
+float easeOutCubic(float t)
+    u is t - 1
+    return u * u * u + 1
+
+float easeInOutCubic(float t)
+    if t < 0.5 then return 4 * t * t * t
+    u is 2 * t - 2
+    return 0.5 * u * u * u + 1
+
+// Overshoots a little, then settles: buttons and pickups popping in.
+float easeOutBack(float t)
+    u is t - 1
+    return 1 + 2.70158 * u * u * u + 1.70158 * u * u
+
+// Bounces at the end, like something dropped.
+float easeOutBounce(float t)
+    if t < 1 / 2.75 then return 7.5625 * t * t
+    if t < 2 / 2.75
+        u is t - 1.5 / 2.75
+        return 7.5625 * u * u + 0.75
+    if t < 2.5 / 2.75
+        u is t - 2.25 / 2.75
+        return 7.5625 * u * u + 0.9375
+    u is t - 2.625 / 2.75
+    return 7.5625 * u * u + 0.984375
+
+float smoothstep(float t)
+    c is clamp(t, 0.0, 1.0)
+    return c * c * (3 - 2 * c)
+
+// By name: "linear", "in", "out", "inOut", "cubicIn", "cubicOut", "cubicInOut", "back", "bounce", "smooth".
+float ease(string curve, float t)
+    if curve == "in" then return easeInQuad(t)
+    if curve == "out" then return easeOutQuad(t)
+    if curve == "inOut" then return easeInOutQuad(t)
+    if curve == "cubicIn" then return easeInCubic(t)
+    if curve == "cubicOut" then return easeOutCubic(t)
+    if curve == "cubicInOut" then return easeInOutCubic(t)
+    if curve == "back" then return easeOutBack(t)
+    if curve == "bounce" then return easeOutBounce(t)
+    if curve == "smooth" then return smoothstep(t)
+    return t
+
+// ---- moving values toward a target ----
+// At most `step` closer: steady speed (use speed * deltaTime as the step).
+float approach(float current, float target, float step)
+    if current < target then return min(current + step, target)
+    return max(current - step, target)
+
+// Smooth exponential follow; higher speed = snappier. Frame-rate independent (call every tick).
+float damp(float current, float target, float speed)
+    return lerp(current, target, 1 - pow(0.5, speed * deltaTime))
+
+vec3 dampv(vec3 current, vec3 target, float speed)
+    return mix(current, target, 1 - pow(0.5, speed * deltaTime))
+
+// Angle in degrees wrapped into -180..180.
+float wrapAngle(float degrees)
+    return degrees - 360 * floor((degrees + 180) / 360)
+
+// Damp an angle the short way round (yaw toward a target without spinning 350 degrees).
+float dampAngle(float current, float target, float speed)
+    return current + wrapAngle(target - current) * (1 - pow(0.5, speed * deltaTime))
+
+// ---- timers: t is Timer(2.5) ----
+struct Timer
+    float duration = 1.0
+    float elapsed = 0.0
+    bool running = true
+
+// Call every tick: true once, on the tick it runs out.
+bool finished(Timer t)
+    if not t.running then return false
+    t.elapsed += deltaTime
+    if t.elapsed < t.duration then return false
+    t.running = false
+    return true
+
+// 0 at the start, 1 when done: feed it to an ease curve.
+float progress(Timer t)
+    if t.duration <= 0 then return 1.0
+    return clamp(t.elapsed / t.duration, 0.0, 1.0)
+
+void restart(Timer t)
+    t.elapsed = 0.0
+    t.running = true
+
+// ---- cooldowns: gun is Cooldown(0.25), "can I fire yet?" ----
+struct Cooldown
+    float seconds = 1.0
+    float left = 0.0
+
+// Call every tick so the cooldown runs down.
+void cool(Cooldown c)
+    c.left = max(0.0, c.left - deltaTime)
+
+bool ready(Cooldown c)
+    return c.left <= 0
+
+// True (and starts the cooldown) if ready: if use(gun) then fire()
+bool use(Cooldown c)
+    if c.left > 0 then return false
+    c.left = c.seconds
+    return true

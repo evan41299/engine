@@ -7,6 +7,7 @@
 #include <imgui.h>
 #include <TextEditor.h>
 
+#include <engine/assets/AssetManager.hpp>
 #include <engine/render/MaterialLibrary.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
@@ -58,6 +59,8 @@ struct CodeEditor::Doc {
     double lastEdit = 0.0;
     std::vector<Problem> problems;
     bool compiledLive = false; // the material library runs this buffer's unsaved text
+    std::string hint;          // shown in the status line for a moment (e.g. what Ctrl+click found)
+    double hintUntil = 0.0;
 
     [[nodiscard]] bool dirty() const { return editor.GetUndoIndex() != savedUndo; }
 
@@ -187,6 +190,24 @@ std::vector<CodeEditor::Problem> CodeEditor::compileShader(EditorContext& ctx, D
     return out;
 }
 
+void CodeEditor::goToDefinition(EditorContext& ctx, Doc& doc, const std::string& word) {
+    if (word.empty()) return;
+    // The script's in-game path: under the project's scripts, or one of the engine's libraries.
+    std::error_code ec;
+    fs::path rel = fs::relative(doc.file, ctx.scripts.scriptRoot(), ec);
+    if (rel.empty() || *rel.begin() == "..") rel = fs::relative(doc.file, eng::engineContentDir() / "swag", ec);
+    const auto found = ctx.scripts.findDefinition(rel.generic_string(), doc.editor.GetText(), word);
+    doc.hintUntil = ImGui::GetTime() + 6.0;
+    if (!found) {
+        doc.hint = "No definition found for '" + word + "'";
+    } else if (found->file.empty()) {
+        doc.hint = found->what; // a built-in: its documentation
+    } else {
+        doc.hint = found->what;
+        jump_ = {found->file, found->line}; // opened after the tab loop (it may add a tab)
+    }
+}
+
 void CodeEditor::revert(EditorContext& ctx, const Doc& doc) {
     // Closed without saving: put the materials back on the text that's on disk.
     if (!doc.compiledLive || !ctx.materials) return;
@@ -280,6 +301,7 @@ void CodeEditor::draw(EditorContext& ctx, bool* visible, const CodeEditorStyle& 
                         ImGui::SetItemTooltip("Click to jump there. Every problem line is marked; hover a marker to read it.");
                     }
                 }
+                if (!doc.hint.empty() && ImGui::GetTime() < doc.hintUntil) ImGui::TextColored({0.6f, 0.8f, 1.0f, 1}, "%s", doc.hint.c_str());
                 if (doc.changedOnDisk) {
                     ImGui::TextColored({1, 0.8f, 0.35f, 1}, "This file changed on disk.");
                     ImGui::SameLine();
@@ -297,6 +319,11 @@ void CodeEditor::draw(EditorContext& ctx, bool* visible, const CodeEditorStyle& 
                 const size_t before = doc.editor.GetUndoIndex();
                 doc.editor.Render("##text");
                 if (doc.editor.GetUndoIndex() != before) doc.lastEdit = ImGui::GetTime();
+                // Ctrl+click a name: go to where it's defined (this file, a library, or a built-in's doc).
+                if (doc.lang == Lang::Swag && ImGui::IsItemHovered() && ctrl()) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) goToDefinition(ctx, doc, doc.editor.GetWordAtMousePos(ImGui::GetMousePos()));
+                }
                 if (style.fontSize > 0.0f) ImGui::PopFont();
                 diagnose(ctx, doc);
                 ImGui::EndTabItem();
@@ -306,6 +333,10 @@ void CodeEditor::draw(EditorContext& ctx, bool* visible, const CodeEditorStyle& 
         ImGui::EndTabBar();
     }
     select_ = nullptr;
+    if (jump_) {
+        const auto [file, line] = *std::exchange(jump_, std::nullopt);
+        open(file, line);
+    }
 
     // Keys for the tab that's in front.
     if (active && focused_ && ctrl()) {

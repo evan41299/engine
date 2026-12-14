@@ -1,6 +1,8 @@
 #pragma once
 #include <filesystem>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -17,7 +19,8 @@ struct CodeEditorStyle {
 
 /// Tabbed editor for scripts, shaders and other text in the project. Swag files show compile
 /// errors as you type (red line markers; hover for the message); shaders compile for real as you
-/// type and hot-swap in the viewport when they succeed. Ctrl+S saves the current tab,
+/// type and hot-swap in the viewport when they succeed. Ctrl+click a name in a script to jump to
+/// its definition (libraries included) or read a built-in's description. Ctrl+S saves the current tab,
 /// Ctrl+F finds/replaces, Ctrl+W closes. Files changed on disk reload, or ask if you have edits.
 class CodeEditor {
 public:
@@ -49,6 +52,7 @@ private:
     static std::vector<Problem> checkScript(EditorContext& ctx, Doc& doc);
     static std::vector<Problem> compileShader(EditorContext& ctx, Doc& doc);
     static void revert(EditorContext& ctx, const Doc& doc);
+    void goToDefinition(EditorContext& ctx, Doc& doc, const std::string& word);
     void closePrompt(EditorContext& ctx);
 
     std::vector<std::unique_ptr<Doc>> docs_;
@@ -56,4 +60,5 @@ private:
     Doc* closing_ = nullptr; // tab waiting on "save changes?"
     bool askClose_ = false;
     bool focused_ = false;
+    std::optional<std::pair<std::filesystem::path, int>> jump_; // Ctrl+click target
 };

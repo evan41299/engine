@@ -160,6 +160,15 @@ copy, duplicate (stays under the same parent), save as a prefab or delete. Prefa
 include everything attached underneath. A tree prefab is `{"entities":[root, children...]}` with
 `"Parent"` indices. Single-entity prefabs keep the old format.
 
+**Prefab Editor:** double-click a prefab in the Content Browser (right-click > Place in Scene puts
+it in the level). The prefab opens in its own mini scene with an entity tree, a viewport with its own
+camera and gizmo (W/E/R, F to focus), an inspector, and its own undo. Ctrl+S saves while it's focused.
+To save GPU time, the viewport only renders while the window is focused or hovered. Entities created
+at the top level are attached to the prefab's root when you save.
+
+**Content Browser:** the zoom slider (or Ctrl+wheel over the files) sets the tile size. Names are drawn
+at half the UI text size and scale with the zoom.
+
 **World Settings** (tabbed with the Inspector, also under Window) belong to the open level and save
 with its scene: sun heading/elevation, color and intensity; sky and ground light; fog color and
 density; exposure; background color; gravity. Changes are undoable and apply immediately, gravity
@@ -181,12 +190,43 @@ hot-reloads it (state resets, `on begin` runs again); errors show in the Console
 Every entity is a device named after it (spaces etc. become `_`, duplicates get `_2`): a script can
 say `Door.moveTo(0, 3, 0)`. Inside a script, `me` (or `this`, same thing) is its own entity.
 
+**Script args in the inspector:** every `arg` in a script shows up under the Script component as
+an editable value (checkbox, number, text or color). An optional comment makes it a slider, renames
+it and adds a tooltip:
+
+```swag
+arg speed = 6.0        // @range(0,20) How fast the player runs
+arg jump = 5.0         // @label(Jump Strength)
+```
+Only values you change are saved with the entity, so changing the default in the script still reaches
+every entity you haven't customized. Reset puts one back. Edits during Play apply right away.
+
 | Device | Functions (properties read `getX` as `me.x`, write `setX` as `me.x = 1`) |
 |---|---|
-| entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
-| `input` | `bind("jump", "space")`, `down/pressed/released("jump")`, `key("w")` |
+| entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `rightX/Y/Z`, `upX/Y/Z` (world axes), `localX/Y/Z`, `moveLocal(x,y,z)` (relative to the parent), `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
+| `input` | `bind("jump", "space")` (several keys per action are fine), `down/pressed/released("jump")`, `axis("left", "right")` (-1/0/1), `key("w")` |
 | `world` | `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
 | `audio` | `play("hit.wav")` (from `assets/audio`; build with `-DENGINE_AUDIO=ON`) |
+| `math` | `sin cos tan asin acos atan2(y, x)` (radians), `rad(deg)`, `deg(rad)`, `sign(x)`, `pi` |
+
+**Engine libraries** (`content/swag/lib`, read-only) work like your own `scripts/lib`: `include
+"transform"` or `import transform`. A file of the same name in your project's `scripts/lib` takes
+precedence. **Ctrl+click** a name in the code editor to jump to its definition (in the file, a library
+or an engine library), or to read what a built-in does.
+
+`transform` gives you `vec3` and, once included, `me.position`, `me.forward`, `me.right`, `me.up`,
+`me.back`, `me.left` and `me.velocity` as vectors. It also has `plus minus times dot cross length
+distance normalize flat mix`, `toWorld/toLocal` (points) and `toWorldDir/toLocalDir` between an
+entity's space and the world, and `relativeTo(camera, x, z)` for camera-relative movement:
+
+```swag
+include "transform"
+when tick
+    dir is relativeTo(Camera, input.axis("left", "right"), input.axis("back", "forward"))
+    me.setVelocity(dir.x * speed, me.vy, dir.z * speed)
+```
+The Demo does exactly this: its camera is attached to the Player, the Player's RigidBody has **Lock
+Rotation** on so it stays upright, and Q/E turn the player and its camera.
 
 Events: `when me.hit` (collision), `when me.enter` / `when me.exit` (trigger colliders), plus Swag's
 `on begin` and `when tick`. Scripts run on the 60 Hz physics step, after physics.

@@ -32,6 +32,8 @@ struct EditorContext {
     /// Show a material instance (or a bare material) in the Material panel.
     std::function<void(const std::string& key)> editMaterial;
     eng::MaterialLibrary* materials = nullptr;
+    /// Open a .prefab.json in the Prefab Editor.
+    std::function<void(const std::filesystem::path&)> openPrefab;
 };
 
 namespace panels {
@@ -43,6 +45,10 @@ void hierarchy(EditorContext& ctx, bool* open);
 
 /// Component editors for the selection, plus Add/Remove Component.
 void inspector(EditorContext& ctx, bool* open);
+
+// The same, drawn into the current window or child (the prefab editor embeds them).
+void hierarchyContents(EditorContext& ctx);
+void inspectorContents(EditorContext& ctx);
 
 /// Script prints, warnings and errors (with file:line).
 void console(EditorContext& ctx, bool* open);

@@ -5,6 +5,8 @@ add_executable(editor
     src/WindowChrome.cpp
     src/Workspace.cpp
     src/EditorStyle.cpp
+    src/ViewportTools.cpp
+    src/PrefabEditor.cpp
     src/code/Languages.cpp
     src/panels/HierarchyPanel.cpp
     src/panels/InspectorPanel.cpp

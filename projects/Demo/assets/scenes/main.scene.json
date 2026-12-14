@@ -24,6 +24,7 @@
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "static"
       },
@@ -71,6 +72,7 @@
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": true,
         "restitution": 0.0,
         "type": "dynamic"
       },
@@ -121,6 +123,7 @@
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "static"
       },
@@ -171,6 +174,7 @@
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "kinematic"
       },
@@ -245,6 +249,7 @@
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "dynamic"
       },
@@ -292,6 +297,7 @@
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "dynamic"
       },
@@ -339,6 +345,7 @@
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "dynamic"
       },
@@ -386,6 +393,7 @@
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "dynamic"
       },
@@ -414,11 +422,12 @@
         "fov": 60.0,
         "primary": true
       },
+      "Parent": 1,
       "Tag": "Camera",
       "Transform": {
         "position": [
           0.0,
-          9.0,
+          8.0,
           13.0
         ],
         "rotation": [

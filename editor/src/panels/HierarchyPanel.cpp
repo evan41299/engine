@@ -59,8 +59,11 @@ std::string fileSafe(std::string_view name) {
 
 void hierarchy(EditorContext& ctx, bool* open) {
     if (!*open) return;
-    if (!ImGui::Begin("Hierarchy", open)) return ImGui::End();
+    if (ImGui::Begin("Hierarchy", open)) hierarchyContents(ctx);
+    ImGui::End();
+}
 
+void hierarchyContents(EditorContext& ctx) {
     auto& reg = ctx.scene.registry();
     enum class Action { None, Copy, Duplicate, Delete } action = Action::None;
     std::pair<entt::entity, entt::entity> reparent{entt::null, entt::null}; // child, new parent
@@ -162,7 +165,6 @@ void hierarchy(EditorContext& ctx, bool* open) {
     case Action::Delete: ctx.actions->remove(); break;
     case Action::None: break;
     }
-    ImGui::End();
 }
 
 } // namespace panels

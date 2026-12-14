@@ -18,6 +18,7 @@
 #include "WindowChrome.hpp"
 #include "Workspace.hpp"
 #include "panels/CodeEditor.hpp"
+#include "PrefabEditor.hpp"
 #include "panels/MaterialPanel.hpp"
 #include "panels/ContentBrowser.hpp"
 #include "panels/SettingsPanel.hpp"
@@ -75,7 +76,6 @@ private:
     void viewportDrop(Vector2 origin);
     void drawGizmo(Vector2 origin, Vector2 size);
     [[nodiscard]] entt::entity hitTest(Vector2 local) const; // entity under a viewport point
-    void drawEditorHelpers();
     void drawStats();
     [[nodiscard]] std::string windowTitle() const;
 
@@ -92,6 +92,7 @@ private:
     CodeEditor code_;
     SettingsPanel settings_;
     MaterialPanel material_;
+    std::unique_ptr<PrefabEditor> prefab_; // needs the Application: made in onAttach
     WindowChrome chrome_;
 
     EditorCamera camera_;

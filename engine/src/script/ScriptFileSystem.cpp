@@ -1,5 +1,7 @@
 #include "script/ScriptFileSystem.hpp"
 
+#include "engine/assets/AssetManager.hpp"
+
 #include <algorithm>
 #include <fstream>
 #include <sstream>
@@ -8,15 +10,22 @@ namespace eng {
 
 namespace fs = std::filesystem;
 
-bool ScriptFileSystem::resolve(FStringView path, fs::path& out, FString* outError) const {
+ScriptFileSystem::ScriptFileSystem(fs::path root) : root_(std::move(root)), engine_(engineContentDir() / "swag") {}
+
+bool ScriptFileSystem::resolve(FStringView path, fs::path& out, FString* outError, bool forWrite) const {
     FString normalized;
     if (!SwagPath::Normalize(path, normalized, outError)) return false;
-    out = root_ / fs::path(normalized.S).relative_path();
+    const fs::path rel = fs::path(normalized.S).relative_path();
+    out = root_ / rel;
+    std::error_code ec;
+    if (!forWrite && normalized.S.starts_with("/lib/") && !fs::exists(out, ec) && fs::exists(engine_ / rel, ec)) out = engine_ / rel;
     return true;
 }
 
 FString ScriptFileSystem::toGamePath(const fs::path& real) const {
-    return FString("/" + fs::relative(real, root_).generic_string());
+    const auto rel = fs::relative(real, root_);
+    if (!rel.empty() && *rel.begin() != "..") return FString("/" + rel.generic_string());
+    return FString("/" + fs::relative(real, engine_).generic_string()); // an engine library
 }
 
 bool ScriptFileSystem::Read(FStringView path, FString& outText, FString& outError) const {
@@ -35,7 +44,7 @@ bool ScriptFileSystem::Read(FStringView path, FString& outText, FString& outErro
 
 bool ScriptFileSystem::Write(FStringView path, const FString& text, FString& outError) {
     fs::path real;
-    if (!resolve(path, real, &outError)) return false;
+    if (!resolve(path, real, &outError, true)) return false;
     std::error_code ec;
     fs::create_directories(real.parent_path(), ec);
     // All-or-nothing: write a temp file, then rename over the target.
@@ -55,7 +64,7 @@ bool ScriptFileSystem::Write(FStringView path, const FString& text, FString& out
 
 bool ScriptFileSystem::Delete(FStringView path, FString& outError) {
     fs::path real;
-    if (!resolve(path, real, &outError)) return false;
+    if (!resolve(path, real, &outError, true)) return false;
     std::error_code ec;
     fs::remove_all(real, ec);
     if (ec) outError = FString(ec.message());
@@ -85,7 +94,7 @@ void ScriptFileSystem::List(FStringView dir, FStringView extension, TArray<FStri
 
 bool ScriptFileSystem::MakeFolder(FStringView path, FString& outError) {
     fs::path real;
-    if (!resolve(path, real, &outError)) return false;
+    if (!resolve(path, real, &outError, true)) return false;
     std::error_code ec;
     fs::create_directories(real, ec);
     if (ec) outError = FString(ec.message());

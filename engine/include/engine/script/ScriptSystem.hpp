@@ -2,17 +2,27 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
 #include <entt/entity/fwd.hpp>
 
+#include "engine/script/ScriptValue.hpp"
+
 namespace eng {
 
 class AudioEngine;
 class Input;
 class Scene;
+
+/// Where a name is defined (Ctrl+click in the code editor). No file = a built-in (described in `what`).
+struct ScriptLocation {
+    std::filesystem::path file;
+    int line = 0;
+    std::string what;
+};
 
 struct ScriptMessage {
     enum class Kind : uint8_t { Print, Info, Warning, Error };
@@ -56,6 +66,17 @@ public:
     /// caching or logging anything: live errors for a text editor. Uses the devices of the last
     /// validate()/start(), so entity names resolve like they will at Play.
     [[nodiscard]] std::vector<ScriptMessage> diagnose(const std::string& path, std::string_view source);
+
+    /// Where `word` is defined, seen from the script at `path` with text `source`: its own top-level
+    /// functions, structs, enums, args and variables, then its imports/includes (engine libraries
+    /// too), then built-in device functions (`moveTo`, `x` -> getX...). nullopt if nothing matches.
+    [[nodiscard]] std::optional<ScriptLocation> findDefinition(const std::string& path, std::string_view source, const std::string& word);
+
+    /// The `arg`s of a script (path relative to the scripts folder), for the inspector. Compiled
+    /// quietly and cached until the file changes; empty if it doesn't compile or has no args.
+    [[nodiscard]] const std::vector<ScriptArgInfo>& args(const std::string& path);
+    /// While running: pushes the entity's Script arg values into its script now (live tuning).
+    void applyArgs(entt::entity e);
 
     /// Watches script files; changed ones are recompiled and, while running, restarted.
     /// Cheap to call every frame (polls the disk twice a second).

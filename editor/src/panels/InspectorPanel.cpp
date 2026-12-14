@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <initializer_list>
 #include <utility>
 
@@ -9,6 +10,7 @@
 #include <imgui_stdlib.h>
 
 #include <engine/render/MaterialParams.hpp>
+#include <engine/script/ScriptValue.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
@@ -82,6 +84,8 @@ bool editTransform(TransformComponent& t) {
 
 std::string acceptAsset(AssetKind kind) { return acceptAsset({kind}); }
 
+using eng::material::prettyName; // "jumpHeight" -> "Jump Height"
+
 /// Material slot: name, drop target, Edit (Material panel) and Clear.
 bool editMaterial(EditorContext& ctx, MeshRenderer& mr) {
     bool changed = false;
@@ -145,6 +149,8 @@ bool editBody(RigidBody& rb) {
     changed |= ImGui::DragFloat("Density", &rb.density, 0.05f, 0.0f, 1000.0f);
     changed |= ImGui::SliderFloat("Friction", &rb.friction, 0.0f, 1.0f);
     changed |= ImGui::SliderFloat("Restitution", &rb.restitution, 0.0f, 1.0f);
+    changed |= ImGui::Checkbox("Lock Rotation", &rb.lockRotation);
+    ImGui::SetItemTooltip("Collisions never tip it over: for players and characters");
     return changed;
 }
 
@@ -158,6 +164,70 @@ bool editCollider(Collider& col) {
 }
 
 std::filesystem::path editRequest; // set by the Edit button, handled after the section (needs the context)
+
+/// One widget for a script arg value; true when it changed.
+bool argWidget(const char* label, const ScriptArgInfo& a, ScriptValue& v) {
+    if (auto* b = std::get_if<bool>(&v)) return ImGui::Checkbox(label, b);
+    if (auto* i = std::get_if<int64_t>(&v)) {
+        int x = static_cast<int>(*i);
+        const bool ch = a.hasRange() ? ImGui::SliderInt(label, &x, static_cast<int>(a.min), static_cast<int>(a.max)) : ImGui::DragInt(label, &x);
+        *i = x;
+        return ch;
+    }
+    if (auto* d = std::get_if<double>(&v)) {
+        float x = static_cast<float>(*d);
+        const bool ch = a.hasRange() ? ImGui::SliderFloat(label, &x, a.min, a.max) : ImGui::DragFloat(label, &x, 0.05f);
+        *d = x;
+        return ch;
+    }
+    if (auto* str = std::get_if<std::string>(&v)) return ImGui::InputText(label, str);
+    if (auto* c = std::get_if<Color>(&v)) {
+        float f[4] = {c->r / 255.0f, c->g / 255.0f, c->b / 255.0f, c->a / 255.0f};
+        if (!ImGui::ColorEdit4(label, f)) return false;
+        *c = ColorFromNormalized({f[0], f[1], f[2], f[3]});
+        return true;
+    }
+    return false;
+}
+
+/// The script's `arg`s as editable values. Only changed ones are stored (Script::args), so a new
+/// default in the script reaches every entity that didn't override it. Applies live in Play.
+bool editArgs(ScriptSystem& scripts, entt::entity e, Script& s) {
+    const auto& args = scripts.args(s.path);
+    if (args.empty()) return false;
+    ImGui::SeparatorText("Args");
+    bool changed = false;
+    for (const ScriptArgInfo& a : args) {
+        ImGui::PushID(a.name.c_str());
+        const auto it = s.args.find(a.name);
+        const bool overridden = it != s.args.end();
+        ScriptValue v = overridden ? it->second : a.value;
+        if (v.index() != a.value.index()) { // type changed in the script: convert numbers, else default
+            if (const auto* d = std::get_if<double>(&v); d && std::holds_alternative<int64_t>(a.value)) v = static_cast<int64_t>(std::llround(*d));
+            else if (const auto* i = std::get_if<int64_t>(&v); i && std::holds_alternative<double>(a.value)) v = static_cast<double>(*i);
+            else v = a.value;
+        }
+        const std::string label = a.label.empty() ? prettyName(a.name) : a.label;
+        if (overridden) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
+        if (argWidget(label.c_str(), a, v)) {
+            s.args[a.name] = v;
+            changed = true;
+        }
+        if (overridden) ImGui::PopStyleColor();
+        if (!a.tooltip.empty()) ImGui::SetItemTooltip("%s", a.tooltip.c_str());
+        if (overridden) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Reset")) {
+                s.args.erase(a.name);
+                changed = true;
+            }
+            ImGui::SetItemTooltip("Back to the script's default");
+        }
+        ImGui::PopID();
+    }
+    if (changed) scripts.applyArgs(e); // live while playing; otherwise used at the next Play
+    return changed;
+}
 
 bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
     bool changed = false;
@@ -179,6 +249,7 @@ bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
         ImGui::SameLine();
         if (ImGui::SmallButton("Edit")) editRequest = scripts.scriptRoot() / s.path;
     }
+    changed |= editArgs(scripts, e, s);
     if (const std::string name = scripts.deviceName(e); !name.empty())
         ImGui::TextDisabled("Other scripts call this entity: %s", name.c_str());
     ImGui::TextDisabled("Files live in %s", scripts.scriptRoot().c_str());
@@ -200,13 +271,17 @@ void addItem(entt::registry& reg, entt::entity e, auto&& make) {
 
 void inspector(EditorContext& ctx, bool* open) {
     if (!*open) return;
-    if (!ImGui::Begin("Inspector", open)) return ImGui::End();
+    if (ImGui::Begin("Inspector", open)) inspectorContents(ctx);
+    ImGui::End();
+}
+
+void inspectorContents(EditorContext& ctx) {
     Scene& scene = ctx.scene;
     const entt::entity e = ctx.selected;
     auto& reg = scene.registry();
     if (!reg.valid(e)) {
         ImGui::TextDisabled("Select an entity");
-        return ImGui::End();
+        return;
     }
 
     if (auto* tag = reg.try_get<Tag>(e)) ImGui::InputText("Name", &tag->name);
@@ -240,7 +315,6 @@ void inspector(EditorContext& ctx, bool* open) {
         addItem<CameraComponent>(reg, e, [] { return CameraComponent{}; });
         ImGui::EndPopup();
     }
-    ImGui::End();
 }
 
 } // namespace panels

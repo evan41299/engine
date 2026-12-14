@@ -81,6 +81,7 @@ void Scene::createPendingBodies() {
             .friction = rb.friction,
             .restitution = rb.restitution,
             .sensor = col.trigger,
+            .lockRotation = rb.lockRotation,
             .userData = entt::to_integral(e),
         };
         registry_.emplace<PhysicsBody>(e, physics_.createBody(desc));

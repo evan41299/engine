@@ -149,6 +149,8 @@ bool editBody(RigidBody& rb) {
     changed |= ImGui::DragFloat("Density", &rb.density, 0.05f, 0.0f, 1000.0f);
     changed |= ImGui::SliderFloat("Friction", &rb.friction, 0.0f, 1.0f);
     changed |= ImGui::SliderFloat("Restitution", &rb.restitution, 0.0f, 1.0f);
+    changed |= ImGui::Checkbox("Lock Rotation", &rb.lockRotation);
+    ImGui::SetItemTooltip("Collisions never tip it over: for players and characters");
     return changed;
 }
 

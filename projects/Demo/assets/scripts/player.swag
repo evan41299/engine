@@ -1,23 +1,31 @@
-// Player: WASD to move, Space to jump. Needs RigidBody + Collider on the same entity.
-arg speed = 6.0
-arg jump = 5.0
+// Player: WASD or arrow keys move relative to the camera (so "left" is left on screen however it's
+// turned), Q/E turn the player and the camera attached to it, Space jumps.
+// Needs RigidBody (Lock Rotation on) + Collider on the same entity.
+include "transform"
+
+arg speed = 6.0        // @range(0,20) Run speed, m/s
+arg jump = 5.0         // @range(0,15) Jump strength
+arg turnSpeed = 120.0  // @range(0,360) Q/E turn rate, degrees per second
 
 on begin
-    input.bind("left", "a")
-    input.bind("right", "d")
-    input.bind("forward", "w")
-    input.bind("back", "s")
+    input.bind("left", "a"); input.bind("left", "left")
+    input.bind("right", "d"); input.bind("right", "right")
+    input.bind("forward", "w"); input.bind("forward", "up")
+    input.bind("back", "s"); input.bind("back", "down")
+    input.bind("turnLeft", "q"); input.bind("turnRight", "e")
     input.bind("jump", "space")
     print "player ready at {me.x}, {me.y}, {me.z}"
 
 when tick
-    dx is 0.0
-    dz is 0.0
-    if input.down("left") then dx -= 1.0
-    if input.down("right") then dx += 1.0
-    if input.down("forward") then dz -= 1.0
-    if input.down("back") then dz += 1.0
-    me.setVelocity(dx * speed, me.vy, dz * speed)
+    x is input.axis("left", "right")
+    z is input.axis("back", "forward")
+    cam is find("Camera")
+    dir is normalize(vec3(x, 0, -z))                 // no camera: world axes
+    if cam != null then dir = relativeTo(cam, x, z)   // with one: as seen on screen
+    me.setVelocity(dir.x * speed, me.vy, dir.z * speed)
+
+    turn is input.axis("turnRight", "turnLeft")
+    if turn != 0 then me.turn(turn * turnSpeed * deltaTime)
     if input.pressed("jump") and abs(me.vy) < 0.05 then me.impulse(0, jump, 0)
 
 when me.hit

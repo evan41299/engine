@@ -45,6 +45,7 @@ struct RigidBody {
     float density = 1.0f;
     float friction = 0.6f;
     float restitution = 0.0f;
+    bool lockRotation = false; // stays upright: players, characters (and a camera attached to them)
 };
 
 /// Collider size is in local units and gets multiplied by TransformComponent::scale.

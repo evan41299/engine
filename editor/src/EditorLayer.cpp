@@ -163,7 +163,7 @@ void EditorLayer::buildDemoScene() {
     reg.emplace<Collider>(ground);
 
     const entt::entity player = make("Player", {0, 1, 0}, {1, 1, 1}, cube, {70, 140, 240, 255}, "Player");
-    reg.emplace<RigidBody>(player);
+    reg.emplace<RigidBody>(player).lockRotation = true; // stays upright, and so does its camera
     reg.emplace<Collider>(player);
     reg.emplace<Script>(player, "player.swag");
 
@@ -193,6 +193,7 @@ void EditorLayer::buildDemoScene() {
     ct.position = {0, 9, 13};
     ct.rotation = QuaternionFromEuler(-32.0f * DEG2RAD, 0, 0);
     reg.emplace<CameraComponent>(cam);
+    hierarchy::attach(reg, cam, player); // follows the player; movement is relative to it
 }
 
 // ---- scene / play mode -------------------------------------------------------------------------

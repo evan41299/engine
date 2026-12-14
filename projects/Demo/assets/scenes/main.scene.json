@@ -12,18 +12,19 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
         "model": "builtin:cube",
         "tint": [
           90,
           95,
           105,
           255
-        ],
-        "material": "materials/Stone.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "static"
       },
@@ -59,18 +60,19 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Player.mat.json",
         "model": "builtin:cube",
         "tint": [
           70,
           140,
           240,
           255
-        ],
-        "material": "materials/Player.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": true,
         "restitution": 0.0,
         "type": "dynamic"
       },
@@ -109,18 +111,19 @@
         "trigger": true
       },
       "MeshRenderer": {
+        "material": "materials/Gold.mat.json",
         "model": "builtin:sphere",
         "tint": [
           250,
           200,
           40,
           255
-        ],
-        "material": "materials/Gold.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "static"
       },
@@ -159,18 +162,19 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Lava.mat.json",
         "model": "builtin:cube",
         "tint": [
           200,
           90,
           160,
           255
-        ],
-        "material": "materials/Lava.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "kinematic"
       },
@@ -233,18 +237,19 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
         "tint": [
           216,
           157,
           97,
           255
-        ],
-        "material": "materials/Wood.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "dynamic"
       },
@@ -280,18 +285,19 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
         "tint": [
           216,
           180,
           97,
           255
-        ],
-        "material": "materials/Wood.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "dynamic"
       },
@@ -327,18 +333,19 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
         "tint": [
           216,
           204,
           97,
           255
-        ],
-        "material": "materials/Wood.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "dynamic"
       },
@@ -374,18 +381,19 @@
         "trigger": false
       },
       "MeshRenderer": {
+        "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
         "tint": [
           204,
           216,
           97,
           255
-        ],
-        "material": "materials/Wood.mat.json"
+        ]
       },
       "RigidBody": {
         "density": 1.0,
         "friction": 0.6000000238418579,
+        "lockRotation": false,
         "restitution": 0.0,
         "type": "dynamic"
       },
@@ -414,11 +422,12 @@
         "fov": 60.0,
         "primary": true
       },
+      "Parent": 1,
       "Tag": "Camera",
       "Transform": {
         "position": [
           0.0,
-          9.0,
+          8.0,
           13.0
         ],
         "rotation": [

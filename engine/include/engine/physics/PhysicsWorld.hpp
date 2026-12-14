@@ -27,6 +27,7 @@ struct BodyDesc {
     float friction = 0.6f;
     float restitution = 0.0f;
     bool sensor = false;   // trigger volume: reports overlaps, doesn't collide
+    bool lockRotation = false; // collisions never turn it
     uint32_t userData = 0; // typically the owning entity
 };
 

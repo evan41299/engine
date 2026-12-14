@@ -203,10 +203,30 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 
 | Device | Functions (properties read `getX` as `me.x`, write `setX` as `me.x = 1`) |
 |---|---|
-| entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
-| `input` | `bind("jump", "space")`, `down/pressed/released("jump")`, `key("w")` |
+| entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `rightX/Y/Z`, `upX/Y/Z` (world axes), `localX/Y/Z`, `moveLocal(x,y,z)` (relative to the parent), `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
+| `input` | `bind("jump", "space")` (several keys per action are fine), `down/pressed/released("jump")`, `axis("left", "right")` (-1/0/1), `key("w")` |
 | `world` | `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
 | `audio` | `play("hit.wav")` (from `assets/audio`; build with `-DENGINE_AUDIO=ON`) |
+| `math` | `sin cos tan asin acos atan2(y, x)` (radians), `rad(deg)`, `deg(rad)`, `sign(x)`, `pi` |
+
+**Engine libraries** (`content/swag/lib`, read-only) work like your own `scripts/lib`: `include
+"transform"` or `import transform`. A file of the same name in your project's `scripts/lib` takes
+precedence. **Ctrl+click** a name in the code editor to jump to its definition (in the file, a library
+or an engine library), or to read what a built-in does.
+
+`transform` gives you `vec3` and, once included, `me.position`, `me.forward`, `me.right`, `me.up`,
+`me.back`, `me.left` and `me.velocity` as vectors. It also has `plus minus times dot cross length
+distance normalize flat mix`, `toWorld/toLocal` (points) and `toWorldDir/toLocalDir` between an
+entity's space and the world, and `relativeTo(camera, x, z)` for camera-relative movement:
+
+```swag
+include "transform"
+when tick
+    dir is relativeTo(Camera, input.axis("left", "right"), input.axis("back", "forward"))
+    me.setVelocity(dir.x * speed, me.vy, dir.z * speed)
+```
+The Demo does exactly this: its camera is attached to the Player, the Player's RigidBody has **Lock
+Rotation** on so it stays upright, and Q/E turn the player and its camera.
 
 Events: `when me.hit` (collision), `when me.enter` / `when me.exit` (trigger colliders), plus Swag's
 `on begin` and `when tick`. Scripts run on the 60 Hz physics step, after physics.

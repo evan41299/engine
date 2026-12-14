@@ -82,6 +82,7 @@ BodyId PhysicsWorld::createBody(const BodyDesc& d) {
     bd.position = toB3(d.position);
     bd.rotation = toB3(d.rotation);
     bd.userData = packUser(d.userData);
+    bd.motionLocks.angularX = bd.motionLocks.angularY = bd.motionLocks.angularZ = d.lockRotation;
     const b3BodyId body = b3CreateBody(impl_->world, &bd);
 
     b3ShapeDef sd = b3DefaultShapeDef();

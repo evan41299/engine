@@ -80,11 +80,12 @@ struct Codec {
     }
 
     json write(const RigidBody& c) const {
-        return {{"type", c.type}, {"density", c.density}, {"friction", c.friction}, {"restitution", c.restitution}};
+        return {{"type", c.type}, {"density", c.density}, {"friction", c.friction}, {"restitution", c.restitution}, {"lockRotation", c.lockRotation}};
     }
     void read(const json& j, RigidBody& c) const {
         c.type = j.value("type", c.type);
         c.density = j.value("density", c.density);
+        c.lockRotation = j.value("lockRotation", c.lockRotation);
         c.friction = j.value("friction", c.friction);
         c.restitution = j.value("restitution", c.restitution);
     }

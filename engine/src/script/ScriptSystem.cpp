@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cmath>
 #include <fstream>
+#include <functional>
 #include <optional>
 #include <regex>
 #include <sstream>
@@ -25,6 +26,7 @@
 #include "engine/scene/SceneSerializer.hpp"
 
 #include "script/ScriptFileSystem.hpp"
+#include <SwagAst.h>
 #include <SwagBindings.h>
 #include <SwagCompiler.h>
 #include <SwagVM.h>
@@ -44,11 +46,11 @@ std::string lower(std::string_view s) {
 }
 
 // Swag keywords and the global devices can't be entity device names.
-constexpr std::array<std::string_view, 36> kReserved{
+constexpr std::array<std::string_view, 37> kReserved{
     "if", "else", "while", "foreach", "in", "return", "true", "false", "null", "me", "and", "or",
     "not", "is", "are", "then", "do", "arg", "when", "on", "await", "enum", "async", "as",
     "import", "include", "struct", "repeat", "break", "continue", "fn", "function", "until",
-    "input", "world", "audio"};
+    "input", "world", "audio", "math"};
 
 // ---- script args <-> inspector values ----
 ScriptValue fromSwag(const FSwagValue& v) {
@@ -449,7 +451,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     Scene* scene = nullptr;
     bool running = false;
 
-    DeviceClass entityClass, inputClass, worldClass, audioClass;
+    DeviceClass entityClass, inputClass, worldClass, audioClass, mathClass;
     std::unordered_map<std::string, const DeviceClass*> globals;
 
     std::unordered_map<std::string, entt::entity> byName; // lowercase device name -> entity
@@ -564,6 +566,24 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     E.add("getForwardY", {}, "float", "Facing direction Y", [](Call& c) { return c.retFloat(forwardOf(hierarchy::worldPose(c.reg(), c.self).rotation).y); });
     E.add("getForwardZ", {}, "float", "Facing direction Z", [](Call& c) { return c.retFloat(forwardOf(hierarchy::worldPose(c.reg(), c.self).rotation).z); });
 
+    // World-space axes of the entity (unit vectors): right = +X, up = +Y, forward = -Z.
+    static constexpr auto axisOf = [](Call& c, Vector3 local, int i) {
+        const Vector3 v = Vector3RotateByQuaternion(local, hierarchy::worldPose(c.reg(), c.self).rotation);
+        return c.retFloat(i == 0 ? v.x : i == 1 ? v.y : v.z);
+    };
+    E.add("getRightX", {}, "float", "Right direction X (world)", [](Call& c) { return axisOf(c, {1, 0, 0}, 0); });
+    E.add("getRightY", {}, "float", "Right direction Y (world)", [](Call& c) { return axisOf(c, {1, 0, 0}, 1); });
+    E.add("getRightZ", {}, "float", "Right direction Z (world)", [](Call& c) { return axisOf(c, {1, 0, 0}, 2); });
+    E.add("getUpX", {}, "float", "Up direction X (world)", [](Call& c) { return axisOf(c, {0, 1, 0}, 0); });
+    E.add("getUpY", {}, "float", "Up direction Y (world)", [](Call& c) { return axisOf(c, {0, 1, 0}, 1); });
+    E.add("getUpZ", {}, "float", "Up direction Z (world)", [](Call& c) { return axisOf(c, {0, 1, 0}, 2); });
+    // Position relative to the parent (same as world for top-level entities).
+    E.add("getLocalX", {}, "float", "Position X relative to the parent", [](Call& c) { return c.retFloat(c.tf().position.x); });
+    E.add("getLocalY", {}, "float", "Position Y relative to the parent", [](Call& c) { return c.retFloat(c.tf().position.y); });
+    E.add("getLocalZ", {}, "float", "Position Z relative to the parent", [](Call& c) { return c.retFloat(c.tf().position.z); });
+    E.add("moveLocal", {Param("x", F), Param("y", F), Param("z", F)}, "", "Set the position relative to the parent",
+          [](Call& c) { c.tf().position = c.vec(0); return c.moved(); });
+
     E.add("getScale", {}, "float", "Uniform scale", [](Call& c) { return c.retFloat(c.tf().scale.x); });
     E.add("setScale", {Param("scale", F)}, "", "Uniform scale (rebuilds the physics body)",
           [](Call& c) {
@@ -626,6 +646,11 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
               else c.sys.input.bind(actionId(c.str(0)), static_cast<KeyboardKey>(key->code));
               return c.ok();
           });
+    I.add("axis", {Param("negative", S), Param("positive", S)}, "float",
+          "-1, 0 or 1 from two actions: input.axis(\"left\", \"right\")",
+          [](Call& c) {
+              return c.retFloat(static_cast<float>(c.sys.input.down(actionId(c.str(1)))) - static_cast<float>(c.sys.input.down(actionId(c.str(0)))));
+          });
     I.add("key", {Param("key", S)}, "true/false", "Is a key held (no binding needed)",
           [](Call& c) {
               const auto key = parseKey(c.str(0));
@@ -666,7 +691,22 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     audioClass.add("play", {Param("file", S)}, "", "Play a sound from assets/audio",
                    [](Call& c) { c.sys.audio.playOneShot(c.sys.audioRoot / c.str(0)); return c.ok(); });
 
-    globals = {{"input", &inputClass}, {"world", &worldClass}, {"audio", &audioClass}};
+    // ---- math: what Swag's builtins don't have (angles in radians; rad/deg convert) ----
+    auto& M = mathClass;
+    const auto X = SwagBindings::Param("x", F);
+    M.add("sin", {X}, "float", "Sine of an angle in radians", [](Call& c) { return c.retFloat(std::sin(c.num(0))); });
+    M.add("cos", {X}, "float", "Cosine of an angle in radians", [](Call& c) { return c.retFloat(std::cos(c.num(0))); });
+    M.add("tan", {X}, "float", "Tangent of an angle in radians", [](Call& c) { return c.retFloat(std::tan(c.num(0))); });
+    M.add("asin", {X}, "float", "Angle (radians) whose sine is x", [](Call& c) { return c.retFloat(std::asin(std::clamp(c.num(0), -1.0f, 1.0f))); });
+    M.add("acos", {X}, "float", "Angle (radians) whose cosine is x", [](Call& c) { return c.retFloat(std::acos(std::clamp(c.num(0), -1.0f, 1.0f))); });
+    M.add("rad", {X}, "float", "Degrees -> radians", [](Call& c) { return c.retFloat(c.num(0) * DEG2RAD); });
+    M.add("deg", {X}, "float", "Radians -> degrees", [](Call& c) { return c.retFloat(c.num(0) * RAD2DEG); });
+    M.add("sign", {X}, "float", "-1, 0 or 1", [](Call& c) { return c.retFloat(static_cast<float>((c.num(0) > 0) - (c.num(0) < 0))); });
+    M.add("atan2", {Param("y", F), Param("x", F)}, "float", "Angle (radians) of the direction (x, y)",
+          [](Call& c) { return c.retFloat(std::atan2(c.num(0), c.num(1))); });
+    M.add("getPi", {}, "float", "3.14159...", [](Call& c) { return c.retFloat(PI); });
+
+    globals = {{"input", &inputClass}, {"world", &worldClass}, {"audio", &audioClass}, {"math", &mathClass}};
 }
 
 bool ScriptSystem::Impl::CallMethod(FName device, FName method, Args args, FSwagValue& out, FString& err) {
@@ -787,6 +827,75 @@ void ScriptSystem::validate(const Scene& scene) {
         if (script.path.empty()) continue;
         if (const auto path = s.gamePath(script.path); path && !s.programs.contains(*path)) s.compile(*path);
     }
+}
+
+namespace {
+
+/// The declared name in an outline label: "void blink(int times)" -> blink, "arg int x" -> x.
+std::string declaredName(const FSwagSymbol& s) {
+    std::string label = s.Label.S;
+    if (const size_t paren = label.find('('); paren != std::string::npos) label.resize(paren);
+    while (!label.empty() && label.back() == ' ') label.pop_back();
+    const size_t space = label.find_last_of(' ');
+    return space == std::string::npos ? label : label.substr(space + 1);
+}
+
+std::string folderOf(const std::string& gamePath) {
+    const size_t slash = gamePath.find_last_of('/');
+    return slash == std::string::npos ? std::string{} : gamePath.substr(0, slash);
+}
+
+} // namespace
+
+std::optional<ScriptLocation> ScriptSystem::findDefinition(const std::string& raw, std::string_view source, const std::string& word) {
+    Impl& s = *impl_;
+    if (word.empty()) return std::nullopt;
+    FString start;
+    if (!SwagPath::Normalize(view(raw), start)) return std::nullopt;
+
+    // Depth-first through this file and what it imports; each library once.
+    std::vector<std::string> seen;
+    std::function<std::optional<ScriptLocation>(const std::string&, const std::string&, int)> search =
+        [&](const std::string& gamePath, const std::string& text, int depth) -> std::optional<ScriptLocation> {
+        seen.push_back(gamePath);
+        fs::path real;
+        s.files.resolve(view(gamePath), real);
+        TArray<FSwagDiagnostic> diags;
+        const FSwagAst ast = Swag::Parse(FStringView(std::string_view(text)), FSwagDialect{}, diags);
+        for (const FSwagSymbol& sym : Swag::Outline(ast))
+            if (sym.Kind != FSwagSymbol::EKind::Handler && lower(declaredName(sym)) == lower(word)) return ScriptLocation{real, sym.Span.Line, sym.Label.S};
+        if (depth >= 4) return std::nullopt;
+        for (const FSwagStmtPtr& st : ast.Statements) {
+            if (st->Kind != ESwagStmt::Import) continue;
+            const auto& imp = SwagCast<FSwagImportStmt>(*st);
+            std::string rel = imp.Path.S;
+            if (!rel.ends_with(".swag")) rel += ".swag";
+            for (const std::string& candidate : {rel.starts_with('/') ? rel : folderOf(gamePath) + "/" + rel, "/lib/" + rel}) {
+                FString lib;
+                if (!SwagPath::Normalize(view(candidate), lib) || !s.files.Exists(FStringView(lib))) continue;
+                fs::path libReal;
+                s.files.resolve(FStringView(lib), libReal);
+                if (!imp.bInclude && lower(imp.Alias.S) == lower(word)) return ScriptLocation{libReal, 1, "import " + imp.Path.S};
+                if (std::ranges::find(seen, lib.S) != seen.end()) break;
+                FString libText, err;
+                if (s.files.Read(FStringView(lib), libText, err))
+                    if (auto found = search(lib.S, libText.S, depth + 1)) return found;
+                break;
+            }
+        }
+        return std::nullopt;
+    };
+    if (auto found = search(start.S, std::string(source), 0)) return found;
+
+    // Built-in device functions: `x` is getX, `moveTo` itself.
+    const std::string name = lower(word);
+    std::vector<std::pair<std::string, const Impl::DeviceClass*>> classes{{"entity", &s.entityClass}};
+    for (const auto& [device, cls] : s.globals) classes.emplace_back(device, cls);
+    for (const auto& [device, cls] : classes)
+        for (const std::string& candidate : {name, "get" + name, "set" + name})
+            if (const auto* m = cls->find(candidate))
+                return ScriptLocation{{}, 0, "built-in " + device + "." + word + ": " + m->info.Tooltip.S};
+    return std::nullopt;
 }
 
 const std::vector<ScriptArgInfo>& ScriptSystem::args(const std::string& raw) {

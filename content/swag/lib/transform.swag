@@ -1,0 +1,89 @@
+// transform: vectors and directions for entities.
+//   include "transform"       then:  me.forward, me.position, Camera.right, plus(a, b)...
+//   import transform          then:  transform.forward(me), transform.vec3(1, 0, 0)...
+// Directions are world space, length 1: right = +X, up = +Y, forward = -Z of the entity.
+// (An engine library: a scripts/lib/transform.swag of your own takes its place.)
+
+struct vec3 { float x; float y; float z }
+
+// ---- an entity's place and axes ----
+vec3 position(e)
+    return vec3(e.x, e.y, e.z)
+
+void setPosition(e, vec3 p)
+    e.moveTo(p.x, p.y, p.z)
+
+vec3 forward(e)
+    return vec3(e.forwardX, e.forwardY, e.forwardZ)
+
+vec3 back(e)
+    return vec3(-e.forwardX, -e.forwardY, -e.forwardZ)
+
+vec3 right(e)
+    return vec3(e.rightX, e.rightY, e.rightZ)
+
+vec3 left(e)
+    return vec3(-e.rightX, -e.rightY, -e.rightZ)
+
+vec3 up(e)
+    return vec3(e.upX, e.upY, e.upZ)
+
+vec3 velocity(e)
+    return vec3(e.vx, e.vy, e.vz)
+
+// ---- vector math ----
+vec3 plus(vec3 a, vec3 b)
+    return vec3(a.x + b.x, a.y + b.y, a.z + b.z)
+
+vec3 minus(vec3 a, vec3 b)
+    return vec3(a.x - b.x, a.y - b.y, a.z - b.z)
+
+vec3 times(vec3 a, float s)
+    return vec3(a.x * s, a.y * s, a.z * s)
+
+float dot(vec3 a, vec3 b)
+    return a.x * b.x + a.y * b.y + a.z * b.z
+
+vec3 cross(vec3 a, vec3 b)
+    return vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+
+float length(vec3 a)
+    return sqrt(dot(a, a))
+
+float distance(vec3 a, vec3 b)
+    return length(minus(a, b))
+
+vec3 normalize(vec3 a)
+    n is length(a)
+    if n < 0.00001 then return vec3(0, 0, 0)
+    return times(a, 1.0 / n)
+
+// Flattened onto the ground (y = 0) and made length 1: a direction to walk in.
+vec3 flat(vec3 a)
+    return normalize(vec3(a.x, 0, a.z))
+
+vec3 mix(vec3 a, vec3 b, float t)
+    return vec3(lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.z, b.z, t))
+
+// ---- converting between spaces (rotation only; scale is ignored) ----
+// A direction in e's own axes (x right, y up, z back) -> world.
+vec3 toWorldDir(e, vec3 local)
+    return plus(plus(times(right(e), local.x), times(up(e), local.y)), times(back(e), local.z))
+
+// A point in e's own space -> world.
+vec3 toWorld(e, vec3 local)
+    return plus(position(e), toWorldDir(e, local))
+
+// A world direction -> e's own axes.
+vec3 toLocalDir(e, vec3 world)
+    return vec3(dot(world, right(e)), dot(world, up(e)), dot(world, back(e)))
+
+// A world point -> e's own space (where is it from e's point of view?).
+vec3 toLocal(e, vec3 world)
+    return toLocalDir(e, minus(world, position(e)))
+
+// ---- movement ----
+// Stick/keys (x = right, z = forward) turned into a ground direction as seen from `viewer`
+// (usually the camera), so "right" means right on screen however the camera is turned.
+vec3 relativeTo(viewer, float x, float z)
+    return normalize(plus(times(flat(right(viewer)), x), times(flat(forward(viewer)), z)))

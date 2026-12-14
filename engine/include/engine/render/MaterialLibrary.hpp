@@ -1,0 +1,145 @@
+#pragma once
+#include <array>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include <raylib.h>
+
+#include "engine/assets/AssetManager.hpp"
+#include "engine/render/MaterialParams.hpp"
+#include "engine/render/ShaderBuild.hpp"
+
+namespace eng {
+
+/// Scene lighting every material sees. Colors are sRGB (as picked); uploaded linear.
+struct Environment {
+    Vector3 lightDir{-0.4f, -1.0f, -0.3f};
+    Color lightColor{255, 244, 230, 255};
+    float lightIntensity = 3.0f;
+    Color ambientSky{165, 190, 225, 255};
+    Color ambientGround{70, 62, 55, 255};
+    float ambientIntensity = 0.7f;
+    Color fogColor{150, 165, 185, 255};
+    float fogDensity = 0.0f; // ~0.01..0.05 for haze
+    float exposure = 1.0f;
+};
+
+/// A compiled material ("master material"): the material's GLSL put into the lit template.
+struct MaterialProgram {
+    std::string key;
+    Shader shader{};
+    bool valid = false;                          // has a working shader (maybe from an earlier compile)
+    bool failed = false;                         // the latest compile failed
+    std::vector<material::ParamDesc> params;     // of the working shader
+    std::vector<shader::Diagnostic> diagnostics; // of the latest compile
+    std::vector<std::string> files;              // every file it's built from (hot reload)
+    uint64_t revision = 0;                       // bumps on every successful compile
+
+    // internal
+    std::vector<int> locs;  // per param
+    std::vector<int> slots; // per param: material map slot for textures, else -1
+    std::vector<std::filesystem::file_time_type> stamps;
+    std::array<int, 9> globals{};
+    const void* boundInstance = nullptr;
+    uint64_t boundRevision = 0, boundFrame = 0;
+};
+
+/// Parameter overrides of a material (a .mat.json, or an implicit one for a bare material).
+struct MaterialInstance {
+    std::string key;
+    std::string material = std::string(material::kDefaultMaterial);
+    std::unordered_map<std::string, material::ParamValue> overrides;
+    bool dirty = false;    // edited since load/save
+    uint64_t revision = 1; // bump after editing overrides so the next bind re-uploads
+
+    [[nodiscard]] const material::ParamValue& value(const material::ParamDesc& d) const {
+        const auto it = overrides.find(d.name);
+        return it == overrides.end() ? d.value : it->second;
+    }
+    void set(const std::string& name, material::ParamValue v) {
+        overrides[name] = std::move(v);
+        dirty = true;
+        ++revision;
+    }
+    void reset(const std::string& name) {
+        if (overrides.erase(name)) dirty = true, ++revision;
+    }
+
+    // internal
+    std::filesystem::file_time_type stamp{};
+    std::vector<std::pair<int, Texture2D>> textures; // slot -> texture, filled on upload
+};
+
+/// Compiles materials, loads instances, hot-reloads both when files change, and binds them
+/// for drawing. Needs a GL context for compile()/bind(); everything compiles lazily.
+class MaterialLibrary {
+public:
+    static constexpr std::string_view kVertexTemplate = "engine:shaders/lit.vs";
+    static constexpr std::string_view kFragmentTemplate = "engine:shaders/lit.fs";
+
+    explicit MaterialLibrary(AssetManager& assets);
+    ~MaterialLibrary();
+    MaterialLibrary(const MaterialLibrary&) = delete;
+    MaterialLibrary& operator=(const MaterialLibrary&) = delete;
+
+    /// The program for a material key, compiled on first use. Never null.
+    MaterialProgram& program(std::string_view materialKey);
+    /// Instance by key: a .mat.json, a bare material (no overrides), or "" (MasterLit defaults).
+    /// Null only if a .mat.json can't be read.
+    MaterialInstance* instance(std::string_view key);
+
+    /// Recompiles; `source` replaces the material file's text (live editing an unsaved buffer).
+    /// On failure the previous shader keeps drawing. Returns the new diagnostics.
+    const std::vector<shader::Diagnostic>& compile(std::string_view materialKey,
+                                                   const std::optional<std::string>& source = {});
+    /// Recompiles every loaded program built from `fileKey` (e.g. an edited include), with
+    /// `source` as that file's text. Returns diagnostics in that file across them.
+    std::vector<shader::Diagnostic> compileDependents(std::string_view fileKey, const std::optional<std::string>& source = {});
+    /// Programs compiled so far.
+    [[nodiscard]] std::vector<const MaterialProgram*> programs() const;
+
+    /// Checks files for changes (throttled): recompiles materials, reloads unedited instances.
+    void poll();
+
+    bool save(MaterialInstance& inst);
+    /// Writes a new .mat.json of `materialKey`. False if the file exists or can't be written.
+    bool createInstance(std::string_view key, std::string_view materialKey);
+
+    void setEnvironment(const Environment& env) noexcept;
+    [[nodiscard]] const Environment& environment() const noexcept { return env_; }
+    /// Call once per rendered view, before binding: camera position and shader time.
+    void beginFrame(Vector3 viewPos, float time) noexcept;
+
+    /// Ready to pass to DrawMesh: the instance's shader, uniforms and textures, tinted.
+    /// The returned material is shared scratch: valid until the next bind.
+    const Material& bind(std::string_view instanceKey, Color tint);
+
+    [[nodiscard]] AssetManager& assets() noexcept { return assets_; }
+    [[nodiscard]] std::optional<std::string> read(std::string_view key) const;
+
+private:
+    MaterialProgram& compileInto(MaterialProgram& p, const std::unordered_map<std::string, std::string>& overlay);
+    void upload(MaterialProgram& p, MaterialInstance& inst);
+    bool loadInstance(MaterialInstance& inst);
+    void checkGeneration();
+    Texture2D fallback(const std::string& name);
+
+    AssetManager& assets_;
+    uint32_t generation_ = 0;
+    std::unordered_map<std::string, std::unique_ptr<MaterialProgram>> programs_;
+    std::unordered_map<std::string, std::unique_ptr<MaterialInstance>> instances_;
+    std::unordered_map<std::string, Texture2D> fallbacks_;
+    Material scratch_{};
+    Environment env_;
+    uint64_t frame_ = 1;
+    Vector3 viewPos_{};
+    float time_ = 0.0f;
+    double nextPoll_ = 0.0;
+};
+
+} // namespace eng

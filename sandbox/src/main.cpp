@@ -19,7 +19,7 @@ public:
     void onAttach(Application& app) override {
         app_ = &app;
         scene_ = std::make_unique<Scene>(app.assets());
-        renderer_ = std::make_unique<SceneRenderer>();
+        renderer_ = std::make_unique<SceneRenderer>(app.materials());
         app.input().bind("spawn"_hs, KEY_SPACE);
         app.input().bind("spawn"_hs, MOUSE_BUTTON_LEFT);
         app.input().bind("reset"_hs, KEY_R);
@@ -41,7 +41,7 @@ public:
 
     void onRender(float alpha) override {
         BeginMode3D(camera_);
-        renderer_->draw(*scene_, alpha);
+        renderer_->draw(*scene_, alpha, camera_);
         EndMode3D();
     }
 

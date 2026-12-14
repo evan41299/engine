@@ -5,6 +5,13 @@ target_include_directories(engine_physics PUBLIC include)
 target_compile_features(engine_physics PUBLIC cxx_std_23)
 target_link_libraries(engine_physics PRIVATE box3d::box3d eng::warnings)
 
+# --- eng::shadertools: GLSL preprocessing, driver-log parsing, material parameters (text only) ---
+add_library(engine_shadertools STATIC src/render/ShaderBuild.cpp src/render/MaterialParams.cpp)
+add_library(eng::shadertools ALIAS engine_shadertools)
+target_include_directories(engine_shadertools PUBLIC include)
+target_compile_features(engine_shadertools PUBLIC cxx_std_23)
+target_link_libraries(engine_shadertools PRIVATE eng::warnings)
+
 # --- eng::engine: core, assets, scene/ECS, rendering, UI, audio ---------------
 add_library(engine STATIC
     src/core/Application.cpp
@@ -13,6 +20,7 @@ add_library(engine STATIC
     src/assets/AssetManager.cpp
     src/scene/Scene.cpp
     src/scene/SceneSerializer.cpp
+    src/render/MaterialLibrary.cpp
     src/render/SceneRenderer.cpp
     src/script/ScriptFileSystem.cpp
     src/script/ScriptSystem.cpp
@@ -31,9 +39,10 @@ target_include_directories(engine PUBLIC include PRIVATE src)
 
 # PUBLIC = types that appear in include/ (raylib math, EnTT registry, ImGui for layers).
 target_link_libraries(engine
-    PUBLIC  eng::physics raylib deps::imgui EnTT::EnTT
+    PUBLIC  eng::physics eng::shadertools raylib deps::imgui EnTT::EnTT
     PRIVATE nlohmann_json::nlohmann_json swag::core eng::warnings)
 
 # Development fallback when no project is given: the engine repo's own Demo project.
 target_compile_definitions(engine PUBLIC ENGINE_DEFAULT_PROJECT="${PROJECT_SOURCE_DIR}/projects/Demo")
+target_compile_definitions(engine PRIVATE ENGINE_CONTENT_DIR="${PROJECT_SOURCE_DIR}/content")
 target_precompile_headers(engine PRIVATE src/pch.hpp)

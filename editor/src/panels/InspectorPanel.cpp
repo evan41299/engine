@@ -1,11 +1,14 @@
 #include "panels/Panels.hpp"
 
+#include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <utility>
 
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
+#include <engine/render/MaterialParams.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/script/ScriptSystem.hpp>
@@ -20,12 +23,12 @@ using namespace eng;
 
 /// Accepts an asset dragged from the Content Browser onto the last item, if it's of `kind`.
 /// Returns its path relative to assets/, or empty.
-std::string acceptAsset(AssetKind kind) {
+std::string acceptAsset(std::initializer_list<AssetKind> kinds) {
     std::string result;
     if (!ImGui::BeginDragDropTarget()) return result;
     if (const ImGuiPayload* p = ImGui::GetDragDropPayload(); p && p->IsDataType(kAssetPayload)) {
         const std::string path = static_cast<const char*>(p->Data);
-        if (kindOf(path, false) == kind)
+        if (std::ranges::find(kinds, kindOf(path, false)) != kinds.end())
             if (ImGui::AcceptDragDropPayload(kAssetPayload)) result = path;
     }
     ImGui::EndDragDropTarget();
@@ -76,7 +79,40 @@ bool editTransform(TransformComponent& t) {
     return changed;
 }
 
-bool editMesh(AssetManager& assets, MeshRenderer& mr) {
+std::string acceptAsset(AssetKind kind) { return acceptAsset({kind}); }
+
+/// Material slot: name, drop target, Edit (Material panel) and Clear.
+bool editMaterial(EditorContext& ctx, MeshRenderer& mr) {
+    bool changed = false;
+    const std::string shown = mr.material.empty() ? "MasterLit (defaults)" : mr.material;
+    const float buttons = ImGui::CalcTextSize("EditX").x + ImGui::GetStyle().FramePadding.x * 4 + ImGui::GetStyle().ItemSpacing.x * 2;
+    ImGui::SetNextItemWidth(ImGui::CalcItemWidth() - buttons);
+    ImGui::BeginDisabled();
+    std::string text = shown;
+    ImGui::InputText("##material", &text, ImGuiInputTextFlags_ReadOnly);
+    ImGui::EndDisabled();
+    if (const std::string dropped = acceptAsset({AssetKind::MaterialInstance, AssetKind::MasterMaterial}); !dropped.empty()) {
+        mr.material = dropped;
+        changed = true;
+    }
+    ImGui::SetItemTooltip("Drop a material instance (.mat.json) or material from the Content Browser here.\n"
+                          "You can also drop one onto the object in the viewport.");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Edit")) ctx.editMaterial(mr.material.empty() ? std::string(material::kDefaultMaterial) : mr.material);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(mr.material.empty());
+    if (ImGui::SmallButton("X")) {
+        mr.material.clear();
+        changed = true;
+    }
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("Back to MasterLit defaults");
+    ImGui::SameLine();
+    ImGui::TextUnformatted("Material");
+    return changed;
+}
+
+bool editMesh(EditorContext& ctx, AssetManager& assets, MeshRenderer& mr) {
     bool changed = false;
     const std::string current{assets.key(mr.model)};
     if (ImGui::BeginCombo("Model", current.c_str())) {
@@ -99,6 +135,7 @@ bool editMesh(AssetManager& assets, MeshRenderer& mr) {
         mr.tint = ColorFromNormalized({c[0], c[1], c[2], c[3]});
         changed = true;
     }
+    changed |= editMaterial(ctx, mr);
     return changed;
 }
 
@@ -175,7 +212,7 @@ void inspector(EditorContext& ctx, bool* open) {
 
     bool removed = false, physicsDirty = false;
     physicsDirty |= section<TransformComponent>(reg, e, false, editTransform, removed);
-    section<MeshRenderer>(reg, e, true, [&](MeshRenderer& mr) { return editMesh(scene.assets(), mr); }, removed);
+    section<MeshRenderer>(reg, e, true, [&](MeshRenderer& mr) { return editMesh(ctx, scene.assets(), mr); }, removed);
     physicsDirty |= section<RigidBody>(reg, e, true, editBody, removed);
     physicsDirty |= section<Collider>(reg, e, true, editCollider, removed);
     if (section<Script>(reg, e, true, [&](Script& sc) { return editScript(ctx.scripts, e, sc); }, removed) || removed)
@@ -189,7 +226,7 @@ void inspector(EditorContext& ctx, bool* open) {
     ImGui::Separator();
     if (ImGui::Button("Add Component", {-1, 0})) ImGui::OpenPopup("add");
     if (ImGui::BeginPopup("add")) {
-        addItem<MeshRenderer>(reg, e, [&] { return MeshRenderer{scene.assets().model("builtin:cube")}; });
+        addItem<MeshRenderer>(reg, e, [&] { return MeshRenderer{scene.assets().model("builtin:cube"), WHITE, {}}; });
         addItem<RigidBody>(reg, e, [] { return RigidBody{}; });
         addItem<Collider>(reg, e, [] { return Collider{}; });
         addItem<Script>(reg, e, [] { return Script{}; });

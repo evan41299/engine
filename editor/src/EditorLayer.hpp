@@ -18,6 +18,7 @@
 #include "WindowChrome.hpp"
 #include "Workspace.hpp"
 #include "panels/CodeEditor.hpp"
+#include "panels/MaterialPanel.hpp"
 #include "panels/ContentBrowser.hpp"
 #include "panels/SettingsPanel.hpp"
 #include "panels/Panels.hpp"
@@ -90,6 +91,7 @@ private:
     ContentBrowser browser_;
     CodeEditor code_;
     SettingsPanel settings_;
+    MaterialPanel material_;
     WindowChrome chrome_;
 
     EditorCamera camera_;

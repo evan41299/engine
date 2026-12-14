@@ -1,0 +1,38 @@
+#version 330
+// Lit fragment template: builds the SurfaceInput, lets the material fill a Surface, then lights,
+// fogs and tonemaps it. Errors in a material are reported against the material's own file.
+#include "include/surface.glsl"
+#include "include/lighting.glsl"
+
+in vec3 vWorldPos;
+in vec3 vLocalPos;
+in vec3 vNormal;
+in vec3 vLocalNormal;
+in vec2 vUV;
+in vec4 vColor;
+
+uniform vec4 colDiffuse; // MeshRenderer tint (sRGB)
+out vec4 finalColor;
+
+#pragma material
+
+void main() {
+    SurfaceInput i;
+    i.worldPos = vWorldPos;
+    i.localPos = vLocalPos;
+    i.normal = normalize(gl_FrontFacing ? vNormal : -vNormal);
+    i.localNormal = normalize(vLocalNormal);
+    i.viewDir = normalize(viewPos - vWorldPos);
+    i.uv = vUV;
+    i.vertexColor = vColor;
+    i.tint = vec4(toLinear(colDiffuse.rgb), colDiffuse.a);
+    i.time = time;
+
+    Surface s = defaultSurface(i);
+    surface(i, s);
+    if (s.alpha < s.alphaClip) discard;
+
+    vec3 color = shade(s, i);
+    color = applyFog(color, length(viewPos - vWorldPos));
+    finalColor = vec4(toDisplay(color), s.alpha);
+}

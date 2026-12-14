@@ -1,0 +1,27 @@
+{
+  "material": "engine:materials/MasterLit.material.glsl",
+  "params": {
+    "baseColor": [
+      1,
+      1,
+      1
+    ],
+    "roughness": 0.3,
+    "rimColor": [
+      0.45,
+      0.75,
+      1.0
+    ],
+    "rimStrength": 1.5,
+    "rimPower": 3.0,
+    "pattern": 4,
+    "patternScale": 2.0,
+    "colorVariation": 0.15,
+    "secondColor": [
+      0.6,
+      0.6,
+      0.7
+    ],
+    "objectSpace": true
+  }
+}

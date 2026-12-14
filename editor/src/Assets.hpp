@@ -7,9 +7,10 @@
 
 /// What the editor knows about files under a project's assets/ folder.
 // (ShaderSource/Model3D/Picture: raylib already owns the names Shader, Model and Texture.)
-enum class AssetKind : uint8_t { Folder, Scene, Prefab, Script, ShaderSource, Model3D, Picture, Audio, Other };
+enum class AssetKind : uint8_t { Folder, Scene, Prefab, Script, ShaderSource, MasterMaterial, MaterialInstance, Model3D, Picture, Audio, Other };
 
-/// ImGui drag-and-drop payload type. Data: the asset's path relative to assets/, NUL-terminated.
+/// ImGui drag-and-drop payload type. Data: the asset's key (path relative to assets/, or
+/// "engine:<path>" for engine content), NUL-terminated.
 inline constexpr const char* kAssetPayload = "ENGINE_ASSET";
 
 [[nodiscard]] inline AssetKind kindOf(const std::filesystem::path& p, bool isDirectory) {
@@ -17,6 +18,8 @@ inline constexpr const char* kAssetPayload = "ENGINE_ASSET";
     const std::string name = p.filename().string();
     if (name.ends_with(".scene.json")) return AssetKind::Scene;
     if (name.ends_with(".prefab.json")) return AssetKind::Prefab;
+    if (name.ends_with(".material.glsl")) return AssetKind::MasterMaterial;
+    if (name.ends_with(".mat.json")) return AssetKind::MaterialInstance;
     std::string ext = p.extension().string();
     for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (ext == ".swag") return AssetKind::Script;
@@ -35,6 +38,8 @@ inline constexpr const char* kAssetPayload = "ENGINE_ASSET";
     case AssetKind::Prefab: return "PREFAB";
     case AssetKind::Script: return "SWAG";
     case AssetKind::ShaderSource: return "SHADER";
+    case AssetKind::MasterMaterial: return "MATERIAL";
+    case AssetKind::MaterialInstance: return "MAT INST";
     case AssetKind::Model3D: return "MODEL";
     case AssetKind::Picture: return "IMAGE";
     case AssetKind::Audio: return "AUDIO";

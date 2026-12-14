@@ -5,6 +5,17 @@ namespace eng {
 namespace {
 
 constexpr std::string_view kBuiltin = "builtin:";
+constexpr std::string_view kEngine = "engine:";
+
+/// `file` relative to `dir` with forward slashes, or "" if it's not inside.
+std::string inside(const std::filesystem::path& dir, const std::filesystem::path& file) {
+    if (dir.empty()) return {};
+    std::error_code ec;
+    const auto rel = std::filesystem::relative(std::filesystem::weakly_canonical(file, ec),
+                                               std::filesystem::weakly_canonical(dir, ec), ec);
+    if (ec || rel.empty() || *rel.begin() == "..") return {};
+    return rel.generic_string();
+}
 
 Model loadBuiltin(std::string_view name) {
     if (name == "sphere") return LoadModelFromMesh(GenMeshSphere(0.5f, 24, 24));
@@ -15,6 +26,27 @@ Model loadBuiltin(std::string_view name) {
 
 } // namespace
 
+std::filesystem::path engineContentDir() {
+    static const std::filesystem::path dir = [] {
+        std::error_code ec;
+        const std::filesystem::path beside = std::filesystem::path(GetApplicationDirectory()) / "content";
+        return std::filesystem::is_directory(beside, ec) ? beside : std::filesystem::path(ENGINE_CONTENT_DIR);
+    }();
+    return dir;
+}
+
+std::filesystem::path AssetManager::path(std::string_view key) const {
+    if (key.starts_with(kBuiltin) || key.empty()) return {};
+    if (key.starts_with(kEngine)) return engineContentDir() / key.substr(kEngine.size());
+    return root_ / key;
+}
+
+std::string AssetManager::keyOf(const std::filesystem::path& file) const {
+    if (auto rel = inside(root_, file); !rel.empty()) return rel;
+    if (auto rel = inside(engineContentDir(), file); !rel.empty()) return std::string(kEngine) + rel;
+    return {};
+}
+
 AssetManager::AssetManager(std::filesystem::path root) : root_(std::move(root)) {}
 
 AssetManager::~AssetManager() { setRoot({}); }
@@ -23,12 +55,13 @@ void AssetManager::setRoot(std::filesystem::path root) {
     models_.clear([](Model& m) { UnloadModel(m); });
     textures_.clear([](Texture2D& t) { UnloadTexture(t); });
     root_ = std::move(root);
+    ++generation_;
 }
 
 ModelHandle AssetManager::model(std::string_view key) {
     return models_.acquire(key, [this](std::string_view k) {
         if (k.starts_with(kBuiltin)) return loadBuiltin(k.substr(kBuiltin.size()));
-        const std::string path = (root_ / k).string();
+        const std::string path = this->path(k).string();
         Model m = LoadModel(path.c_str());
         if (m.meshCount > 0 && m.meshes[0].vertexCount > 0) return m;
         UnloadModel(m); // missing/corrupt file: keep the handle valid with a visible fallback
@@ -39,8 +72,13 @@ ModelHandle AssetManager::model(std::string_view key) {
 
 TextureHandle AssetManager::texture(std::string_view key) {
     return textures_.acquire(key, [this](std::string_view k) {
-        const std::string path = (root_ / k).string();
-        return LoadTexture(path.c_str());
+        const std::string path = this->path(k).string();
+        Texture2D t = LoadTexture(path.c_str());
+        if (t.id != 0 && t.mipmaps == 1) {
+            GenTextureMipmaps(&t);
+            SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+        }
+        return t;
     });
 }
 

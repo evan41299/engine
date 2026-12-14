@@ -5,12 +5,14 @@ C++23 · raylib · EnTT · Dear ImGui (docking, via rlImGui) · Box3D · miniaud
 ## Architecture
 
 ```
-Application ── Window (RAII) · ImGuiLayer · AssetManager · AudioEngine · Input · EventBus
+Application ── Window (RAII) · ImGuiLayer · AssetManager · MaterialLibrary · AudioEngine · Input · EventBus
    └─ Layers (editor / game): onFixedUpdate → onUpdate → onRender(alpha) → onImGui
 Scene ── entt::registry + PhysicsWorld
    components: Tag, TransformComponent, MeshRenderer, RigidBody, Collider   (serialized)
                PhysicsBody, PreviousPose                                   (runtime only)
-SceneRenderer ── lit shader, interpolates bodies between fixed steps
+SceneRenderer ── draws MeshRenderers grouped by material, interpolates bodies between fixed steps
+MaterialLibrary ── compiles materials into the lit template, instances, hot reload, binding
+eng::shadertools ── GLSL #include/#line preprocessing, driver-log parsing, material params (headless)
 scene_io ── JSON save/load (assets/scenes/*.scene.json)
 ```
 
@@ -60,8 +62,8 @@ open folder.
 
 Scripts and shaders open in a built-in **Code** panel (tabbed next to the Viewport): Swag coloring
 (keywords and builtins from the language core), GLSL for `.glsl .vs .fs .vert .frag .comp`, WGSL,
-JSON, Markdown. Swag files are checked as you type: problem lines get a red marker (hover to read),
-and the status line jumps to the first one. Ctrl+S saves (scripts hot-reload in Play), Ctrl+F
+JSON, Markdown. Swag files are checked and shaders compiled as you type: problem lines get a red
+marker (hover to read), and the status line jumps to the first one. Ctrl+S saves (scripts hot-reload in Play), Ctrl+F
 finds/replaces, Ctrl+W closes. Clicking a script error in the Console opens the file at that line.
 
 **Settings** (top menu bar):
@@ -72,6 +74,52 @@ finds/replaces, Ctrl+W closes. Clicking a script error in the Console opens the 
 - *Style*: theme (Engine, ImGui Dark/Light/Classic), accent color, text size, rounding, spacing,
   borders, every color, and ImGui's full style editor. Saved automatically to
   `~/.config/engine-editor/style.ini`.
+
+## Materials and shaders
+
+Unreal's material → material instance split, in GLSL:
+
+- **Material** (`*.material.glsl`): a function that fills in the surface for each pixel. Its
+  `uniform`s are its parameters; the initializer is the default and a trailing comment says how it's
+  edited: `@range(0,1)` slider, `@color`, `@enum(A,B,C)`, `@label(Text)`, `@default(white|black|gray|normal)`
+  for textures, `@hidden`; a `// @group(Name)` line starts a section.
+
+  ```glsl
+  #include "engine:shaders/include/noise.glsl"
+  // @group(Look)
+  uniform vec3 color = vec3(0.8, 0.5, 0.3);  // @color
+  uniform float roughness = 0.5;            // @range(0.03,1)
+  void surface(SurfaceInput i, inout Surface s) {
+      s.albedo = color * (0.6 + 0.4 * fbm(i.worldPos * 3.0, 4)) * i.tint.rgb;
+      s.roughness = roughness;
+  }
+  ```
+  `SurfaceInput` has world/object position and normal, view direction, uv, vertex color, the
+  MeshRenderer tint and time; `Surface` has albedo, alpha, normal, roughness, metallic, emissive,
+  occlusion, alphaClip (`content/shaders/include/surface.glsl`). Lighting (GGX + sky/ground ambient),
+  fog, ACES tonemapping and gamma come from the template (`content/shaders/lit.fs`).
+- **Material instance** (`*.mat.json`): a material plus the parameters you changed. Double-click one
+  (or MeshRenderer > Material > Edit) for the **Material** panel: live preview (drag to turn),
+  sliders, checkboxes, colors, texture slots (drop an image), Reset per parameter, the material's
+  compile errors. Changes show in the viewport at once and save when you let go of a control.
+- **MasterLit** (`engine:materials/MasterLit.material.glsl`): the procedural master material. Base
+  and second color mixed by a pattern (fbm noise, cells, cracks, stripes, checker; world or object
+  space, scrolling), optional triplanar albedo map, roughness/metallic with pattern variation,
+  tangent-free bump from the pattern, cavity darkening, emissive with pattern mask and pulse, rim
+  light. The Demo's Stone, Wood, Gold, Lava and Player instances are all MasterLit.
+  `materials/Energy.material.glsl` is a custom material (scrolling glow bands + fresnel).
+- **Assign** by dropping a material or instance on the MeshRenderer's Material slot, or straight onto
+  an object in the viewport. Empty = MasterLit defaults.
+- **Live editing:** shaders compile for real as you type in the Code panel (debounced). Success
+  hot-swaps the shader in the viewport, even in Play; errors mark the right line of the right file
+  (includes too, via `#line` file ids) and the last working shader keeps drawing. Editing an include
+  recompiles every material using it. Files changed outside the editor hot-reload too.
+- **Content Browser:** New Material / New Material Instance; right-click a material > Create Material
+  Instance. The tree also shows **engine** (`content/`): files every project can use, addressed as
+  `engine:<path>`. `dist` ships it next to the game.
+- **WebGL2-ready:** authored as `#version 330`; on the web the template is rewritten to GLSL ES 3.00
+  (`#version 300 es` + precision, uniform initializers stripped). Things desktop GL accepts but
+  WebGL2 doesn't (like `float x = 1;`) are flagged as warnings while you type.
 
 ## Editor
 
@@ -144,8 +192,8 @@ cmake --build --preset release --target dist
 ./build/release/dist/MyGame/MyGame
 ```
 
-The executable is named after the project. `dist` puts it next to the project's `project.json` and
-`assets/`; the player looks for `project.json` beside itself, so the folder runs anywhere. It opens the
+The executable is named after the project. `dist` puts it next to the project's `project.json`,
+`assets/` and the engine's `content/`; the player looks for `project.json` beside itself, so the folder runs anywhere. It opens the
 project's startup scene (or a project folder passed as the first argument). F11 toggles fullscreen.
 
 ## Layout

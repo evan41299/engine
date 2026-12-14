@@ -18,7 +18,8 @@
           95,
           105,
           255
-        ]
+        ],
+        "material": "materials/Stone.mat.json"
       },
       "RigidBody": {
         "density": 1.0,
@@ -64,7 +65,8 @@
           140,
           240,
           255
-        ]
+        ],
+        "material": "materials/Player.mat.json"
       },
       "RigidBody": {
         "density": 1.0,
@@ -113,7 +115,8 @@
           200,
           40,
           255
-        ]
+        ],
+        "material": "materials/Gold.mat.json"
       },
       "RigidBody": {
         "density": 1.0,
@@ -162,7 +165,8 @@
           90,
           160,
           255
-        ]
+        ],
+        "material": "materials/Lava.mat.json"
       },
       "RigidBody": {
         "density": 1.0,
@@ -235,7 +239,8 @@
           157,
           97,
           255
-        ]
+        ],
+        "material": "materials/Wood.mat.json"
       },
       "RigidBody": {
         "density": 1.0,
@@ -281,7 +286,8 @@
           180,
           97,
           255
-        ]
+        ],
+        "material": "materials/Wood.mat.json"
       },
       "RigidBody": {
         "density": 1.0,
@@ -327,7 +333,8 @@
           204,
           97,
           255
-        ]
+        ],
+        "material": "materials/Wood.mat.json"
       },
       "RigidBody": {
         "density": 1.0,
@@ -373,7 +380,8 @@
           216,
           97,
           255
-        ]
+        ],
+        "material": "materials/Wood.mat.json"
       },
       "RigidBody": {
         "density": 1.0,

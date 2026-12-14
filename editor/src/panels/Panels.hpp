@@ -10,6 +10,7 @@
 namespace eng {
 class Scene;
 class ScriptSystem;
+class MaterialLibrary;
 } // namespace eng
 
 class EditActions;
@@ -28,6 +29,9 @@ struct EditorContext {
     std::function<void(const std::string& asset, Vector3 at)> placeAsset;
     /// Open a text file in the code editor (or the external one, per Settings); line is 1-based, 0 = keep.
     std::function<void(const std::filesystem::path& file, int line)> openCode;
+    /// Show a material instance (or a bare material) in the Material panel.
+    std::function<void(const std::string& key)> editMaterial;
+    eng::MaterialLibrary* materials = nullptr;
 };
 
 namespace panels {

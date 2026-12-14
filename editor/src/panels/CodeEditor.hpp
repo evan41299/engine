@@ -1,6 +1,7 @@
 #pragma once
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <vector>
 
 struct EditorContext;
@@ -15,7 +16,8 @@ struct CodeEditorStyle {
 };
 
 /// Tabbed editor for scripts, shaders and other text in the project. Swag files show compile
-/// errors as you type (red line markers; hover for the message). Ctrl+S saves the current tab,
+/// errors as you type (red line markers; hover for the message); shaders compile for real as you
+/// type and hot-swap in the viewport when they succeed. Ctrl+S saves the current tab,
 /// Ctrl+F finds/replaces, Ctrl+W closes. Files changed on disk reload, or ask if you have edits.
 class CodeEditor {
 public:
@@ -35,11 +37,19 @@ public:
     void closeAll();
 
 private:
+    struct Problem {
+        int line = 0; // 1-based in this file; 0 = elsewhere/unknown (status line only)
+        bool error = true;
+        std::string text;
+    };
     struct Doc;
     void save(Doc& doc);
     void watchDisk(Doc& doc);
     void diagnose(EditorContext& ctx, Doc& doc);
-    void closePrompt();
+    static std::vector<Problem> checkScript(EditorContext& ctx, Doc& doc);
+    static std::vector<Problem> compileShader(EditorContext& ctx, Doc& doc);
+    static void revert(EditorContext& ctx, const Doc& doc);
+    void closePrompt(EditorContext& ctx);
 
     std::vector<std::unique_ptr<Doc>> docs_;
     Doc* select_ = nullptr;  // tab to bring to front next frame

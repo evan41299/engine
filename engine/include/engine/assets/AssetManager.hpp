@@ -70,8 +70,13 @@ private:
 
 } // namespace detail
 
+/// The engine's own content folder (lit shader template, MasterLit...): "content" next to the
+/// executable when shipped, else the repo's content/ folder. Keys "engine:<path>" live here.
+[[nodiscard]] std::filesystem::path engineContentDir();
+
 /// Owns all GPU-side assets. Must be created after the window (needs a GL context).
-/// Keys are "builtin:<name>" or a path relative to the asset root.
+/// Keys are "builtin:<name>", "engine:<path in engineContentDir()>" or a path relative to the
+/// asset root.
 class AssetManager {
 public:
     static constexpr std::array<std::string_view, 3> kBuiltinModels{"builtin:cube", "builtin:sphere", "builtin:plane"};
@@ -84,6 +89,13 @@ public:
     /// Serve assets from another folder (switching projects). Unloads everything: every handle
     /// from before is invalid, so clear scenes first.
     void setRoot(std::filesystem::path root);
+    /// Increments on setRoot(): lets caches holding handles notice they went stale.
+    [[nodiscard]] uint32_t generation() const noexcept { return generation_; }
+
+    /// File behind a key ("engine:" resolved). Empty for builtin keys.
+    [[nodiscard]] std::filesystem::path path(std::string_view key) const;
+    /// Inverse of path(): "engine:..." for engine content, relative for project files, else "".
+    [[nodiscard]] std::string keyOf(const std::filesystem::path& file) const;
 
     [[nodiscard]] ModelHandle model(std::string_view key);
     [[nodiscard]] TextureHandle texture(std::string_view key);
@@ -97,6 +109,7 @@ public:
 
 private:
     std::filesystem::path root_;
+    uint32_t generation_ = 0;
     detail::AssetCache<Model> models_;
     detail::AssetCache<Texture2D> textures_;
 };

@@ -10,6 +10,7 @@
 #include "engine/core/Events.hpp"
 #include "engine/core/Input.hpp"
 #include "engine/core/Layer.hpp"
+#include "engine/render/MaterialLibrary.hpp"
 #include "engine/ui/ImGuiLayer.hpp"
 
 namespace eng {
@@ -62,6 +63,7 @@ public:
     void allowInputThroughUi() noexcept { passthrough_ = true; }
 
     [[nodiscard]] AssetManager& assets() noexcept { return assets_; }
+    [[nodiscard]] MaterialLibrary& materials() noexcept { return materials_; }
     [[nodiscard]] AudioEngine& audio() noexcept { return audio_; }
     [[nodiscard]] Input& input() noexcept { return input_; }
     [[nodiscard]] EventBus& events() noexcept { return events_; }
@@ -77,6 +79,7 @@ private:
     Window window_;
     ImGuiLayer imgui_;
     AssetManager assets_;
+    MaterialLibrary materials_;
     AudioEngine audio_;
     Input input_;
     EventBus events_;

@@ -1,0 +1,377 @@
+#include "engine/render/MaterialLibrary.hpp"
+
+#include <algorithm>
+#include <fstream>
+#include <sstream>
+
+#include <nlohmann/json.hpp>
+#include <raymath.h>
+#include <rlgl.h>
+
+#include "engine/core/Log.hpp"
+
+namespace eng {
+
+using json = nlohmann::json;
+using material::ParamType;
+using material::ParamValue;
+namespace fs = std::filesystem;
+
+namespace {
+
+// Material map slots raylib binds as 2D textures (7..9 are cubemap slots).
+constexpr std::array<int, 9> kTextureSlots{0, 1, 2, 3, 4, 5, 6, 10, 11};
+constexpr std::array<const char*, 9> kGlobals{"viewPos",    "lightDir",   "lightColor", "ambientSky", "ambientGround",
+                                              "fogColor",   "fogDensity", "exposure",   "time"};
+enum Global { ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time };
+constexpr double kPollInterval = 0.5;
+constexpr int kMaxMaps = 12; // raylib MAX_MATERIAL_MAPS (config.h, not public)
+
+fs::file_time_type stampOf(const fs::path& p) {
+    std::error_code ec;
+    const auto t = fs::last_write_time(p, ec);
+    return ec ? fs::file_time_type{} : t;
+}
+
+Vector3 linear(Color c, float k) {
+    return {material::toLinear(c.r / 255.0f) * k, material::toLinear(c.g / 255.0f) * k, material::toLinear(c.b / 255.0f) * k};
+}
+
+ParamValue fromJson(const json& j) {
+    ParamValue v;
+    if (j.is_boolean()) {
+        v.isBool = true;
+        v.v[0] = j.get<bool>() ? 1.0f : 0.0f;
+    } else if (j.is_number()) {
+        v.v[0] = j.get<float>();
+    } else if (j.is_array()) {
+        v.count = static_cast<uint8_t>(std::clamp<size_t>(j.size(), 1, 4));
+        for (size_t i = 0; i < v.count; ++i) v.v[i] = j[i].is_number() ? j[i].get<float>() : 0.0f;
+    } else if (j.is_string()) {
+        v.count = 0;
+        v.texture = j.get<std::string>();
+    }
+    return v;
+}
+
+json toJson(const ParamValue& v) {
+    if (!v.texture.empty() || v.count == 0) return v.texture;
+    if (v.isBool) return v.v[0] != 0.0f;
+    if (v.count == 1) return v.v[0];
+    return json(std::vector<float>(v.v.begin(), v.v.begin() + v.count));
+}
+
+} // namespace
+
+MaterialLibrary::MaterialLibrary(AssetManager& assets) : assets_(assets), generation_(assets.generation()) {}
+
+MaterialLibrary::~MaterialLibrary() {
+    for (auto& [key, p] : programs_)
+        if (p->valid) UnloadShader(p->shader);
+    for (auto& [name, t] : fallbacks_) UnloadTexture(t);
+    if (scratch_.maps) MemFree(scratch_.maps); // textures/shader belong to others
+}
+
+std::optional<std::string> MaterialLibrary::read(std::string_view key) const {
+    std::ifstream in(assets_.path(key), std::ios::binary);
+    if (!in) return std::nullopt;
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+void MaterialLibrary::checkGeneration() {
+    if (assets_.generation() == generation_) return;
+    generation_ = assets_.generation();
+    instances_.clear(); // their textures were unloaded with the old root
+    std::erase_if(programs_, [](auto& kv) {
+        kv.second->boundInstance = nullptr; // instances are gone (and their addresses may be reused)
+        if (kv.first.starts_with("engine:")) return false;
+        if (kv.second->valid) UnloadShader(kv.second->shader);
+        return true;
+    });
+}
+
+MaterialProgram& MaterialLibrary::program(std::string_view materialKey) {
+    checkGeneration();
+    const std::string key(materialKey);
+    if (const auto it = programs_.find(key); it != programs_.end()) return *it->second;
+    auto& p = *programs_.emplace(key, std::make_unique<MaterialProgram>()).first->second;
+    p.key = key;
+    return compileInto(p, {});
+}
+
+const std::vector<shader::Diagnostic>& MaterialLibrary::compile(std::string_view materialKey, const std::optional<std::string>& source) {
+    auto& p = program(materialKey); // compiles from disk if new; cheap enough to then redo
+    std::unordered_map<std::string, std::string> overlay;
+    if (source) overlay.emplace(p.key, *source);
+    return compileInto(p, overlay).diagnostics;
+}
+
+std::vector<shader::Diagnostic> MaterialLibrary::compileDependents(std::string_view fileKey, const std::optional<std::string>& source) {
+    const std::string key(fileKey);
+    std::unordered_map<std::string, std::string> overlay;
+    if (source) overlay.emplace(key, *source);
+    std::vector<shader::Diagnostic> out;
+    for (auto& [k, p] : programs_) {
+        if (std::ranges::find(p->files, key) == p->files.end()) continue;
+        for (auto& d : compileInto(*p, overlay).diagnostics) {
+            const bool dup = std::ranges::any_of(out, [&](auto& o) { return o.line == d.line && o.message == d.message; });
+            if (d.file == key && !dup) out.push_back(d);
+        }
+    }
+    return out;
+}
+
+std::vector<const MaterialProgram*> MaterialLibrary::programs() const {
+    std::vector<const MaterialProgram*> out;
+    for (auto& [k, p] : programs_) out.push_back(p.get());
+    std::ranges::sort(out, {}, &MaterialProgram::key);
+    return out;
+}
+
+MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::unordered_map<std::string, std::string>& overlay) {
+    const shader::Reader reader = [&](const std::string& k) -> std::optional<std::string> {
+        if (const auto it = overlay.find(k); it != overlay.end()) return it->second;
+        return read(k);
+    };
+    const auto dialect = shader::native();
+    const auto vs = shader::preprocess(std::string(kVertexTemplate), reader, dialect);
+    const auto fsb = shader::preprocess(std::string(kFragmentTemplate), reader, dialect, p.key);
+
+    p.diagnostics = vs.problems;
+    p.diagnostics.insert(p.diagnostics.end(), fsb.problems.begin(), fsb.problems.end());
+    const auto source = reader(p.key);
+    if (source) std::ranges::move(shader::lint(p.key, *source), std::back_inserter(p.diagnostics));
+
+    // Watch every file it was built from, even when this attempt fails, so fixing any retries.
+    p.files = fsb.files;
+    for (auto& f : vs.files)
+        if (std::ranges::find(p.files, f) == p.files.end()) p.files.push_back(f);
+    p.stamps.clear();
+    for (auto& f : p.files) p.stamps.push_back(stampOf(assets_.path(f)));
+
+    const auto hasError = [&] { return std::ranges::any_of(p.diagnostics, &shader::Diagnostic::error); };
+    Shader sh{};
+    bool ok = !hasError();
+    if (ok) {
+        log::Capture capture;
+        sh = LoadShaderFromMemory(vs.code.c_str(), fsb.code.c_str());
+        const std::vector<std::string>* files = &fsb.files;
+        for (const auto& m : capture.messages()) {
+            if (m.find("Failed to compile vertex") != std::string::npos) files = &vs.files;
+            if (m.find("Failed to compile fragment") != std::string::npos) files = &fsb.files;
+            for (const std::string_view tag : {"Compile error: ", "Link error: "})
+                if (const size_t at = m.find(tag); at != std::string::npos)
+                    std::ranges::move(shader::parseLog(std::string_view(m).substr(at + tag.size()), *files),
+                                      std::back_inserter(p.diagnostics));
+        }
+        ok = sh.id != 0 && sh.id != rlGetShaderIdDefault();
+        if (!ok && !hasError()) p.diagnostics.push_back({p.key, 0, true, "The shader didn't compile (details in the Log)"});
+    }
+
+    p.failed = !ok;
+    if (!ok) {
+        TraceLog(LOG_WARNING, "MATERIAL: '%s' failed to compile%s", p.key.c_str(), p.valid ? ", keeping the last working version" : "");
+        return p;
+    }
+
+    if (p.valid) UnloadShader(p.shader);
+    p.shader = sh;
+    p.valid = true;
+    p.params = source ? material::parse(*source) : std::vector<material::ParamDesc>{};
+    p.locs.assign(p.params.size(), -1);
+    p.slots.assign(p.params.size(), -1);
+    for (int i = 0; i < kMaxMaps; ++i) p.shader.locs[SHADER_LOC_MAP_DIFFUSE + i] = -1;
+    size_t nextSlot = 0;
+    for (size_t i = 0; i < p.params.size(); ++i) {
+        p.locs[i] = GetShaderLocation(p.shader, p.params[i].name.c_str());
+        if (p.params[i].type != ParamType::Texture || p.locs[i] < 0) continue;
+        if (nextSlot == kTextureSlots.size()) {
+            p.diagnostics.push_back({p.key, p.params[i].line, false, "Too many textures: only 9 per material"});
+            continue;
+        }
+        p.slots[i] = kTextureSlots[nextSlot++];
+        p.shader.locs[SHADER_LOC_MAP_DIFFUSE + p.slots[i]] = p.locs[i];
+    }
+    for (size_t g = 0; g < kGlobals.size(); ++g) p.globals[g] = GetShaderLocation(p.shader, kGlobals[g]);
+    p.boundInstance = nullptr;
+    p.boundFrame = 0;
+    ++p.revision;
+    TraceLog(LOG_INFO, "MATERIAL: compiled '%s' (%zu parameters)", p.key.c_str(), p.params.size());
+    return p;
+}
+
+MaterialInstance* MaterialLibrary::instance(std::string_view key) {
+    checkGeneration();
+    const std::string k(key);
+    if (const auto it = instances_.find(k); it != instances_.end()) return it->second.get();
+    auto inst = std::make_unique<MaterialInstance>();
+    inst->key = k;
+    if (material::isMaterial(k)) inst->material = k;
+    else if (!k.empty() && !loadInstance(*inst)) inst.reset(); // remembered as missing until poll()
+    return instances_.emplace(k, std::move(inst)).first->second.get();
+}
+
+bool MaterialLibrary::loadInstance(MaterialInstance& inst) {
+    if (!material::isInstance(inst.key)) return false;
+    const auto text = read(inst.key);
+    if (!text) return false;
+    const json j = json::parse(*text, nullptr, false);
+    if (!j.is_object()) {
+        TraceLog(LOG_WARNING, "MATERIAL: '%s' isn't valid JSON", inst.key.c_str());
+        return false;
+    }
+    inst.material = j.value("material", std::string(material::kDefaultMaterial));
+    inst.overrides.clear();
+    if (const auto it = j.find("params"); it != j.end() && it->is_object())
+        for (const auto& [name, value] : it->items()) inst.overrides[name] = fromJson(value);
+    inst.stamp = stampOf(assets_.path(inst.key));
+    inst.dirty = false;
+    ++inst.revision;
+    return true;
+}
+
+bool MaterialLibrary::save(MaterialInstance& inst) {
+    if (!material::isInstance(inst.key)) return false;
+    json params = json::object();
+    for (const auto& [name, value] : inst.overrides) params[name] = toJson(value);
+    const json j{{"material", inst.material}, {"params", params}};
+    const fs::path path = assets_.path(inst.key);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!(out << j.dump(2) << '\n')) return false;
+    out.close();
+    inst.stamp = stampOf(path);
+    inst.dirty = false;
+    return true;
+}
+
+bool MaterialLibrary::createInstance(std::string_view key, std::string_view materialKey) {
+    const fs::path path = assets_.path(key);
+    std::error_code ec;
+    if (!material::isInstance(key) || fs::exists(path, ec)) return false;
+    fs::create_directories(path.parent_path(), ec);
+    std::ofstream out(path, std::ios::binary);
+    out << json{{"material", materialKey}, {"params", json::object()}}.dump(2) << '\n';
+    instances_.erase(std::string(key)); // forget a cached "missing"
+    return static_cast<bool>(out);
+}
+
+void MaterialLibrary::poll() {
+    checkGeneration();
+    const double now = GetTime();
+    if (now < nextPoll_) return;
+    nextPoll_ = now + kPollInterval;
+
+    std::vector<std::string> stale;
+    for (auto& [key, p] : programs_)
+        for (size_t i = 0; i < p->files.size(); ++i)
+            if (stampOf(assets_.path(p->files[i])) != p->stamps[i]) {
+                stale.push_back(key);
+                break;
+            }
+    for (auto& key : stale) compileInto(*programs_[key], {});
+
+    std::erase_if(instances_, [](auto& kv) { return kv.second == nullptr; }); // retry missing ones
+    for (auto& [key, inst] : instances_)
+        if (material::isInstance(key) && !inst->dirty && stampOf(assets_.path(key)) != inst->stamp) loadInstance(*inst);
+}
+
+void MaterialLibrary::setEnvironment(const Environment& env) noexcept {
+    env_ = env;
+    ++frame_; // re-upload globals
+}
+
+void MaterialLibrary::beginFrame(Vector3 viewPos, float time) noexcept {
+    viewPos_ = viewPos;
+    time_ = time;
+    ++frame_;
+}
+
+Texture2D MaterialLibrary::fallback(const std::string& name) {
+    if (const auto it = fallbacks_.find(name); it != fallbacks_.end()) return it->second;
+    const Color c = name == "black" ? BLACK : name == "gray" ? Color{128, 128, 128, 255} : name == "normal" ? Color{128, 128, 255, 255} : WHITE;
+    Image img = GenImageColor(1, 1, c);
+    const Texture2D t = LoadTextureFromImage(img);
+    UnloadImage(img);
+    return fallbacks_[name] = t;
+}
+
+void MaterialLibrary::upload(MaterialProgram& p, MaterialInstance& inst) {
+    inst.textures.clear();
+    for (size_t i = 0; i < p.params.size(); ++i) {
+        const auto& d = p.params[i];
+        const ParamValue& v = inst.value(d);
+        const int loc = p.locs[i];
+        if (d.type == ParamType::Texture) {
+            if (p.slots[i] < 0) continue;
+            Texture2D t{};
+            if (!v.texture.empty())
+                if (const Texture2D* tex = assets_.get(assets_.texture(v.texture))) t = *tex;
+            inst.textures.emplace_back(p.slots[i], t.id ? t : fallback(d.textureDefault));
+            continue;
+        }
+        if (loc < 0) continue;
+        switch (d.type) {
+        case ParamType::Float: SetShaderValue(p.shader, loc, v.v.data(), SHADER_UNIFORM_FLOAT); break;
+        case ParamType::Int:
+        case ParamType::Bool: {
+            const int x = static_cast<int>(std::lround(v.v[0]));
+            SetShaderValue(p.shader, loc, &x, SHADER_UNIFORM_INT);
+            break;
+        }
+        default: {
+            std::array<float, 4> f = v.v;
+            if (d.color)
+                for (int c = 0; c < 3; ++c) f[c] = material::toLinear(f[c]);
+            const int type = d.type == ParamType::Vec2 ? SHADER_UNIFORM_VEC2 : d.type == ParamType::Vec3 ? SHADER_UNIFORM_VEC3 : SHADER_UNIFORM_VEC4;
+            SetShaderValue(p.shader, loc, f.data(), type);
+        }
+        }
+    }
+}
+
+const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) {
+    if (!scratch_.maps) scratch_ = LoadMaterialDefault();
+    MaterialInstance* inst = instance(instanceKey);
+    if (!inst) inst = instance("");
+    MaterialProgram* p = &program(inst->material);
+    if (!p->valid) p = &program(material::kDefaultMaterial);
+
+    for (int i = 0; i < kMaxMaps; ++i) scratch_.maps[i].texture = Texture2D{};
+    scratch_.maps[MATERIAL_MAP_DIFFUSE].texture = {rlGetTextureIdDefault(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    scratch_.maps[MATERIAL_MAP_DIFFUSE].color = tint;
+    if (!p->valid) { // even MasterLit is broken: raylib's unlit shader keeps things visible
+        scratch_.shader = {rlGetShaderIdDefault(), rlGetShaderLocsDefault()};
+        return scratch_;
+    }
+    scratch_.shader = p->shader;
+
+    if (p->boundFrame != frame_) {
+        const auto set = [&](Global g, const void* v, int type) {
+            if (p->globals[g] >= 0) SetShaderValue(p->shader, p->globals[g], v, type);
+        };
+        const Vector3 dir = Vector3Normalize(env_.lightDir);
+        const Vector3 light = linear(env_.lightColor, env_.lightIntensity), sky = linear(env_.ambientSky, env_.ambientIntensity),
+                      ground = linear(env_.ambientGround, env_.ambientIntensity), fog = linear(env_.fogColor, 1.0f);
+        set(ViewPos, &viewPos_, SHADER_UNIFORM_VEC3);
+        set(LightDir, &dir, SHADER_UNIFORM_VEC3);
+        set(LightColor, &light, SHADER_UNIFORM_VEC3);
+        set(AmbientSky, &sky, SHADER_UNIFORM_VEC3);
+        set(AmbientGround, &ground, SHADER_UNIFORM_VEC3);
+        set(FogColor, &fog, SHADER_UNIFORM_VEC3);
+        set(FogDensity, &env_.fogDensity, SHADER_UNIFORM_FLOAT);
+        set(Exposure, &env_.exposure, SHADER_UNIFORM_FLOAT);
+        set(Time, &time_, SHADER_UNIFORM_FLOAT);
+        p->boundFrame = frame_;
+    }
+    if (p->boundInstance != inst || p->boundRevision != inst->revision) {
+        upload(*p, *inst);
+        p->boundInstance = inst;
+        p->boundRevision = inst->revision;
+    }
+    for (const auto& [slot, tex] : inst->textures) scratch_.maps[slot].texture = tex;
+    return scratch_;
+}
+
+} // namespace eng

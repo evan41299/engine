@@ -23,7 +23,7 @@ public:
     void onAttach(Application& app) override {
         scene_ = std::make_unique<Scene>(app.assets());
         scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-        renderer_ = std::make_unique<SceneRenderer>();
+        renderer_ = std::make_unique<SceneRenderer>(app.materials());
         loaded_ = scene_io::load(*scene_, scenePath_);
         if (!loaded_) return;
         scene_->setSimulating(true);
@@ -54,8 +54,9 @@ public:
             return;
         }
         static constexpr Camera3D kFallback{{0, 8, 14}, {0, 0, 0}, {0, 1, 0}, 60.0f, CAMERA_PERSPECTIVE};
-        BeginMode3D(primaryCamera(*scene_, alpha).value_or(kFallback));
-        renderer_->draw(*scene_, alpha);
+        const Camera3D cam = primaryCamera(*scene_, alpha).value_or(kFallback);
+        BeginMode3D(cam);
+        renderer_->draw(*scene_, alpha, cam);
         EndMode3D();
     }
 

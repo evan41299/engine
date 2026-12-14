@@ -31,4 +31,20 @@ void init(const std::filesystem::path& file);
 /// Increments whenever an entry is added: cheap change detection for UIs.
 [[nodiscard]] uint64_t revision();
 
+/// While alive, also collects every message logged on this thread (raylib's included), e.g. a
+/// shader compiler's errors from LoadShaderFromMemory. Captures nest.
+class Capture {
+public:
+    Capture();
+    ~Capture();
+    Capture(const Capture&) = delete;
+    Capture& operator=(const Capture&) = delete;
+    [[nodiscard]] const std::vector<std::string>& messages() const noexcept { return messages_; }
+
+private:
+    friend struct CaptureSink;
+    std::vector<std::string> messages_;
+    Capture* outer_;
+};
+
 } // namespace eng::log

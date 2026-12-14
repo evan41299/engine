@@ -27,7 +27,7 @@ Window::Window(const AppConfig& cfg) {
 Window::~Window() { CloseWindow(); }
 
 Application::Application(AppConfig cfg)
-    : cfg_(std::move(cfg)), window_(cfg_), assets_(cfg_.assetRoot) {}
+    : cfg_(std::move(cfg)), window_(cfg_), assets_(cfg_.assetRoot), materials_(assets_) {}
 
 Application::~Application() {
     for (auto it = layers_.rbegin(); it != layers_.rend(); ++it) (*it)->onDetach();
@@ -64,6 +64,7 @@ void Application::run() {
     while (!quit_ && !WindowShouldClose()) {
         flushPending();
         pollEvents();
+        materials_.poll(); // hot reload (throttled)
 
         const float dt = GetFrameTime();
         accumulator += std::min(dt, kMaxFrame);

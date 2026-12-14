@@ -34,6 +34,7 @@ struct MeshRenderer {
     static constexpr const char* kName = "MeshRenderer";
     ModelHandle model;
     Color tint = WHITE;
+    std::string material; // .mat.json / .material.glsl key; "" = MasterLit defaults
 };
 
 struct RigidBody {

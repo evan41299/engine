@@ -1,0 +1,170 @@
+#include "engine/render/MaterialParams.hpp"
+
+#include <cctype>
+#include <cmath>
+#include <regex>
+#include <sstream>
+
+namespace eng::material {
+
+namespace {
+
+std::string trim(std::string_view s) {
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
+    return std::string(s);
+}
+
+std::vector<std::string> split(std::string_view s, char sep) {
+    std::vector<std::string> out;
+    std::istringstream in{std::string(s)};
+    for (std::string part; std::getline(in, part, sep);) out.push_back(trim(part));
+    return out;
+}
+
+bool typeOf(const std::string& glsl, ParamType& out) {
+    static constexpr std::pair<std::string_view, ParamType> kTypes[]{
+        {"float", ParamType::Float}, {"int", ParamType::Int},   {"bool", ParamType::Bool},
+        {"vec2", ParamType::Vec2},   {"vec3", ParamType::Vec3}, {"vec4", ParamType::Vec4},
+        {"sampler2D", ParamType::Texture}};
+    for (auto [name, type] : kTypes)
+        if (glsl == name) return out = type, true;
+    return false;
+}
+
+float number(const std::string& s) {
+    try {
+        return std::stof(s);
+    } catch (...) {
+        return 0.0f;
+    }
+}
+
+/// `0.5`, `2`, `true`, `vec3(1.0)`, `vec3(1, 0.5, 0)` -> value (vecN(x) broadcasts like GLSL)
+void parseDefault(const std::string& init, ParamValue& v) {
+    if (init.empty()) return;
+    if (init == "true" || init == "false") {
+        v.v[0] = init == "true" ? 1.0f : 0.0f;
+        return;
+    }
+    const size_t open = init.find('('), close = init.rfind(')');
+    if (open == std::string::npos || close == std::string::npos || close < open) {
+        v.v[0] = number(init);
+        return;
+    }
+    const auto args = split(std::string_view(init).substr(open + 1, close - open - 1), ',');
+    for (int i = 0; i < v.count; ++i)
+        v.v[static_cast<size_t>(i)] = args.empty() ? 0.0f : number(args[std::min(static_cast<size_t>(i), args.size() - 1)]);
+}
+
+void annotate(std::string_view comment, ParamDesc& d) {
+    static const std::regex tag(R"(@(\w+)(?:\(([^)]*)\))?)");
+    const std::string text(comment);
+    for (std::sregex_iterator it(text.begin(), text.end(), tag), end; it != end; ++it) {
+        const std::string key = (*it)[1], arg = (*it)[2];
+        if (key == "range") {
+            if (const auto r = split(arg, ','); r.size() == 2) d.min = number(r[0]), d.max = number(r[1]);
+        } else if (key == "color") {
+            d.color = true;
+        } else if (key == "label") {
+            d.label = trim(arg);
+        } else if (key == "enum") {
+            d.options = split(arg, ',');
+        } else if (key == "default") {
+            d.textureDefault = trim(arg);
+        } else if (key == "hidden") {
+            d.hidden = true;
+        }
+    }
+}
+
+bool endsWith(std::string_view s, std::string_view suffix) {
+    return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;
+}
+
+} // namespace
+
+ParamValue ParamValue::of(ParamType t) {
+    ParamValue v;
+    v.count = static_cast<uint8_t>(std::max(components(t), 1));
+    v.isBool = t == ParamType::Bool;
+    return v;
+}
+
+std::vector<ParamDesc> parse(std::string_view source) {
+    static const std::regex uniform(R"(^\s*uniform\s+(?:(?:lowp|mediump|highp)\s+)?(\w+)\s+(\w+)\s*(?:=\s*([^;]*))?;\s*(?://(.*))?$)");
+    static const std::regex group(R"(^\s*//\s*@group\(([^)]*)\)\s*$)");
+    std::vector<ParamDesc> out;
+    std::string currentGroup;
+    std::istringstream in{std::string(source)};
+    int n = 0;
+    for (std::string line; std::getline(in, line);) {
+        ++n;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::smatch m;
+        if (std::regex_match(line, m, group)) {
+            currentGroup = trim(m[1].str());
+            continue;
+        }
+        if (!std::regex_match(line, m, uniform)) continue;
+        ParamDesc d;
+        if (!typeOf(m[1], d.type)) continue;
+        d.name = m[2];
+        d.group = currentGroup;
+        d.line = n;
+        d.value = ParamValue::of(d.type);
+        if (d.type == ParamType::Vec4) d.value.v[3] = 1.0f; // colors default opaque
+        parseDefault(trim(m[3].str()), d.value);
+        annotate(m[4].str(), d);
+        if (d.label.empty()) d.label = prettyName(d.name);
+        if ((d.type == ParamType::Vec3 || d.type == ParamType::Vec4) && !d.color) {
+            std::string lower = d.name;
+            for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            d.color = lower.find("color") != std::string::npos || lower.find("tint") != std::string::npos;
+        }
+        out.push_back(std::move(d));
+    }
+    return out;
+}
+
+std::string prettyName(std::string_view name) {
+    std::string out;
+    for (size_t i = 0; i < name.size(); ++i) {
+        const char c = name[i];
+        if (c == '_') {
+            if (!out.empty() && out.back() != ' ') out += ' ';
+            continue;
+        }
+        const bool upper = std::isupper(static_cast<unsigned char>(c));
+        if (upper && i > 0 && !out.empty() && out.back() != ' ' && !std::isupper(static_cast<unsigned char>(name[i - 1]))) out += ' ';
+        out += out.empty() || out.back() == ' ' ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+    }
+    return out;
+}
+
+float toLinear(float srgb) { return std::pow(std::max(srgb, 0.0f), 2.2f); }
+
+bool isMaterial(std::string_view key) { return endsWith(key, kMaterialExt); }
+bool isInstance(std::string_view key) { return endsWith(key, kInstanceExt); }
+
+std::string materialTemplate() {
+    return R"(// A material: fill in the Surface for each pixel. Uniforms below are its parameters
+// (edit them per instance in the Material panel). See engine:shaders/include/surface.glsl.
+#include "engine:shaders/include/noise.glsl"
+
+// @group(Look)
+uniform vec3 color = vec3(0.8, 0.5, 0.3);  // @color
+uniform float roughness = 0.5;            // @range(0.03,1)
+uniform float metallic = 0.0;             // @range(0,1)
+uniform float noiseScale = 3.0;           // @range(0.1,20)
+
+void surface(SurfaceInput i, inout Surface s) {
+    float n = fbm(i.worldPos * noiseScale, 4);
+    s.albedo = color * (0.6 + 0.4 * n) * i.tint.rgb;
+    s.roughness = roughness;
+    s.metallic = metallic;
+}
+)";
+}
+
+} // namespace eng::material

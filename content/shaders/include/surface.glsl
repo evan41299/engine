@@ -1,0 +1,50 @@
+// What a material sees (SurfaceInput) and what it fills in (Surface).
+// A material is any file defining:   void surface(SurfaceInput i, inout Surface s)
+#include "color.glsl"
+
+struct SurfaceInput {
+    vec3 worldPos;
+    vec3 localPos;    // object space: patterns that stick to a moving object
+    vec3 normal;      // world space, facing the camera
+    vec3 localNormal;
+    vec3 viewDir;     // surface -> camera
+    vec2 uv;
+    vec4 vertexColor;
+    vec4 tint;        // MeshRenderer tint, linear
+    float time;       // seconds
+};
+
+struct Surface {
+    vec3 albedo;      // linear
+    float alpha;
+    vec3 normal;      // world space
+    float roughness;  // 0 mirror .. 1 chalk
+    float metallic;
+    vec3 emissive;    // linear, added after lighting (can exceed 1 for glow)
+    float occlusion;
+    float alphaClip;  // discard below this alpha (0 = never)
+};
+
+Surface defaultSurface(SurfaceInput i) {
+    Surface s;
+    s.albedo = i.tint.rgb;
+    s.alpha = i.tint.a;
+    s.normal = i.normal;
+    s.roughness = 0.5;
+    s.metallic = 0.0;
+    s.emissive = vec3(0.0);
+    s.occlusion = 1.0;
+    s.alphaClip = 0.0;
+    return s;
+}
+
+// Tilt a normal by a height field (any float that varies over the surface), with no tangents
+// needed: screen-space derivatives (Mikkelsen's surface gradient). strength ~0..2.
+vec3 bumpNormal(vec3 n, vec3 pos, float height, float strength) {
+    vec3 dpdx = dFdx(pos), dpdy = dFdy(pos);
+    float dhdx = dFdx(height), dhdy = dFdy(height);
+    vec3 r1 = cross(dpdy, n), r2 = cross(n, dpdx);
+    float det = dot(dpdx, r1);
+    vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2);
+    return normalize(abs(det) * n - strength * grad);
+}

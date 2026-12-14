@@ -7,6 +7,9 @@
 #include <imgui.h>
 #include <raylib.h>
 
+#include <engine/assets/AssetManager.hpp>
+#include <engine/render/MaterialLibrary.hpp>
+
 #include "code/Languages.hpp"
 #include "panels/Panels.hpp"
 
@@ -24,6 +27,8 @@ ImU32 colorOf(AssetKind k) {
     case AssetKind::Prefab: return IM_COL32(90, 190, 140, 255);
     case AssetKind::Script: return IM_COL32(190, 110, 220, 255);
     case AssetKind::ShaderSource: return IM_COL32(150, 200, 90, 255);
+    case AssetKind::MasterMaterial: return IM_COL32(60, 200, 170, 255);
+    case AssetKind::MaterialInstance: return IM_COL32(130, 225, 200, 255);
     case AssetKind::Model3D: return IM_COL32(230, 130, 70, 255);
     case AssetKind::Picture: return IM_COL32(220, 90, 120, 255);
     case AssetKind::Audio: return IM_COL32(80, 190, 200, 255);
@@ -62,6 +67,7 @@ void openExternally(const fs::path& p) { OpenURL(("file://" + p.string()).c_str(
 void ContentBrowser::setRoot(fs::path assets, fs::path trash) {
     root_ = std::move(assets);
     trash_ = std::move(trash);
+    engine_ = eng::engineContentDir();
     current_ = root_;
     filter_.fill('\0');
     status_.clear();
@@ -73,7 +79,17 @@ void ContentBrowser::navigate(fs::path dir) {
     dirty_ = true;
 }
 
-std::string ContentBrowser::relative(const fs::path& p) const { return fs::relative(p, root_).generic_string(); }
+bool ContentBrowser::inEngine(const fs::path& p) const {
+    const auto rel = fs::relative(p, engine_);
+    return !rel.empty() && *rel.begin() != "..";
+}
+
+const fs::path& ContentBrowser::baseOf(const fs::path& p) const { return inEngine(p) ? engine_ : root_; }
+
+std::string ContentBrowser::relative(const fs::path& p) const {
+    if (inEngine(p)) return "engine:" + fs::relative(p, engine_).generic_string();
+    return fs::relative(p, root_).generic_string();
+}
 
 void ContentBrowser::scan() {
     items_.clear();
@@ -113,7 +129,8 @@ void ContentBrowser::drawTree(const fs::path& dir) {
     if (dir == current_) flags |= ImGuiTreeNodeFlags_Selected;
     if (dir == root_) flags |= ImGuiTreeNodeFlags_DefaultOpen;
 
-    const std::string label = dir == root_ ? "assets" : dir.filename().string();
+    if (dir == engine_) flags |= ImGuiTreeNodeFlags_DefaultOpen;
+    const std::string label = dir == root_ ? "assets" : dir == engine_ ? "engine" : dir.filename().string();
     const bool open = ImGui::TreeNodeEx(dir.c_str(), flags, "%s", label.c_str());
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) navigate(dir);
     if (open) {
@@ -123,16 +140,17 @@ void ContentBrowser::drawTree(const fs::path& dir) {
 }
 
 void ContentBrowser::drawBar() {
-    ImGui::BeginDisabled(current_ == root_);
+    const fs::path& base = baseOf(current_);
+    ImGui::BeginDisabled(current_ == base);
     if (ImGui::ArrowButton("##up", ImGuiDir_Up)) navigate(current_.parent_path());
     ImGui::EndDisabled();
     ImGui::SetItemTooltip("Up one folder");
 
     // Breadcrumb: assets > scripts > lib
     ImGui::SameLine();
-    fs::path walk = root_;
-    if (ImGui::SmallButton("assets")) navigate(root_);
-    for (const auto& part : fs::relative(current_, root_)) {
+    fs::path walk = base;
+    if (ImGui::SmallButton(&base == &engine_ ? "engine" : "assets")) navigate(base);
+    for (const auto& part : fs::relative(current_, base)) {
         if (part == ".") continue;
         walk /= part;
         ImGui::SameLine(0, 2);
@@ -158,6 +176,7 @@ void ContentBrowser::open(EditorContext& ctx, const Item& item) {
     case AssetKind::Scene: ctx.openScene(item.path); break;
     case AssetKind::Prefab:
     case AssetKind::Model3D: ctx.placeAsset(relative(item.path), {0, 0, 0}); break;
+    case AssetKind::MaterialInstance: ctx.editMaterial(relative(item.path)); break;
     default:
         // Scripts, shaders and other text: the code editor (or your external one, per Settings).
         if (code::isCodeFile(item.path)) ctx.openCode(item.path, 0);
@@ -172,13 +191,25 @@ void ContentBrowser::itemMenu(EditorContext& ctx, const Item& item) {
                         : item.kind == AssetKind::Prefab || item.kind == AssetKind::Model3D ? "Place in Scene"
                                                                                           : "Open"))
         open(ctx, item);
+    if (item.kind == AssetKind::MasterMaterial && ImGui::MenuItem("Create Material Instance")) {
+        const fs::path dir = inEngine(item.path) ? root_ / "materials" : item.path.parent_path();
+        std::string stem = item.name.substr(0, item.name.size() - std::string_view(".material.glsl").size());
+        const fs::path file = freeName(dir, stem + "_Inst.mat.json");
+        const bool ok = ctx.materials && ctx.materials->createInstance(relative(file), relative(item.path));
+        status_ = ok ? "Created " + relative(file) : "Couldn't create the instance";
+        if (ok) ctx.editMaterial(relative(file));
+        dirty_ = true;
+    }
+    if (item.kind == AssetKind::MasterMaterial && ImGui::MenuItem("Preview in Material Panel")) ctx.editMaterial(relative(item.path));
     if (item.kind != AssetKind::Folder && code::isCodeFile(item.path) && ImGui::MenuItem("Edit as Text")) ctx.openCode(item.path, 0);
     if (item.kind != AssetKind::Folder && ImGui::MenuItem("Open in Default App")) openExternally(item.path);
     if (ImGui::MenuItem("Show in File Manager")) openExternally(item.path.parent_path());
     if (ImGui::MenuItem("Copy Path")) SetClipboardText(relative(item.path).c_str());
-    ImGui::Separator();
-    if (ImGui::MenuItem("Rename...")) ask(Ask::Rename, item.path);
-    if (ImGui::MenuItem("Delete...")) ask(Ask::Delete, item.path);
+    if (!inEngine(item.path)) { // engine content is shared by every project: no renaming it away
+        ImGui::Separator();
+        if (ImGui::MenuItem("Rename...")) ask(Ask::Rename, item.path);
+        if (ImGui::MenuItem("Delete...")) ask(Ask::Delete, item.path);
+    }
     ImGui::EndPopup();
 }
 
@@ -228,6 +259,9 @@ void ContentBrowser::drawTiles(EditorContext& ctx) {
         if (ImGui::MenuItem("New Folder...")) ask(Ask::NewFolder);
         if (ImGui::MenuItem("New Script...")) ask(Ask::NewScript);
         if (ImGui::MenuItem("New Scene...")) ask(Ask::NewScene);
+        if (ImGui::MenuItem("New Material...")) ask(Ask::NewMaterial);
+        if (ImGui::MenuItem("New Material Instance...")) ask(Ask::NewInstance);
+        ImGui::SetItemTooltip("Parameters of MasterLit (the procedural master material) to tweak");
         ImGui::Separator();
         if (ImGui::MenuItem("Show in File Manager")) openExternally(current_);
         if (ImGui::MenuItem("Refresh")) dirty_ = true;
@@ -244,7 +278,7 @@ void ContentBrowser::ask(Ask what, fs::path target) {
     std::copy_n(start.begin(), std::min(start.size(), name_.size() - 1), name_.begin());
 }
 
-void ContentBrowser::apply(const std::string& name) {
+void ContentBrowser::apply(EditorContext& ctx, const std::string& name) {
     std::error_code ec;
     switch (ask_) {
     case Ask::NewFolder: fs::create_directories(freeName(current_, name), ec); break;
@@ -256,6 +290,20 @@ void ContentBrowser::apply(const std::string& name) {
     case Ask::NewScene: {
         const std::string file = name.ends_with(".scene.json") ? name : name + ".scene.json";
         std::ofstream(freeName(current_, file)) << templates::kScene;
+        break;
+    }
+    case Ask::NewMaterial: {
+        const std::string file = name.ends_with(".material.glsl") ? name : name + ".material.glsl";
+        const fs::path path = freeName(current_, file);
+        std::ofstream(path) << eng::material::materialTemplate();
+        ctx.openCode(path, 0);
+        break;
+    }
+    case Ask::NewInstance: {
+        const std::string file = name.ends_with(".mat.json") ? name : name + ".mat.json";
+        const std::string key = relative(freeName(current_, file));
+        if (ctx.materials && ctx.materials->createInstance(key, eng::material::kDefaultMaterial)) ctx.editMaterial(key);
+        else ec = std::make_error_code(std::errc::io_error);
         break;
     }
     case Ask::Rename:
@@ -276,7 +324,7 @@ void ContentBrowser::apply(const std::string& name) {
     dirty_ = true;
 }
 
-void ContentBrowser::drawPopups() {
+void ContentBrowser::drawPopups(EditorContext& ctx) {
     if (openAsk_) {
         ImGui::OpenPopup(ask_ == Ask::Delete ? "Delete Asset" : "Asset Name");
         openAsk_ = false;
@@ -285,7 +333,7 @@ void ContentBrowser::drawPopups() {
         ImGui::Text("Delete %s?", relative(target_).c_str());
         ImGui::TextDisabled("It goes to %s, so you can get it back.", relative(trash_.parent_path()).c_str());
         if (ImGui::Button("Delete")) {
-            apply({});
+            apply(ctx, {});
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
@@ -293,7 +341,7 @@ void ContentBrowser::drawPopups() {
         ImGui::EndPopup();
     }
     if (ImGui::BeginPopupModal("Asset Name", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        static constexpr const char* kTitle[] = {"", "New folder", "New script", "New scene", "Rename", ""};
+        static constexpr const char* kTitle[] = {"", "New folder", "New script", "New scene", "Rename", "", "New material", "New material instance (of MasterLit)"};
         ImGui::TextUnformatted(kTitle[static_cast<int>(ask_)]);
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         const bool enter = ImGui::InputText("##name", name_.data(), name_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
@@ -304,7 +352,7 @@ void ContentBrowser::drawPopups() {
         ImGui::EndDisabled();
         ImGui::SameLine();
         if (ok) {
-            apply(name);
+            apply(ctx, name);
             ImGui::CloseCurrentPopup();
         } else if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             ImGui::CloseCurrentPopup();
@@ -343,6 +391,7 @@ void ContentBrowser::draw(EditorContext& ctx, bool* open) {
         ImGui::TableNextColumn();
         ImGui::BeginChild("##tree");
         drawTree(root_);
+        drawTree(engine_);
         ImGui::EndChild();
         ImGui::TableNextColumn();
         ImGui::BeginChild("##files");
@@ -350,6 +399,6 @@ void ContentBrowser::draw(EditorContext& ctx, bool* open) {
         ImGui::EndChild();
         ImGui::EndTable();
     }
-    drawPopups();
+    drawPopups(ctx);
     ImGui::End();
 }

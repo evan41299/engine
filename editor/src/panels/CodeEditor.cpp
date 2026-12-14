@@ -7,6 +7,7 @@
 #include <imgui.h>
 #include <TextEditor.h>
 
+#include <engine/render/MaterialLibrary.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
 #include "code/Languages.hpp"
@@ -16,7 +17,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr double kDiagnoseDelay = 0.35; // seconds of quiet typing before Swag re-checks the file
+constexpr double kDiagnoseDelay = 0.35; // seconds of quiet typing before the file is re-checked
 constexpr double kDiskPoll = 1.0;
 constexpr ImU32 kErrorNumber = IM_COL32(255, 90, 80, 255), kErrorLine = IM_COL32(255, 60, 50, 45);
 constexpr ImU32 kWarnNumber = IM_COL32(255, 200, 70, 255), kWarnLine = IM_COL32(255, 190, 50, 35);
@@ -35,6 +36,15 @@ fs::file_time_type stampOf(const fs::path& p) {
 
 bool ctrl() { return ImGui::GetIO().KeyCtrl; }
 
+enum class Lang : uint8_t { Text, Swag, Shader };
+
+Lang langOf(const fs::path& file) {
+    const std::string ext = file.extension().string();
+    if (ext == ".swag") return Lang::Swag;
+    if (ext == ".glsl" || ext == ".vs" || ext == ".fs" || ext == ".vert" || ext == ".frag") return Lang::Shader;
+    return Lang::Text;
+}
+
 } // namespace
 
 struct CodeEditor::Doc {
@@ -43,10 +53,11 @@ struct CodeEditor::Doc {
     size_t savedUndo = 0;  // undo index at last save: dirty = it moved
     fs::file_time_type stamp{};
     bool changedOnDisk = false;
-    bool swag = false;
+    Lang lang = Lang::Text;
     size_t checkedUndo = ~size_t{0}; // undo index the diagnostics belong to
     double lastEdit = 0.0;
-    std::vector<eng::ScriptMessage> problems;
+    std::vector<Problem> problems;
+    bool compiledLive = false; // the material library runs this buffer's unsaved text
 
     [[nodiscard]] bool dirty() const { return editor.GetUndoIndex() != savedUndo; }
 
@@ -67,7 +78,7 @@ void CodeEditor::open(const fs::path& file, int line) {
     if (it == docs_.end()) {
         auto doc = std::make_unique<Doc>();
         doc->file = file;
-        doc->swag = file.extension() == ".swag";
+        doc->lang = langOf(file);
         doc->editor.SetLanguage(code::languageFor(file));
         doc->editor.SetAutoIndentEnabled(true);
         doc->editor.SetCompletePairedGlyphs(true);
@@ -129,24 +140,62 @@ void CodeEditor::watchDisk(Doc& doc) {
 
 void CodeEditor::diagnose(EditorContext& ctx, Doc& doc) {
     const size_t undo = doc.editor.GetUndoIndex();
-    if (!doc.swag || undo == doc.checkedUndo) return;
+    if (doc.lang == Lang::Text || undo == doc.checkedUndo) return;
     if (ImGui::GetTime() - doc.lastEdit < kDiagnoseDelay) return;
 
-    std::error_code ec;
-    const fs::path rel = fs::relative(doc.file, ctx.scripts.scriptRoot(), ec);
-    doc.problems = rel.empty() || rel.string().starts_with("..") ? std::vector<eng::ScriptMessage>{}
-                                                                 : ctx.scripts.diagnose(rel.generic_string(), doc.editor.GetText());
+    doc.problems = doc.lang == Lang::Swag ? checkScript(ctx, doc) : compileShader(ctx, doc);
     doc.editor.ClearMarkers();
     for (const auto& p : doc.problems) {
         if (p.line <= 0) continue;
-        const bool err = p.kind == eng::ScriptMessage::Kind::Error;
-        doc.editor.AddMarker(static_cast<size_t>(p.line - 1), err ? kErrorNumber : kWarnNumber, err ? kErrorLine : kWarnLine,
+        doc.editor.AddMarker(static_cast<size_t>(p.line - 1), p.error ? kErrorNumber : kWarnNumber, p.error ? kErrorLine : kWarnLine,
                              p.text, p.text);
     }
     doc.checkedUndo = undo;
 }
 
-void CodeEditor::closePrompt() {
+std::vector<CodeEditor::Problem> CodeEditor::checkScript(EditorContext& ctx, Doc& doc) {
+    std::error_code ec;
+    const fs::path rel = fs::relative(doc.file, ctx.scripts.scriptRoot(), ec);
+    if (rel.empty() || rel.string().starts_with("..")) return {};
+    std::vector<Problem> out;
+    for (auto& m : ctx.scripts.diagnose(rel.generic_string(), doc.editor.GetText()))
+        out.push_back({m.line, m.kind == eng::ScriptMessage::Kind::Error, m.text});
+    return out;
+}
+
+// Shaders compile for real as you type (debounced): a material recompiles from this buffer, an
+// include recompiles every loaded material using it. Success hot-swaps the shader in the
+// viewport; failure keeps the last working one drawing and marks the lines.
+std::vector<CodeEditor::Problem> CodeEditor::compileShader(EditorContext& ctx, Doc& doc) {
+    if (!ctx.materials) return {};
+    const std::string key = ctx.materials->assets().keyOf(doc.file);
+    if (key.empty()) return {{0, false, "Not in the project or engine content: nothing to compile it with"}};
+    const std::string text = doc.editor.GetText();
+    std::vector<eng::shader::Diagnostic> diags;
+    if (eng::material::isMaterial(key)) {
+        diags = ctx.materials->compile(key, text);
+    } else {
+        diags = ctx.materials->compileDependents(key, text);
+        if (diags.empty()) diags = eng::shader::lint(key, text);
+    }
+    doc.compiledLive = doc.dirty();
+    std::vector<Problem> out;
+    for (auto& d : diags) {
+        if (d.file == key) out.push_back({d.line, d.error, d.message});
+        else out.push_back({0, d.error, (d.file.empty() ? "" : d.file + ":" + std::to_string(d.line) + ": ") + d.message});
+    }
+    return out;
+}
+
+void CodeEditor::revert(EditorContext& ctx, const Doc& doc) {
+    // Closed without saving: put the materials back on the text that's on disk.
+    if (!doc.compiledLive || !ctx.materials) return;
+    const std::string key = ctx.materials->assets().keyOf(doc.file);
+    if (eng::material::isMaterial(key)) ctx.materials->compile(key);
+    else if (!key.empty()) ctx.materials->compileDependents(key);
+}
+
+void CodeEditor::closePrompt(EditorContext& ctx) {
     if (askClose_) {
         ImGui::OpenPopup("Unsaved Script");
         askClose_ = false;
@@ -165,7 +214,10 @@ void CodeEditor::closePrompt() {
         close = true;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Don't Save")) close = true;
+    if (ImGui::Button("Don't Save")) {
+        revert(ctx, **it);
+        close = true;
+    }
     ImGui::SameLine();
     if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         closing_ = nullptr;
@@ -212,17 +264,19 @@ void CodeEditor::draw(EditorContext& ctx, bool* visible, const CodeEditorStyle& 
             if (ImGui::BeginTabItem(label.c_str(), &keep, flags)) {
                 active = &doc;
                 // Status line: path, problems, disk conflicts.
-                ImGui::TextDisabled("%s", fs::relative(doc.file, ctx.scripts.scriptRoot().parent_path()).c_str());
-                if (doc.swag) {
-                    const auto errors = std::ranges::count_if(doc.problems, [](const auto& p) { return p.kind == eng::ScriptMessage::Kind::Error; });
+                const std::string shown = ctx.materials ? ctx.materials->assets().keyOf(doc.file) : std::string{};
+                ImGui::TextDisabled("%s", shown.empty() ? doc.file.c_str() : shown.c_str());
+                if (doc.lang != Lang::Text) {
+                    const auto errors = std::ranges::count_if(doc.problems, &Problem::error);
                     ImGui::SameLine();
                     if (doc.problems.empty()) {
-                        ImGui::TextColored({0.45f, 0.8f, 0.5f, 1}, "  no problems");
+                        ImGui::TextColored({0.45f, 0.8f, 0.5f, 1}, doc.lang == Lang::Shader ? "  compiled" : "  no problems");
                     } else {
-                        const auto& first = doc.problems.front();
-                        ImGui::TextColored(errors ? ImVec4{1, 0.45f, 0.4f, 1} : ImVec4{1, 0.8f, 0.35f, 1}, "  line %d: %s%s", first.line,
+                        const auto& first = *std::ranges::max_element(doc.problems, {}, &Problem::error); // errors first
+                        ImGui::TextColored(errors ? ImVec4{1, 0.45f, 0.4f, 1} : ImVec4{1, 0.8f, 0.35f, 1}, "  %s%s%s",
+                                           first.line > 0 ? ("line " + std::to_string(first.line) + ": ").c_str() : "",
                                            first.text.c_str(), doc.problems.size() > 1 ? "  (+ more)" : "");
-                        if (ImGui::IsItemClicked()) open(doc.file, first.line);
+                        if (first.line > 0 && ImGui::IsItemClicked()) open(doc.file, first.line);
                         ImGui::SetItemTooltip("Click to jump there. Every problem line is marked; hover a marker to read it.");
                     }
                 }
@@ -266,6 +320,6 @@ void CodeEditor::draw(EditorContext& ctx, bool* visible, const CodeEditorStyle& 
             std::erase_if(docs_, [&](const auto& d) { return d.get() == toClose; });
         }
     }
-    closePrompt();
+    closePrompt(ctx);
     ImGui::End();
 }

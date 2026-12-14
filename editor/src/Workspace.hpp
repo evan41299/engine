@@ -12,7 +12,7 @@
 /// Create after the ImGui context exists and before the first frame; destroy before ImGui shuts down.
 class Workspace {
 public:
-    enum Panel { Viewport, Hierarchy, Inspector, Console, Stats, ContentBrowser, Code, Settings, PanelCount };
+    enum Panel { Viewport, Hierarchy, Inspector, Console, Stats, ContentBrowser, Code, Settings, Material, PanelCount };
 
     struct Prefs {
         bool customTitleBar = true;
@@ -48,11 +48,11 @@ public:
 
     /// Window title used for docking: ImGui::Begin must use exactly this string.
     static constexpr std::array<const char*, PanelCount> kWindow{"Viewport", "Hierarchy", "Inspector", "###Console",
-                                                                 "Stats", "Content Browser", "Code", "Settings"};
+                                                                 "Stats", "Content Browser", "Code", "Settings", "Material"};
     static constexpr std::array<const char*, PanelCount> kLabel{"Viewport", "Hierarchy", "Inspector", "Console",
-                                                                "Stats", "Content Browser", "Code", "Settings"};
-    /// Code opens when you open a file; Settings from the Settings menu.
-    static constexpr std::array<bool, PanelCount> kDefaultOpen{true, true, true, true, true, true, false, false};
+                                                                "Stats", "Content Browser", "Code", "Settings", "Material"};
+    /// Code opens when you open a file, Settings from the Settings menu, Material when you edit one.
+    static constexpr std::array<bool, PanelCount> kDefaultOpen{true, true, true, true, true, true, false, false, false};
 
     [[nodiscard]] const std::filesystem::path& configDir() const noexcept { return dir_; }
 

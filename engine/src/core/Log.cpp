@@ -19,6 +19,10 @@
 
 namespace eng::log {
 
+struct CaptureSink {
+    static void push(const char* text);
+};
+
 namespace {
 
 constexpr size_t kMaxEntries = 2000;
@@ -69,9 +73,12 @@ void add(Level level, std::string text) {
     ++g_revision;
 }
 
+thread_local Capture* t_capture = nullptr;
+
 void onTraceLog(int level, const char* fmt, va_list args) {
-    char buf[1536];
+    char buf[8192]; // shader compile logs arrive as one message
     std::vsnprintf(buf, sizeof buf, fmt, args);
+    CaptureSink::push(buf);
     add(fromRaylib(level), buf);
 }
 
@@ -108,6 +115,17 @@ std::filesystem::path stateDir() {
 }
 
 } // namespace
+
+void CaptureSink::push(const char* text) {
+    for (Capture* c = t_capture; c; c = c->outer_) c->messages_.emplace_back(text);
+}
+
+Capture::Capture() : outer_(t_capture) {
+    SetTraceLogCallback(onTraceLog); // works before init() too (tools, tests)
+    t_capture = this;
+}
+
+Capture::~Capture() { t_capture = outer_; }
 
 std::filesystem::path defaultFile(std::string_view app) {
     return stateDir() / std::string(app) / (std::string(app) + ".log");

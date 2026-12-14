@@ -1,0 +1,23 @@
+{
+  "material": "engine:materials/MasterLit.material.glsl",
+  "params": {
+    "multiplyTint": false,
+    "baseColor": [
+      1.0,
+      0.78,
+      0.34
+    ],
+    "metallic": 1.0,
+    "roughness": 0.22,
+    "roughnessVariation": 0.2,
+    "patternScale": 6.0,
+    "emissiveColor": [
+      1.0,
+      0.7,
+      0.2
+    ],
+    "emissiveStrength": 0.35,
+    "pulseSpeed": 3.0,
+    "objectSpace": true
+  }
+}

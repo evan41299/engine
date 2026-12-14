@@ -11,6 +11,7 @@ add_executable(editor
     src/panels/ConsolePanel.cpp
     src/panels/ContentBrowser.cpp
     src/panels/CodeEditor.cpp
+    src/panels/MaterialPanel.cpp
     src/panels/SettingsPanel.cpp)
 target_include_directories(editor PRIVATE src)
 target_link_libraries(editor PRIVATE eng::engine eng::warnings)

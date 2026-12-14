@@ -66,10 +66,15 @@ struct Codec {
         c.scale = j.value("scale", c.scale);
     }
 
-    json write(const MeshRenderer& c) const { return {{"model", assets.key(c.model)}, {"tint", c.tint}}; }
+    json write(const MeshRenderer& c) const {
+        json j{{"model", assets.key(c.model)}, {"tint", c.tint}};
+        if (!c.material.empty()) j["material"] = c.material;
+        return j;
+    }
     void read(const json& j, MeshRenderer& c) const {
         c.model = assets.model(j.value("model", std::string{"builtin:cube"}));
         c.tint = j.value("tint", c.tint);
+        c.material = j.value("material", std::string{});
     }
 
     json write(const RigidBody& c) const {

@@ -53,13 +53,17 @@ void EditorLayer::onAttach(Application& app) {
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, entt::null, {}, nullptr, {}, {}, {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials()});
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
     ctx_->openScene = [this](const std::filesystem::path& f) { openScene(f); };
     ctx_->placeAsset = [this](const std::string& asset, Vector3 at) { placeAsset(asset, at); };
     ctx_->openCode = [this](const std::filesystem::path& file, int line) { openCode(file, line); };
-    renderer_ = std::make_unique<SceneRenderer>();
+    ctx_->editMaterial = [this](const std::string& key) {
+        material_.open(key);
+        *workspace_->open(Workspace::Material) = true;
+    };
+    renderer_ = std::make_unique<SceneRenderer>(app.materials());
     gizmoOp_ = ImGuizmo::TRANSLATE;
     app.events().sink<FileDropped>().connect<&EditorLayer::onFileDropped>(*this);
 
@@ -143,30 +147,30 @@ void EditorLayer::buildDemoScene() {
     const auto cube = assets.model("builtin:cube");
     const auto sphere = assets.model("builtin:sphere");
 
-    auto make = [&](const char* name, Vector3 pos, Vector3 scale, ModelHandle model, Color tint) {
+    auto make = [&](const char* name, Vector3 pos, Vector3 scale, ModelHandle model, Color tint, const char* material) {
         const entt::entity e = scene_->create(name);
         auto& t = reg.get<TransformComponent>(e);
         t.position = pos;
         t.scale = scale;
-        reg.emplace<MeshRenderer>(e, model, tint);
+        reg.emplace<MeshRenderer>(e, model, tint, std::string("materials/") + material + ".mat.json");
         return e;
     };
 
-    const entt::entity ground = make("Ground", {0, -0.5f, 0}, {24, 1, 24}, cube, {90, 95, 105, 255});
+    const entt::entity ground = make("Ground", {0, -0.5f, 0}, {24, 1, 24}, cube, {90, 95, 105, 255}, "Stone");
     reg.emplace<RigidBody>(ground, BodyType::Static);
     reg.emplace<Collider>(ground);
 
-    const entt::entity player = make("Player", {0, 1, 0}, {1, 1, 1}, cube, {70, 140, 240, 255});
+    const entt::entity player = make("Player", {0, 1, 0}, {1, 1, 1}, cube, {70, 140, 240, 255}, "Player");
     reg.emplace<RigidBody>(player);
     reg.emplace<Collider>(player);
     reg.emplace<Script>(player, "player.swag");
 
-    const entt::entity coin = make("Coin", {0, 0.8f, -4}, {0.6f, 0.6f, 0.6f}, sphere, {250, 200, 40, 255});
+    const entt::entity coin = make("Coin", {0, 0.8f, -4}, {0.6f, 0.6f, 0.6f}, sphere, {250, 200, 40, 255}, "Gold");
     reg.emplace<RigidBody>(coin, BodyType::Static);
     reg.emplace<Collider>(coin, ColliderShape::Sphere).trigger = true;
     reg.emplace<Script>(coin, "coin.swag");
 
-    const entt::entity spinner = make("Spinner", {-5, 1.5f, -2}, {1, 3, 0.4f}, cube, {200, 90, 160, 255});
+    const entt::entity spinner = make("Spinner", {-5, 1.5f, -2}, {1, 3, 0.4f}, cube, {200, 90, 160, 255}, "Lava");
     reg.emplace<RigidBody>(spinner, BodyType::Kinematic);
     reg.emplace<Collider>(spinner);
     reg.emplace<Script>(spinner, "spinner.swag");
@@ -177,7 +181,7 @@ void EditorLayer::buildDemoScene() {
 
     for (int i = 0; i < 4; ++i) {
         const entt::entity box = make("Crate", {4, 0.5f + static_cast<float>(i), 2}, {1, 1, 1}, cube,
-                                      ColorFromHSV(30.0f + static_cast<float>(i) * 12.0f, 0.55f, 0.85f));
+                                      ColorFromHSV(30.0f + static_cast<float>(i) * 12.0f, 0.55f, 0.85f), "Wood");
         reg.emplace<RigidBody>(box);
         reg.emplace<Collider>(box);
     }
@@ -382,7 +386,7 @@ void EditorLayer::onRender(float alpha) {
     BeginTextureMode(viewport_);
     ClearBackground(Color{24, 24, 28, 255});
     BeginMode3D(renderCam_);
-    drawCalls_ = renderer_->draw(*scene_, blend).drawCalls;
+    drawCalls_ = renderer_->draw(*scene_, blend, renderCam_).drawCalls;
     if (!gameCamActive_ && workspace_->prefs().showGizmos) {
         DrawGrid(40, 1.0f);
         drawEditorHelpers();
@@ -425,6 +429,15 @@ void EditorLayer::viewportDrop(Vector2 origin) {
             placeAsset(asset, Vector3Add(ray.position, Vector3Scale(ray.direction, t)));
             break;
         }
+        case AssetKind::MasterMaterial:
+        case AssetKind::MaterialInstance: // onto an entity: paint it with that material
+            if (const entt::entity e = hitTest(local); e != entt::null)
+                if (auto* mr = scene_->registry().try_get<MeshRenderer>(e)) {
+                    mr->material = asset;
+                    ctx_->selected = e;
+                    actions_->commit();
+                }
+            break;
         case AssetKind::Script: // onto an entity: give it that script
             if (const entt::entity e = hitTest(local); e != entt::null && asset.starts_with("scripts/")) {
                 scene_->registry().emplace_or_replace<Script>(e, asset.substr(std::string_view("scripts/").size()));
@@ -880,6 +893,7 @@ void EditorLayer::onImGui() {
     code_.draw(*ctx_, workspace_->open(Workspace::Code),
                {prefs.codeFontSize, static_cast<int>(prefs.codeTabSize), prefs.codeWhitespace, prefs.codeMiniMap, prefs.codeLight});
     settings_.draw(*workspace_, workspace_->open(Workspace::Settings));
+    material_.draw(*ctx_, workspace_->open(Workspace::Material));
     drawStats();
 
     workspace_->popups();

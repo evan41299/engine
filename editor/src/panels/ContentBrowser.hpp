@@ -8,9 +8,10 @@
 
 struct EditorContext;
 
-/// The project's assets/ folder as a dockable panel: folder tree, file tiles, search,
-/// drag-and-drop out (into the viewport or inspector), create/rename/delete, and import of files
-/// dropped onto the window from the OS. Deleted files go to the project's .engine/trash.
+/// The project's assets/ folder (plus the engine's content/, as "engine") as a dockable panel:
+/// folder tree, file tiles, search, drag-and-drop out (into the viewport or inspector),
+/// create/rename/delete, and import of files dropped onto the window from the OS. Deleted files
+/// go to the project's .engine/trash.
 class ContentBrowser {
 public:
     void setRoot(std::filesystem::path assets, std::filesystem::path trash);
@@ -27,7 +28,7 @@ private:
         std::string name;
         AssetKind kind;
     };
-    enum class Ask { None, NewFolder, NewScript, NewScene, Rename, Delete };
+    enum class Ask { None, NewFolder, NewScript, NewScene, Rename, Delete, NewMaterial, NewInstance };
 
     void scan();
     void drawTree(const std::filesystem::path& dir);
@@ -36,12 +37,14 @@ private:
     void open(EditorContext& ctx, const Item& item);
     void itemMenu(EditorContext& ctx, const Item& item);
     void ask(Ask what, std::filesystem::path target = {});
-    void drawPopups();
-    void apply(const std::string& name);
+    void apply(EditorContext& ctx, const std::string& name);
+    void drawPopups(EditorContext& ctx);
+    [[nodiscard]] bool inEngine(const std::filesystem::path& p) const;
+    [[nodiscard]] const std::filesystem::path& baseOf(const std::filesystem::path& p) const;
     [[nodiscard]] std::string relative(const std::filesystem::path& p) const;
     void navigate(std::filesystem::path dir);
 
-    std::filesystem::path root_, trash_, current_;
+    std::filesystem::path root_, trash_, current_, engine_;
     std::vector<Item> items_;
     bool dirty_ = true;
     double lastScan_ = 0.0;

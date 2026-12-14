@@ -1,11 +1,13 @@
 #include "engine/scene/SceneSerializer.hpp"
 
 #include <fstream>
+#include <unordered_map>
 #include <sstream>
 
 #include <nlohmann/json.hpp>
 
 #include "engine/scene/Components.hpp"
+#include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
 
 using json = nlohmann::json;
@@ -119,6 +121,70 @@ void readEntity(entt::registry& reg, entt::entity e, const json& j, const Codec&
     ([&] { if (const auto it = j.find(C::kName); it != j.end()) codec.read(*it, reg.get_or_emplace<C>(e)); }(), ...);
 }
 
+/// Entities as an array; "Parent" is the index of the parent within the array (parents outside it,
+/// e.g. above a prefab's root, aren't written).
+json writeEntities(const entt::registry& reg, const Codec& codec, const std::vector<entt::entity>& list) {
+    std::unordered_map<entt::entity, size_t> index;
+    for (size_t i = 0; i < list.size(); ++i) index.emplace(list[i], i);
+    json out = json::array();
+    for (const entt::entity e : list) {
+        json j = writeEntity(reg, e, codec, SerializedComponents{});
+        if (const auto it = index.find(hierarchy::parentOf(reg, e)); it != index.end()) j["Parent"] = it->second;
+        out.push_back(std::move(j));
+    }
+    return out;
+}
+
+/// Creates every entity first, then links parents (indices may point forward).
+std::vector<entt::entity> readEntities(Scene& scene, const Codec& codec, const json& list) {
+    std::vector<entt::entity> made;
+    for (const json& je : list) {
+        made.push_back(scene.create());
+        readEntity(scene.registry(), made.back(), je, codec, SerializedComponents{});
+    }
+    for (size_t i = 0; i < made.size(); ++i) {
+        const json& je = list[i];
+        const auto it = je.find("Parent");
+        if (it == je.end() || !it->is_number_unsigned()) continue;
+        const size_t p = it->get<size_t>();
+        // The file stores local transforms already: link without hierarchy::attach's world fix-up.
+        if (p < made.size() && p != i && !hierarchy::isAncestor(scene.registry(), made[i], made[p]))
+            scene.registry().emplace_or_replace<Parent>(made[i], made[p]);
+    }
+    return made;
+}
+
+json writeWorld(const WorldSettings& w) {
+    const Environment& e = w.environment;
+    return {{"lightDir", e.lightDir},         {"lightColor", e.lightColor}, {"lightIntensity", e.lightIntensity},
+            {"ambientSky", e.ambientSky},     {"ambientGround", e.ambientGround}, {"ambientIntensity", e.ambientIntensity},
+            {"fogColor", e.fogColor},         {"fogDensity", e.fogDensity}, {"exposure", e.exposure},
+            {"background", w.background},     {"gravity", w.gravity}};
+}
+
+void readWorld(const json& j, WorldSettings& w) {
+    Environment& e = w.environment;
+    e.lightDir = j.value("lightDir", e.lightDir);
+    e.lightColor = j.value("lightColor", e.lightColor);
+    e.lightIntensity = j.value("lightIntensity", e.lightIntensity);
+    e.ambientSky = j.value("ambientSky", e.ambientSky);
+    e.ambientGround = j.value("ambientGround", e.ambientGround);
+    e.ambientIntensity = j.value("ambientIntensity", e.ambientIntensity);
+    e.fogColor = j.value("fogColor", e.fogColor);
+    e.fogDensity = j.value("fogDensity", e.fogDensity);
+    e.exposure = j.value("exposure", e.exposure);
+    w.background = j.value("background", w.background);
+    w.gravity = j.value("gravity", w.gravity);
+}
+
+json parse(std::string_view text, const char* what) {
+    try {
+        return json::parse(text);
+    } catch (const json::parse_error& err) {
+        throw std::runtime_error(std::string(what) + " parse error: " + err.what());
+    }
+}
+
 } // namespace
 
 std::string toJson(const Scene& scene) {
@@ -130,40 +196,38 @@ std::string toJson(const Scene& scene) {
     std::vector<entt::entity> order(view.begin(), view.end());
     std::ranges::sort(order, {}, [](entt::entity e) { return entt::to_integral(e); });
 
-    json entities = json::array();
-    for (const entt::entity e : order) entities.push_back(writeEntity(reg, e, codec, SerializedComponents{}));
-    return json{{"version", kVersion}, {"entities", std::move(entities)}}.dump(2);
+    return json{{"version", kVersion}, {"world", writeWorld(scene.world())}, {"entities", writeEntities(reg, codec, order)}}.dump(2);
 }
 
 void fromJson(Scene& scene, std::string_view text) {
-    json doc;
-    try {
-        doc = json::parse(text);
-    } catch (const json::parse_error& err) {
-        throw std::runtime_error(std::string("scene parse error: ") + err.what());
-    }
+    const json doc = parse(text, "scene");
     if (doc.value("version", 0) > kVersion) throw std::runtime_error("scene file is from a newer engine version");
 
     scene.clear();
-    const Codec codec{scene.assets()};
-    for (const json& je : doc.value("entities", json::array()))
-        readEntity(scene.registry(), scene.create(), je, codec, SerializedComponents{});
+    if (const auto it = doc.find("world"); it != doc.end() && it->is_object()) readWorld(*it, scene.world());
+    scene.applyWorld();
+    readEntities(scene, Codec{scene.assets()}, doc.value("entities", json::array()));
 }
 
 std::string entityToJson(const Scene& scene, entt::entity e) {
+    const auto& reg = scene.registry();
     const Codec codec{const_cast<AssetManager&>(scene.assets())};
-    return writeEntity(scene.registry(), e, codec, SerializedComponents{}).dump(2);
+    const auto tree = hierarchy::subtree(reg, e);
+    if (tree.size() <= 1) return writeEntity(reg, e, codec, SerializedComponents{}).dump(2); // the simple, original format
+    return json{{"entities", writeEntities(reg, codec, tree)}}.dump(2);
 }
 
 entt::entity instantiate(Scene& scene, std::string_view text) {
-    json j;
-    try {
-        j = json::parse(text);
-    } catch (const json::parse_error& err) {
-        throw std::runtime_error(std::string("prefab parse error: ") + err.what());
+    const json j = parse(text, "prefab");
+    if (!j.is_object()) throw std::runtime_error("prefab isn't a JSON object");
+    const Codec codec{scene.assets()};
+    if (const auto it = j.find("entities"); it != j.end()) {
+        const auto made = readEntities(scene, codec, *it);
+        if (made.empty()) throw std::runtime_error("prefab has no entities");
+        return made.front();
     }
     const entt::entity e = scene.create();
-    readEntity(scene.registry(), e, j, Codec{scene.assets()}, SerializedComponents{});
+    readEntity(scene.registry(), e, j, codec, SerializedComponents{});
     return e;
 }
 

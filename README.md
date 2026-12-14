@@ -7,8 +7,8 @@ C++23 · raylib · EnTT · Dear ImGui (docking, via rlImGui) · Box3D · miniaud
 ```
 Application ── Window (RAII) · ImGuiLayer · AssetManager · MaterialLibrary · AudioEngine · Input · EventBus
    └─ Layers (editor / game): onFixedUpdate → onUpdate → onRender(alpha) → onImGui
-Scene ── entt::registry + PhysicsWorld
-   components: Tag, TransformComponent, MeshRenderer, RigidBody, Collider   (serialized)
+Scene ── entt::registry + PhysicsWorld + WorldSettings (per level)
+   components: Tag, TransformComponent, Parent, MeshRenderer, RigidBody, Collider   (serialized)
                PhysicsBody, PreviousPose                                   (runtime only)
 SceneRenderer ── draws MeshRenderers grouped by material, interpolates bodies between fixed steps
 MaterialLibrary ── compiles materials into the lit template, instances, hot reload, binding
@@ -151,8 +151,19 @@ steps; Play/Stop never touches history. The title shows `*` while there are unsa
 Layouts and preferences live in `~/.config/engine-editor/` (`imgui.ini`, `layouts/*.ini`). A saved
 layout includes which panels are open; it never changes your preferences.
 
-Hierarchy: right-click to create (cube, sphere, camera); right-click an entity to copy, duplicate,
-save it as a prefab or delete it.
+**Hierarchy** is a tree. Drag an entity onto another to attach it (a camera onto the player, a hat
+onto a head); drag it onto empty space, or right-click > Detach, to let go. Attaching keeps it where
+it is in the world. After that its Transform is relative to the parent and it moves, turns and scales
+with it. Dynamic physics bodies detach when Play starts (like Unreal: physics decides where they go).
+Static and kinematic bodies ride along. Right-click to create (cube, sphere, camera), or on an entity to
+copy, duplicate (stays under the same parent), save as a prefab or delete. Prefabs, copies and deletes
+include everything attached underneath. A tree prefab is `{"entities":[root, children...]}` with
+`"Parent"` indices. Single-entity prefabs keep the old format.
+
+**World Settings** (tabbed with the Inspector, also under Window) belong to the open level and save
+with its scene: sun heading/elevation, color and intensity; sky and ground light; fog color and
+density; exposure; background color; gravity. Changes are undoable and apply immediately, gravity
+included, even in Play.
 
 ## Logs and crashes
 
@@ -172,7 +183,7 @@ say `Door.moveTo(0, 3, 0)`. Inside a script, `me` (or `this`, same thing) is its
 
 | Device | Functions (properties read `getX` as `me.x`, write `setX` as `me.x = 1`) |
 |---|---|
-| entity / `me` | `x y z`, `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
+| entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
 | `input` | `bind("jump", "space")`, `down/pressed/released("jump")`, `key("w")` |
 | `world` | `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
 | `audio` | `play("hit.wav")` (from `assets/audio`; build with `-DENGINE_AUDIO=ON`) |

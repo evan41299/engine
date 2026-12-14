@@ -4,6 +4,7 @@
 #include <entt/entity/registry.hpp>
 
 #include "engine/physics/PhysicsWorld.hpp"
+#include "engine/scene/WorldSettings.hpp"
 
 namespace eng {
 
@@ -20,10 +21,16 @@ public:
 
     /// New entity with Tag + TransformComponent.
     entt::entity create(std::string name = "Entity");
+    /// Destroys the entity and everything attached under it.
     void destroy(entt::entity e);
-    /// Removes everything and starts numbering entities from scratch (stop scripts first:
-    /// observers others connected to the registry are dropped).
+    /// Removes everything, resets World Settings and starts numbering entities from scratch
+    /// (stop scripts first: observers others connected to the registry are dropped).
     void clear();
+
+    /// This level's World Settings. Call applyWorld() after changing gravity.
+    [[nodiscard]] WorldSettings& world() noexcept { return world_; }
+    [[nodiscard]] const WorldSettings& world() const noexcept { return world_; }
+    void applyWorld();
 
     void fixedUpdate(float dt);
 
@@ -40,7 +47,7 @@ public:
     [[nodiscard]] PhysicsWorld& physics() noexcept { return physics_; }
     [[nodiscard]] const PhysicsWorld& physics() const noexcept { return physics_; }
 
-    /// Moves an entity's body to match its TransformComponent (keeps velocity).
+    /// Moves an entity's body to match its world pose (keeps velocity).
     void syncBodyToTransform(entt::entity e);
 
 private:
@@ -50,6 +57,7 @@ private:
     AssetManager& assets_;
     PhysicsWorld physics_;    // declared before registry_: outlives it
     entt::registry registry_;
+    WorldSettings world_;
     bool simulating_ = false;
 };
 

@@ -47,4 +47,7 @@ void inspector(EditorContext& ctx, bool* open);
 /// Script prints, warnings and errors (with file:line).
 void console(EditorContext& ctx, bool* open);
 
+/// The open level's World Settings: sun, sky, fog, exposure, background, gravity (saved in the scene).
+void worldSettings(EditorContext& ctx, bool* open);
+
 } // namespace panels

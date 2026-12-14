@@ -19,6 +19,7 @@
 #include "engine/audio/AudioEngine.hpp"
 #include "engine/core/Input.hpp"
 #include "engine/scene/Components.hpp"
+#include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
 #include "engine/scene/SceneSerializer.hpp"
 
@@ -345,8 +346,11 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
 
     void flushDestroyed() {
         for (const entt::entity e : toDestroy) {
-            runners.erase(e);
-            lastHit.erase(e);
+            if (!scene->registry().valid(e)) continue; // already gone with its parent
+            for (const entt::entity x : hierarchy::subtree(scene->registry(), e)) { // children go too
+                runners.erase(x);
+                lastHit.erase(x);
+            }
             scene->destroy(e);
         }
         toDestroy.clear();
@@ -406,6 +410,10 @@ struct ScriptSystem::Impl::Call {
 
     [[nodiscard]] entt::registry& reg() const { return sys.scene->registry(); }
     [[nodiscard]] TransformComponent& tf() const { return reg().get<TransformComponent>(self); }
+    // Positions are world space for scripts (an attached camera's x is where it is in the level);
+    // rotations (yaw/pitch/roll/turn) stay relative to the parent.
+    [[nodiscard]] Vector3 pos() const { return hierarchy::worldPose(reg(), self).position; }
+    void setPos(Vector3 p) const { hierarchy::setWorldPosition(reg(), self, p); }
     [[nodiscard]] const PhysicsBody* body() const { return reg().try_get<PhysicsBody>(self); }
     [[nodiscard]] float num(int i) const { return static_cast<float>(args[i].AsDouble()); }
     [[nodiscard]] Vector3 vec(int i) const { return {num(i), num(i + 1), num(i + 2)}; }
@@ -439,16 +447,16 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
 
     // ---- entities: `me`, or any entity by name ----
     auto& E = entityClass;
-    E.add("getX", {}, "float", "Position X", [](Call& c) { return c.retFloat(c.tf().position.x); });
-    E.add("getY", {}, "float", "Position Y", [](Call& c) { return c.retFloat(c.tf().position.y); });
-    E.add("getZ", {}, "float", "Position Z", [](Call& c) { return c.retFloat(c.tf().position.z); });
-    E.add("setX", {Param("x", F)}, "", "Set position X", [](Call& c) { c.tf().position.x = c.num(0); return c.moved(); });
-    E.add("setY", {Param("y", F)}, "", "Set position Y", [](Call& c) { c.tf().position.y = c.num(0); return c.moved(); });
-    E.add("setZ", {Param("z", F)}, "", "Set position Z", [](Call& c) { c.tf().position.z = c.num(0); return c.moved(); });
+    E.add("getX", {}, "float", "Position X (world)", [](Call& c) { return c.retFloat(c.pos().x); });
+    E.add("getY", {}, "float", "Position Y (world)", [](Call& c) { return c.retFloat(c.pos().y); });
+    E.add("getZ", {}, "float", "Position Z (world)", [](Call& c) { return c.retFloat(c.pos().z); });
+    E.add("setX", {Param("x", F)}, "", "Set position X", [](Call& c) { auto p = c.pos(); p.x = c.num(0); c.setPos(p); return c.moved(); });
+    E.add("setY", {Param("y", F)}, "", "Set position Y", [](Call& c) { auto p = c.pos(); p.y = c.num(0); c.setPos(p); return c.moved(); });
+    E.add("setZ", {Param("z", F)}, "", "Set position Z", [](Call& c) { auto p = c.pos(); p.z = c.num(0); c.setPos(p); return c.moved(); });
     E.add("moveTo", {Param("x", F), Param("y", F), Param("z", F)}, "", "Teleport to a position",
-          [](Call& c) { c.tf().position = c.vec(0); return c.moved(); });
-    E.add("move", {Param("dx", F), Param("dy", F), Param("dz", F)}, "", "Move by an offset",
-          [](Call& c) { c.tf().position += c.vec(0); return c.moved(); });
+          [](Call& c) { c.setPos(c.vec(0)); return c.moved(); });
+    E.add("move", {Param("dx", F), Param("dy", F), Param("dz", F)}, "", "Move by an offset (world axes)",
+          [](Call& c) { c.setPos(c.pos() + c.vec(0)); return c.moved(); });
 
     E.add("getYaw", {}, "float", "Turn around the up axis, degrees", [](Call& c) { return c.retFloat(eulerDeg(c.tf()).y); });
     E.add("getPitch", {}, "float", "Tilt up/down, degrees", [](Call& c) { return c.retFloat(eulerDeg(c.tf()).x); });
@@ -465,14 +473,15 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           });
     E.add("lookAt", {Param("x", F), Param("y", F), Param("z", F)}, "", "Face a point",
           [](Call& c) {
-              const Vector3 d = Vector3Normalize(c.vec(0) - c.tf().position);
+              const Vector3 d = Vector3Normalize(c.vec(0) - c.pos());
               if (Vector3LengthSqr(d) < 1e-8f) return c.ok();
-              setEulerDeg(c.tf(), {std::asin(std::clamp(d.y, -1.0f, 1.0f)) * RAD2DEG, std::atan2(-d.x, -d.z) * RAD2DEG, 0});
+              const Quaternion q = QuaternionFromEuler(std::asin(std::clamp(d.y, -1.0f, 1.0f)), std::atan2(-d.x, -d.z), 0);
+              hierarchy::setWorldRotation(c.reg(), c.self, q); // faces the point even when attached
               return c.moved();
           });
-    E.add("getForwardX", {}, "float", "Facing direction X", [](Call& c) { return c.retFloat(forwardOf(c.tf()).x); });
-    E.add("getForwardY", {}, "float", "Facing direction Y", [](Call& c) { return c.retFloat(forwardOf(c.tf()).y); });
-    E.add("getForwardZ", {}, "float", "Facing direction Z", [](Call& c) { return c.retFloat(forwardOf(c.tf()).z); });
+    E.add("getForwardX", {}, "float", "Facing direction X", [](Call& c) { return c.retFloat(forwardOf(hierarchy::worldPose(c.reg(), c.self).rotation).x); });
+    E.add("getForwardY", {}, "float", "Facing direction Y", [](Call& c) { return c.retFloat(forwardOf(hierarchy::worldPose(c.reg(), c.self).rotation).y); });
+    E.add("getForwardZ", {}, "float", "Facing direction Z", [](Call& c) { return c.retFloat(forwardOf(hierarchy::worldPose(c.reg(), c.self).rotation).z); });
 
     E.add("getScale", {}, "float", "Uniform scale", [](Call& c) { return c.retFloat(c.tf().scale.x); });
     E.add("setScale", {Param("scale", F)}, "", "Uniform scale (rebuilds the physics body)",

@@ -5,6 +5,7 @@
 #include <raylib.h>
 
 #include <engine/scene/Components.hpp>
+#include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/script/ScriptSystem.hpp>
@@ -91,16 +92,19 @@ void EditActions::cut() {
 }
 
 void EditActions::paste() {
-    if (const char* text = GetClipboardText(); text && *text == '{') pasteText(text);
+    if (const char* text = GetClipboardText(); text && *text == '{') pasteText(text, entt::null);
 }
 
 void EditActions::duplicate() {
-    if (hasSelection()) pasteText(scene_io::entityToJson(ctx_.scene, ctx_.selected));
+    if (!hasSelection()) return;
+    const entt::entity parent = hierarchy::parentOf(ctx_.scene.registry(), ctx_.selected);
+    pasteText(scene_io::entityToJson(ctx_.scene, ctx_.selected), parent); // a copy next to the original
 }
 
-void EditActions::pasteText(const std::string& json) {
+void EditActions::pasteText(const std::string& json, entt::entity parent) {
     try {
         const entt::entity e = scene_io::instantiate(ctx_.scene, json);
+        if (parent != entt::null) ctx_.scene.registry().emplace<Parent>(e, parent); // local pose copied as-is
         if (auto* t = ctx_.scene.registry().try_get<TransformComponent>(e)) t->position.x += 1.0f; // visibly a copy
         ctx_.selected = e;
         commit();

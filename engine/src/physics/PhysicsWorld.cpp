@@ -72,6 +72,8 @@ PhysicsWorld::PhysicsWorld(Vec3f g) : impl_(std::make_unique<Impl>()) {
     impl_->world = b3CreateWorld(&def);
 }
 
+void PhysicsWorld::setGravity(Vec3f g) noexcept { b3World_SetGravity(impl_->world, b3Vec3{g.x, g.y, g.z}); }
+
 PhysicsWorld::~PhysicsWorld() { b3DestroyWorld(impl_->world); } // frees all bodies
 
 BodyId PhysicsWorld::createBody(const BodyDesc& d) {

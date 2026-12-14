@@ -10,6 +10,7 @@
 
 #include <engine/render/MaterialParams.hpp>
 #include <engine/scene/Components.hpp>
+#include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
@@ -209,6 +210,12 @@ void inspector(EditorContext& ctx, bool* open) {
     }
 
     if (auto* tag = reg.try_get<Tag>(e)) ImGui::InputText("Name", &tag->name);
+    if (const entt::entity parent = hierarchy::parentOf(reg, e); parent != entt::null) {
+        const auto* ptag = reg.try_get<Tag>(parent);
+        ImGui::TextDisabled("Attached to %s: Transform is relative to it", ptag ? ptag->name.c_str() : "?");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Select")) ctx.selected = parent;
+    }
 
     bool removed = false, physicsDirty = false;
     physicsDirty |= section<TransformComponent>(reg, e, false, editTransform, removed);

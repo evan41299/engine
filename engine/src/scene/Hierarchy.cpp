@@ -1,0 +1,117 @@
+#include "engine/scene/Hierarchy.hpp"
+
+#include <algorithm>
+
+#include <raymath.h>
+
+#include "engine/scene/Components.hpp"
+
+namespace eng::hierarchy {
+
+namespace {
+
+constexpr int kMaxDepth = 256; // guards against a corrupt file with a cycle
+
+Matrix localMatrix(const entt::registry& reg, entt::entity e, float alpha) {
+    const auto* t = reg.try_get<TransformComponent>(e);
+    if (!t) return MatrixIdentity();
+    TransformComponent pose = *t;
+    if (alpha < 1.0f)
+        if (const auto* prev = reg.try_get<PreviousPose>(e)) {
+            pose.position = Vector3Lerp(prev->position, t->position, alpha);
+            pose.rotation = QuaternionNlerp(prev->rotation, t->rotation, alpha);
+        }
+    return pose.matrix();
+}
+
+void collect(const entt::registry& reg, entt::entity e, std::vector<entt::entity>& out, int depth) {
+    out.push_back(e);
+    if (depth >= kMaxDepth) return;
+    for (const entt::entity c : childrenOf(reg, e)) collect(reg, c, out, depth + 1);
+}
+
+} // namespace
+
+entt::entity parentOf(const entt::registry& reg, entt::entity e) {
+    const auto* p = reg.try_get<Parent>(e);
+    return p && reg.valid(p->id) ? p->id : entt::entity{entt::null};
+}
+
+bool isAncestor(const entt::registry& reg, entt::entity ancestor, entt::entity e) {
+    int depth = 0;
+    for (entt::entity p = parentOf(reg, e); p != entt::null && depth < kMaxDepth; p = parentOf(reg, p), ++depth)
+        if (p == ancestor) return true;
+    return false;
+}
+
+std::vector<entt::entity> childrenOf(const entt::registry& reg, entt::entity e) {
+    std::vector<entt::entity> out;
+    for (auto [c, p] : reg.view<const Parent>().each())
+        if (p.id == e) out.push_back(c);
+    std::ranges::sort(out, {}, [](entt::entity x) { return entt::to_integral(x); });
+    return out;
+}
+
+std::vector<entt::entity> subtree(const entt::registry& reg, entt::entity root) {
+    std::vector<entt::entity> out;
+    if (reg.valid(root)) collect(reg, root, out, 0);
+    return out;
+}
+
+Matrix worldMatrix(const entt::registry& reg, entt::entity e, float alpha) {
+    Matrix m = localMatrix(reg, e, alpha);
+    int depth = 0;
+    for (entt::entity p = parentOf(reg, e); p != entt::null && depth < kMaxDepth; p = parentOf(reg, p), ++depth)
+        m = MatrixMultiply(m, localMatrix(reg, p, alpha)); // raymath: left is applied first
+    return m;
+}
+
+Pose worldPose(const entt::registry& reg, entt::entity e, float alpha) {
+    Pose pose;
+    MatrixDecompose(worldMatrix(reg, e, alpha), &pose.position, &pose.rotation, &pose.scale);
+    pose.rotation = QuaternionNormalize(pose.rotation);
+    return pose;
+}
+
+void setWorldPosition(entt::registry& reg, entt::entity e, Vector3 position) {
+    auto* t = reg.try_get<TransformComponent>(e);
+    if (!t) return;
+    const entt::entity p = parentOf(reg, e);
+    t->position = p == entt::null ? position : Vector3Transform(position, MatrixInvert(worldMatrix(reg, p)));
+}
+
+void setWorldRotation(entt::registry& reg, entt::entity e, Quaternion rotation) {
+    auto* t = reg.try_get<TransformComponent>(e);
+    if (!t) return;
+    const entt::entity p = parentOf(reg, e);
+    rotation = QuaternionNormalize(rotation);
+    t->rotation = p == entt::null ? rotation
+                                  : QuaternionNormalize(QuaternionMultiply(QuaternionInvert(worldPose(reg, p).rotation), rotation));
+}
+
+void setWorldPose(entt::registry& reg, entt::entity e, Vector3 position, Quaternion rotation) {
+    setWorldPosition(reg, e, position);
+    setWorldRotation(reg, e, rotation);
+}
+
+void setWorldMatrix(entt::registry& reg, entt::entity e, const Matrix& world) {
+    auto* t = reg.try_get<TransformComponent>(e);
+    if (!t) return;
+    const entt::entity p = parentOf(reg, e);
+    const Matrix local = p == entt::null ? world : MatrixMultiply(world, MatrixInvert(worldMatrix(reg, p)));
+    MatrixDecompose(local, &t->position, &t->rotation, &t->scale);
+    t->rotation = QuaternionNormalize(t->rotation);
+}
+
+bool attach(entt::registry& reg, entt::entity child, entt::entity parent) {
+    if (!reg.valid(child) || child == parent) return false;
+    if (parent != entt::null && (!reg.valid(parent) || isAncestor(reg, child, parent))) return false;
+    if (parentOf(reg, child) == parent) return true;
+    const Matrix world = worldMatrix(reg, child);
+    if (parent == entt::null) reg.remove<Parent>(child);
+    else reg.emplace_or_replace<Parent>(child, parent);
+    setWorldMatrix(reg, child, world);
+    return true;
+}
+
+} // namespace eng::hierarchy

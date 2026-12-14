@@ -1,7 +1,7 @@
 #pragma once
 #include <string>
 
-#include <entt/entity/fwd.hpp>
+#include <entt/entity/entity.hpp>
 
 #include <raylib.h>
 #include <raymath.h>
@@ -67,6 +67,13 @@ struct CameraComponent {
     bool primary = true;
 };
 
+/// Attached to another entity: this entity's TransformComponent is then relative to it.
+/// Serialized by SceneSerializer as an index (entity ids aren't stable across loads).
+/// Change it with hierarchy::attach, which keeps the world pose and refuses cycles.
+struct Parent {
+    entt::entity id = entt::null;
+};
+
 // --- Runtime-only (never serialized) -----------------------------------------
 
 /// Live Box3D body. Removing it destroys the body; Scene recreates it next fixed step.
@@ -80,9 +87,9 @@ struct PreviousPose {
     Quaternion rotation;
 };
 
-/// Local -Z rotated into world space: where an entity (or camera) faces.
-[[nodiscard]] inline Vector3 forwardOf(const TransformComponent& t) noexcept {
-    return Vector3RotateByQuaternion({0, 0, -1}, t.rotation);
-}
+/// -Z rotated by `rotation`: where an entity (or camera) faces.
+[[nodiscard]] inline Vector3 forwardOf(Quaternion rotation) noexcept { return Vector3RotateByQuaternion({0, 0, -1}, rotation); }
+/// Forward relative to the parent; hierarchy::worldPose gives the world rotation.
+[[nodiscard]] inline Vector3 forwardOf(const TransformComponent& t) noexcept { return forwardOf(t.rotation); }
 
 } // namespace eng

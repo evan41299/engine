@@ -55,6 +55,7 @@ public:
         }
         static constexpr Camera3D kFallback{{0, 8, 14}, {0, 0, 0}, {0, 1, 0}, 60.0f, CAMERA_PERSPECTIVE};
         const Camera3D cam = primaryCamera(*scene_, alpha).value_or(kFallback);
+        ClearBackground(scene_->world().background);
         BeginMode3D(cam);
         renderer_->draw(*scene_, alpha, cam);
         EndMode3D();

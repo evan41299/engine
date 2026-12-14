@@ -60,6 +60,8 @@ public:
     PhysicsWorld(const PhysicsWorld&) = delete;
     PhysicsWorld& operator=(const PhysicsWorld&) = delete;
 
+    void setGravity(Vec3f gravity) noexcept;
+
     [[nodiscard]] BodyId createBody(const BodyDesc& desc);
     void destroyBody(BodyId id) noexcept;
     void setTransform(BodyId id, Vec3f position, Quatf rotation) noexcept;

@@ -3,6 +3,8 @@
 #include <string>
 #include <vector>
 
+#include <entt/entity/entity.hpp>
+
 struct EditorContext;
 
 /// Edit menu operations and undo history.
@@ -39,7 +41,7 @@ public:
 private:
     [[nodiscard]] bool editing() const; // not playing
     void restore(const std::string& state);
-    void pasteText(const std::string& json);
+    void pasteText(const std::string& json, entt::entity parent);
 
     EditorContext& ctx_;
     std::vector<std::string> undo_, redo_;

@@ -17,6 +17,7 @@
 
 #include <engine/core/Application.hpp>
 #include <engine/scene/Components.hpp>
+#include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 
 #include "Assets.hpp"
@@ -384,7 +385,7 @@ void EditorLayer::onRender(float alpha) {
         }
 
     BeginTextureMode(viewport_);
-    ClearBackground(Color{24, 24, 28, 255});
+    ClearBackground(scene_->world().background);
     BeginMode3D(renderCam_);
     drawCalls_ = renderer_->draw(*scene_, blend, renderCam_).drawCalls;
     if (!gameCamActive_ && workspace_->prefs().showGizmos) {
@@ -399,13 +400,19 @@ void EditorLayer::drawEditorHelpers() {
     const auto& reg = scene_->registry();
     // Entities you can't otherwise see (spawners, cameras) get a small box; cameras a facing line.
     for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer>).each()) {
-        DrawCubeWiresV(t.position, kHelperSize, reg.all_of<CameraComponent>(e) ? SKYBLUE : GRAY);
-        if (reg.all_of<CameraComponent>(e)) DrawLine3D(t.position, Vector3Add(t.position, forwardOf(t)), SKYBLUE);
+        const auto pose = hierarchy::worldPose(reg, e);
+        DrawCubeWiresV(pose.position, kHelperSize, reg.all_of<CameraComponent>(e) ? SKYBLUE : GRAY);
+        if (reg.all_of<CameraComponent>(e)) DrawLine3D(pose.position, Vector3Add(pose.position, forwardOf(pose.rotation)), SKYBLUE);
     }
+    // Attachments of the selection: a line from each child to its parent.
+    if (reg.valid(ctx_->selected))
+        for (const entt::entity e : hierarchy::subtree(reg, ctx_->selected))
+            if (const entt::entity p = hierarchy::parentOf(reg, e); p != entt::null)
+                DrawLine3D(hierarchy::worldPose(reg, e).position, hierarchy::worldPose(reg, p).position, ORANGE);
     // Selection: an oriented box that follows rotation and scale.
-    if (const auto* t = reg.try_get<TransformComponent>(ctx_->selected); t && reg.all_of<MeshRenderer>(ctx_->selected)) {
+    if (reg.all_of<TransformComponent, MeshRenderer>(ctx_->selected)) {
         rlPushMatrix();
-        rlMultMatrixf(MatrixToFloatV(t->matrix()).v);
+        rlMultMatrixf(MatrixToFloatV(hierarchy::worldMatrix(reg, ctx_->selected)).v);
         DrawCubeWires({0, 0, 0}, 1.02f, 1.02f, 1.02f, YELLOW);
         rlPopMatrix();
     }
@@ -467,12 +474,12 @@ entt::entity EditorLayer::hitTest(Vector2 local) const {
     for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>().each()) {
         const Model* m = scene_->assets().get(mr.model);
         if (!m) continue;
-        const Matrix world = MatrixMultiply(m->transform, t.matrix());
+        const Matrix world = MatrixMultiply(m->transform, hierarchy::worldMatrix(reg, e));
         for (int i = 0; i < m->meshCount; ++i) consider(GetRayCollisionMesh(ray, m->meshes[i], world), e);
     }
     for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer>).each()) {
-        const Vector3 h = Vector3Scale(kHelperSize, 0.5f);
-        consider(GetRayCollisionBox(ray, {Vector3Subtract(t.position, h), Vector3Add(t.position, h)}), e);
+        const Vector3 h = Vector3Scale(kHelperSize, 0.5f), at = hierarchy::worldPose(reg, e).position;
+        consider(GetRayCollisionBox(ray, {Vector3Subtract(at, h), Vector3Add(at, h)}), e);
     }
     return hit;
 }
@@ -489,7 +496,7 @@ void EditorLayer::drawGizmo(Vector2 origin, Vector2 size) {
 
     const float16 view = MatrixToFloatV(GetCameraMatrix(renderCam_));
     const float16 proj = MatrixToFloatV(MatrixPerspective(renderCam_.fovy * DEG2RAD, size.x / size.y, 0.01, 1000.0));
-    float16 model = MatrixToFloatV(t->matrix());
+    float16 model = MatrixToFloatV(hierarchy::worldMatrix(reg, sel)); // the gizmo works in world space
 
     const Workspace::Prefs& p = workspace_->prefs();
     const auto op = static_cast<ImGuizmo::OPERATION>(gizmoOp_);
@@ -499,7 +506,7 @@ void EditorLayer::drawGizmo(Vector2 origin, Vector2 size) {
 
     if (ImGuizmo::Manipulate(view.v, proj.v, op, p.gizmoWorld ? ImGuizmo::WORLD : ImGuizmo::LOCAL, model.v, nullptr,
                              snapping ? snap : nullptr)) {
-        MatrixDecompose(fromFloatV(model.v), &t->position, &t->rotation, &t->scale);
+        hierarchy::setWorldMatrix(reg, sel, fromFloatV(model.v)); // back to relative-to-parent
         if (reg.all_of<PhysicsBody>(sel)) scene_->invalidateBody(sel); // shape may have changed: rebuild
     }
 }
@@ -888,6 +895,7 @@ void EditorLayer::onImGui() {
     panels::hierarchy(*ctx_, workspace_->open(Workspace::Hierarchy));
     panels::inspector(*ctx_, workspace_->open(Workspace::Inspector));
     panels::console(*ctx_, workspace_->open(Workspace::Console));
+    panels::worldSettings(*ctx_, workspace_->open(Workspace::WorldSettings));
     browser_.draw(*ctx_, workspace_->open(Workspace::ContentBrowser));
     const Workspace::Prefs& prefs = workspace_->prefs();
     code_.draw(*ctx_, workspace_->open(Workspace::Code),

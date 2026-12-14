@@ -33,6 +33,7 @@ public:
     PlayerLayer(std::filesystem::path scenePath, ProjectSettings settings) : scenePath_(std::move(scenePath)), settings_(settings) {}
 
     void onAttach(Application& app) override {
+        app_ = &app;
         scene_ = std::make_unique<Scene>(app.assets());
         scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
         scripts_->setSavePath(saveFile()); // the player's saves live with the user, not the game files
@@ -69,6 +70,7 @@ public:
     void onUpdate(float dt) override {
         scripts_->pollHotReload(dt); // handy when run from the build folder against the source assets
         if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
+        app_->setTimeScale(scene_->timeScale()); // time.scale from scripts
         if (scene_->world().sky.timeRunning) scene_->advanceSky(dt); // day/night cycle
     }
 
@@ -122,6 +124,7 @@ private:
     std::unique_ptr<ScriptSystem> scripts_;
     std::unique_ptr<SceneRenderer> renderer_;
     ProjectSettings settings_;
+    Application* app_ = nullptr;
     RenderTexture2D target_{};
     float scriptClock_ = 0.0f;
     bool loaded_ = false;

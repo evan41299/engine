@@ -9,7 +9,7 @@ include "tween"
 arg speed = 4.5         // @range(0,20) Walk speed, m/s
 arg sprintSpeed = 8.0   // @range(0,30) Speed with Shift held
 arg acceleration = 10.0 // @range(1,40) How quickly it reaches speed: lower feels heavier
-arg jump = 5.0          // @range(0,15) Jump speed, m/s
+arg jumpHeight = 1.3   // @range(0,6) How high a jump goes, meters
 arg lookSpeed = 0.15    // @range(0.02,1) Degrees per pixel of mouse movement
 arg lockMouse = true    // Capture the mouse (a shipped game); the editor captures it in Play anyway
 arg bob = 0.05          // @range(0,0.2) Head bob height, meters
@@ -68,7 +68,7 @@ when tick
     jumpBuffer = max(0.0, jumpBuffer - deltaTime)
     if input.pressed("jump") then jumpBuffer = 0.15
     if jumpBuffer > 0 and airTime < 0.12 and me.vy < 2
-        me.setVelocity(me.vx, jump, me.vz)
+        me.jumpTo(jumpHeight)              // same height at any gravity, mass or update rate
         jumpBuffer = 0.0
         airTime = 1.0
     if not grounded then fallSpeed = max(fallSpeed, -me.vy)

@@ -73,6 +73,7 @@ public:
     void applyImpulse(BodyId id, Vec3f impulse) noexcept;
     void applyForce(BodyId id, Vec3f force) noexcept;
     [[nodiscard]] Vec3f velocity(BodyId id) const noexcept;
+    [[nodiscard]] float mass(BodyId id) const noexcept;
     void setVelocity(BodyId id, Vec3f v) noexcept;
 
     /// Closest hit along origin -> origin + translation (sensors are ignored).

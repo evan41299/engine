@@ -28,9 +28,22 @@ find_package(Git QUIET)
 if(GIT_FOUND AND EXISTS ${PROJECT_SOURCE_DIR}/.git)
     execute_process(COMMAND ${GIT_EXECUTABLE} submodule status extern/swag
                     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} OUTPUT_VARIABLE _swag_status ERROR_QUIET)
-    if(_swag_status MATCHES "^\\+")
-        message(FATAL_ERROR "extern/swag is at a different commit than this engine version expects.\n"
-                            "Run: git submodule update   (once: git config submodule.recurse true)")
+    if(_swag_status MATCHES "^[+-]")
+        # Behind (or never checked out): move it to the commit this engine expects, unless it has
+        # local edits we'd lose. Then it's your call.
+        execute_process(COMMAND ${GIT_EXECUTABLE} -C extern/swag status --porcelain --untracked-files=no
+                        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} OUTPUT_VARIABLE _swag_dirty ERROR_QUIET)
+        set(_swag_result 1)
+        if(_swag_dirty STREQUAL "")
+            message(STATUS "Updating extern/swag to the commit this engine expects")
+            execute_process(COMMAND ${GIT_EXECUTABLE} submodule update --init extern/swag
+                            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} RESULT_VARIABLE _swag_result)
+        endif()
+        if(NOT _swag_result EQUAL 0)
+            message(FATAL_ERROR "extern/swag is at a different commit than this engine version expects"
+                                " (and has local changes, or the update failed).\n"
+                                "Run: git submodule update   (once: git config submodule.recurse true)")
+        endif()
     endif()
     execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --git-path HEAD WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
                     OUTPUT_VARIABLE _git_head OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)

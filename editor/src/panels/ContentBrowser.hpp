@@ -15,6 +15,8 @@ struct EditorContext;
 class ContentBrowser {
 public:
     void setRoot(std::filesystem::path assets, std::filesystem::path trash);
+    [[nodiscard]] float zoom() const noexcept { return tile_; }
+    void setZoom(float tile) noexcept { tile_ = tile; }
     void draw(EditorContext& ctx, bool* open);
 
     /// Copies files dropped from the OS into the folder being browsed.
@@ -49,6 +51,7 @@ private:
     bool dirty_ = true;
     double lastScan_ = 0.0;
     std::array<char, 128> filter_{};
+    float tile_ = 76.0f; // tile size in pixels (zoom slider)
 
     Ask ask_ = Ask::None;
     bool openAsk_ = false;

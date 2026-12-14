@@ -99,8 +99,26 @@ struct Codec {
         c.trigger = j.value("trigger", c.trigger);
     }
 
-    json write(const Script& c) const { return {{"path", c.path}}; }
-    void read(const json& j, Script& c) const { c.path = j.value("path", c.path); }
+    json write(const Script& c) const {
+        json j{{"path", c.path}};
+        if (c.args.empty()) return j;
+        json& args = j["args"] = json::object();
+        for (const auto& [name, v] : c.args)
+            std::visit([&](const auto& x) { args[name] = x; }, v); // bool, int, float, string, color [r,g,b,a]
+        return j;
+    }
+    void read(const json& j, Script& c) const {
+        c.path = j.value("path", c.path);
+        c.args.clear();
+        if (const auto it = j.find("args"); it != j.end() && it->is_object())
+            for (const auto& [name, v] : it->items()) {
+                if (v.is_boolean()) c.args[name] = v.get<bool>();
+                else if (v.is_number_integer()) c.args[name] = v.get<int64_t>();
+                else if (v.is_number()) c.args[name] = v.get<double>();
+                else if (v.is_string()) c.args[name] = v.get<std::string>();
+                else if (v.is_array() && v.size() == 4) c.args[name] = v.get<Color>();
+            }
+    }
 
     json write(const CameraComponent& c) const { return {{"fov", c.fov}, {"primary", c.primary}}; }
     void read(const json& j, CameraComponent& c) const {

@@ -1,6 +1,7 @@
 #include "panels/ContentBrowser.hpp"
 
 #include <algorithm>
+#include <cfloat>
 #include <chrono>
 #include <fstream>
 
@@ -17,7 +18,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr float kTile = 76.0f;
+constexpr float kTileDefault = 76.0f, kTileMin = 40.0f, kTileMax = 220.0f;
 constexpr double kRescanSeconds = 1.0; // pick up files changed outside the editor
 
 ImU32 colorOf(AssetKind k) {
@@ -53,10 +54,13 @@ fs::path freeName(const fs::path& dir, const std::string& name) {
 }
 
 /// Text clipped to `width` with an ellipsis.
-std::string fit(const std::string& text, float width) {
-    if (ImGui::CalcTextSize(text.c_str()).x <= width) return text;
+float textWidth(const std::string& text, float size) { return ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str()).x; }
+
+/// Text clipped to `width` at font `size`, with an ellipsis.
+std::string fit(const std::string& text, float width, float size) {
+    if (textWidth(text, size) <= width) return text;
     std::string s = text;
-    while (!s.empty() && ImGui::CalcTextSize((s + "...").c_str()).x > width) s.pop_back();
+    while (!s.empty() && textWidth(s + "...", size) > width) s.pop_back();
     return s + "...";
 }
 
@@ -164,6 +168,10 @@ void ContentBrowser::drawBar() {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x * 0.3f));
     if (ImGui::InputTextWithHint("##filter", "Search all assets", filter_.data(), filter_.size())) dirty_ = true;
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(110.0f);
+    ImGui::SliderFloat("##zoom", &tile_, kTileMin, kTileMax, "Zoom %.0f");
+    ImGui::SetItemTooltip("Tile size (or Ctrl + mouse wheel over the files)");
     if (!status_.empty()) {
         ImGui::SameLine();
         ImGui::TextDisabled("%s", status_.c_str());
@@ -174,7 +182,7 @@ void ContentBrowser::open(EditorContext& ctx, const Item& item) {
     switch (item.kind) {
     case AssetKind::Folder: navigate(item.path); break;
     case AssetKind::Scene: ctx.openScene(item.path); break;
-    case AssetKind::Prefab:
+    case AssetKind::Prefab: ctx.openPrefab(item.path); break;
     case AssetKind::Model3D: ctx.placeAsset(relative(item.path), {0, 0, 0}); break;
     case AssetKind::MaterialInstance: ctx.editMaterial(relative(item.path)); break;
     default:
@@ -188,9 +196,11 @@ void ContentBrowser::itemMenu(EditorContext& ctx, const Item& item) {
     if (!ImGui::BeginPopupContextItem()) return;
     if (ImGui::MenuItem(item.kind == AssetKind::Scene    ? "Open Scene"
                         : item.kind == AssetKind::Folder ? "Open Folder"
-                        : item.kind == AssetKind::Prefab || item.kind == AssetKind::Model3D ? "Place in Scene"
-                                                                                          : "Open"))
+                        : item.kind == AssetKind::Prefab ? "Edit Prefab"
+                        : item.kind == AssetKind::Model3D ? "Place in Scene"
+                                                          : "Open"))
         open(ctx, item);
+    if (item.kind == AssetKind::Prefab && ImGui::MenuItem("Place in Scene")) ctx.placeAsset(relative(item.path), {0, 0, 0});
     if (item.kind == AssetKind::MasterMaterial && ImGui::MenuItem("Create Material Instance")) {
         const fs::path dir = inEngine(item.path) ? root_ / "materials" : item.path.parent_path();
         std::string stem = item.name.substr(0, item.name.size() - std::string_view(".material.glsl").size());
@@ -214,9 +224,14 @@ void ContentBrowser::itemMenu(EditorContext& ctx, const Item& item) {
 }
 
 void ContentBrowser::drawTiles(EditorContext& ctx) {
+    if (const ImGuiIO& io = ImGui::GetIO(); io.KeyCtrl && io.MouseWheel != 0.0f && ImGui::IsWindowHovered())
+        tile_ = std::clamp(tile_ * (io.MouseWheel > 0 ? 1.1f : 1.0f / 1.1f), kTileMin, kTileMax);
     const ImGuiStyle& style = ImGui::GetStyle();
-    const float lineH = ImGui::GetTextLineHeight();
-    const ImVec2 size{kTile, kTile + lineH + style.ItemInnerSpacing.y};
+    // Names at half the UI text size (at the default zoom); everything scales with the zoom slider.
+    const float kTile = tile_, zoom = tile_ / kTileDefault, fontSize = ImGui::GetFontSize();
+    const float nameSize = fontSize * 0.5f * zoom, labelSize = std::min(fontSize, fontSize * 0.75f * zoom);
+    const ImVec2 size{kTile, kTile + nameSize + style.ItemInnerSpacing.y};
+    ImFont* font = ImGui::GetFont();
     const int columns = std::max(1, static_cast<int>((ImGui::GetContentRegionAvail().x + style.ItemSpacing.x) /
                                                      (size.x + style.ItemSpacing.x)));
     const Item* toOpen = nullptr;
@@ -245,11 +260,11 @@ void ContentBrowser::drawTiles(EditorContext& ctx) {
         const ImVec2 iconA{a.x + pad, a.y + pad}, iconB{a.x + kTile - pad, a.y + kTile - pad};
         dl->AddRectFilled(iconA, iconB, colorOf(item.kind), 6.0f);
         const char* label = labelOf(item.kind);
-        const ImVec2 ls = ImGui::CalcTextSize(label);
-        dl->AddText({(iconA.x + iconB.x - ls.x) * 0.5f, (iconA.y + iconB.y - ls.y) * 0.5f}, IM_COL32(20, 20, 24, 255), label);
-        const std::string name = fit(item.name, size.x - 4.0f);
-        const float nameW = ImGui::CalcTextSize(name.c_str()).x;
-        dl->AddText({a.x + (size.x - nameW) * 0.5f, a.y + kTile}, ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+        const ImVec2 ls = font->CalcTextSizeA(labelSize, FLT_MAX, 0.0f, label);
+        dl->AddText(font, labelSize, {(iconA.x + iconB.x - ls.x) * 0.5f, (iconA.y + iconB.y - ls.y) * 0.5f}, IM_COL32(20, 20, 24, 255), label);
+        const std::string name = fit(item.name, size.x - 4.0f, nameSize);
+        const float nameW = textWidth(name, nameSize);
+        dl->AddText(font, nameSize, {a.x + (size.x - nameW) * 0.5f, a.y + kTile}, ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
         ImGui::PopID();
     }
     if (items_.empty()) ImGui::TextDisabled(filter_[0] ? "Nothing matches" : "Empty folder: right-click to create, or drop files on the window");
@@ -394,7 +409,7 @@ void ContentBrowser::draw(EditorContext& ctx, bool* open) {
         drawTree(engine_);
         ImGui::EndChild();
         ImGui::TableNextColumn();
-        ImGui::BeginChild("##files");
+        ImGui::BeginChild("##files", {}, 0, ImGui::GetIO().KeyCtrl ? ImGuiWindowFlags_NoScrollWithMouse : 0); // Ctrl+wheel zooms
         drawTiles(ctx);
         ImGui::EndChild();
         ImGui::EndTable();

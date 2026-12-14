@@ -8,6 +8,7 @@
 #include <cmath>
 #include <fstream>
 #include <optional>
+#include <regex>
 #include <sstream>
 #include <unordered_map>
 
@@ -48,6 +49,65 @@ constexpr std::array<std::string_view, 36> kReserved{
     "not", "is", "are", "then", "do", "arg", "when", "on", "await", "enum", "async", "as",
     "import", "include", "struct", "repeat", "break", "continue", "fn", "function", "until",
     "input", "world", "audio"};
+
+// ---- script args <-> inspector values ----
+ScriptValue fromSwag(const FSwagValue& v) {
+    switch (v.Type) {
+    case FSwagValue::EType::Bool: return v.B;
+    case FSwagValue::EType::Int: return static_cast<int64_t>(v.I);
+    case FSwagValue::EType::Float: return v.F;
+    case FSwagValue::EType::String: return v.GetString().S;
+    case FSwagValue::EType::Color: {
+        const auto c = static_cast<uint32_t>(v.I); // 0xRRGGBBAA
+        return Color{static_cast<unsigned char>(c >> 24), static_cast<unsigned char>(c >> 16), static_cast<unsigned char>(c >> 8),
+                     static_cast<unsigned char>(c)};
+    }
+    default: return false;
+    }
+}
+
+/// An inspector value as the arg's exact type (ints and floats convert); nullopt if it can't be.
+std::optional<FSwagValue> toSwag(const ScriptValue& v, FSwagValue::EType type) {
+    using T = FSwagValue::EType;
+    if (type == T::Bool) if (const bool* b = std::get_if<bool>(&v)) return FSwagValue::MakeBool(*b);
+    if (type == T::Int) {
+        if (const auto* i = std::get_if<int64_t>(&v)) return FSwagValue::MakeInt(*i);
+        if (const auto* d = std::get_if<double>(&v)) return FSwagValue::MakeInt(std::llround(*d));
+    }
+    if (type == T::Float) {
+        if (const auto* d = std::get_if<double>(&v)) return FSwagValue::MakeFloat(*d);
+        if (const auto* i = std::get_if<int64_t>(&v)) return FSwagValue::MakeFloat(static_cast<double>(*i));
+    }
+    if (type == T::String) if (const auto* str = std::get_if<std::string>(&v)) return FSwagValue::MakeString(FString(*str));
+    if (type == T::Color) if (const Color* c = std::get_if<Color>(&v)) return FSwagValue::MakeColor(c->r, c->g, c->b, c->a);
+    return std::nullopt;
+}
+
+/// `arg speed = 6.0  // @range(0,20) @label(Run Speed) How fast` -> slider range, label, tooltip.
+void annotateArgs(const std::string& source, std::vector<ScriptArgInfo>& args) {
+    static const std::regex argLine(R"(^\s*arg\s+(?:\w+\s+)?(\w+)\s*=)");
+    static const std::regex tag(R"(@(\w+)(?:\(([^)]*)\))?)");
+    std::istringstream in(source);
+    for (std::string line; std::getline(in, line);) {
+        std::smatch m;
+        if (!std::regex_search(line, m, argLine)) continue;
+        const auto it = std::ranges::find(args, m[1].str(), &ScriptArgInfo::name);
+        const size_t comment = line.find("//", static_cast<size_t>(m.length(0)));
+        if (it == args.end() || comment == std::string::npos) continue;
+        std::string text = line.substr(comment + 2);
+        for (std::sregex_iterator t(text.begin(), text.end(), tag), end; t != end; ++t) {
+            const std::string key = (*t)[1], value = (*t)[2];
+            if (key == "label") it->label = value;
+            if (const size_t comma = value.find(','); key == "range" && comma != std::string::npos) {
+                it->min = std::strtof(value.c_str(), nullptr);
+                it->max = std::strtof(value.c_str() + comma + 1, nullptr);
+            }
+        }
+        text = std::regex_replace(text, tag, "");
+        const size_t first = text.find_first_not_of(" \t");
+        it->tooltip = first == std::string::npos ? std::string{} : text.substr(first);
+    }
+}
 
 bool reserved(std::string_view lowerName) { return std::ranges::find(kReserved, lowerName) != kReserved.end(); }
 
@@ -272,9 +332,24 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         return slot;
     }
 
+    /// The value for each of the program's args: the entity's inspector override, else null (= default).
+    TArray<FSwagValue> argValues(const FSwagProgram& program, entt::entity e) const {
+        TArray<FSwagValue> out;
+        const Script* script = scene ? scene->registry().try_get<Script>(e) : nullptr;
+        if (!script || script->args.empty()) return out;
+        out.SetNum(program.Args.Num());
+        for (int32 i = 0; i < program.Args.Num(); ++i) {
+            const FSwagArgSpec& spec = program.Args[i];
+            if (const auto it = script->args.find(spec.Name.S); it != script->args.end())
+                if (auto v = toSwag(it->second, spec.Default.Type)) out[i] = std::move(*v);
+        }
+        return out;
+    }
+
     std::unique_ptr<FSwagRunner> makeRunner(const Compiled& c, entt::entity e) {
         FSwagRunInputs inputs;
         inputs.Me = deviceValue(e);
+        inputs.Args = argValues(*c.program, e);
         return std::make_unique<FSwagRunner>(c.program.ToSharedRef(), FSwagRunnerLimits(), inputs);
     }
 
@@ -388,6 +463,12 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     std::unordered_map<entt::entity, entt::entity> lastHit;
     std::vector<entt::entity> toDestroy;
     std::unordered_map<std::string, std::string> prefabCache;
+    struct ArgCache {
+        fs::file_time_type stamp{};
+        std::vector<ScriptArgInfo> args;
+    };
+    std::unordered_map<std::string, ArgCache> argCache; // in-game path -> its args (inspector)
+    const std::vector<ScriptArgInfo> noArgs;
     struct {
         bool hit = false;
         Vector3 point{};
@@ -705,6 +786,42 @@ void ScriptSystem::validate(const Scene& scene) {
     for (auto [e, script] : scene.registry().view<const Script>().each()) {
         if (script.path.empty()) continue;
         if (const auto path = s.gamePath(script.path); path && !s.programs.contains(*path)) s.compile(*path);
+    }
+}
+
+const std::vector<ScriptArgInfo>& ScriptSystem::args(const std::string& raw) {
+    Impl& s = *impl_;
+    const auto path = s.gamePath(raw);
+    fs::path real;
+    if (!path || !s.files.resolve(view(*path), real)) return s.noArgs;
+    std::error_code ec;
+    const auto stamp = fs::last_write_time(real, ec);
+    auto& slot = s.argCache[*path];
+    if (!ec && slot.stamp == stamp) return slot.args;
+    slot = {stamp, {}};
+
+    std::ifstream in(real, std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    const std::string source = ss.str();
+    const FSwagCompileResult r = Swag::Compile(FStringView(std::string_view(source)), FSwagDialect{}, s, &s.files, FString(*path));
+    if (!r.Program.IsValid()) return slot.args; // errors show in the Console / code editor
+    for (const FSwagArgSpec& spec : r.Program->Args) slot.args.push_back({spec.Name.S, fromSwag(spec.Default), {}, {}, 0, 0});
+    annotateArgs(source, slot.args);
+    return slot.args;
+}
+
+void ScriptSystem::applyArgs(entt::entity e) {
+    Impl& s = *impl_;
+    const auto it = s.runners.find(e);
+    if (it == s.runners.end() || !it->second.vm) return;
+    const auto prog = s.programs.find(it->second.path);
+    if (prog == s.programs.end() || !prog->second.program.IsValid()) return;
+    const FSwagProgram& program = *prog->second.program;
+    const TArray<FSwagValue> values = s.argValues(program, e);
+    for (int32 i = 0; i < program.Args.Num(); ++i) {
+        const FSwagArgSpec& spec = program.Args[i];
+        it->second.vm->SetArg(spec.Name, i < values.Num() && !values[i].IsNull() ? values[i] : spec.Default);
     }
 }
 

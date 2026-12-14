@@ -73,6 +73,7 @@ const PrefField kPrefFields[] = {
     {"ExternalEditor", nullptr, nullptr, &P::externalEditor},
     {"CodeFontSize", nullptr, &P::codeFontSize},
     {"CodeTabSize", nullptr, &P::codeTabSize},
+    {"BrowserZoom", nullptr, &P::browserZoom},
     {"CodeWhitespace", &P::codeWhitespace},
     {"CodeMiniMap", &P::codeMiniMap},
     {"CodeLight", &P::codeLight},
@@ -231,6 +232,7 @@ void Workspace::buildDefaultLayout(unsigned int id) {
 
     ImGui::DockBuilderDockWindow(kWindow[Viewport], center);
     ImGui::DockBuilderDockWindow(kWindow[Code], center); // tabbed with the viewport
+    ImGui::DockBuilderDockWindow(kWindow[Prefab], center);
     ImGui::DockBuilderDockWindow(kWindow[Hierarchy], left);
     ImGui::DockBuilderDockWindow(kWindow[Material], right); // tabbed with the inspector
     ImGui::DockBuilderDockWindow(kWindow[WorldSettings], right);

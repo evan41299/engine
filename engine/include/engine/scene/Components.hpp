@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include <string>
 
 #include <entt/entity/entity.hpp>
@@ -8,6 +9,7 @@
 
 #include "engine/assets/AssetManager.hpp"
 #include "engine/physics/PhysicsWorld.hpp"
+#include "engine/script/ScriptValue.hpp"
 
 // Components are plain data. Serialized ones declare kName; to add one, define it here,
 // add it to SerializedComponents in SceneSerializer.cpp and give it a write/read overload.
@@ -58,6 +60,8 @@ struct Collider {
 struct Script {
     static constexpr const char* kName = "Script";
     std::string path; // relative to assets/scripts, e.g. "player.swag"
+    /// Values for the script's `arg`s set in the inspector (only the ones changed from the default).
+    std::map<std::string, ScriptValue> args;
 };
 
 /// Play renders through the primary camera (looking down the entity's local -Z).

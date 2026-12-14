@@ -21,20 +21,15 @@
 #include <engine/scene/SceneSerializer.hpp>
 
 #include "Assets.hpp"
+#include "PrefabEditor.hpp"
+#include "ViewportTools.hpp"
 
 using namespace eng;
 
 namespace {
 
-/// Inverse of MatrixToFloatV: raylib stores m0,m4,m8,m12 first; float16 is column-major.
-Matrix fromFloatV(const float* v) {
-    return {v[0], v[4], v[8], v[12], v[1], v[5], v[9], v[13], v[2], v[6], v[10], v[14], v[3], v[7], v[11], v[15]};
-}
-
-constexpr Vector3 kHelperSize{0.4f, 0.4f, 0.4f}; // pickable box for entities without a mesh
-
-bool ctrlDown() { return IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL); }
-bool shiftDown() { return IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT); }
+using viewport::ctrlDown;
+using viewport::shiftDown;
 
 /// A button that looks pressed while `active` (tool selection).
 bool toggleButton(const char* label, bool active) {
@@ -54,12 +49,17 @@ void EditorLayer::onAttach(Application& app) {
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials()});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}});
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
     ctx_->openScene = [this](const std::filesystem::path& f) { openScene(f); };
     ctx_->placeAsset = [this](const std::string& asset, Vector3 at) { placeAsset(asset, at); };
     ctx_->openCode = [this](const std::filesystem::path& file, int line) { openCode(file, line); };
+    prefab_ = std::make_unique<PrefabEditor>(app.assets(), app.materials(), app.input(), app.audio(), [&app] { app.allowInputThroughUi(); });
+    ctx_->openPrefab = [this](const std::filesystem::path& file) {
+        prefab_->open(file);
+        *workspace_->open(Workspace::Prefab) = true;
+    };
     ctx_->editMaterial = [this](const std::string& key) {
         material_.open(key);
         *workspace_->open(Workspace::Material) = true;
@@ -100,6 +100,7 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     }
     if (playing()) stop();
     code_.closeAll(); // the user already chose what to do with unsaved tabs (guard)
+    prefab_->close();
     scene_->clear(); // every asset handle is about to become invalid
     ctx_->selected = entt::null;
     app_->assets().setRoot(project->assets());
@@ -247,7 +248,7 @@ void EditorLayer::reload() {
 
 void EditorLayer::guard(std::function<void()> then, bool scripts) {
     actions_->commit();
-    if (!actions_->dirty() && !(scripts && code_.hasUnsaved())) return then();
+    if (!actions_->dirty() && !(scripts && (code_.hasUnsaved() || prefab_->hasUnsaved()))) return then();
     afterSave_ = std::move(then);
     guardScripts_ = scripts;
     openPopup_ = Popup::Discard;
@@ -341,7 +342,8 @@ void EditorLayer::shortcuts() {
     if (IsKeyPressed(KEY_F6) && playing()) paused_ = !paused_;
     if (IsKeyPressed(KEY_F7) && playing()) paused_ = stepOnce_ = true;
 
-    if (ImGui::GetIO().WantTextInput || code_.focused()) return; // typing: keys belong to the field / code
+    // Typing: keys belong to the field / code. The prefab editor handles its own keys.
+    if (ImGui::GetIO().WantTextInput || code_.focused() || prefab_->focused()) return;
     const bool ctrl = ctrlDown();
     if (ctrl && IsKeyPressed(KEY_S)) save();
     if (ctrl && IsKeyPressed(KEY_Q)) requestClose();
@@ -390,32 +392,10 @@ void EditorLayer::onRender(float alpha) {
     drawCalls_ = renderer_->draw(*scene_, blend, renderCam_).drawCalls;
     if (!gameCamActive_ && workspace_->prefs().showGizmos) {
         DrawGrid(40, 1.0f);
-        drawEditorHelpers();
+        viewport::drawHelpers(scene_->registry(), ctx_->selected);
     }
     EndMode3D();
     EndTextureMode();
-}
-
-void EditorLayer::drawEditorHelpers() {
-    const auto& reg = scene_->registry();
-    // Entities you can't otherwise see (spawners, cameras) get a small box; cameras a facing line.
-    for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer>).each()) {
-        const auto pose = hierarchy::worldPose(reg, e);
-        DrawCubeWiresV(pose.position, kHelperSize, reg.all_of<CameraComponent>(e) ? SKYBLUE : GRAY);
-        if (reg.all_of<CameraComponent>(e)) DrawLine3D(pose.position, Vector3Add(pose.position, forwardOf(pose.rotation)), SKYBLUE);
-    }
-    // Attachments of the selection: a line from each child to its parent.
-    if (reg.valid(ctx_->selected))
-        for (const entt::entity e : hierarchy::subtree(reg, ctx_->selected))
-            if (const entt::entity p = hierarchy::parentOf(reg, e); p != entt::null)
-                DrawLine3D(hierarchy::worldPose(reg, e).position, hierarchy::worldPose(reg, p).position, ORANGE);
-    // Selection: an oriented box that follows rotation and scale.
-    if (reg.all_of<TransformComponent, MeshRenderer>(ctx_->selected)) {
-        rlPushMatrix();
-        rlMultMatrixf(MatrixToFloatV(hierarchy::worldMatrix(reg, ctx_->selected)).v);
-        DrawCubeWires({0, 0, 0}, 1.02f, 1.02f, 1.02f, YELLOW);
-        rlPopMatrix();
-    }
 }
 
 // ---- viewport: picking + gizmo -----------------------------------------------------------------
@@ -459,56 +439,12 @@ void EditorLayer::viewportDrop(Vector2 origin) {
     ImGui::EndDragDropTarget();
 }
 
-entt::entity EditorLayer::hitTest(Vector2 local) const {
-    const Ray ray = GetScreenToWorldRayEx(local, renderCam_, viewportW_, viewportH_);
-    const auto& reg = scene_->registry();
-    float best = FLT_MAX;
-    entt::entity hit = entt::null;
-    auto consider = [&](RayCollision rc, entt::entity e) {
-        if (rc.hit && rc.distance < best) {
-            best = rc.distance;
-            hit = e;
-        }
-    };
-
-    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>().each()) {
-        const Model* m = scene_->assets().get(mr.model);
-        if (!m) continue;
-        const Matrix world = MatrixMultiply(m->transform, hierarchy::worldMatrix(reg, e));
-        for (int i = 0; i < m->meshCount; ++i) consider(GetRayCollisionMesh(ray, m->meshes[i], world), e);
-    }
-    for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer>).each()) {
-        const Vector3 h = Vector3Scale(kHelperSize, 0.5f), at = hierarchy::worldPose(reg, e).position;
-        consider(GetRayCollisionBox(ray, {Vector3Subtract(at, h), Vector3Add(at, h)}), e);
-    }
-    return hit;
-}
+entt::entity EditorLayer::hitTest(Vector2 local) const { return viewport::pick(*scene_, renderCam_, local, viewportW_, viewportH_); }
 
 void EditorLayer::drawGizmo(Vector2 origin, Vector2 size) {
-    auto& reg = scene_->registry();
-    const entt::entity sel = ctx_->selected;
-    auto* t = reg.try_get<TransformComponent>(sel);
-    if (!t || gameCamActive_ || !workspace_->prefs().showGizmos) return;
-
-    ImGuizmo::SetOrthographic(false);
-    ImGuizmo::SetDrawlist();
-    ImGuizmo::SetRect(origin.x, origin.y, size.x, size.y);
-
-    const float16 view = MatrixToFloatV(GetCameraMatrix(renderCam_));
-    const float16 proj = MatrixToFloatV(MatrixPerspective(renderCam_.fovy * DEG2RAD, size.x / size.y, 0.01, 1000.0));
-    float16 model = MatrixToFloatV(hierarchy::worldMatrix(reg, sel)); // the gizmo works in world space
-
     const Workspace::Prefs& p = workspace_->prefs();
-    const auto op = static_cast<ImGuizmo::OPERATION>(gizmoOp_);
-    const float step = op == ImGuizmo::ROTATE ? p.snapRotate : op == ImGuizmo::SCALE ? p.snapScale : p.snapMove;
-    const float snap[3] = {step, step, step};
-    const bool snapping = p.snap != ctrlDown(); // Ctrl inverts the toolbar setting
-
-    if (ImGuizmo::Manipulate(view.v, proj.v, op, p.gizmoWorld ? ImGuizmo::WORLD : ImGuizmo::LOCAL, model.v, nullptr,
-                             snapping ? snap : nullptr)) {
-        hierarchy::setWorldMatrix(reg, sel, fromFloatV(model.v)); // back to relative-to-parent
-        if (reg.all_of<PhysicsBody>(sel)) scene_->invalidateBody(sel); // shape may have changed: rebuild
-    }
+    if (gameCamActive_ || !p.showGizmos) return;
+    viewport::gizmo(*scene_, ctx_->selected, renderCam_, origin, size, {gizmoOp_, p.gizmoWorld, p.snap, p.snapMove, p.snapRotate, p.snapScale}, this);
 }
 
 void EditorLayer::drawViewport() {
@@ -766,13 +702,13 @@ void EditorLayer::popups() {
     auto error = [this] { if (!popupError_.empty()) ImGui::TextColored({1.0f, 0.45f, 0.4f, 1}, "%s", popupError_.c_str()); };
 
     if (modal(Popup::Discard)) {
-        const bool scene = actions_->dirty(), scripts = guardScripts_ && code_.hasUnsaved();
+        const bool scene = actions_->dirty(), scripts = guardScripts_ && (code_.hasUnsaved() || prefab_->hasUnsaved());
         ImGui::Text("Save changes to %s%s%s?", scene ? sceneLabel().c_str() : "", scene && scripts ? " and " : "",
-                    scripts ? "open scripts" : "");
+                    scripts ? "open scripts/prefab" : "");
         ImGui::Spacing();
         if (ImGui::Button("Save")) {
             ImGui::CloseCurrentPopup();
-            if (scripts) code_.saveAll();
+            if (scripts) code_.saveAll(), prefab_->save();
             if (scene && scenePath_.empty()) { // name it first; save() then runs the waiting action
                 setText(text1_, "main");
                 openPopup_ = Popup::SaveAs;
@@ -896,12 +832,15 @@ void EditorLayer::onImGui() {
     panels::inspector(*ctx_, workspace_->open(Workspace::Inspector));
     panels::console(*ctx_, workspace_->open(Workspace::Console));
     panels::worldSettings(*ctx_, workspace_->open(Workspace::WorldSettings));
+    browser_.setZoom(workspace_->prefs().browserZoom);
     browser_.draw(*ctx_, workspace_->open(Workspace::ContentBrowser));
+    workspace_->prefs().browserZoom = browser_.zoom(); // remembered in imgui.ini
     const Workspace::Prefs& prefs = workspace_->prefs();
     code_.draw(*ctx_, workspace_->open(Workspace::Code),
                {prefs.codeFontSize, static_cast<int>(prefs.codeTabSize), prefs.codeWhitespace, prefs.codeMiniMap, prefs.codeLight});
     settings_.draw(*workspace_, workspace_->open(Workspace::Settings));
     material_.draw(*ctx_, workspace_->open(Workspace::Material));
+    prefab_->draw(*ctx_, workspace_->open(Workspace::Prefab));
     drawStats();
 
     workspace_->popups();

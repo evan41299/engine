@@ -160,6 +160,15 @@ copy, duplicate (stays under the same parent), save as a prefab or delete. Prefa
 include everything attached underneath. A tree prefab is `{"entities":[root, children...]}` with
 `"Parent"` indices. Single-entity prefabs keep the old format.
 
+**Prefab Editor:** double-click a prefab in the Content Browser (right-click > Place in Scene puts
+it in the level). The prefab opens in its own mini scene with an entity tree, a viewport with its own
+camera and gizmo (W/E/R, F to focus), an inspector, and its own undo. Ctrl+S saves while it's focused.
+To save GPU time, the viewport only renders while the window is focused or hovered. Entities created
+at the top level are attached to the prefab's root when you save.
+
+**Content Browser:** the zoom slider (or Ctrl+wheel over the files) sets the tile size. Names are drawn
+at half the UI text size and scale with the zoom.
+
 **World Settings** (tabbed with the Inspector, also under Window) belong to the open level and save
 with its scene: sun heading/elevation, color and intensity; sky and ground light; fog color and
 density; exposure; background color; gravity. Changes are undoable and apply immediately, gravity
@@ -180,6 +189,17 @@ hot-reloads it (state resets, `on begin` runs again); errors show in the Console
 
 Every entity is a device named after it (spaces etc. become `_`, duplicates get `_2`): a script can
 say `Door.moveTo(0, 3, 0)`. Inside a script, `me` (or `this`, same thing) is its own entity.
+
+**Script args in the inspector:** every `arg` in a script shows up under the Script component as
+an editable value (checkbox, number, text or color). An optional comment makes it a slider, renames
+it and adds a tooltip:
+
+```swag
+arg speed = 6.0        // @range(0,20) How fast the player runs
+arg jump = 5.0         // @label(Jump Strength)
+```
+Only values you change are saved with the entity, so changing the default in the script still reaches
+every entity you haven't customized. Reset puts one back. Edits during Play apply right away.
 
 | Device | Functions (properties read `getX` as `me.x`, write `setX` as `me.x = 1`) |
 |---|---|

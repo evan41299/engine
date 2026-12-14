@@ -69,7 +69,7 @@ void Application::run() {
         materials_.poll(); // hot reload (throttled)
 
         const float dt = GetFrameTime();
-        accumulator += std::min(dt, kMaxFrame);
+        accumulator += std::min(dt, kMaxFrame) * timeScale_;
         while (accumulator >= cfg_.fixedDt) {
             for (auto& l : layers_) l->onFixedUpdate(cfg_.fixedDt);
             accumulator -= cfg_.fixedDt;

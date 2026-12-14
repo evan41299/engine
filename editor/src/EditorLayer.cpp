@@ -366,6 +366,7 @@ void EditorLayer::onFixedUpdate(float dt) {
 
 void EditorLayer::onUpdate(float dt) {
     scripts_->pollHotReload(dt);
+    app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
     if (!gameCamActive_) camera_.update(viewportHovered_, dt);
     // Time of day moves while previewing, or in Play when the level says time passes.
     if (scene_->skyPreview() || (playing() && !paused_ && scene_->world().sky.timeRunning)) scene_->advanceSky(dt);

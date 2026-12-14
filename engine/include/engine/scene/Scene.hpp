@@ -32,6 +32,11 @@ public:
     [[nodiscard]] const WorldSettings& world() const noexcept { return world_; }
     void applyWorld();
 
+    /// Slow motion / fast forward for the simulation (1 = normal). Owners pass it to
+    /// Application::setTimeScale; scripts set it with time.scale. Runtime only.
+    [[nodiscard]] float timeScale() const noexcept { return timeScale_; }
+    void setTimeScale(float s) noexcept { timeScale_ = s < 0.0f ? 0.0f : s; }
+
     /// Solver sub-steps per physics step (project setting).
     void setSubSteps(int n) noexcept { subSteps_ = n; }
     /// Physics steps taken since the scene started simulating (lets others notice new steps).
@@ -76,6 +81,7 @@ private:
     double skyClock_ = 0.0;
     bool skyPreview_ = false;
     int subSteps_ = 4;
+    float timeScale_ = 1.0f;
     uint64_t physicsSteps_ = 0;
     bool simulating_ = false;
 };

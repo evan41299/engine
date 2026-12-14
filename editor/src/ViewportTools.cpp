@@ -33,15 +33,23 @@ entt::entity pick(const Scene& scene, const Camera3D& cam, Vector2 local, int w,
     auto consider = [&](RayCollision rc, entt::entity e) {
         if (rc.hit && rc.distance < best) best = rc.distance, hit = e;
     };
-    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>().each()) {
+    const auto inside = [](Vector3 p, const BoundingBox& b) {
+        return p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y && p.z >= b.min.z && p.z <= b.max.z;
+    };
+    // Things the view is inside of (a first-person body, the camera's own helper) are skipped:
+    // otherwise every click from in there picks them.
+    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each()) {
         const Model* m = scene.assets().get(mr.model);
         if (!m) continue;
         const Matrix world = MatrixMultiply(m->transform, hierarchy::worldMatrix(reg, e));
-        for (int i = 0; i < m->meshCount; ++i) consider(GetRayCollisionMesh(ray, m->meshes[i], world), e);
+        const Vector3 eye = Vector3Transform(ray.position, MatrixInvert(world)); // the view, in the mesh's space
+        for (int i = 0; i < m->meshCount; ++i)
+            if (!inside(eye, GetMeshBoundingBox(m->meshes[i]))) consider(GetRayCollisionMesh(ray, m->meshes[i], world), e);
     }
-    for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer>).each()) {
+    for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer, Inactive>).each()) {
         const Vector3 half = Vector3Scale(kHelperSize, 0.5f), at = hierarchy::worldPose(reg, e).position;
-        consider(GetRayCollisionBox(ray, {Vector3Subtract(at, half), Vector3Add(at, half)}), e);
+        const BoundingBox box{Vector3Subtract(at, half), Vector3Add(at, half)};
+        if (!inside(ray.position, box)) consider(GetRayCollisionBox(ray, box), e);
     }
     return hit;
 }

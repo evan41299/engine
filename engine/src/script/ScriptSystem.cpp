@@ -48,11 +48,11 @@ std::string lower(std::string_view s) {
 }
 
 // Swag keywords and the global devices can't be entity device names.
-constexpr std::array<std::string_view, 39> kReserved{
+constexpr std::array<std::string_view, 40> kReserved{
     "if", "else", "while", "foreach", "in", "return", "true", "false", "null", "me", "and", "or",
     "not", "is", "are", "then", "do", "arg", "when", "on", "await", "enum", "async", "as",
     "import", "include", "struct", "repeat", "break", "continue", "fn", "function", "until",
-    "input", "world", "audio", "math", "hud", "save"};
+    "input", "world", "audio", "math", "hud", "save", "time"};
 
 // ---- script args <-> inspector values ----
 ScriptValue fromSwag(const FSwagValue& v) {
@@ -495,7 +495,10 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     Scene* scene = nullptr;
     bool running = false;
 
-    DeviceClass entityClass, inputClass, worldClass, audioClass, mathClass, hudClass, saveClass;
+    DeviceClass entityClass, inputClass, worldClass, audioClass, mathClass, hudClass, saveClass, timeClass;
+    float tickDt = 1.0f / 60.0f;  // the current script tick's length (time.delta)
+    uint64_t ticks = 0;
+    double realStart = 0.0;
     std::unordered_map<std::string, const DeviceClass*> globals;
 
     std::unordered_map<std::string, entt::entity> byName; // lowercase device name -> entity
@@ -792,8 +795,39 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
 
     E.add("impulse", {Param("x", F), Param("y", F), Param("z", F)}, "", "Instant push (mass-aware)",
           [](Call& c) { return c.withBody([&](PhysicsWorld& p, BodyId b) { const Vector3 v = c.vec(0); p.applyImpulse(b, {v.x, v.y, v.z}); }); });
-    E.add("push", {Param("x", F), Param("y", F), Param("z", F)}, "", "Force for this step",
-          [](Call& c) { return c.withBody([&](PhysicsWorld& p, BodyId b) { const Vector3 v = c.vec(0); p.applyForce(b, {v.x, v.y, v.z}); }); });
+    // Forces: held on every physics step until this script's next tick (call it every tick you
+    // want it), so they act the same at any frame, physics or script rate.
+    E.add("push", {Param("x", F), Param("y", F), Param("z", F)}, "", "Force in newtons until the next tick (heavier things move less)",
+          [](Call& c) {
+              if (!c.body()) return c.fail("This entity has no physics body (add RigidBody + Collider, and press Play)");
+              auto& h = c.reg().get_or_emplace<HeldForce>(c.self);
+              h.force = Vector3Add(h.force, c.vec(0));
+              return c.ok();
+          });
+    E.add("accelerate", {Param("x", F), Param("y", F), Param("z", F)}, "", "Acceleration in m/s^2 until the next tick (the same for any mass)",
+          [](Call& c) {
+              if (!c.body()) return c.fail("This entity has no physics body (add RigidBody + Collider, and press Play)");
+              auto& h = c.reg().get_or_emplace<HeldForce>(c.self);
+              h.acceleration = Vector3Add(h.acceleration, c.vec(0));
+              return c.ok();
+          });
+    E.add("addVelocity", {Param("x", F), Param("y", F), Param("z", F)}, "", "Instant change of speed, m/s (the same for any mass)",
+          [](Call& c) {
+              return c.withBody([&](PhysicsWorld& p, BodyId b) {
+                  const Vec3f v = p.velocity(b);
+                  const Vector3 d = c.vec(0);
+                  p.setVelocity(b, {v.x + d.x, v.y + d.y, v.z + d.z});
+              });
+          });
+    E.add("jumpTo", {Param("height", F)}, "", "Jump so the peak is `height` meters up, whatever the gravity, mass or update rates",
+          [](Call& c) {
+              const float g = std::max(1e-3f, -c.sys.scene->world().gravity.y);
+              return c.withBody([&](PhysicsWorld& p, BodyId b) {
+                  const Vec3f v = p.velocity(b);
+                  p.setVelocity(b, {v.x, std::sqrt(2.0f * g * std::max(0.0f, c.num(0))), v.z});
+              });
+          });
+    E.add("getMass", {}, "float", "kilograms", [](Call& c) { float m = 0; c.withBody([&](PhysicsWorld& p, BodyId b) { m = p.mass(b); }); return c.retFloat(m); });
     E.add("setVelocity", {Param("x", F), Param("y", F), Param("z", F)}, "", "",
           [](Call& c) { return c.withBody([&](PhysicsWorld& p, BodyId b) { const Vector3 v = c.vec(0); p.setVelocity(b, {v.x, v.y, v.z}); }); });
     E.add("getVx", {}, "float", "Velocity X", [](Call& c) { float v = 0; c.withBody([&](PhysicsWorld& p, BodyId b) { v = p.velocity(b).x; }); return c.retFloat(v); });
@@ -1075,7 +1109,19 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     V.add("clear", {}, "", "Forget everything saved", [](Call& c) { c.sys.loadSave(); c.sys.saveData.clear(); c.sys.saveDirty = true; return c.ok(); });
     V.add("write", {}, "true/false", "Write to disk now (also happens when the game stops)", [](Call& c) { return c.retBool(c.sys.writeSave()); });
 
-    globals = {{"input", &inputClass}, {"world", &worldClass}, {"audio", &audioClass}, {"math", &mathClass}, {"hud", &hudClass}, {"save", &saveClass}};
+    // ---- time ----
+    auto& T = timeClass;
+    T.add("getDelta", {}, "float", "Seconds this tick covers (same as deltaTime)", [](Call& c) { return c.retFloat(c.sys.tickDt); });
+    T.add("getNow", {}, "float", "Game seconds since Play (slows down with time.scale)", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.time)); });
+    T.add("getReal", {}, "float", "Real seconds since Play (ignores time.scale)", [](Call& c) { return c.retFloat(static_cast<float>(GetTime() - c.sys.realStart)); });
+    T.add("getTicks", {}, "int", "Script ticks since Play", [](Call& c) { return c.retInt(static_cast<int64_t>(c.sys.ticks)); });
+    T.add("getScale", {}, "float", "Simulation speed: 1 normal, 0.25 slow motion, 0 frozen, 2 double",
+          [](Call& c) { return c.retFloat(c.sys.scene->timeScale()); });
+    T.add("setScale", {Param("scale", F)}, "", "", [](Call& c) { c.sys.scene->setTimeScale(std::clamp(c.num(0), 0.0f, 10.0f)); return c.ok(); });
+    T.add("getFps", {}, "float", "Frames drawn per second", [](Call& c) { return c.retFloat(static_cast<float>(GetFPS())); });
+
+    globals = {{"input", &inputClass}, {"world", &worldClass}, {"audio", &audioClass}, {"math", &mathClass},
+               {"hud", &hudClass},     {"save", &saveClass},   {"time", &timeClass}};
 }
 
 bool ScriptSystem::Impl::CallMethod(FName device, FName method, Args args, FSwagValue& out, FString& err) {
@@ -1130,6 +1176,8 @@ void ScriptSystem::start(Scene& scene) {
     Impl& s = *impl_;
     s.scene = &scene;
     s.time = 0.0;
+    s.ticks = 0;
+    s.realStart = GetTime();
     s.programs.clear(); // recompile against this scene's devices
     s.prefabCache.clear();
     s.rebuildDevices(scene.registry());
@@ -1208,6 +1256,9 @@ void ScriptSystem::fixedUpdate(float dt) {
     s.syncRunners();       // new Script components and spawned entities start here
 
     s.hudBuild.clear();
+    s.tickDt = dt;
+    ++s.ticks;
+    s.scene->registry().clear<HeldForce>(); // forces are re-asked each tick (scripts push every tick they want it)
     s.mouseStep = s.input.takeMouseDelta();
     s.input.beginStep();
     const auto& reg = s.scene->registry();

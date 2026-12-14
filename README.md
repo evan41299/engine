@@ -251,6 +251,8 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 | `input` | `bind("jump", "space")` (several keys per action are fine), `down/pressed/released("jump")`, `axis("left", "right")` (-1/0/1), `key("w")` |
 | `world` | `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
 | `audio` | `play("hit.wav")` (from `assets/audio`; build with `-DENGINE_AUDIO=ON`) |
+| `time` | `time.delta` (this tick's seconds, = `deltaTime`), `time.now` (game seconds since Play), `time.real` (real seconds), `time.ticks`, `time.scale` (1 normal, 0.25 slow motion, 0 frozen: slows physics and scripts together), `time.fps` |
+| physics | `me.push(x,y,z)` force in newtons and `me.accelerate(x,y,z)` in m/s², both held on every physics step until the script's next tick (push every tick you want it), so they behave the same at any frame/physics/script rate; `me.impulse` (instant, mass-aware), `me.addVelocity` (instant, any mass), `me.setVelocity`, `me.jumpTo(height)` (peaks at that many meters whatever the gravity, mass or rates), `me.mass` |
 | hierarchy | `me.parent`, `me.root`, `me.childCount`, `me.child(i)`, `me.findChild("Camera")` (any depth), `me.isChildOf(other)`, `me.attachTo(other)`, `me.detach()` (both keep the world position) |
 | camera | `cam.armYaw`, `cam.armPitch`, `cam.armLength` (CameraArm), `me.shake(amount)` (0.1 bump .. 1 explosion; shakes its own camera, one attached under it, or the main one), `input.mouseDX/DY`, `input.lockMouse(on)`, `input.mouseLocked` |
 | `math` | `sin cos tan asin acos atan2(y, x)` (radians), `rad(deg)`, `deg(rad)`, `sign(x)`, `pi`, `seed(n)` + `rand(min, max)` / `randInt(min, max)` (repeatable), `noise(x, y)` / `noise3(x, y, z)` (smooth, -1 to 1) |

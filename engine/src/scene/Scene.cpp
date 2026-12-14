@@ -48,7 +48,8 @@ void Scene::clear() {
 void Scene::setSimulating(bool on) {
     if (on == simulating_) return;
     simulating_ = on;
-    if (!on) registry_.clear<PhysicsBody, PreviousPose, ArmState, CameraShake>(); // destroys every body
+    if (!on) registry_.clear<PhysicsBody, PreviousPose, ArmState, CameraShake, HeldForce>(); // destroys every body
+    timeScale_ = 1.0f;
 }
 
 void Scene::invalidateBody(entt::entity e) { registry_.remove<PhysicsBody>(e); }
@@ -105,6 +106,11 @@ void Scene::fixedUpdate(float dt) {
     for (auto [e, p, body, rb] : registry_.view<const Parent, const PhysicsBody, const RigidBody>().each())
         if (rb.type != BodyType::Dynamic) syncBodyToTransform(e);
 
+    // Script forces are held across every physics step until the script's next tick.
+    for (auto [e, held, body] : registry_.view<const HeldForce, const PhysicsBody>().each()) {
+        const float m = physics_.mass(body.id);
+        physics_.applyForce(body.id, toPhys(Vector3Add(held.force, Vector3Scale(held.acceleration, m))));
+    }
     physics_.step(dt, subSteps_);
     ++physicsSteps_;
 

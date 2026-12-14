@@ -96,6 +96,13 @@ struct CameraArm {
 
 // --- Runtime-only (never serialized) -----------------------------------------
 
+/// Forces a script asked for this tick (me.push / me.accelerate), applied on every physics step
+/// until the script's next tick: the same push does the same thing at any script or physics rate.
+struct HeldForce {
+    Vector3 force{};        // newtons (heavier things move less)
+    Vector3 acceleration{}; // m/s^2 (the same for any mass)
+};
+
 /// Where a camera arm actually is (after lag and collision).
 struct ArmState {
     Vector3 position{};

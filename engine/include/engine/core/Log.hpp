@@ -1,0 +1,34 @@
+#pragma once
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// Engine log. After init(), everything raylib logs (TraceLog, which the engine uses too) and
+/// every Box3D assert goes to stderr, a log file and an in-memory list the editor shows. A crash
+/// (segfault, abort, failed assert) appends a stack trace to the file before the process dies.
+///
+/// The previous run's file is kept as <name>.prev.log, so the log of a crash survives a restart.
+namespace eng::log {
+
+enum class Level : uint8_t { Debug, Info, Warning, Error };
+
+struct Entry {
+    Level level;
+    std::string text;
+};
+
+/// ~/.local/state/<app>/<app>.log (XDG_STATE_HOME respected).
+[[nodiscard]] std::filesystem::path defaultFile(std::string_view app);
+
+/// Call first thing in main(), before the window opens. Safe to call once only.
+void init(const std::filesystem::path& file);
+
+[[nodiscard]] const std::filesystem::path& file();
+/// Recent entries (bounded), oldest first. Thread-safe copy.
+[[nodiscard]] std::vector<Entry> recent();
+/// Increments whenever an entry is added: cheap change detection for UIs.
+[[nodiscard]] uint64_t revision();
+
+} // namespace eng::log

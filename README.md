@@ -55,6 +55,14 @@ layout includes which panels are open; it never changes your preferences.
 Hierarchy: right-click to create (cube, sphere, camera); right-click an entity to copy, duplicate,
 save it as a prefab or delete it.
 
+## Logs and crashes
+
+Everything the engine logs goes to the terminal (Rider's Run window), the editor's **Console > Log**
+tab, and a file: `~/.local/state/engine-editor/engine-editor.log` (the game uses its own name). The
+previous run is kept as `.prev.log`, so after a crash you can still read what happened. A crash
+appends the cause (e.g. a failed Box3D assert, with file:line) and a stack trace. For the full
+picture, run under the debugger: Rider **Shift+F9** stops on the crash with the call stack and variables.
+
 ## Scripting (Swag)
 
 Add a **Script** component and pick a `.swag` file from `assets/scripts`. Saving the file in Rider

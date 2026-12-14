@@ -5,6 +5,7 @@
 #include <imgui.h>
 
 #include <engine/core/Application.hpp>
+#include <engine/core/Log.hpp>
 #include <engine/render/SceneRenderer.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
@@ -81,6 +82,7 @@ private:
 } // namespace
 
 int main(int argc, char** argv) {
+    eng::log::init(eng::log::defaultFile(ENGINE_GAME_NAME));
     eng::Application app({.title = ENGINE_GAME_NAME});
     const auto scene = argc > 1 ? std::filesystem::path(argv[1]) : app.assets().root() / "scenes" / "main.scene.json";
     app.push<PlayerLayer>(scene);

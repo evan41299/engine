@@ -19,3 +19,4 @@ add_custom_target(dist
     COMMAND ${CMAKE_COMMAND} -E echo "Packaged ${ENGINE_GAME_NAME} in ${DIST_DIR}"
     DEPENDS player
     VERBATIM)
+set_target_properties(player PROPERTIES ENABLE_EXPORTS ON) # -rdynamic: function names in crash stack traces

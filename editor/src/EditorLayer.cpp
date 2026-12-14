@@ -205,8 +205,11 @@ void EditorLayer::shortcuts() {
     if (IsKeyPressed(KEY_DELETE)) actions_->remove();
     if (IsKeyPressed(KEY_ESCAPE)) ctx_->selected = entt::null;
 
+    if (!viewportHovered_ || camera_.capturingMouse() || ctrl) return;
+    if (IsKeyPressed(KEY_G)) workspace_->prefs().showGizmos = !workspace_->prefs().showGizmos; // works in Play too
+
     // Tool keys only while the viewport has the mouse (and not while flying with WASD, or playing).
-    if (!viewportHovered_ || camera_.capturingMouse() || playing() || ctrl) return;
+    if (playing()) return;
     if (IsKeyPressed(KEY_W)) gizmoOp_ = ImGuizmo::TRANSLATE;
     if (IsKeyPressed(KEY_E)) gizmoOp_ = ImGuizmo::ROTATE;
     if (IsKeyPressed(KEY_R)) gizmoOp_ = ImGuizmo::SCALE;
@@ -236,7 +239,7 @@ void EditorLayer::onRender(float alpha) {
     ClearBackground(Color{24, 24, 28, 255});
     BeginMode3D(renderCam_);
     drawCalls_ = renderer_->draw(*scene_, blend).drawCalls;
-    if (!gameCamActive_) {
+    if (!gameCamActive_ && workspace_->prefs().showGizmos) {
         DrawGrid(40, 1.0f);
         drawEditorHelpers();
     }
@@ -291,7 +294,7 @@ void EditorLayer::drawGizmo(Vector2 origin, Vector2 size) {
     auto& reg = scene_->registry();
     const entt::entity sel = ctx_->selected;
     auto* t = reg.try_get<TransformComponent>(sel);
-    if (!t || gameCamActive_) return;
+    if (!t || gameCamActive_ || !workspace_->prefs().showGizmos) return;
 
     ImGuizmo::SetOrthographic(false);
     ImGuizmo::SetDrawlist();
@@ -397,6 +400,7 @@ void EditorLayer::menuBar() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
+        ImGui::MenuItem("Show Gizmos", "G", &prefs.showGizmos);
         ImGui::MenuItem("Game Camera in Play", nullptr, &prefs.gameCamera);
         ImGui::MenuItem("Gizmo in World Space", nullptr, &prefs.gizmoWorld);
         ImGui::MenuItem("Snap", nullptr, &prefs.snap);
@@ -439,6 +443,8 @@ void EditorLayer::toolBar() {
     ImGui::SameLine();
     if (ImGui::Button(p.gizmoWorld ? "World" : "Local")) p.gizmoWorld = !p.gizmoWorld;
     ImGui::SetItemTooltip("Gizmo axes: the object's own (Local) or the world's");
+    ImGui::SameLine();
+    ImGui::Checkbox("Gizmos (G)", &p.showGizmos);
     ImGui::SameLine();
     ImGui::Checkbox("Snap", &p.snap);
     ImGui::SetItemTooltip("Hold Ctrl to flip snapping while dragging");
@@ -497,7 +503,7 @@ void EditorLayer::drawStats() {
         ImGui::Text("Script instructions/step: %u", scripts_->instructionsLastStep());
         ImGui::Text("Fly speed: %.1f", static_cast<double>(camera_.flySpeed()));
         ImGui::TextDisabled("RMB look + WASD/QE fly, Shift fast\nAlt+LMB orbit, MMB pan, wheel zoom, F focus\n"
-                            "LMB select, W/E/R move/rotate/scale, Ctrl snap");
+                            "LMB select, W/E/R move/rotate/scale, Ctrl snap, G gizmos");
     }
     ImGui::End();
 }

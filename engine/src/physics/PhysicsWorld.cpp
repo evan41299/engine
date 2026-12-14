@@ -1,5 +1,8 @@
 #include "engine/physics/PhysicsWorld.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <vector>
 
 #include <box3d/box3d.h>
@@ -11,8 +14,20 @@ static_assert(static_cast<int>(BodyType::Kinematic) == b3_kinematicBody);
 static_assert(static_cast<int>(BodyType::Dynamic) == b3_dynamicBody);
 
 namespace {
-b3Quat toB3(Quatf q) noexcept { return b3Quat{{q.x, q.y, q.z}, q.w}; }
-b3Pos toB3(Vec3f v) noexcept { return b3Pos{v.x, v.y, v.z}; }
+// Box3D asserts (Debug) on rotations that aren't unit length within ~20 float epsilons, and on
+// NaN/inf. Rotations built by repeated multiplication (a script turning every tick) or decomposed
+// from a gizmo matrix drift outside that within a second, so everything is cleaned at this boundary.
+b3Quat toB3(Quatf q) noexcept {
+    const float len = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    if (!std::isfinite(len) || len < 1e-6f) return b3Quat{{0, 0, 0}, 1};
+    const float inv = 1.0f / len;
+    return b3Quat{{q.x * inv, q.y * inv, q.z * inv}, q.w * inv};
+}
+b3Pos toB3(Vec3f v) noexcept {
+    const bool ok = std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    return ok ? b3Pos{v.x, v.y, v.z} : b3Pos{0, 0, 0};
+}
+float extent(float v) noexcept { return std::isfinite(v) ? std::max(std::abs(v), 1e-3f) : 1e-3f; }
 Vec3f fromB3(b3Pos p) noexcept { return {static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)}; }
 Quatf fromB3(b3Quat q) noexcept { return {q.v.x, q.v.y, q.v.z, q.s}; }
 void* packUser(uint32_t v) noexcept { return reinterpret_cast<void*>(static_cast<uintptr_t>(v)); }
@@ -33,6 +48,23 @@ struct PhysicsWorld::Impl {
     std::vector<BodyPair> contacts, entered, exited;
     uint32_t bodies = 0;
 };
+
+namespace {
+PhysicsWorld::AssertHandler g_assertHandler = nullptr;
+
+int onBox3DAssert(const char* condition, const char* file, int line) {
+    char msg[512];
+    std::snprintf(msg, sizeof msg, "Box3D assert failed: %s (%s:%d)", condition, file, line);
+    if (g_assertHandler) g_assertHandler(msg);
+    else std::fprintf(stderr, "%s\n", msg);
+    return 1; // still break: continuing past a failed physics assert corrupts the world
+}
+} // namespace
+
+void PhysicsWorld::setAssertHandler(AssertHandler handler) noexcept {
+    g_assertHandler = handler;
+    b3SetAssertFcn(&onBox3DAssert);
+}
 
 PhysicsWorld::PhysicsWorld(Vec3f g) : impl_(std::make_unique<Impl>()) {
     b3WorldDef def = b3DefaultWorldDef();
@@ -59,10 +91,10 @@ BodyId PhysicsWorld::createBody(const BodyDesc& d) {
     sd.enableSensorEvents = true; // so this shape can be seen by sensors (and report, if it is one)
 
     if (d.shape == ColliderShape::Box) {
-        const b3BoxHull hull = b3MakeBoxHull(d.halfExtents.x, d.halfExtents.y, d.halfExtents.z);
+        const b3BoxHull hull = b3MakeBoxHull(extent(d.halfExtents.x), extent(d.halfExtents.y), extent(d.halfExtents.z));
         b3CreateHullShape(body, &sd, &hull.base); // Box3D copies + dedups hull data
     } else {
-        const b3Sphere sphere{{0, 0, 0}, d.radius};
+        const b3Sphere sphere{{0, 0, 0}, extent(d.radius)};
         b3CreateSphereShape(body, &sd, &sphere);
     }
     ++impl_->bodies;

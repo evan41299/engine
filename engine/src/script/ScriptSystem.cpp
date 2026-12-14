@@ -459,7 +459,8 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     E.add("turn", {Param("degrees", F)}, "", "Turn around the up axis",
           [](Call& c) {
               auto& t = c.tf();
-              t.rotation = QuaternionMultiply(QuaternionFromAxisAngle({0, 1, 0}, c.num(0) * DEG2RAD), t.rotation);
+              // Renormalize: rotations multiplied every tick drift off unit length within a second.
+              t.rotation = QuaternionNormalize(QuaternionMultiply(QuaternionFromAxisAngle({0, 1, 0}, c.num(0) * DEG2RAD), t.rotation));
               return c.moved();
           });
     E.add("lookAt", {Param("x", F), Param("y", F), Param("z", F)}, "", "Face a point",

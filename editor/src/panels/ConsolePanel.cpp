@@ -1,45 +1,106 @@
 #include "panels/Panels.hpp"
 
-#include <imgui.h>
+#include <cstdio>
 
+#include <imgui.h>
+#include <raylib.h>
+
+#include <engine/core/Log.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
 namespace panels {
 
-void console(EditorContext& ctx, bool* open) {
-    if (!*open) return;
+namespace {
+
+constexpr ImVec4 kError{1.0f, 0.45f, 0.4f, 1}, kWarning{1.0f, 0.8f, 0.35f, 1}, kInfo{0.55f, 0.75f, 1.0f, 1},
+    kPlain{0.9f, 0.9f, 0.9f, 1}, kDim{0.55f, 0.55f, 0.55f, 1};
+
+/// Scrolling region that follows new lines while the user is already at the bottom.
+template <class Draw>
+void followingChild(const char* id, size_t count, size_t& lastCount, Draw&& draw) {
+    ImGui::BeginChild(id, {0, 0}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+    draw();
+    if (count != lastCount && ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4.0f) ImGui::SetScrollHereY(1.0f);
+    lastCount = count;
+    ImGui::EndChild();
+}
+
+void scriptsTab(EditorContext& ctx) {
     static bool errorsOnly = false;
     static size_t lastCount = 0;
-
-    const auto messages = ctx.scripts.messages();
-    const uint32_t errors = ctx.scripts.errorCount();
-    char title[64];
-    std::snprintf(title, sizeof title, errors ? "Console (%u errors)###Console" : "Console###Console", errors);
-
-    if (!ImGui::Begin(title, open)) return ImGui::End();
     if (ImGui::SmallButton("Clear")) ctx.scripts.clearMessages();
     ImGui::SameLine();
     ImGui::Checkbox("Errors only", &errorsOnly);
     ImGui::Separator();
 
-    ImGui::BeginChild("##log", {0, 0}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
-    for (const eng::ScriptMessage& m : messages) {
-        using K = eng::ScriptMessage::Kind;
-        if (errorsOnly && m.kind != K::Error) continue;
-        const ImVec4 color = m.kind == K::Error     ? ImVec4{1.0f, 0.45f, 0.4f, 1}
-                             : m.kind == K::Warning ? ImVec4{1.0f, 0.8f, 0.35f, 1}
-                             : m.kind == K::Info    ? ImVec4{0.55f, 0.75f, 1.0f, 1}
-                                                    : ImVec4{0.9f, 0.9f, 0.9f, 1};
-        ImGui::PushStyleColor(ImGuiCol_Text, color);
-        if (m.file.empty()) ImGui::TextUnformatted(m.text.c_str());
-        else if (m.line > 0) ImGui::Text("%s:%d  %s", m.file.c_str(), m.line, m.text.c_str());
-        else ImGui::Text("%s  %s", m.file.c_str(), m.text.c_str());
-        ImGui::PopStyleColor();
+    const auto messages = ctx.scripts.messages();
+    followingChild("##scripts", messages.size(), lastCount, [&] {
+        for (const eng::ScriptMessage& m : messages) {
+            using K = eng::ScriptMessage::Kind;
+            if (errorsOnly && m.kind != K::Error) continue;
+            ImGui::PushStyleColor(ImGuiCol_Text, m.kind == K::Error     ? kError
+                                                 : m.kind == K::Warning ? kWarning
+                                                 : m.kind == K::Info    ? kInfo
+                                                                        : kPlain);
+            if (m.file.empty()) ImGui::TextUnformatted(m.text.c_str());
+            else if (m.line > 0) ImGui::Text("%s:%d  %s", m.file.c_str(), m.line, m.text.c_str());
+            else ImGui::Text("%s  %s", m.file.c_str(), m.text.c_str());
+            ImGui::PopStyleColor();
+        }
+    });
+}
+
+void logTab() {
+    static bool warningsUp = false;
+    static size_t lastCount = 0;
+    static uint64_t seen = ~0ull;
+    static std::vector<eng::log::Entry> cache;
+    if (const uint64_t rev = eng::log::revision(); rev != seen) { // copy only when something changed
+        cache = eng::log::recent();
+        seen = rev;
     }
-    // Follow new output while the user is already at the bottom.
-    if (messages.size() != lastCount && ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4.0f) ImGui::SetScrollHereY(1.0f);
-    lastCount = messages.size();
-    ImGui::EndChild();
+
+    if (ImGui::SmallButton("Open Log File")) OpenURL(("file://" + eng::log::file().string()).c_str());
+    ImGui::SetItemTooltip("%s\n(the previous run, e.g. one that crashed, is next to it as .prev.log)",
+                          eng::log::file().c_str());
+    ImGui::SameLine();
+    ImGui::Checkbox("Warnings and errors only", &warningsUp);
+    ImGui::Separator();
+
+    followingChild("##log", cache.size(), lastCount, [&] {
+        using L = eng::log::Level;
+        for (const auto& e : cache) {
+            if (warningsUp && e.level < L::Warning) continue;
+            ImGui::PushStyleColor(ImGuiCol_Text, e.level == L::Error     ? kError
+                                                 : e.level == L::Warning ? kWarning
+                                                 : e.level == L::Debug   ? kDim
+                                                                         : kPlain);
+            ImGui::TextUnformatted(e.text.c_str());
+            ImGui::PopStyleColor();
+        }
+    });
+}
+
+} // namespace
+
+void console(EditorContext& ctx, bool* open) {
+    if (!*open) return;
+    const uint32_t errors = ctx.scripts.errorCount();
+    char title[64];
+    std::snprintf(title, sizeof title, errors ? "Console (%u errors)###Console" : "Console###Console", errors);
+
+    if (!ImGui::Begin(title, open)) return ImGui::End();
+    if (ImGui::BeginTabBar("##consoleTabs")) {
+        if (ImGui::BeginTabItem("Scripts")) {
+            scriptsTab(ctx);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Log")) {
+            logTab();
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
     ImGui::End();
 }
 

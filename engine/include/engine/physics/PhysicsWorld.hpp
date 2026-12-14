@@ -51,6 +51,10 @@ struct RayHit {
 
 class PhysicsWorld {
 public:
+    /// Where Box3D's assert messages go (e.g. the engine log) before it breaks into the debugger.
+    using AssertHandler = void (*)(const char* message);
+    static void setAssertHandler(AssertHandler handler) noexcept;
+
     explicit PhysicsWorld(Vec3f gravity = {0.0f, -9.81f, 0.0f});
     ~PhysicsWorld();
     PhysicsWorld(const PhysicsWorld&) = delete;

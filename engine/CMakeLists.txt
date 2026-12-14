@@ -8,6 +8,7 @@ target_link_libraries(engine_physics PRIVATE box3d::box3d eng::warnings)
 # --- eng::engine: core, assets, scene/ECS, rendering, UI, audio ---------------
 add_library(engine STATIC
     src/core/Application.cpp
+    src/core/Log.cpp
     src/assets/AssetManager.cpp
     src/scene/Scene.cpp
     src/scene/SceneSerializer.cpp

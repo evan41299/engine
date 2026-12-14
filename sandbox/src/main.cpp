@@ -4,6 +4,7 @@
 #include <imgui.h>
 
 #include <engine/core/Application.hpp>
+#include <engine/core/Log.hpp>
 #include <engine/render/SceneRenderer.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Scene.hpp>
@@ -87,6 +88,7 @@ private:
 } // namespace
 
 int main() {
+    eng::log::init(eng::log::defaultFile("engine-sandbox"));
     eng::Application app({.title = "Sandbox"});
     app.push<GameLayer>();
     app.run();

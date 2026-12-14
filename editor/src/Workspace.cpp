@@ -61,6 +61,7 @@ constexpr PrefField kPrefFields[] = {
     {"CustomTitleBar", &Workspace::Prefs::customTitleBar, nullptr},
     {"GameCamera", &Workspace::Prefs::gameCamera, nullptr},
     {"GizmoWorld", &Workspace::Prefs::gizmoWorld, nullptr},
+    {"ShowGizmos", &Workspace::Prefs::showGizmos, nullptr},
     {"Snap", &Workspace::Prefs::snap, nullptr},
     {"SnapMove", nullptr, &Workspace::Prefs::snapMove},
     {"SnapRotate", nullptr, &Workspace::Prefs::snapRotate},

@@ -17,7 +17,9 @@
 #include "EditorCamera.hpp"
 #include "WindowChrome.hpp"
 #include "Workspace.hpp"
+#include "panels/CodeEditor.hpp"
 #include "panels/ContentBrowser.hpp"
+#include "panels/SettingsPanel.hpp"
 #include "panels/Panels.hpp"
 
 namespace eng { class Application; }
@@ -47,8 +49,11 @@ private:
     void reload();
     void placeAsset(const std::string& asset, Vector3 at);
     void onFileDropped(const eng::FileDropped& e);
-    /// Runs `then` now, or after asking to save if there are unsaved changes.
-    void guard(std::function<void()> then);
+    void openCode(const std::filesystem::path& file, int line);
+    void openExternally(const std::filesystem::path& file, int line);
+    /// Runs `then` now, or after asking to save if there are unsaved changes (the scene, and with
+    /// `scripts` also open code tabs: for quitting and switching projects).
+    void guard(std::function<void()> then, bool scripts = false);
     [[nodiscard]] std::string sceneLabel() const;
 
     // play mode
@@ -83,6 +88,8 @@ private:
     std::unique_ptr<Workspace> workspace_;
     std::unique_ptr<eng::SceneRenderer> renderer_;
     ContentBrowser browser_;
+    CodeEditor code_;
+    SettingsPanel settings_;
     WindowChrome chrome_;
 
     EditorCamera camera_;
@@ -100,6 +107,7 @@ private:
     std::string snapshot_;               // scene state captured on Play, restored on Stop
     std::filesystem::path scenePath_;    // empty = untitled
     std::function<void()> afterSave_;    // continuation waiting on the unsaved-changes prompt
+    bool guardScripts_ = false;          // that prompt also covers unsaved code tabs
 
     // popups (opened from menus; drawn in popups())
     enum class Popup { None, Discard, SaveAs, NewProject, OpenProject, ProjectSettings };

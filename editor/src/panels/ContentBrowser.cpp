@@ -7,6 +7,7 @@
 #include <imgui.h>
 #include <raylib.h>
 
+#include "code/Languages.hpp"
 #include "panels/Panels.hpp"
 
 namespace fs = std::filesystem;
@@ -22,6 +23,7 @@ ImU32 colorOf(AssetKind k) {
     case AssetKind::Scene: return IM_COL32(80, 150, 230, 255);
     case AssetKind::Prefab: return IM_COL32(90, 190, 140, 255);
     case AssetKind::Script: return IM_COL32(190, 110, 220, 255);
+    case AssetKind::ShaderSource: return IM_COL32(150, 200, 90, 255);
     case AssetKind::Model3D: return IM_COL32(230, 130, 70, 255);
     case AssetKind::Picture: return IM_COL32(220, 90, 120, 255);
     case AssetKind::Audio: return IM_COL32(80, 190, 200, 255);
@@ -156,7 +158,10 @@ void ContentBrowser::open(EditorContext& ctx, const Item& item) {
     case AssetKind::Scene: ctx.openScene(item.path); break;
     case AssetKind::Prefab:
     case AssetKind::Model3D: ctx.placeAsset(relative(item.path), {0, 0, 0}); break;
-    default: openExternally(item.path); // .swag opens in your editor (e.g. Rider), images in a viewer...
+    default:
+        // Scripts, shaders and other text: the code editor (or your external one, per Settings).
+        if (code::isCodeFile(item.path)) ctx.openCode(item.path, 0);
+        else openExternally(item.path); // images in a viewer, sounds in a player...
     }
 }
 
@@ -167,6 +172,7 @@ void ContentBrowser::itemMenu(EditorContext& ctx, const Item& item) {
                         : item.kind == AssetKind::Prefab || item.kind == AssetKind::Model3D ? "Place in Scene"
                                                                                           : "Open"))
         open(ctx, item);
+    if (item.kind != AssetKind::Folder && code::isCodeFile(item.path) && ImGui::MenuItem("Edit as Text")) ctx.openCode(item.path, 0);
     if (item.kind != AssetKind::Folder && ImGui::MenuItem("Open in Default App")) openExternally(item.path);
     if (ImGui::MenuItem("Show in File Manager")) openExternally(item.path.parent_path());
     if (ImGui::MenuItem("Copy Path")) SetClipboardText(relative(item.path).c_str());

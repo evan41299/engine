@@ -52,6 +52,11 @@ public:
     /// Compile without running: reports errors for the scene's scripts (editor edit mode).
     void validate(const Scene& scene);
 
+    /// Compiles `source` as the script at `path` (relative to the scripts folder) without running,
+    /// caching or logging anything: live errors for a text editor. Uses the devices of the last
+    /// validate()/start(), so entity names resolve like they will at Play.
+    [[nodiscard]] std::vector<ScriptMessage> diagnose(const std::string& path, std::string_view source);
+
     /// Watches script files; changed ones are recompiled and, while running, restarted.
     /// Cheap to call every frame (polls the disk twice a second).
     void pollHotReload(float dt);

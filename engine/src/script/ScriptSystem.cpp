@@ -699,6 +699,18 @@ void ScriptSystem::validate(const Scene& scene) {
     }
 }
 
+std::vector<ScriptMessage> ScriptSystem::diagnose(const std::string& path, std::string_view source) {
+    Impl& s = *impl_;
+    std::vector<ScriptMessage> out;
+    FString normalized, err;
+    if (!SwagPath::Normalize(view(path), normalized, &err)) return out;
+    const FSwagCompileResult r = Swag::Compile(FStringView(source), FSwagDialect{}, s, &s.files, normalized);
+    for (const FSwagDiagnostic& d : r.Diagnostics)
+        out.push_back({d.IsError() ? ScriptMessage::Kind::Error : ScriptMessage::Kind::Warning, d.Message.S,
+                       normalized.S, d.Span.Line});
+    return out;
+}
+
 void ScriptSystem::pollHotReload(float dt) {
     Impl& s = *impl_;
     if ((s.pollTimer += dt) < 0.5f) return;

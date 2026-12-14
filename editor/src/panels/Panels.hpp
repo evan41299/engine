@@ -26,6 +26,8 @@ struct EditorContext {
     std::function<void(const std::filesystem::path&)> openScene;
     /// Put a prefab or model (path relative to assets/) into the scene at a world position.
     std::function<void(const std::string& asset, Vector3 at)> placeAsset;
+    /// Open a text file in the code editor (or the external one, per Settings); line is 1-based, 0 = keep.
+    std::function<void(const std::filesystem::path& file, int line)> openCode;
 };
 
 namespace panels {

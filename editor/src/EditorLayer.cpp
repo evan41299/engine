@@ -4,6 +4,7 @@
 #include <cfloat>
 #include <fstream>
 #include <iterator>
+#include <cstdlib>
 #include <utility>
 
 #include <imgui.h>
@@ -49,13 +50,15 @@ bool toggleButton(const char* label, bool active) {
 void EditorLayer::onAttach(Application& app) {
     app_ = &app;
     workspace_ = std::make_unique<Workspace>(); // before the first ImGui frame: loads the saved layout
+    settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, entt::null, {}, nullptr, {}, {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, entt::null, {}, nullptr, {}, {}, {}});
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
     ctx_->openScene = [this](const std::filesystem::path& f) { openScene(f); };
     ctx_->placeAsset = [this](const std::string& asset, Vector3 at) { placeAsset(asset, at); };
+    ctx_->openCode = [this](const std::filesystem::path& file, int line) { openCode(file, line); };
     renderer_ = std::make_unique<SceneRenderer>();
     gizmoOp_ = ImGuizmo::TRANSLATE;
     app.events().sink<FileDropped>().connect<&EditorLayer::onFileDropped>(*this);
@@ -91,6 +94,7 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
         return false;
     }
     if (playing()) stop();
+    code_.closeAll(); // the user already chose what to do with unsaved tabs (guard)
     scene_->clear(); // every asset handle is about to become invalid
     ctx_->selected = entt::null;
     app_->assets().setRoot(project->assets());
@@ -236,15 +240,43 @@ void EditorLayer::reload() {
     scripts_->validate(*scene_);
 }
 
-void EditorLayer::guard(std::function<void()> then) {
+void EditorLayer::guard(std::function<void()> then, bool scripts) {
     actions_->commit();
-    if (!actions_->dirty()) return then();
+    if (!actions_->dirty() && !(scripts && code_.hasUnsaved())) return then();
     afterSave_ = std::move(then);
+    guardScripts_ = scripts;
     openPopup_ = Popup::Discard;
 }
 
 void EditorLayer::requestClose() {
-    guard([this] { app_->quit(); });
+    guard([this] { app_->quit(); }, true);
+}
+
+void EditorLayer::openCode(const std::filesystem::path& file, int line) {
+    if (!workspace_->prefs().builtInCodeEditor) return openExternally(file, line);
+    code_.open(file, line);
+    *workspace_->open(Workspace::Code) = true;
+}
+
+void EditorLayer::openExternally(const std::filesystem::path& file, int line) {
+    const std::string& command = workspace_->prefs().externalEditor;
+    if (command.empty()) {
+        OpenURL(("file://" + file.string()).c_str());
+        return;
+    }
+    // Fill the template; the path is single-quoted for the shell (a ' inside becomes '\'').
+    std::string quoted = "'";
+    for (const char c : file.string()) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    quoted += "'";
+    std::string cmd = command;
+    auto fill = [&](std::string_view key, const std::string& value) {
+        for (size_t at = cmd.find(key); at != std::string::npos; at = cmd.find(key, at + value.size())) cmd.replace(at, key.size(), value);
+    };
+    fill("{file}", quoted);
+    fill("{line}", std::to_string(std::max(line, 1)));
+    if (command.find("{file}") == std::string::npos) cmd += " " + quoted;
+    TraceLog(LOG_INFO, "EDITOR: %s", cmd.c_str());
+    if (std::system((cmd + " >/dev/null 2>&1 &").c_str()) != 0) TraceLog(LOG_WARNING, "EDITOR: couldn't run the external editor");
 }
 
 std::string EditorLayer::sceneLabel() const {
@@ -304,7 +336,7 @@ void EditorLayer::shortcuts() {
     if (IsKeyPressed(KEY_F6) && playing()) paused_ = !paused_;
     if (IsKeyPressed(KEY_F7) && playing()) paused_ = stepOnce_ = true;
 
-    if (ImGui::GetIO().WantTextInput) return; // typing in a field: keys belong to it
+    if (ImGui::GetIO().WantTextInput || code_.focused()) return; // typing: keys belong to the field / code
     const bool ctrl = ctrlDown();
     if (ctrl && IsKeyPressed(KEY_S)) save();
     if (ctrl && IsKeyPressed(KEY_Q)) requestClose();
@@ -549,6 +581,8 @@ void EditorLayer::menuBar() {
         workspace_->layoutMenu();
         ImGui::EndMenu();
     }
+    if (ImGui::MenuItem("Settings", nullptr, *workspace_->open(Workspace::Settings)))
+        *workspace_->open(Workspace::Settings) = !*workspace_->open(Workspace::Settings);
 
     if (const uint32_t errors = scripts_->errorCount()) {
         ImGui::SameLine();
@@ -686,7 +720,7 @@ void EditorLayer::fileMenu() {
             if (ImGui::MenuItem(path.filename().c_str(), path.c_str()))
                 guard([this, path] {
                     if (!openProject(path)) workspace_->removeRecentProject(path.string());
-                });
+                }, true);
         }
         ImGui::EndMenu();
     }
@@ -712,15 +746,20 @@ void EditorLayer::popups() {
     auto error = [this] { if (!popupError_.empty()) ImGui::TextColored({1.0f, 0.45f, 0.4f, 1}, "%s", popupError_.c_str()); };
 
     if (modal(Popup::Discard)) {
-        ImGui::Text("Save changes to %s?", sceneLabel().c_str());
+        const bool scene = actions_->dirty(), scripts = guardScripts_ && code_.hasUnsaved();
+        ImGui::Text("Save changes to %s%s%s?", scene ? sceneLabel().c_str() : "", scene && scripts ? " and " : "",
+                    scripts ? "open scripts" : "");
         ImGui::Spacing();
         if (ImGui::Button("Save")) {
             ImGui::CloseCurrentPopup();
-            if (scenePath_.empty()) { // name it first; save() then runs the waiting action
+            if (scripts) code_.saveAll();
+            if (scene && scenePath_.empty()) { // name it first; save() then runs the waiting action
                 setText(text1_, "main");
                 openPopup_ = Popup::SaveAs;
-            } else {
+            } else if (scene) {
                 save();
+            } else if (auto then = std::exchange(afterSave_, nullptr)) {
+                then();
             }
         }
         ImGui::SameLine();
@@ -760,7 +799,7 @@ void EditorLayer::popups() {
         if (const Choice c = okCancel("Create", text1_[0] && text2_[0]); c == Choice::Ok) {
             if (auto created = Project::create(root, text1_.data(), &popupError_)) {
                 ImGui::CloseCurrentPopup();
-                guard([this, root] { openProject(root); });
+                guard([this, root] { openProject(root); }, true);
             }
         } else if (c == Choice::Cancel) {
             ImGui::CloseCurrentPopup();
@@ -777,7 +816,7 @@ void EditorLayer::popups() {
             const std::filesystem::path path = text1_.data();
             if (Project::load(path, &popupError_)) {
                 ImGui::CloseCurrentPopup();
-                guard([this, path] { openProject(path); });
+                guard([this, path] { openProject(path); }, true);
             }
         } else if (c == Choice::Cancel) {
             ImGui::CloseCurrentPopup();
@@ -837,6 +876,10 @@ void EditorLayer::onImGui() {
     panels::inspector(*ctx_, workspace_->open(Workspace::Inspector));
     panels::console(*ctx_, workspace_->open(Workspace::Console));
     browser_.draw(*ctx_, workspace_->open(Workspace::ContentBrowser));
+    const Workspace::Prefs& prefs = workspace_->prefs();
+    code_.draw(*ctx_, workspace_->open(Workspace::Code),
+               {prefs.codeFontSize, static_cast<int>(prefs.codeTabSize), prefs.codeWhitespace, prefs.codeMiniMap, prefs.codeLight});
+    settings_.draw(*workspace_, workspace_->open(Workspace::Settings));
     drawStats();
 
     workspace_->popups();

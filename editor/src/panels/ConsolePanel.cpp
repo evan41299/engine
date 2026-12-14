@@ -34,7 +34,9 @@ void scriptsTab(EditorContext& ctx) {
     ImGui::Separator();
 
     const auto messages = ctx.scripts.messages();
+    const eng::ScriptMessage* clicked = nullptr;
     followingChild("##scripts", messages.size(), lastCount, [&] {
+        int index = 0;
         for (const eng::ScriptMessage& m : messages) {
             using K = eng::ScriptMessage::Kind;
             if (errorsOnly && m.kind != K::Error) continue;
@@ -42,12 +44,18 @@ void scriptsTab(EditorContext& ctx) {
                                                  : m.kind == K::Warning ? kWarning
                                                  : m.kind == K::Info    ? kInfo
                                                                         : kPlain);
-            if (m.file.empty()) ImGui::TextUnformatted(m.text.c_str());
-            else if (m.line > 0) ImGui::Text("%s:%d  %s", m.file.c_str(), m.line, m.text.c_str());
-            else ImGui::Text("%s  %s", m.file.c_str(), m.text.c_str());
+            char label[1024];
+            if (m.file.empty()) std::snprintf(label, sizeof label, "%s##%d", m.text.c_str(), index);
+            else if (m.line > 0) std::snprintf(label, sizeof label, "%s:%d  %s##%d", m.file.c_str(), m.line, m.text.c_str(), index);
+            else std::snprintf(label, sizeof label, "%s  %s##%d", m.file.c_str(), m.text.c_str(), index);
+            // Lines that point into a script open it there.
+            if (ImGui::Selectable(label, false, ImGuiSelectableFlags_AllowDoubleClick) && !m.file.empty()) clicked = &m;
+            if (!m.file.empty()) ImGui::SetItemTooltip("Click to open %s at line %d", m.file.c_str(), m.line);
             ImGui::PopStyleColor();
+            ++index;
         }
     });
+    if (clicked) ctx.openCode(ctx.scripts.scriptRoot() / clicked->file.substr(clicked->file.starts_with('/') ? 1 : 0), clicked->line);
 }
 
 void logTab() {

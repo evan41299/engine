@@ -1,0 +1,162 @@
+#include "panels/SettingsPanel.hpp"
+
+#include <cstring>
+
+#include <imgui_stdlib.h>
+#include <raylib.h>
+
+#include "Workspace.hpp"
+
+namespace {
+
+void hint(const char* text) {
+    ImGui::SameLine();
+    ImGui::TextDisabled("(?)");
+    ImGui::SetItemTooltip("%s", text);
+}
+
+struct EditorPreset {
+    const char* name;
+    const char* command;
+};
+// {file} and {line} are filled in; empty = whatever your desktop opens the file type with.
+constexpr EditorPreset kPresets[] = {
+    {"System default", ""},
+    {"Rider", "rider --line {line} {file}"},
+    {"VS Code", "code -g {file}:{line}"},
+    {"Kate", "kate -l {line} {file}"},
+    {"Zed", "zed {file}:{line}"},
+};
+
+} // namespace
+
+void SettingsPanel::init(const std::filesystem::path& configDir) {
+    styleFile_ = configDir / "style.ini";
+    if (!editor_style::load(styleFile_, meta_)) editor_style::applyTheme(editor_style::Theme::Engine);
+    lastSaved_ = reference_ = ImGui::GetStyle();
+}
+
+void SettingsPanel::autosave() {
+    // Saved a second after the last change, so dragging a slider doesn't write the file every frame.
+    if (ImGui::GetTime() - lastCheck_ < 1.0 || ImGui::IsAnyItemActive()) return;
+    lastCheck_ = ImGui::GetTime();
+    if (std::memcmp(&lastSaved_, &ImGui::GetStyle(), sizeof(ImGuiStyle)) == 0) return;
+    editor_style::save(styleFile_, meta_);
+    lastSaved_ = ImGui::GetStyle();
+}
+
+void SettingsPanel::draw(Workspace& ws, bool* open) {
+    autosave(); // also catches changes made while the window is closed (none today, but cheap)
+    if (!*open) return;
+    ImGui::SetNextWindowSize({720, 520}, ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin(Workspace::kWindow[Workspace::Settings], open)) return ImGui::End();
+
+    ImGui::BeginChild("##sections", {160, 0}, ImGuiChildFlags_Borders);
+    constexpr const char* kNames[] = {"General", "Scripts & Code", "Style"};
+    for (int i = 0; i < 3; ++i)
+        if (ImGui::Selectable(kNames[i], static_cast<int>(section_) == i)) section_ = static_cast<Section>(i);
+    ImGui::EndChild();
+    ImGui::SameLine();
+    ImGui::BeginChild("##page");
+    switch (section_) {
+    case Section::General: general(ws); break;
+    case Section::Code: code(ws); break;
+    case Section::Style: style(); break;
+    }
+    ImGui::EndChild();
+    ImGui::End();
+}
+
+void SettingsPanel::general(Workspace& ws) {
+    Workspace::Prefs& p = ws.prefs();
+    ImGui::SeparatorText("Window");
+    ImGui::Checkbox("Custom title bar", &p.customTitleBar);
+    hint("The menu bar doubles as the title bar (drag, double-click, edges resize).\n"
+         "Turn off if your desktop won't let the window move (some Wayland sessions).");
+
+    ImGui::SeparatorText("Viewport");
+    ImGui::Checkbox("Show gizmos (G)", &p.showGizmos);
+    ImGui::Checkbox("Look through the game camera in Play", &p.gameCamera);
+    ImGui::Checkbox("Gizmo in world space", &p.gizmoWorld);
+    ImGui::Checkbox("Snap", &p.snap);
+    hint("Hold Ctrl while dragging to flip this.");
+    ImGui::DragFloat("Move step", &p.snapMove, 0.05f, 0.05f, 100.0f, "%.2f m");
+    ImGui::DragFloat("Rotate step", &p.snapRotate, 1.0f, 1.0f, 90.0f, "%.0f deg");
+    ImGui::DragFloat("Scale step", &p.snapScale, 0.01f, 0.01f, 10.0f, "%.2f");
+
+    ImGui::SeparatorText("Files");
+    ImGui::TextDisabled("Settings, layouts and style live in %s", ws.configDir().c_str());
+    if (ImGui::Button("Open Settings Folder")) OpenURL(("file://" + ws.configDir().string()).c_str());
+}
+
+void SettingsPanel::code(Workspace& ws) {
+    Workspace::Prefs& p = ws.prefs();
+    ImGui::SeparatorText("Open scripts and shaders in");
+    int which = p.builtInCodeEditor ? 0 : 1;
+    ImGui::RadioButton("The built-in code editor", &which, 0);
+    ImGui::SameLine();
+    ImGui::RadioButton("An external editor", &which, 1);
+    p.builtInCodeEditor = which == 0;
+
+    ImGui::BeginDisabled(p.builtInCodeEditor);
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##cmd", "empty = your desktop's default app for the file", &p.externalEditor);
+    ImGui::TextDisabled("{file} and {line} are filled in. Presets:");
+    for (const auto& preset : kPresets) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton(preset.name)) p.externalEditor = preset.command;
+    }
+    ImGui::EndDisabled();
+
+    ImGui::SeparatorText("Built-in editor");
+    ImGui::SliderFloat("Font size", &p.codeFontSize, 0.0f, 32.0f, p.codeFontSize <= 0.0f ? "same as UI" : "%.0f px");
+    ImGui::SliderFloat("Tab size", &p.codeTabSize, 1.0f, 8.0f, "%.0f");
+    ImGui::Checkbox("Show whitespace", &p.codeWhitespace);
+    ImGui::Checkbox("Minimap in scrollbar", &p.codeMiniMap);
+    ImGui::Checkbox("Light colors", &p.codeLight);
+    ImGui::TextDisabled("Ctrl+S save, Ctrl+F find/replace, Ctrl+W close tab. Swag errors are marked as you type.");
+}
+
+void SettingsPanel::style() {
+    ImGuiStyle& s = ImGui::GetStyle();
+    ImGui::SeparatorText("Theme");
+    int theme = static_cast<int>(meta_.theme);
+    if (ImGui::Combo("Theme", &theme, editor_style::kThemeNames.data(), static_cast<int>(editor_style::kThemeNames.size()))) {
+        meta_.theme = static_cast<editor_style::Theme>(theme);
+        editor_style::applyTheme(meta_.theme, meta_.accent);
+    }
+    if (ImGui::ColorEdit3("Accent", &meta_.accent.x, ImGuiColorEditFlags_NoInputs)) editor_style::setAccent(meta_.accent);
+    hint("Selection, active tabs, checkmarks, sliders, drop targets.");
+    ImGui::SameLine();
+    if (ImGui::Button("Reset to Theme")) editor_style::applyTheme(meta_.theme, meta_.accent);
+
+    ImGui::SeparatorText("Size and shape");
+    ImGui::SliderFloat("Text size", &s.FontScaleMain, 0.75f, 2.0f, "%.2fx");
+    float rounding = s.FrameRounding;
+    if (ImGui::SliderFloat("Corner rounding", &rounding, 0.0f, 12.0f, "%.0f")) {
+        s.FrameRounding = s.ChildRounding = s.PopupRounding = s.GrabRounding = s.TabRounding = rounding;
+        s.WindowRounding = s.ScrollbarRounding = rounding * 1.5f;
+    }
+    ImGui::SliderFloat2("Control padding", &s.FramePadding.x, 0.0f, 16.0f, "%.0f");
+    ImGui::SliderFloat2("Item spacing", &s.ItemSpacing.x, 0.0f, 16.0f, "%.0f");
+    ImGui::SliderFloat2("Window padding", &s.WindowPadding.x, 0.0f, 20.0f, "%.0f");
+    bool borders = s.WindowBorderSize > 0.0f;
+    if (ImGui::Checkbox("Window borders", &borders)) s.WindowBorderSize = s.PopupBorderSize = borders ? 1.0f : 0.0f;
+    ImGui::SameLine();
+    bool frames = s.FrameBorderSize > 0.0f;
+    if (ImGui::Checkbox("Control borders", &frames)) s.FrameBorderSize = frames ? 1.0f : 0.0f;
+
+    if (ImGui::CollapsingHeader("All colors")) {
+        colorFilter_.Draw("Filter##colors", 200.0f);
+        for (int i = 0; i < ImGuiCol_COUNT; ++i) {
+            const char* name = ImGui::GetStyleColorName(i);
+            if (!colorFilter_.PassFilter(name)) continue;
+            ImGui::PushID(i);
+            ImGui::ColorEdit4(name, &s.Colors[i].x, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf);
+            ImGui::PopID();
+        }
+    }
+    if (ImGui::CollapsingHeader("Everything else (ImGui style editor)")) ImGui::ShowStyleEditor(&reference_);
+    ImGui::Spacing();
+    ImGui::TextDisabled("Changes save automatically to %s", styleFile_.c_str());
+}

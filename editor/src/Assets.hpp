@@ -6,8 +6,8 @@
 #include <string_view>
 
 /// What the editor knows about files under a project's assets/ folder.
-// (Model3D/Picture: raylib already owns the names Model and Texture.)
-enum class AssetKind : uint8_t { Folder, Scene, Prefab, Script, Model3D, Picture, Audio, Other };
+// (ShaderSource/Model3D/Picture: raylib already owns the names Shader, Model and Texture.)
+enum class AssetKind : uint8_t { Folder, Scene, Prefab, Script, ShaderSource, Model3D, Picture, Audio, Other };
 
 /// ImGui drag-and-drop payload type. Data: the asset's path relative to assets/, NUL-terminated.
 inline constexpr const char* kAssetPayload = "ENGINE_ASSET";
@@ -20,6 +20,8 @@ inline constexpr const char* kAssetPayload = "ENGINE_ASSET";
     std::string ext = p.extension().string();
     for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (ext == ".swag") return AssetKind::Script;
+    if (ext == ".glsl" || ext == ".vs" || ext == ".fs" || ext == ".vert" || ext == ".frag" || ext == ".comp" || ext == ".wgsl")
+        return AssetKind::ShaderSource;
     if (ext == ".glb" || ext == ".gltf" || ext == ".obj" || ext == ".iqm" || ext == ".vox" || ext == ".m3d") return AssetKind::Model3D;
     if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".qoi") return AssetKind::Picture;
     if (ext == ".wav" || ext == ".ogg" || ext == ".mp3" || ext == ".flac" || ext == ".qoa") return AssetKind::Audio;
@@ -32,6 +34,7 @@ inline constexpr const char* kAssetPayload = "ENGINE_ASSET";
     case AssetKind::Scene: return "SCENE";
     case AssetKind::Prefab: return "PREFAB";
     case AssetKind::Script: return "SWAG";
+    case AssetKind::ShaderSource: return "SHADER";
     case AssetKind::Model3D: return "MODEL";
     case AssetKind::Picture: return "IMAGE";
     case AssetKind::Audio: return "AUDIO";

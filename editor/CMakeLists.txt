@@ -4,10 +4,14 @@ add_executable(editor
     src/EditActions.cpp
     src/WindowChrome.cpp
     src/Workspace.cpp
+    src/EditorStyle.cpp
+    src/code/Languages.cpp
     src/panels/HierarchyPanel.cpp
     src/panels/InspectorPanel.cpp
     src/panels/ConsolePanel.cpp
-    src/panels/ContentBrowser.cpp)
+    src/panels/ContentBrowser.cpp
+    src/panels/CodeEditor.cpp
+    src/panels/SettingsPanel.cpp)
 target_include_directories(editor PRIVATE src)
 target_link_libraries(editor PRIVATE eng::engine eng::warnings)
 target_precompile_headers(editor PRIVATE <imgui.h> <entt/entity/registry.hpp> <raylib.h> <raymath.h>)

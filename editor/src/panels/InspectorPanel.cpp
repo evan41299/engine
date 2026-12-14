@@ -1,6 +1,7 @@
 #include "panels/Panels.hpp"
 
 #include <array>
+#include <utility>
 
 #include <imgui.h>
 #include <imgui_stdlib.h>
@@ -118,6 +119,8 @@ bool editCollider(Collider& col) {
     return changed;
 }
 
+std::filesystem::path editRequest; // set by the Edit button, handled after the section (needs the context)
+
 bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
     bool changed = false;
     if (ImGui::BeginCombo("File", s.path.empty() ? "(none)" : s.path.c_str())) {
@@ -134,6 +137,10 @@ bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
         changed = true;
     }
     ImGui::SetItemTooltip("Drop a .swag from the Content Browser here (scripts live in assets/scripts)");
+    if (!s.path.empty()) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Edit")) editRequest = scripts.scriptRoot() / s.path;
+    }
     if (const std::string name = scripts.deviceName(e); !name.empty())
         ImGui::TextDisabled("Other scripts call this entity: %s", name.c_str());
     ImGui::TextDisabled("Files live in %s", scripts.scriptRoot().c_str());
@@ -174,6 +181,7 @@ void inspector(EditorContext& ctx, bool* open) {
     if (section<Script>(reg, e, true, [&](Script& sc) { return editScript(ctx.scripts, e, sc); }, removed) || removed)
         if (!ctx.scripts.running()) ctx.scripts.validate(scene); // report errors as soon as a script is picked
     section<CameraComponent>(reg, e, true, editCamera, removed);
+    if (!editRequest.empty()) ctx.openCode(std::exchange(editRequest, {}), 0);
 
     // Any physics-relevant edit while simulating rebuilds the body from current data.
     if ((physicsDirty || removed) && reg.all_of<PhysicsBody>(e)) scene.invalidateBody(e);

@@ -56,6 +56,23 @@ Right-click for New Folder/Script/Scene, Rename, Delete (moves to `.engine/trash
 in File Manager. Drop files from your file manager onto the editor window to import them into the
 open folder.
 
+## Code editor and Settings
+
+Scripts and shaders open in a built-in **Code** panel (tabbed next to the Viewport): Swag coloring
+(keywords and builtins from the language core), GLSL for `.glsl .vs .fs .vert .frag .comp`, WGSL,
+JSON, Markdown. Swag files are checked as you type: problem lines get a red marker (hover to read),
+and the status line jumps to the first one. Ctrl+S saves (scripts hot-reload in Play), Ctrl+F
+finds/replaces, Ctrl+W closes. Clicking a script error in the Console opens the file at that line.
+
+**Settings** (top menu bar):
+- *General*: title bar, viewport/gizmo/snap defaults.
+- *Scripts & Code*: built-in editor or an external one. The external command takes `{file}` and
+  `{line}` (presets for Rider, VS Code, Kate, Zed; empty = your desktop's default app); font size,
+  tab size, whitespace, minimap, light colors.
+- *Style*: theme (Engine, ImGui Dark/Light/Classic), accent color, text size, rounding, spacing,
+  borders, every color, and ImGui's full style editor. Saved automatically to
+  `~/.config/engine-editor/style.ini`.
+
 ## Editor
 
 The window has its own title bar (drag to move, double-click to maximize, edges to resize, and

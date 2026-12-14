@@ -2,6 +2,7 @@
 #include <array>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /// The editor's UI state that outlives a session: which panels are open, editor preferences,
@@ -11,7 +12,7 @@
 /// Create after the ImGui context exists and before the first frame; destroy before ImGui shuts down.
 class Workspace {
 public:
-    enum Panel { Viewport, Hierarchy, Inspector, Console, Stats, ContentBrowser, PanelCount };
+    enum Panel { Viewport, Hierarchy, Inspector, Console, Stats, ContentBrowser, Code, Settings, PanelCount };
 
     struct Prefs {
         bool customTitleBar = true;
@@ -20,6 +21,15 @@ public:
         bool showGizmos = true; // G: grid, helpers, selection outline and transform gizmo
         bool snap = false;      // Ctrl inverts
         float snapMove = 0.5f, snapRotate = 15.0f, snapScale = 0.1f;
+
+        // Scripts & Code
+        bool builtInCodeEditor = true; // else open scripts/shaders with externalEditor
+        std::string externalEditor;    // command with {file} and {line}; empty = the system's default app
+        float codeFontSize = 0.0f;     // 0 = UI size
+        float codeTabSize = 4.0f;
+        bool codeWhitespace = false;
+        bool codeMiniMap = true;
+        bool codeLight = false;
         bool operator==(const Prefs&) const = default;
     };
 
@@ -37,10 +47,14 @@ public:
     [[nodiscard]] Prefs& prefs() noexcept { return prefs_; }
 
     /// Window title used for docking: ImGui::Begin must use exactly this string.
-    static constexpr std::array<const char*, PanelCount> kWindow{"Viewport", "Hierarchy", "Inspector",
-                                                                 "###Console", "Stats", "Content Browser"};
-    static constexpr std::array<const char*, PanelCount> kLabel{"Viewport", "Hierarchy", "Inspector",
-                                                                "Console", "Stats", "Content Browser"};
+    static constexpr std::array<const char*, PanelCount> kWindow{"Viewport", "Hierarchy", "Inspector", "###Console",
+                                                                 "Stats", "Content Browser", "Code", "Settings"};
+    static constexpr std::array<const char*, PanelCount> kLabel{"Viewport", "Hierarchy", "Inspector", "Console",
+                                                                "Stats", "Content Browser", "Code", "Settings"};
+    /// Code opens when you open a file; Settings from the Settings menu.
+    static constexpr std::array<bool, PanelCount> kDefaultOpen{true, true, true, true, true, true, false, false};
+
+    [[nodiscard]] const std::filesystem::path& configDir() const noexcept { return dir_; }
 
     /// Applies a pending layout switch. Must run before ImGui::NewFrame (Layer::onBeforeImGui).
     void beforeFrame();
@@ -64,7 +78,7 @@ private:
     void buildDefaultLayout(unsigned int dockId);
     [[nodiscard]] std::filesystem::path layoutFile(const std::string& name) const;
 
-    std::array<bool, PanelCount> open_{true, true, true, true, true, true};
+    std::array<bool, PanelCount> open_{kDefaultOpen};
     std::vector<std::string> recent_;
     static constexpr size_t kMaxRecent = 10;
     Prefs prefs_;

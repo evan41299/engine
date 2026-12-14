@@ -19,7 +19,7 @@ constexpr const char* kPanelsSection = "EditorPanels"; // travels with saved lay
 constexpr const char* kPrefsSection = "EditorPrefs";   // stays in imgui.ini only
 constexpr const char* kRecentSection = "EditorRecent"; // stays in imgui.ini only
 
-fs::path configDir() {
+fs::path defaultConfigDir() {
     if (const char* x = std::getenv("XDG_CONFIG_HOME"); x && *x) return fs::path(x) / "engine-editor";
     if (const char* h = std::getenv("HOME"); h && *h) return fs::path(h) / ".config" / "engine-editor";
     return fs::current_path() / ".engine-editor";
@@ -52,26 +52,35 @@ std::string fileSafe(std::string_view name) {
     return r;
 }
 
-/// Preferences as key -> field, so reading and writing share one table.
+/// Preferences as key -> field (exactly one of the three set), so reading and writing share one table.
 struct PrefField {
     const char* key;
-    bool Workspace::Prefs::* flag;
-    float Workspace::Prefs::* value;
+    bool Workspace::Prefs::* flag = nullptr;
+    float Workspace::Prefs::* value = nullptr;
+    std::string Workspace::Prefs::* text = nullptr;
 };
-constexpr PrefField kPrefFields[] = {
-    {"CustomTitleBar", &Workspace::Prefs::customTitleBar, nullptr},
-    {"GameCamera", &Workspace::Prefs::gameCamera, nullptr},
-    {"GizmoWorld", &Workspace::Prefs::gizmoWorld, nullptr},
-    {"ShowGizmos", &Workspace::Prefs::showGizmos, nullptr},
-    {"Snap", &Workspace::Prefs::snap, nullptr},
-    {"SnapMove", nullptr, &Workspace::Prefs::snapMove},
-    {"SnapRotate", nullptr, &Workspace::Prefs::snapRotate},
-    {"SnapScale", nullptr, &Workspace::Prefs::snapScale},
+using P = Workspace::Prefs;
+const PrefField kPrefFields[] = {
+    {"CustomTitleBar", &P::customTitleBar},
+    {"GameCamera", &P::gameCamera},
+    {"GizmoWorld", &P::gizmoWorld},
+    {"ShowGizmos", &P::showGizmos},
+    {"Snap", &P::snap},
+    {"SnapMove", nullptr, &P::snapMove},
+    {"SnapRotate", nullptr, &P::snapRotate},
+    {"SnapScale", nullptr, &P::snapScale},
+    {"BuiltInCodeEditor", &P::builtInCodeEditor},
+    {"ExternalEditor", nullptr, nullptr, &P::externalEditor},
+    {"CodeFontSize", nullptr, &P::codeFontSize},
+    {"CodeTabSize", nullptr, &P::codeTabSize},
+    {"CodeWhitespace", &P::codeWhitespace},
+    {"CodeMiniMap", &P::codeMiniMap},
+    {"CodeLight", &P::codeLight},
 };
 
 } // namespace
 
-Workspace::Workspace() : dir_(configDir()) {
+Workspace::Workspace() : dir_(defaultConfigDir()) {
     std::error_code ec;
     fs::create_directories(dir_ / "layouts", ec);
     iniPath_ = (dir_ / "imgui.ini").string();
@@ -100,7 +109,7 @@ void Workspace::registerSettings() {
     panels.TypeName = kPanelsSection;
     panels.TypeHash = ImHashStr(kPanelsSection);
     panels.UserData = this;
-    panels.ClearAllFn = [](ImGuiContext*, ImGuiSettingsHandler* h) { static_cast<Workspace*>(h->UserData)->open_.fill(true); };
+    panels.ClearAllFn = [](ImGuiContext*, ImGuiSettingsHandler* h) { static_cast<Workspace*>(h->UserData)->open_ = kDefaultOpen; };
     panels.ReadOpenFn = [](ImGuiContext*, ImGuiSettingsHandler* h, const char*) -> void* { return h->UserData; };
     panels.ReadLineFn = [](ImGuiContext*, ImGuiSettingsHandler* h, void*, const char* line) {
         auto* ws = static_cast<Workspace*>(h->UserData);
@@ -125,20 +134,23 @@ void Workspace::registerSettings() {
     prefs.ReadOpenFn = [](ImGuiContext*, ImGuiSettingsHandler* h, const char*) -> void* { return h->UserData; };
     prefs.ReadLineFn = [](ImGuiContext*, ImGuiSettingsHandler* h, void*, const char* line) {
         auto& p = static_cast<Workspace*>(h->UserData)->prefs_;
-        char key[64];
-        float v = 0;
-        if (std::sscanf(line, "%63[^=]=%f", key, &v) != 2) return;
+        const std::string_view l = line;
+        const size_t eq = l.find('=');
+        if (eq == std::string_view::npos) return;
+        const std::string_view key = l.substr(0, eq), value = l.substr(eq + 1);
         for (const PrefField& f : kPrefFields) {
-            if (std::strcmp(key, f.key) != 0) continue;
-            if (f.flag) p.*f.flag = v != 0;
-            else p.*f.value = v;
+            if (key != f.key) continue;
+            if (f.text) p.*f.text = std::string(value);
+            else if (f.flag) p.*f.flag = std::atof(std::string(value).c_str()) != 0;
+            else p.*f.value = static_cast<float>(std::atof(std::string(value).c_str()));
         }
     };
     prefs.WriteAllFn = [](ImGuiContext*, ImGuiSettingsHandler* h, ImGuiTextBuffer* buf) {
         const auto& p = static_cast<Workspace*>(h->UserData)->prefs_;
         buf->appendf("[%s][Prefs]\n", kPrefsSection);
         for (const PrefField& f : kPrefFields) {
-            if (f.flag) buf->appendf("%s=%d\n", f.key, p.*f.flag ? 1 : 0);
+            if (f.text) buf->appendf("%s=%s\n", f.key, (p.*f.text).c_str());
+            else if (f.flag) buf->appendf("%s=%d\n", f.key, p.*f.flag ? 1 : 0);
             else buf->appendf("%s=%g\n", f.key, static_cast<double>(p.*f.value));
         }
         buf->append("\n");
@@ -218,6 +230,7 @@ void Workspace::buildDefaultLayout(unsigned int id) {
     const ImGuiID rightBottom = ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.3f, nullptr, &right);
 
     ImGui::DockBuilderDockWindow(kWindow[Viewport], center);
+    ImGui::DockBuilderDockWindow(kWindow[Code], center); // tabbed with the viewport
     ImGui::DockBuilderDockWindow(kWindow[Hierarchy], left);
     ImGui::DockBuilderDockWindow(kWindow[Inspector], right);
     ImGui::DockBuilderDockWindow(kWindow[Console], bottom);
@@ -227,7 +240,7 @@ void Workspace::buildDefaultLayout(unsigned int id) {
 }
 
 void Workspace::resetLayout() {
-    open_.fill(true);
+    open_ = kDefaultOpen;
     needDefaultLayout_ = true;
 }
 

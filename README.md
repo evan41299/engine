@@ -264,6 +264,14 @@ The third-person body turns toward where it's moving without swinging the camera
 head bobs with your actual speed. The scripts are `scripts/thirdperson.swag` and
 `scripts/firstperson.swag`, and every tuning value is an arg you can change in the inspector.
 
+`scenes/Courtyard` is a GI test level in the spirit of Sponza, built from cubes. It has an open
+court with a fountain and planters, ringed by two storeys of arcades. The covered walkways and
+gallery are only reached by light bouncing in from the court. Coloured curtains hang in the upper
+arches to test colour bleed, and warm lanterns sit deep in the walkways to test emissive light. A
+ramp along the east wall climbs to the gallery. All the architecture is Static, so it's what GI rays
+will hit; the crates are dynamic. To change the layout, edit `tools/gen_courtyard.py` and run
+`python3 tools/gen_courtyard.py projects/Demo/assets/scenes/Courtyard.scene.json`.
+
 **Sky and time of day:** each level has a procedural sky (World Settings > Sky & Time of Day). It
 has a day/dusk/night gradient, a sun disk and glow, stars, drifting clouds, and a moon lit from the
 sun's direction, so its phase and lit side come out right. Sun and moon positions come from the

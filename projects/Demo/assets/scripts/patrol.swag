@@ -1,0 +1,14 @@
+// Glides from where it starts to start + (dx, dy, dz) and back, easing at each end.
+arg dx = 0.0            // @range(-50,50) Travel, meters
+arg dy = 0.0            // @range(-50,50)
+arg dz = 10.0           // @range(-50,50)
+arg tripSeconds = 8.0   // @range(0.5,120) Seconds for one way
+arg phase = 0.0         // @range(0,1) Where it starts: fraction of a round trip
+
+sx is me.x
+sy is me.y
+sz is me.z
+
+when tick
+    t is 0.5 - 0.5 * math.cos((time.now / (2 * tripSeconds) + phase) * 2 * math.pi)
+    me.moveTo(sx + dx * t, sy + dy * t, sz + dz * t)

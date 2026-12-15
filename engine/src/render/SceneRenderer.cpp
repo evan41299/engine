@@ -41,7 +41,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     skyState_.reset();
     if (world.sky.enabled) {
         skyState_ = evaluateSky(world.sky, scene.skyClock());
-        if (world.sky.drivesLight) env_ = skyEnvironment(env_, *skyState_);
+        if (world.sky.drivesLight) env_ = skyEnvironment(env_, *skyState_, world.sky);
     }
 
     ENG_PROFILE("Collect Draws");

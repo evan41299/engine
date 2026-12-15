@@ -85,7 +85,10 @@ cz, cy = (RAMP_Z0 + RAMP_Z1) / 2, rise / 2
 box("Ramp", None, None, tint=DARK, rot=[round(v, 6) for v in q],
     center=[(RAMP_X + OX) / 2, cy - T / 2 * math.cos(th), cz + T / 2 * math.sin(th)], scale=[OX - RAMP_X, T, L])
 box("RampRail", [RAMP_X - 0.2, GALLERY, RAMP_Z0], [RAMP_X, GALLERY + 0.95, RAMP_Z1], tint=DARK)
-box("RampWall", [RAMP_X - 0.2, 0, RAMP_Z0 + 2], [RAMP_X, GROUND, RAMP_Z1], tint=LIGHT)   # walls the under-ramp off
+# walls off the space under the ramp, with a doorway into it (a dark pocket: only bounce light gets in)
+box("RampWall", [RAMP_X - 0.2, 0, RAMP_Z0 + 2], [RAMP_X, GROUND, 6.0], tint=LIGHT)
+box("RampWall", [RAMP_X - 0.2, 0, 7.2], [RAMP_X, GROUND, RAMP_Z1], tint=LIGHT)
+box("RampDoorHead", [RAMP_X - 0.2, 1.9, 6.0], [RAMP_X, GROUND, 7.2], tint=LIGHT)
 
 # --- curtains: coloured cloth hanging in the upper openings of the long sides (colour bleed)
 CLOTH = [[170, 30, 25, 255], [40, 120, 50, 255], [35, 60, 160, 255]]
@@ -115,6 +118,35 @@ for (x, z) in ((-8.6, -6), (-8.6, 6), (8.6, -6), (0, -14.6), (0, 14.6), (-4.5, 1
 for i, (x, z) in enumerate(((-7.5, -10), (-7.2, -9), (-7.6, -9.4), (4.5, 13.6))):
     box("Crate", [x - 0.4, 0.4 + (1.0 if i == 2 else 0), z - 0.4], [x + 0.4, 1.2 + (1.0 if i == 2 else 0), z + 0.4],
         "materials/Wood.mat.json", [216, 157, 97, 255], static=False)
+
+# --- glowing props in the dark spots (static: GI sees them as emitters)
+W = [255, 255, 255, 255]
+G = lambda c: f"materials/Glow{c}.mat.json"
+# crystal cluster in the north-west ground corner
+for (x, z, h, w) in ((-8.4, -14.3, 1.6, 0.35), (-8.0, -14.5, 1.0, 0.3), (-8.6, -13.8, 0.7, 0.25), (-7.7, -14.2, 0.5, 0.2)):
+    box("Crystal", [x - w / 2, 0, z - w / 2], [x + w / 2, h, z + w / 2], G("Cyan"), W)
+# brazier in the pocket under the ramp, seen through its doorway
+box("BrazierBase", [8.0, 0, 8.2], [8.8, 0.5, 9.0], tint=DARK)
+box("BrazierCoals", [8.1, 0.5, 8.3], [8.7, 0.7, 8.9], G("Amber"), W)
+# glowing panel on the gallery's back wall, north side
+box("GlowPanel", [-1.5, GALLERY + 1.0, -OZ], [1.5, GALLERY + 2.6, -OZ + 0.08], G("Magenta"), W, collide=False)
+# green floor strip along the south-east walkway
+box("GlowStrip", [6.4, 0, 12.6], [8.8, 0.04, 12.9], G("Green"), W, collide=False)
+# fountain water
+box("FountainWater", [-1.3, 0.25, -1.3], [1.3, 0.6, 1.3], G("Cyan"), W, collide=False)
+
+# --- animated glowing spheres (scripts/orbit.swag, scripts/patrol.swag): dynamic lights for GI
+def orb(tag, pos, colour, script, args, size=0.5):
+    ents.append({"Tag": tag, "Transform": {"position": pos, "rotation": [0, 0, 0, 1], "scale": [size] * 3},
+                 "MeshRenderer": {"material": G(colour), "model": "builtin:sphere", "tint": W},
+                 "Script": {"path": script, "args": args}})
+for i, c in enumerate(("Amber", "Cyan", "Magenta")):   # three around the fountain
+    orb("FountainOrb", [0, 1.6, 0], c, "orbit.swag", {"radius": 2.6, "lapSeconds": 9.0, "bob": 0.4, "phase": i / 3})
+orb("WalkwayOrb", [-7.5, 2.0, -11], "Amber", "patrol.swag", {"dz": 22.0, "tripSeconds": 10.0})        # west walkway
+orb("WalkwayOrb", [-5, 2.0, 13.5], "Green", "patrol.swag", {"dx": 10.0, "tripSeconds": 7.0, "phase": 0.5})  # south walkway
+orb("GalleryOrb", [-5, GALLERY + 1.6, -13.5], "Magenta", "patrol.swag", {"dx": 10.0, "tripSeconds": 6.0})  # north gallery
+orb("GalleryOrb", [-7.5, GALLERY + 1.8, 0], "Cyan", "orbit.swag", {"radius": 0.7, "lapSeconds": 4.0, "bob": 0.5, "reverse": True})  # west gallery
+orb("TowerOrb", [0, ROOF + 2.5, 0], "Amber", "orbit.swag", {"radius": 7.0, "lapSeconds": 20.0, "bob": 1.0}, size=0.9)  # high over the court
 
 # --- player (first person rig, same as FirstPerson.scene.json)
 pi = len(ents)

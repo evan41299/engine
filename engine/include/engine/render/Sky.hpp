@@ -25,7 +25,8 @@ struct SkyState {
 /// `settings` plus `extraHours` of passing time (Scene::skyClock), dates rolling over.
 [[nodiscard]] SkyState evaluateSky(const SkySettings& settings, double extraHours);
 /// Light, ambient and fog that match the sky (sunlight by day, moonlight at night).
-[[nodiscard]] Environment skyEnvironment(const Environment& base, const SkyState& sky);
+/// `settings`: night and moon brightness.
+[[nodiscard]] Environment skyEnvironment(const Environment& base, const SkyState& sky, const SkySettings& settings = {});
 
 /// Draws the procedural sky (content/shaders/sky.vs/.fs) behind everything: a cube around the
 /// camera with depth off. Recompiles when the shader files change.
@@ -50,7 +51,7 @@ private:
     bool valid_ = false, tried_ = false;
     Mesh cube_{};
     Material material_{};
-    std::array<int, 10> locs_{};
+    std::array<int, 12> locs_{};
     std::vector<std::filesystem::path> files_;
     std::vector<std::filesystem::file_time_type> stamps_;
     double nextPoll_ = 0;

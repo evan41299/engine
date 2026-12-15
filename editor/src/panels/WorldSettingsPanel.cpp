@@ -118,6 +118,11 @@ void worldSettings(EditorContext& ctx, bool* open) {
         done |= edit(changed, [&] { return ImGui::SliderFloat("Clouds", &sky.cloudCover, 0.0f, 1.0f); });
         done |= edit(changed, [&] { return ImGui::SliderFloat("Cloud Speed", &sky.cloudSpeed, 0.0f, 5.0f); });
         done |= edit(changed, [&] { return ImGui::SliderFloat("Sun Size", &sky.sunSize, 0.3f, 4.0f); });
+        done |= edit(changed, [&] { return ImGui::SliderFloat("Night Sky Brightness", &sky.nightBrightness, 0.0f, 4.0f); });
+        ImGui::SetItemTooltip("How much the night sky glows and lights the scene (ambient and fog). 0 = pitch black");
+        done |= edit(changed, [&] { return ImGui::SliderFloat("Moon Brightness", &sky.moonBrightness, 0.0f, 4.0f); });
+        ImGui::SetItemTooltip("Moonlight, and how much the moon brightens the sky and clouds around it.\n"
+                              "Scaled by how much of the moon is lit: a new moon gives none");
 
         const SkyState st = evaluateSky(sky, scene.skyClock());
         ImGui::TextDisabled("Sun %.0f deg up, bearing %.0f | Moon %.0f deg up, %s, %.0f%% lit", st.sun.altitude * RAD2DEG,

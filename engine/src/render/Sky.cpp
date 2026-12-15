@@ -14,13 +14,19 @@ namespace eng {
 
 namespace {
 
-enum Loc { SunDir, MoonDir, SunSize, CloudCover, CloudSpeed, SkyTime, Exposure, MoonFraction, HdrOutput, SkyBodies, LocCount };
+enum Loc { SunDir, MoonDir, SunSize, CloudCover, CloudSpeed, SkyTime, Exposure, MoonFraction, HdrOutput, SkyBodies, NightBrightness, MoonBrightness, LocCount };
 constexpr std::array<const char*, LocCount> kUniforms{"sunDir",  "moonDir",  "sunSize",      "cloudCover", "cloudSpeed",
-                                                      "skyTime", "exposure", "moonFraction", "hdrOutput",  "skyBodies"};
+                                                      "skyTime", "exposure", "moonFraction", "hdrOutput",  "skyBodies",
+                                                      "nightBrightness", "moonBrightness"};
 
 float smooth(float a, float b, float x) {
     const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
     return t * t * (3 - 2 * t);
+}
+
+Color scaled(Color c, float k) {
+    const auto l = [k](unsigned char x) { return static_cast<unsigned char>(std::clamp(std::lround(x * k), 0L, 255L)); };
+    return {l(c.r), l(c.g), l(c.b), 255};
 }
 
 Color mix(Color a, Color b, float t) {
@@ -51,24 +57,28 @@ SkyState evaluateSky(const SkySettings& s, double extraHours) {
     return out;
 }
 
-Environment skyEnvironment(const Environment& base, const SkyState& sky) {
+Environment skyEnvironment(const Environment& base, const SkyState& sky, const SkySettings& settings) {
     Environment env = base;
     const float sunUp = smooth(-0.1f, 0.12f, sky.sunDir.y);
     const float moonUp = smooth(-0.05f, 0.1f, sky.moonDir.y) * sky.moonPhase.fraction;
-    if (sunUp > 0.02f || moonUp <= 0.0f) { // daylight (or no moon: keep the last of the sun)
+    const float moon = moonUp * settings.moonBrightness; // moonlight strength, 0 when it's down or new
+    const float night = settings.nightBrightness;
+    if (sunUp > 0.02f || moon <= 0.0f) { // daylight (or no moon: keep the last of the sun)
         env.lightDir = Vector3Negate(sky.sunDir);
         env.lightColor = mix({255, 120, 60, 255}, {255, 244, 230, 255}, smooth(0.0f, 0.45f, sky.sunDir.y));
         env.lightIntensity = base.lightIntensity * sunUp;
     } else { // moonlight
         env.lightDir = Vector3Negate(sky.moonDir);
-        env.lightColor = {150, 170, 220, 255};
-        env.lightIntensity = 0.35f * moonUp;
+        env.lightColor = {160, 180, 230, 255};
+        env.lightIntensity = 1.2f * moon;
     }
+    // Night: a dim blue sky light (starlight and airglow) plus what the moon scatters, both settable.
     const float dusk = 1.0f - smooth(0.0f, 0.3f, std::abs(sky.sunDir.y + 0.03f));
-    env.ambientSky = mix(mix({14, 18, 36, 255}, {165, 190, 225, 255}, sunUp), {230, 150, 110, 255}, dusk * 0.35f);
-    env.ambientGround = mix({10, 10, 14, 255}, {70, 62, 55, 255}, sunUp);
-    env.ambientIntensity = std::lerp(0.25f, base.ambientIntensity, sunUp);
-    env.fogColor = mix(mix({8, 10, 18, 255}, {150, 175, 210, 255}, sunUp), {230, 140, 90, 255}, dusk * 0.5f);
+    const float nightLight = std::min(night * 0.8f + moon * 0.5f, 3.0f); // ambient colors are linearized: keep these generous
+    env.ambientSky = mix(mix({62, 82, 140, 255}, {165, 190, 225, 255}, sunUp), {230, 150, 110, 255}, dusk * 0.35f);
+    env.ambientGround = mix(scaled({36, 38, 50, 255}, std::min(nightLight, 1.5f)), {70, 62, 55, 255}, sunUp);
+    env.ambientIntensity = std::lerp(nightLight, base.ambientIntensity, sunUp);
+    env.fogColor = mix(mix(scaled({26, 33, 56, 255}, nightLight), {150, 175, 210, 255}, sunUp), {230, 140, 90, 255}, dusk * 0.5f);
     return env;
 }
 
@@ -133,6 +143,8 @@ void SkyRenderer::draw(const Camera3D& camera, const SkySettings& settings, cons
     set(HdrOutput, &hdrOut, SHADER_UNIFORM_INT);
     const int drawBodies = bodies ? 1 : 0;
     set(SkyBodies, &drawBodies, SHADER_UNIFORM_INT);
+    set(NightBrightness, &settings.nightBrightness, SHADER_UNIFORM_FLOAT);
+    set(MoonBrightness, &settings.moonBrightness, SHADER_UNIFORM_FLOAT);
 
     rlDrawRenderBatchActive();
     rlDisableDepthTest();

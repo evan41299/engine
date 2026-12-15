@@ -19,6 +19,8 @@ struct SkySettings {
     float cloudCover = 0.45f;             // 0 clear .. 1 overcast
     float cloudSpeed = 1.0f;
     float sunSize = 1.0f;
+    float nightBrightness = 1.0f;         // night sky glow, ambient and fog (0 = pitch black)
+    float moonBrightness = 1.0f;          // moonlight, the moon disk and the sky and clouds it lights
 };
 
 /// Per-level settings (Unreal's World Settings), saved in the scene file under "world".

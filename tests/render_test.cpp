@@ -113,6 +113,39 @@ void skyCapture(MaterialLibrary& materials) {
     check(results[0] == results[1] && results[1] == results[2] && results[2] == results[3], "radiance() from 4 threads at once agrees");
 }
 
+void nightAndMoon(MaterialLibrary& materials) {
+    SkySettings sky;
+    sky.cloudCover = 0.0f;
+    sky.month = 6, sky.day = 29, sky.timeOfDay = 23.5f; // full moon, up in the south-east
+    const SkyState state = evaluateSky(sky, 0.0);
+    const auto envFor = [&](float night, float moon) {
+        SkySettings s = sky;
+        s.nightBrightness = night, s.moonBrightness = moon;
+        return skyEnvironment(Environment{}, state, s);
+    };
+    const Environment dark = envFor(0, 0), base = envFor(1, 1), bright = envFor(3, 1), noMoon = envFor(1, 0), bigMoon = envFor(1, 3);
+    check(state.sunDir.y < -0.2f && state.moonDir.y > 0.1f && state.moonPhase.fraction > 0.95f, "test night has a full moon up");
+    check(dark.ambientIntensity == 0.0f && dark.lightIntensity == 0.0f, "night 0, moon 0: pitch black");
+    check(base.ambientIntensity > 0.5f && bright.ambientIntensity > base.ambientIntensity, "night sky brightness raises the ambient");
+    check(noMoon.lightIntensity == 0.0f && bigMoon.lightIntensity > 2.5f * base.lightIntensity - 1e-4f && base.lightIntensity > 0.5f,
+          "moon brightness scales the moonlight");
+    check(bigMoon.ambientIntensity > base.ambientIntensity, "a brighter moon lights the sky too");
+
+    SkyCapture capture(materials);
+    const auto zenith = [&](float night, float moon) {
+        SkySettings s = sky;
+        s.nightBrightness = night, s.moonBrightness = moon;
+        capture.capture(s, state, 0.0f);
+        return lum(capture.radiance({0, 1, 0}));
+    };
+    const float z0 = zenith(0, 0), z1 = zenith(1, 1), z3 = zenith(3, 0), z1NoMoon = zenith(1, 0), zMoon = zenith(1, 3);
+    std::printf("     night zenith: %.4f (off) %.4f (default) %.4f (no moon) %.4f (no moon, night 3) %.4f (moon 3)\n", z0, z1, z1NoMoon, z3, zMoon);
+    check(z0 < 0.25f * z1 && z3 > 2.5f * z1NoMoon && z1 > 1.5f * z1NoMoon && zMoon > 1.5f * z1, "night sky glow follows both settings");
+    SkySettings changed = sky;
+    changed.moonBrightness = 2.0f;
+    check(capture.stale(changed, state), "changing moon brightness asks for a new capture");
+}
+
 void staticGeometry(AssetManager& assets, MaterialLibrary& materials) {
     Scene scene(assets);
     const entt::entity wall = scene.create("Wall");
@@ -162,6 +195,7 @@ int main() {
         AssetManager assets(defaultAssetRoot());
         MaterialLibrary materials(assets);
         skyCapture(materials);
+        nightAndMoon(materials);
         staticGeometry(assets, materials);
     }
     CloseWindow();

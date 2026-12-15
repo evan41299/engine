@@ -1,0 +1,10 @@
+{
+  "material": "engine:materials/MasterLit.material.glsl",
+  "params": {
+    "multiplyTint": false,
+    "baseColor": [0.1, 0.1, 0.1],
+    "roughness": 0.4,
+    "emissiveColor": [1.0, 0.15, 0.7],
+    "emissiveStrength": 10.0
+  }
+}

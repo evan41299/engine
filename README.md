@@ -267,8 +267,12 @@ head bobs with your actual speed. The scripts are `scripts/thirdperson.swag` and
 `scenes/Courtyard` is a GI test level in the spirit of Sponza, built from cubes. It has an open
 court with a fountain and planters, ringed by two storeys of arcades. The covered walkways and
 gallery are only reached by light bouncing in from the court. Coloured curtains hang in the upper
-arches to test colour bleed, and warm lanterns sit deep in the walkways to test emissive light. A
-ramp along the east wall climbs to the gallery. All the architecture is Static, so it's what GI rays
+arches to test colour bleed. Lanterns and glowing props sit in the dark spots: a crystal cluster
+in a corner, a panel on the gallery's back wall, a floor strip, and a brazier in the walled-off
+pocket under the ramp (only reachable by light through its doorway). Glowing spheres move through
+it all: three circle the fountain, others patrol the walkways and gallery, and one sweeps above
+the roofs. They use `scripts/orbit.swag` (circle and bob) and `scripts/patrol.swag` (glide back
+and forth), which work on any entity. A ramp along the east wall climbs to the gallery. All the architecture is Static, so it's what GI rays
 will hit; the crates are dynamic. To change the layout, edit `tools/gen_courtyard.py` and run
 `python3 tools/gen_courtyard.py projects/Demo/assets/scenes/Courtyard.scene.json`.
 
@@ -279,7 +283,10 @@ level's latitude, longitude, UTC offset, date and time, using real astronomy (ch
 suncalc). With "Sky lights the scene" on, the sun (or moon at night) sets the light direction, color
 and intensity, plus ambient and fog. A time slider with play/pause sits at the top of World Settings
 and in the viewport's top-right corner. Pausing keeps the time you stopped at (one undo step).
-"Time passes in Play" runs a day/night cycle in the game at the speed you set. The shader lives in
+"Time passes in Play" runs a day/night cycle in the game at the speed you set. *Night Sky
+Brightness* sets how much the night sky glows and lights the scene through ambient light and fog;
+0 is pitch black. *Moon Brightness* scales the moonlight, the moon itself, and the sky and clouds
+it lights. Both are scaled by how much of the moon is lit, so a new moon gives none. The shader lives in
 `content/shaders/sky.fs` and reloads when you save it.
 
 **World Settings** (tabbed with the Inspector, also under Window) belong to the open level and save

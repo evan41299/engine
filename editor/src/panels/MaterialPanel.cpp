@@ -150,6 +150,47 @@ void MaterialPanel::drawParams(EditorContext& ctx, eng::MaterialInstance& inst, 
     if (edit.finished && editable) lib.save(inst);
 }
 
+// What global illumination sees on this material: one colour and glow, derived from the parameters
+// unless the instance sets its own (GI rays can't run the material's GLSL).
+void MaterialPanel::drawGI(EditorContext& ctx, eng::MaterialInstance& inst) {
+    auto& lib = *ctx.materials;
+    if (!ImGui::CollapsingHeader("Global Illumination", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    const auto toSrgb = [](std::array<float, 3> c) {
+        for (float& x : c) x = std::pow(std::max(x, 0.0f), 1.0f / 2.2f);
+        return ImVec4(c[0], c[1], c[2], 1.0f);
+    };
+    const eng::material::GISurface derived = lib.derivedGISurface(inst.key);
+    ImGui::BeginDisabled(inst.gi.custom);
+    ImGui::ColorButton("##albedo", toSrgb(derived.albedo), ImGuiColorEditFlags_NoTooltip, {ImGui::GetFrameHeight() * 2, ImGui::GetFrameHeight()});
+    ImGui::SameLine();
+    ImGui::TextUnformatted("Bounce colour (from the parameters)");
+    std::array<float, 3> glow = derived.emissive;
+    for (float& x : glow) x *= derived.emissiveStrength;
+    ImGui::ColorButton("##glow", toSrgb(glow), ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_HDR, {ImGui::GetFrameHeight() * 2, ImGui::GetFrameHeight()});
+    ImGui::SameLine();
+    ImGui::Text("Glow x%.2f%s", static_cast<double>(derived.emissiveStrength), derived.tinted ? "   (times the MeshRenderer tint)" : "");
+    ImGui::EndDisabled();
+
+    const bool editable = eng::material::isInstance(inst.key);
+    ImGui::BeginDisabled(!editable);
+    bool changed = ImGui::Checkbox("Custom GI colours", &inst.gi.custom);
+    ImGui::SetItemTooltip("GI rays see one average colour per material. Set it yourself when the derived one\n"
+                          "doesn't match how the surface looks (textures, patterns), or to make a surface glow for GI only.");
+    bool finished = changed;
+    if (inst.gi.custom) {
+        changed |= ImGui::ColorEdit3("GI Colour", inst.gi.albedo.data());
+        finished |= ImGui::IsItemDeactivatedAfterEdit();
+        changed |= ImGui::ColorEdit3("GI Glow Colour", inst.gi.emissive.data());
+        finished |= ImGui::IsItemDeactivatedAfterEdit();
+        changed |= ImGui::SliderFloat("GI Glow Strength", &inst.gi.emissiveStrength, 0.0f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+        finished |= ImGui::IsItemDeactivatedAfterEdit();
+    }
+    ImGui::EndDisabled();
+    if (!editable) ImGui::TextDisabled("Make a material instance to set custom GI colours.");
+    if (changed) inst.dirty = true, ++inst.revision;
+    if (finished && editable) lib.save(inst);
+}
+
 void MaterialPanel::draw(EditorContext& ctx, bool* visible) {
     if (!*visible) return;
     if (focus_) ImGui::SetNextWindowFocus(), focus_ = false;
@@ -171,7 +212,10 @@ void MaterialPanel::draw(EditorContext& ctx, bool* visible) {
     ImGui::Separator();
     drawPreview(ctx);
     ImGui::Separator();
-    if (ImGui::BeginChild("##params")) drawParams(ctx, *inst, prog);
+    if (ImGui::BeginChild("##params")) {
+        drawParams(ctx, *inst, prog);
+        drawGI(ctx, *inst);
+    }
     ImGui::EndChild();
     ImGui::End();
 }

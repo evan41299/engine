@@ -6,6 +6,7 @@
 #include <engine/scene/Components.hpp> // raylib.h before raymath.h
 #include <engine/render/Astronomy.hpp>
 #include <engine/render/Shadows.hpp>
+#include <engine/render/StaticGeometry.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <raymath.h>
 
@@ -170,9 +171,43 @@ void shadowCascades() {
     }
 }
 
+// Static geometry for GI: a mesh's triangles in world space, faces still pointing outward when mirrored.
+void meshTriangles() {
+    float verts[] = {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1};
+    unsigned short idx[] = {0, 2, 1, 0, 1, 3}; // two triangles
+    Mesh mesh{};
+    mesh.vertexCount = 4;
+    mesh.triangleCount = 2;
+    mesh.vertices = verts;
+    mesh.indices = idx;
+    std::vector<Vector3> v;
+    std::vector<uint32_t> i;
+    v.push_back({9, 9, 9}); // already holding another mesh: indices must offset
+    appendMeshTriangles(mesh, MatrixMultiply(MatrixScale(2, 2, 2), MatrixTranslate(5, 0, 0)), v, i);
+    check(v.size() == 5 && i.size() == 6 && i[0] == 1 && i[1] == 3 && i[2] == 2, "indices offset past existing vertices, order kept");
+    check(std::abs(v[2].x - 7.0f) < 1e-5f && std::abs(v[3].y - 2.0f) < 1e-5f, "vertices transformed to world space (scale then move)");
+
+    const auto normalOf = [&](size_t t) {
+        const Vector3 a = v[i[t * 3]], b = v[i[t * 3 + 1]], c = v[i[t * 3 + 2]];
+        return Vector3Normalize(Vector3CrossProduct(Vector3Subtract(b, a), Vector3Subtract(c, a)));
+    };
+    const Vector3 before = normalOf(0);
+    v.clear(), i.clear();
+    appendMeshTriangles(mesh, MatrixScale(-1, 1, 1), v, i); // mirrored in x
+    const Vector3 after = normalOf(0);
+    check(std::abs(after.z - before.z) < 1e-5f && after.z != 0.0f, "a mirrored mesh's triangles are flipped back (normal keeps pointing the same way)");
+
+    mesh.indices = nullptr;
+    mesh.vertexCount = 3;
+    v.clear(), i.clear();
+    appendMeshTriangles(mesh, MatrixIdentity(), v, i);
+    check(v.size() == 3 && i.size() == 3 && i[2] == 2, "meshes without indices: consecutive vertices are triangles");
+}
+
 } // namespace
 
 int main() {
+    meshTriangles();
     shadowCascades();
     sunAndMoon();
     attachKeepsWorldPose();

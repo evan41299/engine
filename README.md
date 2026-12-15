@@ -128,6 +128,18 @@ Unreal's material → material instance split, in GLSL:
   `content/shaders/include/shadows.glsl` (`shadowFactor()`, used by `shade()` in `lighting.glsl`).
   To add a method (e.g. GI): add an `Illumination` value and settings in `engine/render/Lighting.hpp`,
   a case in `SceneRenderer::prepare` for its passes, and its term in `shade()`.
+- **Ready for GI:** the pieces a global illumination module reads are already in place.
+  - **GI colours:** each material has a bounce colour and glow, shown under *Global Illumination* in
+    the Material panel. They're worked out from the parameters: base colour (mixed with second colour
+    by its variation), emissive colour × strength, and less for an emissive mask. An instance can tick
+    *Custom GI colours* to set its own. Code: `MaterialLibrary::giSurface()`, `material::deriveGI()`.
+  - **Static meshes:** tick *Static* on a MeshRenderer for anything that never moves. Saved with the
+    scene. `collectStaticGeometry()` returns their world-space triangles (winding kept outward, even
+    when mirrored) with tinted GI colours. `staticGeometryHash()` changes only when a static mesh
+    moves, retints, changes material or stops being static, so the ray scene is rebuilt only when needed.
+  - **Sky cubemap:** `SkyCapture` renders the sky into six 32×32 HDR faces, without the sun disk or
+    moon (GI adds those as lights). `stale()` says when to capture again: the sun moved ~0.5°, or the
+    clouds, moon phase or sky toggle changed. `radiance(dir)` is safe to call from worker threads.
   Every material picks it up, since they're all lit by `shade()`.
 - **Post processing:** the scene renders into a 16-bit float target at the project's render
   resolution and goes through **bloom** (dual-filter blur on a half-res mip chain) → **tonemapping**
@@ -399,6 +411,9 @@ cmake --build --preset debug
 
 Fedora: `sudo dnf install gcc-c++ cmake ninja-build ccache mold libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel mesa-libGL-devel alsa-lib-devel`
 Arch: `sudo pacman -S base-devel cmake ninja ccache mold libx11 libxrandr libxinerama libxcursor libxi mesa alsa-lib`
+
+Tests: `ctest --test-dir build/debug`. Add `-DENGINE_RENDER_TESTS=ON` for tests that open a small window
+and render (sky capture, static geometry).
 
 ## Rider
 

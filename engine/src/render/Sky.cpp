@@ -14,9 +14,9 @@ namespace eng {
 
 namespace {
 
-enum Loc { SunDir, MoonDir, SunSize, CloudCover, CloudSpeed, SkyTime, Exposure, MoonFraction, HdrOutput, LocCount };
+enum Loc { SunDir, MoonDir, SunSize, CloudCover, CloudSpeed, SkyTime, Exposure, MoonFraction, HdrOutput, SkyBodies, LocCount };
 constexpr std::array<const char*, LocCount> kUniforms{"sunDir",  "moonDir",  "sunSize",      "cloudCover", "cloudSpeed",
-                                                      "skyTime", "exposure", "moonFraction", "hdrOutput"};
+                                                      "skyTime", "exposure", "moonFraction", "hdrOutput",  "skyBodies"};
 
 float smooth(float a, float b, float x) {
     const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
@@ -105,7 +105,8 @@ void SkyRenderer::compile() {
     for (size_t i = 0; i < kUniforms.size(); ++i) locs_[i] = GetShaderLocation(shader_, kUniforms[i]);
 }
 
-void SkyRenderer::draw(const Camera3D& camera, const SkySettings& settings, const SkyState& state, float exposure, float seconds, bool hdr) {
+void SkyRenderer::draw(const Camera3D& camera, const SkySettings& settings, const SkyState& state, float exposure, float seconds, bool hdr,
+                       bool bodies) {
     if (GetTime() >= nextPoll_) { // hot reload when the shader files change
         nextPoll_ = GetTime() + 0.5;
         bool changed = !tried_;
@@ -130,6 +131,8 @@ void SkyRenderer::draw(const Camera3D& camera, const SkySettings& settings, cons
     set(MoonFraction, &state.moonPhase.fraction, SHADER_UNIFORM_FLOAT);
     const int hdrOut = hdr ? 1 : 0;
     set(HdrOutput, &hdrOut, SHADER_UNIFORM_INT);
+    const int drawBodies = bodies ? 1 : 0;
+    set(SkyBodies, &drawBodies, SHADER_UNIFORM_INT);
 
     rlDrawRenderBatchActive();
     rlDisableDepthTest();

@@ -1,5 +1,7 @@
 // Headless tests for shader preprocessing, driver-log parsing and material parameters.
+#include <cmath>
 #include <cstdio>
+#include <unordered_map>
 #include <map>
 #include <string>
 
@@ -92,9 +94,53 @@ void materialParamsFromUniforms() {
     check(!material::parse(material::materialTemplate()).empty(), "template has parameters");
 }
 
+// What GI sees on a material: derived from its parameters, or an instance's own colours.
+void giSurfaceFromParameters() {
+    const auto params = material::parse(R"(
+uniform vec3 baseColor = vec3(0.5, 0.5, 0.5);   // @color
+uniform vec3 secondColor = vec3(0.0, 0.0, 0.0); // @color
+uniform float colorVariation = 1.0;
+uniform bool multiplyTint = false;
+uniform vec3 emissiveColor = vec3(1.0, 0.5, 0.0); // @color
+uniform float emissiveStrength = 4.0;
+uniform float emissiveMask = 1.0;
+)");
+    const auto defaults = [](const material::ParamDesc& d) -> const material::ParamValue& { return d.value; };
+    const material::GISurface s = material::deriveGI(params, defaults);
+    const float half = material::toLinear(0.5f);
+    check(std::abs(s.albedo[0] - half * 0.5f) < 1e-5f, "albedo: base colour, linear, mixed halfway to the second colour by variation");
+    check(!s.tinted, "multiplyTint = false: not tinted");
+    check(s.emissive[0] == 1.0f && std::abs(s.emissive[1] - half) < 1e-5f && s.emissiveStrength == 2.0f, "emission: colour x strength, halved by the mask");
+
+    std::unordered_map<std::string, material::ParamValue> overrides;
+    material::ParamValue red = material::ParamValue::of(material::ParamType::Vec3);
+    red.v = {1, 0, 0, 0};
+    overrides["baseColor"] = red;
+    const auto withOverrides = [&](const material::ParamDesc& d) -> const material::ParamValue& {
+        const auto it = overrides.find(d.name);
+        return it == overrides.end() ? d.value : it->second;
+    };
+    check(material::deriveGI(params, withOverrides).albedo[0] == 0.5f, "instance overrides feed the derivation");
+
+    const auto glow = material::parse("uniform vec3 glowColor = vec3(0.2, 0.9, 1.0); // @color\nuniform float glow = 4.0;\n");
+    const material::GISurface g = material::deriveGI(glow, defaults);
+    check(g.emissiveStrength == 4.0f && g.albedo[0] == 0.8f && g.tinted, "glowColor x glow; no albedo parameter = 0.8 grey; tinted by default");
+
+    const material::GISurface none = material::deriveGI({}, defaults);
+    check(none.emissiveStrength == 0.0f && none.albedo[1] == 0.8f, "no parameters: grey, no glow");
+
+    material::GIOverride o;
+    o.custom = true;
+    o.albedo = {1.0f, 0.5f, 0.0f};
+    o.emissiveStrength = 3.0f;
+    const material::GISurface c = material::giFrom(o, false);
+    check(c.albedo[0] == 1.0f && std::abs(c.albedo[1] - half) < 1e-5f && c.emissiveStrength == 3.0f && !c.tinted, "custom colours: sRGB to linear");
+}
+
 } // namespace
 
 int main() {
+    giSurfaceFromParameters();
     preprocessExpandsIncludesOnceWithLineMarkers();
     parseLogMapsDriverFormats();
     materialParamsFromUniforms();

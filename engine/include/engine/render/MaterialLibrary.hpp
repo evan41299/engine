@@ -45,6 +45,7 @@ struct MaterialInstance {
     std::string key;
     std::string material = std::string(material::kDefaultMaterial);
     std::unordered_map<std::string, material::ParamValue> overrides;
+    material::GIOverride gi; // custom GI colours (else derived from the parameters)
     bool dirty = false;    // edited since load/save
     uint64_t revision = 1; // bump after editing overrides so the next bind re-uploads
 
@@ -120,6 +121,12 @@ public:
     /// Ready to pass to DrawMesh: the instance's shader, uniforms and textures, tinted.
     /// The returned material is shared scratch: valid until the next bind.
     const Material& bind(std::string_view instanceKey, Color tint);
+
+    /// What GI sees on surfaces using this material or instance: its own override, else derived from
+    /// the material's parameters (material::deriveGI). Not yet multiplied by a MeshRenderer tint.
+    [[nodiscard]] material::GISurface giSurface(std::string_view instanceKey);
+    /// The derived surface, ignoring any override (to show next to it in the editor).
+    [[nodiscard]] material::GISurface derivedGISurface(std::string_view instanceKey);
 
     [[nodiscard]] AssetManager& assets() noexcept { return assets_; }
     [[nodiscard]] std::optional<std::string> read(std::string_view key) const;

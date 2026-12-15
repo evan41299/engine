@@ -1,5 +1,6 @@
 #include "engine/render/MaterialParams.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <regex>
@@ -143,6 +144,62 @@ std::string prettyName(std::string_view name) {
 }
 
 float toLinear(float srgb) { return std::pow(std::max(srgb, 0.0f), 2.2f); }
+
+namespace {
+std::string normalizedName(std::string_view s) {
+    std::string out;
+    for (const char c : s)
+        if (c != '_') out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+} // namespace
+
+GISurface deriveGI(const std::vector<ParamDesc>& params, const std::function<const ParamValue&(const ParamDesc&)>& value) {
+    const auto find = [&](std::initializer_list<std::string_view> names, bool colour) -> const ParamDesc* {
+        for (const std::string_view n : names)
+            for (const ParamDesc& d : params) {
+                const bool isColour = d.type == ParamType::Vec3 || d.type == ParamType::Vec4;
+                if ((colour ? isColour : d.type == ParamType::Float) && normalizedName(d.name) == n) return &d;
+            }
+        return nullptr;
+    };
+    const auto linearColour = [&](const ParamDesc& d) {
+        const ParamValue& v = value(d);
+        std::array<float, 3> c{v.v[0], v.v[1], v.v[2]};
+        if (d.color)
+            for (float& x : c) x = toLinear(x);
+        return c;
+    };
+    GISurface s;
+    if (const ParamDesc* a = find({"albedo", "basecolor", "color", "diffuse", "diffusecolor", "maincolor"}, true)) {
+        s.albedo = linearColour(*a);
+        const ParamDesc* second = find({"secondcolor"}, true);
+        const ParamDesc* variation = find({"colorvariation"}, false);
+        if (second && variation) {
+            const float t = 0.5f * std::clamp(value(*variation).v[0], 0.0f, 1.0f);
+            const auto b = linearColour(*second);
+            for (int i = 0; i < 3; ++i) s.albedo[static_cast<size_t>(i)] += (b[static_cast<size_t>(i)] - s.albedo[static_cast<size_t>(i)]) * t;
+        }
+    }
+    if (const ParamDesc* e = find({"emissivecolor", "emissive", "emission", "emissioncolor", "glowcolor"}, true)) {
+        s.emissive = linearColour(*e);
+        const ParamDesc* k = find({"emissivestrength", "emissionstrength", "emissiveintensity", "emissionintensity", "glowstrength", "glow"}, false);
+        s.emissiveStrength = k ? std::max(value(*k).v[0], 0.0f) : 1.0f;
+        if (const ParamDesc* m = find({"emissivemask"}, false)) // glows only in part of a pattern: about half the surface
+            s.emissiveStrength *= 1.0f - 0.5f * std::clamp(value(*m).v[0], 0.0f, 1.0f);
+    }
+    for (const ParamDesc& d : params)
+        if (d.type == ParamType::Bool && normalizedName(d.name) == "multiplytint") s.tinted = value(d).v[0] != 0.0f;
+    return s;
+}
+
+GISurface giFrom(const GIOverride& o, bool tinted) {
+    GISurface s;
+    for (size_t i = 0; i < 3; ++i) s.albedo[i] = toLinear(o.albedo[i]), s.emissive[i] = toLinear(o.emissive[i]);
+    s.emissiveStrength = std::max(o.emissiveStrength, 0.0f);
+    s.tinted = tinted;
+    return s;
+}
 
 bool isMaterial(std::string_view key) { return endsWith(key, kMaterialExt); }
 bool isInstance(std::string_view key) { return endsWith(key, kInstanceExt); }

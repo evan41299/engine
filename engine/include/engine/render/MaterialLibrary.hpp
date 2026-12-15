@@ -14,8 +14,11 @@
 #include "engine/render/Environment.hpp"
 #include "engine/render/MaterialParams.hpp"
 #include "engine/render/ShaderBuild.hpp"
+#include "engine/render/Shadows.hpp"
 
 namespace eng {
+
+inline constexpr size_t kGlobalCount = 21; // engine uniforms every material may use (MaterialLibrary.cpp)
 
 /// A compiled material ("master material"): the material's GLSL put into the lit template.
 struct MaterialProgram {
@@ -32,7 +35,7 @@ struct MaterialProgram {
     std::vector<int> locs;  // per param
     std::vector<int> slots; // per param: material map slot for textures, else -1
     std::vector<std::filesystem::file_time_type> stamps;
-    std::array<int, 9> globals{};
+    std::array<int, kGlobalCount> globals{};
     const void* boundInstance = nullptr;
     uint64_t boundRevision = 0, boundFrame = 0;
 };
@@ -69,6 +72,9 @@ class MaterialLibrary {
 public:
     static constexpr std::string_view kVertexTemplate = "engine:shaders/lit.vs";
     static constexpr std::string_view kFragmentTemplate = "engine:shaders/lit.fs";
+    static constexpr std::string_view kPostVertexTemplate = "engine:shaders/post.vs";   // for *.post.glsl
+    static constexpr std::string_view kPostFragmentTemplate = "engine:shaders/post.fs";
+    static constexpr size_t kPostTextures = 2; // texture params per post effect (raylib binds 4 extra; 2 are the engine's)
 
     explicit MaterialLibrary(AssetManager& assets);
     ~MaterialLibrary();
@@ -100,8 +106,16 @@ public:
 
     void setEnvironment(const Environment& env) noexcept;
     [[nodiscard]] const Environment& environment() const noexcept { return env_; }
-    /// Call once per rendered view, before binding: camera position and shader time.
-    void beginFrame(Vector3 viewPos, float time) noexcept;
+    /// Call once per rendered view, before binding: camera position/forward and shader time.
+    /// Clears shadows: a view with shadows calls setShadows after this.
+    void beginFrame(Vector3 viewPos, Vector3 viewForward, float time) noexcept;
+    /// This view's shadow maps (copied; the texture must live until the view is drawn).
+    void setShadows(const ShadowFrame& frame) noexcept;
+    /// Materials output linear HDR (a post chain tonemaps) instead of display colors. Cleared by beginFrame.
+    void setHdrOutput(bool hdr) noexcept;
+    /// A post effect (.post.glsl) with `inst`'s parameters uploaded; null while it has never compiled.
+    /// Its texture params are in inst.textures as (slot, texture); slot -> shader.locs[SHADER_LOC_MAP_DIFFUSE + slot].
+    MaterialProgram* post(std::string_view effectKey, MaterialInstance& inst);
 
     /// Ready to pass to DrawMesh: the instance's shader, uniforms and textures, tinted.
     /// The returned material is shared scratch: valid until the next bind.
@@ -125,7 +139,9 @@ private:
     Material scratch_{};
     Environment env_;
     uint64_t frame_ = 1;
-    Vector3 viewPos_{};
+    Vector3 viewPos_{}, viewForward_{0, 0, -1};
+    ShadowFrame shadows_;
+    bool hdr_ = false;
     float time_ = 0.0f;
     double nextPoll_ = 0.0;
 };

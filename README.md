@@ -117,6 +117,32 @@ Unreal's material → material instance split, in GLSL:
 - **Content Browser:** New Material / New Material Instance; right-click a material > Create Material
   Instance. The tree also shows **engine** (`content/`): files every project can use, addressed as
   `engine:<path>`. `dist` ships it next to the game.
+- **Lighting and shadows:** Project Settings > Lighting picks the **Illumination** method. *Cascaded
+  Shadow Maps* (default) splits the view into 1–4 slices, each with its own map in one depth atlas.
+  Each slice is fitted with a bounding sphere and snapped to whole texels, so shadows don't shimmer as
+  the camera moves. Lookups use smooth PCF and cross-fade between cascades. Settings: cascades,
+  resolution, distance, split distribution, softness, strength, cascade blend, depth and normal bias
+  (in texels, so they hold across cascades). *None* turns shadows off. The light is the World
+  Settings sun (or the sky's sun/moon); casters are every visible MeshRenderer, culled per cascade.
+  Code: `engine/render/Shadows.*` (fitting + depth pass), `content/shaders/shadow.vs/.fs` (depth),
+  `content/shaders/include/shadows.glsl` (`shadowFactor()`, used by `shade()` in `lighting.glsl`).
+  To add a method (e.g. GI): add an `Illumination` value and settings in `engine/render/Lighting.hpp`,
+  a case in `SceneRenderer::prepare` for its passes, and its term in `shade()`.
+  Every material picks it up, since they're all lit by `shade()`.
+- **Post processing:** the scene renders into a 16-bit float target at the project's render
+  resolution and goes through **bloom** (dual-filter blur on a half-res mip chain) → **tonemapping**
+  (ACES, AgX, Reinhard or clamp, plus color filter, saturation, contrast) → your **effect chain** →
+  the upscale to the window. Effects are `*.post.glsl` files: define `vec3 post(vec2 uv)`, read the
+  image with `source(uv)`; uniforms are parameters with the same annotations as materials, edited in
+  Project Settings > Post Processing (add, reorder, toggle, open the code). They live-compile in the
+  code editor and hot-reload. A `// @stage(output)` line runs an effect after the upscale, at window
+  resolution (the CRT's scanlines and mask need real screen pixels). Built in: `Retro` (bits per
+  channel or a palette image, with 4x4 Bayer dithering) and `CRT` (curvature, scanlines on the
+  render's rows, aperture grille, color fringe, vignette). Content Browser > New Post Effect starts
+  one. Presets set resolution and chain together: *Clean*, *Retro* (240 lines, pixelated, 15-bit
+  color) and *Retro CRT*. Post processing off = materials tonemap themselves and nothing else runs.
+  Code: `engine/render/RenderPipeline.*` (one view's frame), `PostChain.*` (targets and passes),
+  `content/shaders/post.fs` (the effect template), `content/post/`.
 - **WebGL2-ready:** authored as `#version 330`; on the web the template is rewritten to GLSL ES 3.00
   (`#version 300 es` + precision, uniform initializers stripped). Things desktop GL accepts but
   WebGL2 doesn't (like `float x = 1;`) are flagged as warnings while you type.
@@ -147,16 +173,30 @@ Play/Stop (F5), Pause (F6), Step one physics tick (F7), and Game camera.
 
 **Play** focuses the viewport and hides the mouse for the game; **Esc stops Play**. Ctrl+S during
 Play saves the level as it was before Play (and keeps playing). **Shift+F1 frees the mouse to edit
-live**: click objects to select them (outlined in orange, with what's attached under them outlined
-fainter), move them with the gizmo (W/E/R), change anything in the inspector. The game keeps
+live**: click objects to select them (a yellow box that turns with the object, with fainter boxes
+around what's attached under it), move them with the gizmo (W/E/R), change anything in the inspector. The game keeps
 running but doesn't get input until you press Shift+F1 again or "Back to game".
 Turn capturing off under View > Capture Mouse in Play.
 
 **Project Settings** (File > Project Settings, or Window): name and startup scene; physics rate and
 sub-steps; script rate (`when tick` runs at its own rate, and collisions between ticks still arrive);
-render scale (the 3D view renders at a fraction of the resolution and is stretched up, while the HUD
-stays sharp); max FPS and VSync; the shipped game's window size, fullscreen and anti-aliasing.
+resolution (a scale of the window, or a fixed pixel height like 240, with a smooth or pixelated
+upscale; post effects run at it too, so low is both the retro look and the fast path); max FPS and
+VSync; lighting (illumination method and shadow settings); post processing (presets, tonemapping,
+bloom, the effect chain); anti-aliasing (off by default; MSAA 4x applies to what's drawn straight to
+the game window, like the UI, since the 3D view renders to its own target); the shipped game's window
+size and fullscreen.
 Saved in `project.json` as soon as an edit finishes. The editor's Play uses them right away.
+
+**Profiler** (Window > Profiler, or Stats > Open Profiler): where the frame time goes. A graph of
+the last 300 frames splits CPU work from waiting (vsync / the FPS cap) with GPU time on top; click
+a frame to pause and inspect it. The flame chart shows that frame's CPU and GPU zones; the table
+averages zones over 30–300 frames with self time (what a zone itself did), total, worst frame and
+calls; Counters has draw calls, physics bodies, script instructions and more. GPU times come from
+GL timestamp queries read a few frames later, so they never stall (not available on WebGL). Add
+zones anywhere: `ENG_PROFILE("Name")`, `ENG_PROFILE_GPU("Name")` (CPU + GPU),
+`ENG_PROFILE_COUNT("Name", value)` from `engine/core/Profiler.hpp`; each script file gets its own
+zone under Scripts. `-DENGINE_PROFILING=OFF` compiles every zone out.
 
 **Style palette** (Settings > Style): turn on "Use palette" and four colors (Background, Surface,
 Text, Accent) set every color in the editor. Presets: Charcoal, Midnight, Nord, Forest, Ember,
@@ -308,6 +348,8 @@ cmake --build --preset release --target dist
 The executable is named after the project. `dist` puts it next to the project's `project.json`,
 `assets/` and the engine's `content/`; the player looks for `project.json` beside itself, so the folder runs anywhere. It opens the
 project's startup scene (or a project folder passed as the first argument). F11 toggles fullscreen.
+`--frames N` quits after N frames and `--screenshot shot.png` saves the last one (the editor takes
+them too): smoke tests and store screenshots.
 
 ## Layout
 

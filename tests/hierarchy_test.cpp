@@ -1,9 +1,11 @@
-// Headless tests for parent/child transforms (raymath only, no window).
+// Headless tests for parent/child transforms, sun/moon positions and shadow cascade fitting
+// (raymath only, no window).
 #include <cmath>
 #include <cstdio>
 
 #include <engine/scene/Components.hpp> // raylib.h before raymath.h
 #include <engine/render/Astronomy.hpp>
+#include <engine/render/Shadows.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <raymath.h>
 
@@ -96,9 +98,82 @@ void sunAndMoon() {
     check(near(east, {1, 0, 0}), "azimuth 90 deg is +X (east)");
 }
 
+// Every corner of every cascade's frustum slice must land inside that cascade's map (and its depth
+// range); the fit must not change size as the camera turns, and must slide in whole texels.
+void shadowCascades() {
+    ShadowSettings s;
+    s.cascades = 4;
+    s.distance = 80.0f;
+    const float aspect = 16.0f / 9.0f;
+    std::array<Cascade, ShadowSettings::kMaxCascades> cs{};
+    const Vector3 lights[] = {{-0.4f, -1.0f, -0.3f}, {0.0f, -1.0f, 0.0f}, {0.9f, -0.15f, 0.2f}};
+    const Camera3D cams[] = {{{0, 6, 14}, {0, 0, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE},
+                             {{3, 1.7f, -2}, {13, 2.5f, 7}, {0, 1, 0}, 90, CAMERA_PERSPECTIVE},
+                             {{0, 40, 0}, {0.1f, 0, 0}, {0, 1, 0}, 45, CAMERA_PERSPECTIVE}};
+    bool inside = true, monotonic = true;
+    for (const Vector3 light : lights)
+        for (const Camera3D& cam : cams) {
+            const int n = fitCascades(cam, aspect, light, s, cs);
+            const Vector3 f = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
+            const Vector3 r = Vector3Normalize(Vector3CrossProduct(f, cam.up)), u = Vector3CrossProduct(r, f);
+            const float th = std::tan(cam.fovy * DEG2RAD / 2), tw = th * aspect;
+            float a = 0.1f;
+            for (int i = 0; i < n; ++i) {
+                const Cascade& c = cs[static_cast<size_t>(i)];
+                monotonic &= c.splitFar > a;
+                const Matrix vp = MatrixMultiply(c.view, c.proj);
+                for (const float d : {a, c.splitFar})
+                    for (const float sx : {-1.0f, 1.0f})
+                        for (const float sy : {-1.0f, 1.0f}) {
+                            const Vector3 p = Vector3Add(cam.position, Vector3Add(Vector3Scale(f, d), Vector3Add(Vector3Scale(r, sx * tw * d), Vector3Scale(u, sy * th * d))));
+                            const Vector3 ndc = Vector3Transform(p, vp);
+                            inside &= std::abs(ndc.x) <= 1.0001f && std::abs(ndc.y) <= 1.0001f && std::abs(ndc.z) <= 1.0f;
+                        }
+                a = c.splitFar;
+            }
+            check(std::abs(cs[static_cast<size_t>(n - 1)].splitFar - s.distance) < 1e-3f, "last cascade ends at the shadow distance");
+        }
+    check(inside, "every frustum-slice corner is inside its cascade's map");
+    check(monotonic, "cascade splits increase");
+
+    // Turning the camera in place: same radii (no size pumping); moving it: centers on the texel grid.
+    const Vector3 light{-0.4f, -1.0f, -0.3f};
+    Camera3D cam{{0, 2, 0}, {0, 2, -10}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE};
+    fitCascades(cam, aspect, light, s, cs);
+    const auto before = cs;
+    cam.target = {7, 1, 4};
+    fitCascades(cam, aspect, light, s, cs);
+    bool sameSize = true;
+    for (size_t i = 0; i < 4; ++i) sameSize &= before[i].radius == cs[i].radius && before[i].texel == cs[i].texel;
+    check(sameSize, "cascade size doesn't change as the camera turns");
+    const auto [right, up] = lightBasis(Vector3Normalize(light));
+    bool snapped = true;
+    for (const float dx : {0.013f, 0.37f, 5.2f}) {
+        cam.position.x += dx;
+        fitCascades(cam, aspect, light, s, cs);
+        for (const Cascade& c : cs)
+            for (const Vector3 axis : {right, up}) {
+                const float t = Vector3DotProduct(c.center, axis) / c.texel;
+                snapped &= std::abs(t - std::round(t)) < 1e-2f;
+            }
+    }
+    check(snapped, "cascade centers sit on whole texels");
+
+    for (int n = 1; n <= 4; ++n) {
+        bool ok = true;
+        for (int i = 0; i < n; ++i) {
+            const Vector4 t = atlasTile(i, n);
+            ok &= t.x >= 0 && t.y >= 0 && t.x + t.z <= 1.0f && t.y + t.w <= 1.0f;
+            for (int j = 0; j < i; ++j) ok &= !(atlasTile(j, n).x == t.x && atlasTile(j, n).y == t.y);
+        }
+        check(ok, "atlas tiles are distinct and inside the atlas");
+    }
+}
+
 } // namespace
 
 int main() {
+    shadowCascades();
     sunAndMoon();
     attachKeepsWorldPose();
     cyclesAndSubtrees();

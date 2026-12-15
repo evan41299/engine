@@ -1,0 +1,241 @@
+#include "RenderSettingsUI.hpp"
+
+#include <algorithm>
+#include <filesystem>
+
+#include <imgui.h>
+#include <raylib.h>
+
+#include <engine/render/MaterialLibrary.hpp>
+
+#include "ParamWidgets.hpp"
+#include "panels/Panels.hpp"
+
+namespace fs = std::filesystem;
+using namespace eng;
+
+namespace {
+
+const ImVec4 kErrorColor{1, 0.45f, 0.4f, 1};
+
+std::string displayName(std::string_view key) {
+    std::string name(key.substr(key.find_last_of("/:") + 1));
+    if (name.ends_with(material::kPostExt)) name.resize(name.size() - material::kPostExt.size());
+    return name;
+}
+
+PostEffect effectOf(std::string_view stem, std::initializer_list<std::pair<const char*, float>> params) {
+    PostEffect e = PostEffect::of("engine:post/" + std::string(stem) + std::string(material::kPostExt));
+    for (const auto& [name, value] : params) {
+        material::ParamValue v = material::ParamValue::of(material::ParamType::Float);
+        v.v[0] = value;
+        e.params[name] = v;
+    }
+    return e;
+}
+
+} // namespace
+
+void render_presets::apply(int preset, ProjectSettings& s) {
+    s.post.enabled = true;
+    s.post.hdr = true;
+    s.post.effects.clear();
+    s.resolution = {};
+    if (preset == 0) return;
+    // A PS1-era look: 240 lines, crisp pixel upscale, 5 bits per channel with ordered dithering.
+    s.resolution.height = 240;
+    s.resolution.pixelated = true;
+    s.post.effects.push_back(effectOf("Retro", {{"colorBits", 5.0f}, {"dither", 1.0f}}));
+    if (preset == 2) s.post.effects.push_back(effectOf("CRT", {}));
+}
+
+bool RenderSettingsUI::resolution(ProjectSettings& s) {
+    bool done = false;
+    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
+    Resolution& r = s.resolution;
+    ImGui::SeparatorText("Rendering");
+    int mode = r.height > 0 ? 1 : 0;
+    static constexpr const char* kModes[] = {"Scale of the window", "Fixed pixel height"};
+    if (ImGui::Combo("Resolution", &mode, kModes, 2)) r.height = mode == 1 ? 240 : 0, done = true;
+    ImGui::SetItemTooltip("What the 3D view and post effects render at. Lower = faster, and the retro look.");
+    if (mode == 0) {
+        ImGui::SliderFloat("Render Scale", &r.scale, 0.1f, 2.0f, "%.2fx");
+        track();
+        ImGui::SetItemTooltip("Fraction of the window (or viewport) size: 0.5 renders a quarter of the pixels");
+    } else {
+        ImGui::SliderInt("Pixel Height", &r.height, 90, 1080, "%d lines");
+        track();
+        ImGui::SetItemTooltip("Width follows the window's shape. 224/240 = 16-bit/PS1 era, 480 = DC/PS2");
+        for (const int h : {144, 240, 360, 480, 720}) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton(TextFormat("%d", h))) r.height = h, done = true;
+        }
+    }
+    done |= ImGui::Checkbox("Pixelated Upscale", &r.pixelated);
+    ImGui::SetItemTooltip("Stretch the low-resolution image with nearest-neighbour (crisp, blocky pixels) instead of smoothing");
+    int aa = static_cast<int>(s.antiAliasing);
+    if (ImGui::Combo("Anti-aliasing", &aa, kAntiAliasingLabels.data(), static_cast<int>(kAntiAliasingLabels.size())))
+        s.antiAliasing = static_cast<AntiAliasing>(aa), done = true;
+    ImGui::SetItemTooltip("MSAA smooths what's drawn straight to the game window (the HUD/UI), not the 3D view.\nTakes effect the next time the game starts.");
+    return done;
+}
+
+bool RenderSettingsUI::lighting(LightingSettings& l) {
+    bool done = false;
+    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
+    ImGui::SeparatorText("Lighting");
+    int method = static_cast<int>(l.method);
+    if (ImGui::Combo("Illumination", &method, kIlluminationLabels.data(), static_cast<int>(kIlluminationLabels.size())))
+        l.method = static_cast<Illumination>(method), done = true;
+    ImGui::SetItemTooltip("How the sun/moon light is blocked and bounced. More methods (GI) slot in here.");
+    if (l.method != Illumination::CascadedShadows) return done;
+
+    ShadowSettings& s = l.shadows;
+    ImGui::PushID("shadows");
+    ImGui::SliderInt("Cascades", &s.cascades, 1, ShadowSettings::kMaxCascades);
+    track();
+    ImGui::SetItemTooltip("Slices of the view, near to far, each with its own shadow map: more = sharper far shadows, more draws");
+    static constexpr int kSizes[] = {512, 1024, 2048, 4096};
+    if (ImGui::BeginCombo("Resolution", TextFormat("%d", s.resolution))) {
+        for (const int size : kSizes)
+            if (ImGui::Selectable(TextFormat("%d", size), size == s.resolution)) s.resolution = size, done = true;
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("Texels per cascade side. Memory: %.0f MB", static_cast<double>(s.resolution) * s.resolution *
+                          (s.cascades > 1 ? 2 : 1) * (s.cascades > 2 ? 2 : 1) * 4.0 / (1024.0 * 1024.0));
+    ImGui::SliderFloat("Distance", &s.distance, 5.0f, 500.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
+    track();
+    ImGui::SetItemTooltip("How far from the camera shadows reach (they fade out at the end)");
+    ImGui::SliderFloat("Split Distribution", &s.splitLambda, 0.0f, 1.0f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("0 = even slices, 1 = logarithmic (most detail close to the camera)");
+    static constexpr const char* kSoftness[] = {"Hard", "Soft", "Softer", "Softest"};
+    ImGui::SliderInt("Softness", &s.softness, 0, 3, kSoftness[std::clamp(s.softness, 0, 3)]);
+    track();
+    ImGui::SetItemTooltip("Filter width: 2x2, 4x4, 6x6 or 8x8 shadow-map taps per pixel");
+    ImGui::SliderFloat("Strength", &s.strength, 0.0f, 1.0f, "%.2f");
+    track();
+    ImGui::SliderFloat("Cascade Blend", &s.blend, 0.0f, 0.5f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("Fraction of each cascade cross-faded into the next, hiding the seam");
+    ImGui::SliderFloat("Depth Bias", &s.bias, 0.0f, 5.0f, "%.2f texels");
+    track();
+    ImGui::SetItemTooltip("Raise if surfaces shadow themselves in stripes (acne); lower if shadows detach from their casters");
+    ImGui::SliderFloat("Normal Bias", &s.normalBias, 0.0f, 5.0f, "%.2f texels");
+    track();
+    ImGui::SetItemTooltip("Pushes the lookup off the surface: fixes acne on slopes with less detaching than depth bias");
+    ImGui::PopID();
+    return done;
+}
+
+
+const std::vector<std::string>& RenderSettingsUI::effectFiles(EditorContext& ctx) {
+    if (ImGui::GetTime() - listedAt_ < 2.0) return effectFiles_;
+    listedAt_ = ImGui::GetTime();
+    effectFiles_.clear();
+    auto& assets = ctx.materials->assets();
+    std::error_code ec;
+    for (const fs::path& dir : {engineContentDir(), assets.root()})
+        for (const auto& e : fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec))
+            if (e.is_regular_file() && material::isPost(e.path().filename().string()))
+                if (auto key = assets.keyOf(e.path()); !key.empty() && key != PostSettings::kTonemap) effectFiles_.push_back(std::move(key));
+    std::ranges::sort(effectFiles_);
+    return effectFiles_;
+}
+
+// One effect of the chain: on/off, reorder, remove, open its code, its errors and parameters.
+bool RenderSettingsUI::effect(PostEffect& e, EditorContext& ctx, bool& up, bool& down, bool& remove) {
+    MaterialLibrary& lib = *ctx.materials;
+    const MaterialProgram& prog = lib.program(e.shader);
+    bool done = ImGui::Checkbox("##on", &e.enabled);
+    ImGui::SetItemTooltip("Run this effect");
+    ImGui::SameLine();
+    const std::string name = displayName(e.shader) + (prog.failed ? "  (error)" : "");
+    const bool open = ImGui::TreeNodeEx(name.c_str(), ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth);
+    const float buttons = ImGui::GetFrameHeight() * 2 + ImGui::CalcTextSize("Code x").x + ImGui::GetStyle().ItemSpacing.x * 4 + ImGui::GetStyle().FramePadding.x * 4;
+    ImGui::SameLine(std::max(ImGui::GetContentRegionMax().x - buttons, ImGui::GetCursorPosX()));
+    up = ImGui::ArrowButton("##up", ImGuiDir_Up);
+    ImGui::SameLine();
+    down = ImGui::ArrowButton("##down", ImGuiDir_Down);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Code") && ctx.openCode) ctx.openCode(lib.assets().path(e.shader), 1);
+    ImGui::SetItemTooltip("%s", e.shader.c_str());
+    ImGui::SameLine();
+    remove = ImGui::SmallButton("x");
+    if (!open) return done;
+    for (const auto& d : prog.diagnostics)
+        ImGui::TextColored(d.error ? kErrorColor : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), "%s:%d %s", displayName(d.file).c_str(), d.line, d.message.c_str());
+    if (!prog.valid) ImGui::TextDisabled("Skipped until it compiles (the image passes through).");
+    const ParamEdit edit = paramList(prog.params, e.params, lib.assets());
+    ImGui::TreePop();
+    return done || edit.finished;
+}
+
+bool RenderSettingsUI::post(ProjectSettings& s, EditorContext& ctx) {
+    PostSettings& p = s.post;
+    bool done = false;
+    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
+    ImGui::SeparatorText("Post Processing");
+    if (ImGui::BeginCombo("Preset", "Apply a look...")) {
+        for (int i = 0; i < static_cast<int>(std::size(render_presets::kNames)); ++i)
+            if (ImGui::Selectable(render_presets::kNames[i])) render_presets::apply(i, s), done = true;
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("Sets the render resolution and the effect chain together (replaces the current effects)");
+    done |= ImGui::Checkbox("Enabled", &p.enabled);
+    ImGui::SetItemTooltip("Off: materials tonemap themselves and nothing else runs (the cheapest path)");
+    if (!p.enabled) return done;
+    ImGui::SameLine();
+    done |= ImGui::Checkbox("HDR", &p.hdr);
+    ImGui::SetItemTooltip("Render the scene in 16-bit float: needed for bloom and the tonemapper's curve. Off = 8-bit, less memory bandwidth.");
+    if (!ctx.materials) return done;
+
+    if (p.hdr && ImGui::TreeNode("Tonemapping")) {
+        const MaterialProgram& prog = ctx.materials->program(p.tonemap.shader);
+        done |= paramList(prog.params, p.tonemap.params, ctx.materials->assets()).finished;
+        ImGui::TreePop();
+    }
+    if (p.hdr && ImGui::TreeNode("Bloom")) {
+        BloomSettings& b = p.bloom;
+        ImGui::SliderFloat("Intensity", &b.intensity, 0.0f, 2.0f, b.intensity == 0.0f ? "off" : "%.2f");
+        track();
+        ImGui::SetItemTooltip("Glow around bright pixels; 0 skips its passes entirely");
+        ImGui::BeginDisabled(b.intensity == 0.0f);
+        ImGui::SliderFloat("Threshold", &b.threshold, 0.0f, 5.0f, "%.2f");
+        track();
+        ImGui::SetItemTooltip("Linear brightness where glow starts (1 = white before exposure)");
+        ImGui::SliderFloat("Knee", &b.knee, 0.0f, 1.0f, "%.2f");
+        track();
+        ImGui::SetItemTooltip("How gradually glow fades in below the threshold");
+        ImGui::SliderInt("Levels", &b.levels, 1, 8);
+        track();
+        ImGui::SetItemTooltip("Blur mip levels: more = wider glow (each is a quarter of the one before)");
+        ImGui::EndDisabled();
+        ImGui::TreePop();
+    }
+
+    ImGui::TextUnformatted("Effects");
+    ImGui::SameLine();
+    ImGui::TextDisabled("(in order, after tonemapping)");
+    int moveUp = -1, moveDown = -1, removeAt = -1;
+    for (size_t i = 0; i < p.effects.size(); ++i) {
+        ImGui::PushID(static_cast<int>(i));
+        bool up = false, down = false, remove = false;
+        done |= effect(p.effects[i], ctx, up, down, remove);
+        if (up) moveUp = static_cast<int>(i);
+        if (down) moveDown = static_cast<int>(i);
+        if (remove) removeAt = static_cast<int>(i);
+        ImGui::PopID();
+    }
+    if (moveUp > 0) std::swap(p.effects[static_cast<size_t>(moveUp)], p.effects[static_cast<size_t>(moveUp - 1)]), done = true;
+    if (moveDown >= 0 && moveDown + 1 < static_cast<int>(p.effects.size()))
+        std::swap(p.effects[static_cast<size_t>(moveDown)], p.effects[static_cast<size_t>(moveDown + 1)]), done = true;
+    if (removeAt >= 0) p.effects.erase(p.effects.begin() + removeAt), done = true;
+    if (ImGui::BeginCombo("##add", "+ Add Effect")) {
+        for (const std::string& key : effectFiles(ctx))
+            if (ImGui::Selectable(displayName(key).c_str())) p.effects.push_back(PostEffect::of(key)), done = true;
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("Any *.post.glsl in the engine's content/post or your project's assets");
+    return done;
+}

@@ -276,6 +276,7 @@ void ContentBrowser::drawTiles(EditorContext& ctx) {
         if (ImGui::MenuItem("New Scene...")) ask(Ask::NewScene);
         if (ImGui::MenuItem("New Material...")) ask(Ask::NewMaterial);
         if (ImGui::MenuItem("New Material Instance...")) ask(Ask::NewInstance);
+        if (ImGui::MenuItem("New Post Effect...")) ask(Ask::NewPostEffect);
         ImGui::SetItemTooltip("Parameters of MasterLit (the procedural master material) to tweak");
         ImGui::Separator();
         if (ImGui::MenuItem("Show in File Manager")) openExternally(current_);
@@ -311,6 +312,13 @@ void ContentBrowser::apply(EditorContext& ctx, const std::string& name) {
         const std::string file = name.ends_with(".material.glsl") ? name : name + ".material.glsl";
         const fs::path path = freeName(current_, file);
         std::ofstream(path) << eng::material::materialTemplate();
+        ctx.openCode(path, 0);
+        break;
+    }
+    case Ask::NewPostEffect: {
+        const std::string file = name.ends_with(".post.glsl") ? name : name + ".post.glsl";
+        const fs::path path = freeName(current_, file);
+        std::ofstream(path) << eng::material::postTemplate();
         ctx.openCode(path, 0);
         break;
     }

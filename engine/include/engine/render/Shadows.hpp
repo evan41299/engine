@@ -1,0 +1,95 @@
+#pragma once
+#include <array>
+#include <span>
+#include <vector>
+#include <unordered_map>
+
+#include <raylib.h>
+
+#include "engine/render/Lighting.hpp"
+#include "engine/render/ShaderBuild.hpp"
+
+namespace eng {
+
+/// One cascade: the light's view of a slice of the camera frustum.
+struct Cascade {
+    Matrix view{}, proj{}; // for rendering the map (raylib convention: clip = p * view * proj)
+    Matrix receiver{};     // world -> clip with the depth bias baked in, for lookups
+    float splitFar = 0.0f; // view depth where this cascade ends
+    float texel = 0.0f;    // world size of one shadow texel
+    Vector3 center{};      // bounding sphere of the slice (and the map's square)
+    float radius = 0.0f;
+};
+
+/// What materials need to look shadows up this frame. count == 0: unshadowed.
+struct ShadowFrame {
+    int count = 0;
+    Texture2D map{}; // depth atlas, cascades in a 2x2 (or 2x1 / 1x1) grid
+    std::array<Matrix, ShadowSettings::kMaxCascades> matrices{};
+    std::array<Vector4, ShadowSettings::kMaxCascades> atlas{}; // tile offset.xy, scale.zw
+    std::array<float, ShadowSettings::kMaxCascades> splits{}, texels{}; // far view depth / texel world size per cascade
+    Vector4 params{}; // x blend, y normal bias (texels), z filter radius, w strength
+};
+
+/// Stable cascade fit: each slice gets a bounding sphere (rotation-invariant) and the light's
+/// view snaps to whole texels (translation-invariant), so edges don't shimmer as the camera
+/// moves. Pure math: no GL. Returns how many cascades were filled.
+int fitCascades(const Camera3D& view, float aspect, Vector3 lightDir, const ShadowSettings& s,
+                std::span<Cascade, ShadowSettings::kMaxCascades> out);
+
+/// The light view's right and up axes (world space) for light travelling along `dir`, as
+/// MatrixLookAt builds them: the plane cascades snap and cull in.
+[[nodiscard]] std::array<Vector3, 2> lightBasis(Vector3 dir) noexcept;
+/// Where cascade i of n sits in the atlas (offset.xy, scale.zw in 0..1), and the atlas grid.
+[[nodiscard]] Vector4 atlasTile(int i, int n) noexcept;
+[[nodiscard]] std::array<int, 2> atlasGrid(int n) noexcept;
+
+/// Renders cascaded shadow maps into one depth texture. Needs a GL context. Must be used outside
+/// BeginTextureMode/BeginMode3D (it binds its own framebuffer and restores the screen's).
+class ShadowRenderer {
+public:
+    struct Caster {
+        const Model* model;
+        Matrix transform; // includes the model's own transform
+    };
+
+    ShadowRenderer() = default;
+    ~ShadowRenderer();
+    ShadowRenderer(const ShadowRenderer&) = delete;
+    ShadowRenderer& operator=(const ShadowRenderer&) = delete;
+
+    /// Fits cascades and draws every caster into them; `read` loads engine:shaders/shadow.vs/.fs.
+    /// Returns the frame for MaterialLibrary::setShadows (count 0 when nothing could be drawn).
+    const ShadowFrame& render(std::span<const Caster> casters, const Camera3D& view, float aspect, Vector3 lightDir,
+                              const ShadowSettings& s, const shader::Reader& read);
+    /// Frees the atlas (e.g. when shadows are switched off).
+    void release();
+
+    [[nodiscard]] const ShadowFrame& frame() const noexcept { return frame_; }
+    [[nodiscard]] std::span<const Cascade> cascades() const noexcept { return {cascades_.data(), static_cast<size_t>(frame_.count)}; }
+    [[nodiscard]] uint32_t drawCalls() const noexcept { return drawCalls_; }
+
+private:
+    void compile(const shader::Reader& read);
+    bool ensureTarget(int width, int height);
+    Vector4 bounds(const Model& m); // local bounding sphere, cached
+
+    struct Placed {
+        const Caster* caster;
+        Vector3 center;
+        float radius;
+    };
+
+    Shader shader_{};
+    Material material_{};
+    bool tried_ = false, valid_ = false;
+    unsigned fbo_ = 0;
+    Texture2D depth_{};
+    ShadowFrame frame_;
+    std::array<Cascade, ShadowSettings::kMaxCascades> cascades_{};
+    std::unordered_map<const void*, Vector4> bounds_; // by mesh vertex data: changes on reload
+    std::vector<Placed> placed_; // reused every frame
+    uint32_t drawCalls_ = 0;
+};
+
+} // namespace eng

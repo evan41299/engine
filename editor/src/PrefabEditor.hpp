@@ -5,6 +5,7 @@
 #include <string>
 
 #include <entt/entity/entity.hpp>
+#include <engine/render/Lighting.hpp>
 #include <raylib.h>
 
 #include "EditorCamera.hpp"
@@ -27,6 +28,8 @@ class EditActions;
 /// nothing while you work elsewhere. Ctrl+S saves the prefab while this window is focused.
 class PrefabEditor {
 public:
+    /// Same illumination as the level, with shadow maps capped small (it's a preview).
+    void setLighting(eng::LightingSettings lighting);
     /// `allowInput` lets keys reach the camera while the viewport is hovered (Application::allowInputThroughUi).
     PrefabEditor(eng::AssetManager& assets, eng::MaterialLibrary& materials, eng::Input& input, eng::AudioEngine& audio,
                  std::function<void()> allowInput);
@@ -66,6 +69,7 @@ private:
     std::unique_ptr<EditorContext> ctx_;
     std::unique_ptr<EditActions> actions_;
     std::unique_ptr<eng::SceneRenderer> renderer_;
+    eng::LightingSettings lighting_;
     std::filesystem::path file_, pending_;
     entt::entity root_ = entt::null;
     std::string status_;

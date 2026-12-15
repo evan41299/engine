@@ -8,6 +8,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 option(ENGINE_BUILD_TESTS "Build tests" ON)
+option(ENGINE_PROFILING "Profiler zones (ENG_PROFILE...) in engine, editor and game" ON)
 if(ENGINE_BUILD_TESTS)
     enable_testing()
 endif()

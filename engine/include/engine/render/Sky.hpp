@@ -37,7 +37,8 @@ public:
     SkyRenderer& operator=(const SkyRenderer&) = delete;
 
     /// Call inside BeginMode3D, before the scene.
-    void draw(const Camera3D& camera, const SkySettings& settings, const SkyState& state, float exposure, float seconds);
+    /// `hdr`: write linear HDR (a post chain tonemaps) instead of display colors.
+    void draw(const Camera3D& camera, const SkySettings& settings, const SkyState& state, float exposure, float seconds, bool hdr = false);
 
 private:
     void compile();
@@ -47,7 +48,7 @@ private:
     bool valid_ = false, tried_ = false;
     Mesh cube_{};
     Material material_{};
-    std::array<int, 8> locs_{};
+    std::array<int, 9> locs_{};
     std::vector<std::filesystem::path> files_;
     std::vector<std::filesystem::file_time_type> stamps_;
     double nextPoll_ = 0;

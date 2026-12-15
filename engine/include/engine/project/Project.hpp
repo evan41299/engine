@@ -3,6 +3,9 @@
 #include <optional>
 #include <string>
 
+#include "engine/render/Lighting.hpp"
+#include "engine/render/PostSettings.hpp"
+
 namespace eng {
 
 /// A game project on disk:
@@ -20,13 +23,17 @@ struct ProjectSettings {
     int physicsSubSteps = 4; // solver sub-steps per physics step (more = stiffer stacks, slower)
     int scriptRate = 60;     // script ticks per second (`when tick`, deltaTime)
     // Rendering
-    float renderScale = 1.0f; // 3D view resolution as a fraction of the window (0.5 = half: faster, softer)
-    int maxFps = 0;           // 0 = unlimited
+    Resolution resolution;                    // what the 3D view (and post effects) render at, and the upscale filter
+    AntiAliasing antiAliasing = AntiAliasing::Off;
+    int maxFps = 0;                           // 0 = unlimited
     bool vsync = false;
     // The shipped game's window
     int windowWidth = 1280, windowHeight = 720;
     bool fullscreen = false;
-    bool msaa = true;
+    // Lighting: the illumination method and its settings
+    LightingSettings lighting;
+    // Post processing: tonemapping, bloom and the effect chain
+    PostSettings post;
 };
 
 struct Project {

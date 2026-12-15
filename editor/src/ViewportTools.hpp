@@ -30,10 +30,10 @@ struct GizmoSettings {
 /// back relative to the parent). `id` keeps several viewports' gizmos apart.
 void gizmo(eng::Scene& scene, entt::entity selected, const Camera3D& cam, Vector2 origin, Vector2 size,
            const GizmoSettings& s, const void* id);
-/// Boxes for mesh-less entities, camera facing lines, camera arms, attachment lines and an outline
+/// Boxes for mesh-less entities, camera facing lines, camera arms, attachment lines and a box
 /// around the selection (and everything attached under it). Call inside BeginMode3D.
 void drawHelpers(const eng::Scene& scene, entt::entity selected);
-/// Silhouette outline of an entity's meshes (inverted hull), `width` meters wide.
-void drawOutline(const eng::Scene& scene, entt::entity e, Color color, float width = 0.03f);
+/// Wire box around an entity's meshes, following its rotation and scale (its helper box if it has none).
+void drawSelectionBox(const eng::Scene& scene, entt::entity e, Color color);
 
 } // namespace viewport

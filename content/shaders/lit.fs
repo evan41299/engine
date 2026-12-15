@@ -1,6 +1,6 @@
 #version 330
 // Lit fragment template: builds the SurfaceInput, lets the material fill a Surface, then lights,
-// fogs and tonemaps it. Errors in a material are reported against the material's own file.
+// fogs and tonemaps it (or leaves tonemapping to the post chain). Errors in a material are reported against the material's own file.
 #include "include/surface.glsl"
 #include "include/lighting.glsl"
 
@@ -34,5 +34,5 @@ void main() {
 
     vec3 color = shade(s, i);
     color = applyFog(color, length(viewPos - vWorldPos));
-    finalColor = vec4(toDisplay(color), s.alpha);
+    finalColor = vec4(toOutput(color), s.alpha);
 }

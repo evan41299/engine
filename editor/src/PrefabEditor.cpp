@@ -1,5 +1,6 @@
 #include "PrefabEditor.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 
@@ -8,6 +9,7 @@
 #include <raymath.h>
 #include <rlImGui.h>
 
+#include <engine/core/Profiler.hpp>
 #include <engine/assets/AssetManager.hpp>
 #include <engine/render/MaterialLibrary.hpp>
 #include <engine/render/SceneRenderer.hpp>
@@ -18,6 +20,7 @@
 #include <engine/script/ScriptSystem.hpp>
 
 #include "EditActions.hpp"
+#include "RenderImage.hpp"
 #include "ViewportTools.hpp"
 #include "panels/Panels.hpp"
 
@@ -41,6 +44,14 @@ void PrefabEditor::open(const fs::path& file) {
         return;
     }
     load(file);
+}
+
+void PrefabEditor::setLighting(LightingSettings lighting) {
+    lighting.shadows.resolution = std::min(lighting.shadows.resolution, 1024);
+    lighting.shadows.cascades = std::min(lighting.shadows.cascades, 2);
+    lighting.shadows.distance = std::min(lighting.shadows.distance, 30.0f);
+    lighting_ = lighting;
+    if (renderer_) renderer_->setLighting(lighting_);
 }
 
 void PrefabEditor::close() {
@@ -73,6 +84,7 @@ void PrefabEditor::load(const fs::path& file) {
     ctx_->actions = actions_.get();
     actions_->reset(true);
     renderer_ = std::make_unique<SceneRenderer>(materials_);
+    renderer_->setLighting(lighting_);
     scripts_->validate(*scene_);
     file_ = file;
     status_.clear();
@@ -116,16 +128,18 @@ bool PrefabEditor::save() {
 }
 
 void PrefabEditor::render() {
+    ENG_PROFILE_GPU("Prefab Viewport");
     if (width_ <= 0 || height_ <= 0) return;
     if (target_.texture.width != width_ || target_.texture.height != height_) {
         if (target_.id) UnloadRenderTexture(target_);
         target_ = LoadRenderTexture(width_, height_);
     }
     const Camera3D& cam = camera_.camera();
+    renderer_->prepare(*scene_, 1.0f, cam, static_cast<float>(width_) / static_cast<float>(height_));
     BeginTextureMode(target_);
     ClearBackground(scene_->world().background);
     BeginMode3D(cam);
-    renderer_->draw(*scene_, 1.0f, cam);
+    renderer_->draw(*scene_, cam);
     DrawGrid(20, 0.5f);
     viewport::drawHelpers(*scene_, ctx_->selected);
     EndMode3D();
@@ -164,7 +178,7 @@ void PrefabEditor::drawViewport() {
     if (focused_ || hovered_ || needsFrame_ || resized) render();
     if (!target_.id) return;
 
-    rlImGuiImageRect(&target_.texture, width_, height_, {0, 0, static_cast<float>(width_), -static_cast<float>(height_)});
+    renderImage(target_.texture, {static_cast<float>(width_), static_cast<float>(height_)});
     const ImVec2 min = ImGui::GetItemRectMin();
     hovered_ = ImGui::IsItemHovered();
     if (!focused_ && !hovered_) {

@@ -30,6 +30,7 @@ private:
     void drawHeader(EditorContext& ctx, eng::MaterialInstance& inst, const eng::MaterialProgram& prog);
     void drawPreview(EditorContext& ctx);
     void drawParams(EditorContext& ctx, eng::MaterialInstance& inst, const eng::MaterialProgram& prog);
+    void drawGI(EditorContext& ctx, eng::MaterialInstance& inst);
     const std::vector<std::string>& materials(EditorContext& ctx);
 
     std::string key_;

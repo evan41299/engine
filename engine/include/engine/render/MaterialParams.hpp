@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -61,6 +62,38 @@ struct ParamDesc {
 
     [[nodiscard]] bool hasRange() const noexcept { return max > min; }
 };
+
+/// What global illumination sees where a probe ray hits a surface with this material: one average
+/// colour and glow (GI rays can't run the material's GLSL). Linear RGB. Maps 1:1 onto SwagGI::Material.
+struct GISurface {
+    std::array<float, 3> albedo{0.8f, 0.8f, 0.8f};
+    std::array<float, 3> emissive{0.0f, 0.0f, 0.0f};
+    float emissiveStrength = 0.0f;
+    bool tinted = true; // multiply albedo by the MeshRenderer tint (false when the material ignores it)
+    friend bool operator==(const GISurface&, const GISurface&) = default;
+};
+
+/// An instance's own GI colours (its .mat.json "gi"), replacing the ones derived from parameters.
+/// Colours are sRGB, like the editor's colour pickers.
+struct GIOverride {
+    bool custom = false;
+    std::array<float, 3> albedo{0.8f, 0.8f, 0.8f};
+    std::array<float, 3> emissive{1.0f, 1.0f, 1.0f};
+    float emissiveStrength = 0.0f;
+    friend bool operator==(const GIOverride&, const GIOverride&) = default;
+};
+
+/// The GI surface of a material from its parameters (`value` gives each one's current value):
+///   albedo   <- the first colour named albedo / baseColor / color / diffuse / mainColor, mixed halfway
+///               toward secondColor by colorVariation (a pattern between two colours averages out)
+///   emission <- emissiveColor / emissive / emission / glowColor  x  emissiveStrength / emissionStrength /
+///               emissiveIntensity / glowStrength / glow (no strength parameter: the colour itself),
+///               halved by emissiveMask (glowing only in part of a pattern)
+///   tinted   <- a bool named multiplyTint (default: tinted)
+/// Matching ignores case and underscores. No albedo parameter: 0.8 grey.
+[[nodiscard]] GISurface deriveGI(const std::vector<ParamDesc>& params, const std::function<const ParamValue&(const ParamDesc&)>& value);
+/// An override's surface (sRGB -> linear); `tinted` is kept from the derived one.
+[[nodiscard]] GISurface giFrom(const GIOverride& o, bool tinted);
 
 /// Parameters in declaration order. Uniforms of unknown types (mat4, arrays...) are skipped.
 [[nodiscard]] std::vector<ParamDesc> parse(std::string_view source);

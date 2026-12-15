@@ -213,6 +213,18 @@ bool MaterialLibrary::loadInstance(MaterialInstance& inst) {
         return false;
     }
     inst.material = j.value("material", std::string(material::kDefaultMaterial));
+    inst.gi = {};
+    if (const auto g = j.find("gi"); g != j.end() && g->is_object()) {
+        const auto rgb = [&](const char* k, std::array<float, 3> fallback) {
+            const auto it = g->find(k);
+            if (it == g->end() || !it->is_array() || it->size() < 3) return fallback;
+            return std::array<float, 3>{(*it)[0].get<float>(), (*it)[1].get<float>(), (*it)[2].get<float>()};
+        };
+        inst.gi.custom = g->value("custom", false);
+        inst.gi.albedo = rgb("albedo", inst.gi.albedo);
+        inst.gi.emissive = rgb("emissive", inst.gi.emissive);
+        inst.gi.emissiveStrength = g->value("emissiveStrength", 0.0f);
+    }
     inst.overrides.clear();
     if (const auto it = j.find("params"); it != j.end() && it->is_object())
         for (const auto& [name, value] : it->items()) inst.overrides[name] = material::paramFromJson(value);
@@ -226,7 +238,9 @@ bool MaterialLibrary::save(MaterialInstance& inst) {
     if (!material::isInstance(inst.key)) return false;
     json params = json::object();
     for (const auto& [name, value] : inst.overrides) params[name] = material::paramToJson(value);
-    const json j{{"material", inst.material}, {"params", params}};
+    json j{{"material", inst.material}, {"params", params}};
+    if (inst.gi != material::GIOverride{})
+        j["gi"] = {{"custom", inst.gi.custom}, {"albedo", inst.gi.albedo}, {"emissive", inst.gi.emissive}, {"emissiveStrength", inst.gi.emissiveStrength}};
     const fs::path path = assets_.path(inst.key);
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!(out << j.dump(2) << '\n')) return false;
@@ -245,6 +259,19 @@ bool MaterialLibrary::createInstance(std::string_view key, std::string_view mate
     out << json{{"material", materialKey}, {"params", json::object()}}.dump(2) << '\n';
     instances_.erase(std::string(key)); // forget a cached "missing"
     return static_cast<bool>(out);
+}
+
+material::GISurface MaterialLibrary::derivedGISurface(std::string_view instanceKey) {
+    MaterialInstance* inst = instance(instanceKey);
+    if (!inst) inst = instance("");
+    MaterialProgram& p = program(inst->material);
+    return material::deriveGI(p.params, [&](const material::ParamDesc& d) -> const ParamValue& { return inst->value(d); });
+}
+
+material::GISurface MaterialLibrary::giSurface(std::string_view instanceKey) {
+    const material::GISurface derived = derivedGISurface(instanceKey);
+    const MaterialInstance* inst = instance(instanceKey);
+    return inst && inst->gi.custom ? material::giFrom(inst->gi, derived.tinted) : derived;
 }
 
 void MaterialLibrary::poll() {

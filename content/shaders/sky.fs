@@ -17,6 +17,7 @@ uniform float skyTime;    // seconds, for cloud drift and twinkle
 uniform float exposure;
 uniform int hdrOutput; // 1: linear HDR for the post chain
 uniform float moonFraction; // lit part of the moon, 0 new .. 1 full (for its glow)
+uniform int skyBodies;      // 0: leave out the sun and moon (disks and tight glow): GI adds them as lights
 
 const vec3 DAY_ZENITH = vec3(0.10, 0.28, 0.70);
 const vec3 DAY_HORIZON = vec3(0.55, 0.70, 0.90);
@@ -82,7 +83,8 @@ void main() {
     float cosSun = dot(d, normalize(sunDir));
 
     // Sun: glow around it (always), disk (above the horizon only).
-    color += mix(vec3(1.0, 0.55, 0.25), vec3(1.0, 0.9, 0.7), day) * (pow(max(cosSun, 0.0), 12.0) * 0.25 + pow(max(cosSun, 0.0), 300.0) * 1.5) *
+    float bodies = skyBodies != 0 ? 1.0 : 0.0;
+    color += mix(vec3(1.0, 0.55, 0.25), vec3(1.0, 0.9, 0.7), day) * (pow(max(cosSun, 0.0), 12.0) * 0.25 + pow(max(cosSun, 0.0), 300.0) * 1.5 * bodies) *
              smoothstep(-0.25, 0.0, sunUp);
     float sunRadius = 0.012 * sunSize;
     float disk = smoothstep(cos(sunRadius), cos(sunRadius * 0.85), cosSun);
@@ -91,15 +93,15 @@ void main() {
     color += vec3(stars(d)) * night * step(0.0, d.y);
     float moonMask;
     vec3 moon = moonColor(d, moonMask);
-    color += vec3(0.5, 0.55, 0.7) * pow(max(dot(d, normalize(moonDir)), 0.0), 600.0) * 0.25 * moonFraction * night * step(0.0, d.y);
+    color += vec3(0.5, 0.55, 0.7) * pow(max(dot(d, normalize(moonDir)), 0.0), 600.0) * 0.25 * moonFraction * night * step(0.0, d.y) * bodies;
 
     // Clouds in front of the stars and moon, behind the sun's glare.
     float thickness;
     float cover = clouds(d, thickness);
     vec3 lightCol = mix(vec3(0.05, 0.06, 0.09), mix(vec3(1.0, 0.55, 0.35), vec3(1.0), day), max(day, dusk * 0.6));
     vec3 cloud = mix(lightCol, lightCol * 0.45, thickness) + pow(max(cosSun, 0.0), 6.0) * 0.4 * day;
-    color = mix(color, moon, moonMask * (1.0 - cover) * step(0.0, d.y));
-    color += vec3(30.0, 26.0, 20.0) * disk * step(0.0, d.y) * (1.0 - cover * 0.9) * smoothstep(-0.02, 0.02, sunUp);
+    color = mix(color, moon, moonMask * (1.0 - cover) * step(0.0, d.y) * bodies);
+    color += vec3(30.0, 26.0, 20.0) * disk * step(0.0, d.y) * (1.0 - cover * 0.9) * smoothstep(-0.02, 0.02, sunUp) * bodies;
     color = mix(color, cloud, cover * 0.95);
 
     // Below the horizon: ground, fading into the horizon color.

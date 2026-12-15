@@ -1,0 +1,170 @@
+// GPU-side pieces of the GI preparation, on a real GL context (opens a small window):
+// the sky capture GI rays read, and static geometry gathered from real meshes and materials.
+// Built with -DENGINE_RENDER_TESTS=ON.
+#include <cmath>
+#include <cstdio>
+#include <thread>
+#include <vector>
+
+#include <raylib.h>
+#include <raymath.h>
+
+#include <rlgl.h>
+
+#include <engine/core/Application.hpp>
+#include <engine/render/MaterialLibrary.hpp>
+#include <engine/render/SkyCapture.hpp>
+#include <engine/render/StaticGeometry.hpp>
+#include <engine/scene/Components.hpp>
+#include <engine/scene/Scene.hpp>
+
+using namespace eng;
+
+namespace {
+
+int failures = 0;
+void check(bool ok, const char* what) {
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", what);
+    failures += ok ? 0 : 1;
+}
+
+float lum(Vector3 c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; }
+
+void skyCapture(MaterialLibrary& materials) {
+    SkySettings sky;
+    sky.timeOfDay = 17.5f; // late afternoon: the sun is low, so its glow marks a side of the horizon
+    sky.cloudCover = 0.0f;
+    const SkyState state = evaluateSky(sky, 0.0);
+    SkyCapture capture(materials);
+    check(capture.stale(sky, state) && !capture.valid(), "stale before the first capture");
+    check(capture.capture(sky, state, 0.0f) && capture.valid() && capture.version() == 1, "captures six faces");
+
+    const Vector3 up = capture.radiance({0, 1, 0}), down = capture.radiance({0, -1, 0});
+    check(lum(up) > 2.0f * lum(down) && up.z > up.x, "up is blue sky, down is the dark ground below the horizon");
+
+    // Orientation: render the same sky through an ordinary camera aimed between faces and compare its
+    // pixels with radiance() in the same directions, and with radiance() mirrored left-right.
+    SkySettings cloudy = sky;
+    cloudy.cloudCover = 0.6f; // clouds and the sun's glow make the picture lopsided enough to catch a mirror
+    capture.capture(cloudy, state, 0.0f);
+    constexpr int kSize = 48;
+    RenderTexture2D rt{};
+    rt.id = rlLoadFramebuffer();
+    rt.texture = {rlLoadTexture(nullptr, kSize, kSize, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1), kSize, kSize, 1, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32};
+    rlFramebufferAttach(rt.id, rt.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
+    SkyRenderer skyRenderer(materials);
+    const Vector3 fwd = Vector3Normalize({state.sunDir.x + 0.6f, 0.25f, state.sunDir.z + 0.7f}); // near the sun, across a face edge
+    const Camera3D cam{{0, 0, 0}, fwd, {0, 1, 0}, 70.0f, CAMERA_PERSPECTIVE};
+    BeginTextureMode(rt);
+    ClearBackground(BLACK);
+    BeginMode3D(cam);
+    skyRenderer.draw(cam, cloudy, state, 1.0f, 0.0f, true, false);
+    EndMode3D();
+    EndTextureMode();
+    auto* px = static_cast<float*>(rlReadTexturePixels(rt.texture.id, kSize, kSize, rt.texture.format));
+    const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, {0, 1, 0})), camUp = Vector3CrossProduct(right, fwd);
+    const float halfTan = std::tan(35.0f * DEG2RAD);
+    double errOk = 0, errMirror = 0;
+    for (int y = 0; y < kSize; ++y)
+        for (int x = 0; x < kSize; ++x) {
+            const float u = ((static_cast<float>(x) + 0.5f) / kSize * 2.0f - 1.0f) * halfTan, v = ((static_cast<float>(y) + 0.5f) / kSize * 2.0f - 1.0f) * halfTan;
+            const float* p = px + (static_cast<size_t>(y) * kSize + static_cast<size_t>(x)) * 4;
+            const float want = lum({p[0], p[1], p[2]});
+            errOk += std::abs(lum(capture.radiance(Vector3Add(fwd, Vector3Add(Vector3Scale(right, u), Vector3Scale(camUp, v))))) - want);
+            errMirror += std::abs(lum(capture.radiance(Vector3Add(fwd, Vector3Add(Vector3Scale(right, -u), Vector3Scale(camUp, v))))) - want);
+        }
+    MemFree(px);
+    UnloadRenderTexture(rt);
+    std::printf("     mean error vs a direct render: %.4f (mirrored: %.4f)\n", errOk / (kSize * kSize), errMirror / (kSize * kSize));
+    check(errOk < 0.5 * errMirror, "matches a direct render of the same sky (and not its mirror image)");
+    capture.capture(sky, state, 0.0f);
+    check(lum(capture.radiance(state.sunDir)) < 10.0f, "no sun disk in the capture (GI adds the sun as a light)");
+
+    // Around the horizon and up over the top: no jumps where faces meet.
+    float worst = 0.0f;
+    for (const float y : {0.25f, 0.8f, 3.0f}) {
+        Vector3 prev = capture.radiance({1, y, 0});
+        for (int i = 1; i <= 720; ++i) {
+            const float a = static_cast<float>(i) * PI / 360.0f;
+            const Vector3 c = capture.radiance({std::cos(a), y, std::sin(a)});
+            worst = std::max(worst, std::abs(lum(c) - lum(prev)) / std::max(lum(prev), 1e-3f));
+            prev = c;
+        }
+    }
+    check(worst < 0.15f, "continuous across face seams");
+
+    SkyState moved = state;
+    moved.sunDir = Vector3RotateByAxisAngle(state.sunDir, {0, 1, 0}, 2.0f * DEG2RAD);
+    SkyState nudged = state;
+    nudged.sunDir = Vector3RotateByAxisAngle(state.sunDir, {0, 1, 0}, 0.1f * DEG2RAD);
+    cloudy.cloudCover = 0.8f;
+    check(!capture.stale(sky, state) && !capture.stale(sky, nudged) && capture.stale(sky, moved) && capture.stale(cloudy, state),
+          "stale when the sun moves 2 degrees or clouds change, not for 0.1 degrees");
+
+    std::vector<std::thread> threads;
+    std::vector<float> results(4);
+    for (size_t t = 0; t < 4; ++t)
+        threads.emplace_back([&, t] {
+            float sum = 0;
+            for (int i = 0; i < 20000; ++i) sum += lum(capture.radiance({std::sin(float(i)), std::cos(float(i) * 0.7f), 0.3f}));
+            results[t] = sum;
+        });
+    for (auto& th : threads) th.join();
+    check(results[0] == results[1] && results[1] == results[2] && results[2] == results[3], "radiance() from 4 threads at once agrees");
+}
+
+void staticGeometry(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    const entt::entity wall = scene.create("Wall");
+    auto& reg = scene.registry();
+    reg.get<TransformComponent>(wall).position = {3, 0, 0};
+    reg.get<TransformComponent>(wall).scale = {2, 1, 1};
+    reg.emplace<MeshRenderer>(wall, assets.model("builtin:cube"), Color{255, 0, 0, 255}, std::string{}, true);
+    const entt::entity crate = scene.create("Crate");
+    reg.emplace<MeshRenderer>(crate, assets.model("builtin:cube"), WHITE, std::string{}, false);
+
+    const auto meshes = collectStaticGeometry(scene, materials);
+    check(meshes.size() == 1 && meshes[0].entity == wall && meshes[0].indices.size() == 36, "only static meshes: the cube's 12 triangles");
+    if (meshes.size() == 1) {
+        float maxX = -1e9f;
+        for (const Vector3& v : meshes[0].vertices) maxX = std::max(maxX, v.x);
+        check(std::abs(maxX - 4.0f) < 1e-4f, "vertices in world space (scaled and moved)");
+        const auto& s = meshes[0].surface;
+        check(s.albedo[0] > 0.1f && s.albedo[1] < 1e-4f, "MasterLit's grey, tinted red");
+    }
+
+    const uint64_t h0 = staticGeometryHash(scene, materials);
+    check(h0 == staticGeometryHash(scene, materials), "hash is stable");
+    reg.get<TransformComponent>(crate).position.x += 1.0f;
+    check(h0 == staticGeometryHash(scene, materials), "moving a dynamic mesh doesn't change it");
+    reg.get<TransformComponent>(wall).position.x += 0.01f;
+    const uint64_t h1 = staticGeometryHash(scene, materials);
+    check(h1 != h0, "moving a static mesh does");
+    reg.get<MeshRenderer>(wall).tint = GREEN;
+    const uint64_t h2 = staticGeometryHash(scene, materials);
+    check(h2 != h1, "retinting does");
+    reg.get<MeshRenderer>(wall).material = "materials/Lava.mat.json";
+    const uint64_t h3 = staticGeometryHash(scene, materials);
+    const auto lava = collectStaticGeometry(scene, materials);
+    check(h3 != h2 && lava.size() == 1 && lava[0].surface.emissiveStrength > 1.0f && !lava[0].surface.tinted,
+          "a lava material glows for GI and ignores the tint (its multiplyTint is off)");
+    reg.get<MeshRenderer>(wall).isStatic = false;
+    check(staticGeometryHash(scene, materials) != h3 && collectStaticGeometry(scene, materials).empty(), "no longer static: gone");
+}
+
+} // namespace
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    SetTraceLogLevel(LOG_WARNING);
+    InitWindow(64, 64, "render tests");
+    {
+        AssetManager assets(defaultAssetRoot());
+        MaterialLibrary materials(assets);
+        skyCapture(materials);
+        staticGeometry(assets, materials);
+    }
+    CloseWindow();
+    std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
+    return failures ? 1 : 0;
+}

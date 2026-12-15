@@ -37,6 +37,7 @@ struct MeshRenderer {
     ModelHandle model;
     Color tint = WHITE;
     std::string material; // .mat.json / .material.glsl key; "" = MasterLit defaults
+    bool isStatic = false; // never moves: part of the static geometry GI rays hit (StaticGeometry.hpp)
 };
 
 struct RigidBody {

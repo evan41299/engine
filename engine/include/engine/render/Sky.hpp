@@ -38,7 +38,9 @@ public:
 
     /// Call inside BeginMode3D, before the scene.
     /// `hdr`: write linear HDR (a post chain tonemaps) instead of display colors.
-    void draw(const Camera3D& camera, const SkySettings& settings, const SkyState& state, float exposure, float seconds, bool hdr = false);
+    /// `bodies`: false leaves out the sun and moon (for GI, which adds them as lights).
+    void draw(const Camera3D& camera, const SkySettings& settings, const SkyState& state, float exposure, float seconds, bool hdr = false,
+              bool bodies = true);
 
 private:
     void compile();
@@ -48,7 +50,7 @@ private:
     bool valid_ = false, tried_ = false;
     Mesh cube_{};
     Material material_{};
-    std::array<int, 9> locs_{};
+    std::array<int, 10> locs_{};
     std::vector<std::filesystem::path> files_;
     std::vector<std::filesystem::file_time_type> stamps_;
     double nextPoll_ = 0;

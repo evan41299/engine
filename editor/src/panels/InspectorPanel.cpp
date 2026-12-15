@@ -141,6 +141,9 @@ bool editMesh(EditorContext& ctx, AssetManager& assets, MeshRenderer& mr) {
         changed = true;
     }
     changed |= editMaterial(ctx, mr);
+    changed |= ImGui::Checkbox("Static", &mr.isStatic);
+    ImGui::SetItemTooltip("It never moves at runtime: walls, floors, props that stay put.\n"
+                          "Static meshes are what global illumination bounces light off.");
     return changed;
 }
 
@@ -333,7 +336,7 @@ void inspectorContents(EditorContext& ctx) {
     ImGui::Separator();
     if (ImGui::Button("Add Component", {-1, 0})) ImGui::OpenPopup("add");
     if (ImGui::BeginPopup("add")) {
-        addItem<MeshRenderer>(reg, e, [&] { return MeshRenderer{scene.assets().model("builtin:cube"), WHITE, {}}; });
+        addItem<MeshRenderer>(reg, e, [&] { return MeshRenderer{scene.assets().model("builtin:cube"), WHITE, {}, false}; });
         addItem<RigidBody>(reg, e, [] { return RigidBody{}; });
         addItem<Collider>(reg, e, [] { return Collider{}; });
         addItem<Script>(reg, e, [] { return Script{}; });

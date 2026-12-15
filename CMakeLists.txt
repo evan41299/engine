@@ -18,34 +18,44 @@ include(Toolchain)        # ccache / mold / sanitizers (auto-detected)
 include(CompilerWarnings) # eng::warnings interface target
 include(Dependencies)     # raylib, imgui+rlImGui+ImGuizmo, EnTT, json, box3d, miniaudio
 
-# Swag language core: a git submodule (https://github.com/evan41299/Swag).
-if(NOT EXISTS ${PROJECT_SOURCE_DIR}/extern/swag/CMakeLists.txt)
-    message(FATAL_ERROR "extern/swag is empty. Run: git submodule update --init")
-endif()
-# A pull that doesn't update submodules leaves an older Swag than the engine expects: say so
-# clearly instead of failing later on a missing function. (`git config submodule.recurse true`
-# makes every pull update it.) The check re-runs whenever the engine's commit changes.
+# Our own libraries, as git submodules:
+#   extern/swag   the Swag language core   https://github.com/evan41299/Swag
+#   extern/quilt  the job scheduler        https://github.com/evan41299/quilt
+# A pull that doesn't update submodules leaves them older than the engine expects (or missing):
+# check out the commit this engine expects, unless there are local edits we'd lose; then it's your
+# call. (`git config submodule.recurse true` makes every pull update them.) The check re-runs
+# whenever the engine's commit changes.
 find_package(Git QUIET)
-if(GIT_FOUND AND EXISTS ${PROJECT_SOURCE_DIR}/.git)
-    execute_process(COMMAND ${GIT_EXECUTABLE} submodule status extern/swag
-                    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} OUTPUT_VARIABLE _swag_status ERROR_QUIET)
-    if(_swag_status MATCHES "^[+-]")
-        # Behind (or never checked out): move it to the commit this engine expects, unless it has
-        # local edits we'd lose. Then it's your call.
-        execute_process(COMMAND ${GIT_EXECUTABLE} -C extern/swag status --porcelain --untracked-files=no
-                        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} OUTPUT_VARIABLE _swag_dirty ERROR_QUIET)
-        set(_swag_result 1)
-        if(_swag_dirty STREQUAL "")
-            message(STATUS "Updating extern/swag to the commit this engine expects")
-            execute_process(COMMAND ${GIT_EXECUTABLE} submodule update --init extern/swag
-                            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} RESULT_VARIABLE _swag_result)
-        endif()
-        if(NOT _swag_result EQUAL 0)
-            message(FATAL_ERROR "extern/swag is at a different commit than this engine version expects"
-                                " (and has local changes, or the update failed).\n"
-                                "Run: git submodule update   (once: git config submodule.recurse true)")
+function(engine_submodule path)
+    if(GIT_FOUND AND EXISTS ${PROJECT_SOURCE_DIR}/.git)
+        execute_process(COMMAND ${GIT_EXECUTABLE} submodule status ${path}
+                        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} OUTPUT_VARIABLE _status ERROR_QUIET)
+        if(_status MATCHES "^[+-]")
+            set(_dirty "")
+            if(EXISTS ${PROJECT_SOURCE_DIR}/${path}/.git)
+                execute_process(COMMAND ${GIT_EXECUTABLE} -C ${path} status --porcelain --untracked-files=no
+                                WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} OUTPUT_VARIABLE _dirty ERROR_QUIET)
+            endif()
+            set(_result 1)
+            if(_dirty STREQUAL "")
+                message(STATUS "Updating ${path} to the commit this engine expects")
+                execute_process(COMMAND ${GIT_EXECUTABLE} submodule update --init ${path}
+                                WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} RESULT_VARIABLE _result)
+            endif()
+            if(NOT _result EQUAL 0)
+                message(FATAL_ERROR "${path} is at a different commit than this engine version expects"
+                                    " (and has local changes, or the update failed).\n"
+                                    "Run: git submodule update --init   (once: git config submodule.recurse true)")
+            endif()
         endif()
     endif()
+    if(NOT EXISTS ${PROJECT_SOURCE_DIR}/${path}/CMakeLists.txt)
+        message(FATAL_ERROR "${path} is empty. Run: git submodule update --init")
+    endif()
+endfunction()
+engine_submodule(extern/swag)
+engine_submodule(extern/quilt)
+if(GIT_FOUND AND EXISTS ${PROJECT_SOURCE_DIR}/.git)
     execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --git-path HEAD WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
                     OUTPUT_VARIABLE _git_head OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --symbolic-full-name HEAD WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
@@ -60,6 +70,7 @@ if(GIT_FOUND AND EXISTS ${PROJECT_SOURCE_DIR}/.git)
 endif()
 set(SWAG_BUILD_TESTS ${ENGINE_BUILD_TESTS}) # its tests join ctest
 add_subdirectory(extern/swag)
+add_subdirectory(extern/quilt) # header-only: quilt::quilt
 add_subdirectory(engine)
 add_subdirectory(editor)
 add_subdirectory(player)

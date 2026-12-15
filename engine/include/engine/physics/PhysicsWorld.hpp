@@ -53,18 +53,38 @@ struct RayHit {
     float fraction; // 0..1 along the ray
 };
 
+/// A job system the physics step can spread over (the engine's scheduler). Box3D splits each step
+/// into tasks: run() starts one, wait() blocks until it's done (helping with other work meanwhile).
+struct PhysicsJobs {
+    virtual ~PhysicsJobs() = default;
+    /// Threads that can run tasks besides the one stepping the world (0 = step on one thread).
+    [[nodiscard]] virtual uint32_t workers() const noexcept = 0;
+    /// Starts task(context); returns a handle for wait(), or nullptr if it already ran.
+    virtual void* run(void (*task)(void*), void* context) = 0;
+    virtual void wait(void* handle) = 0;
+};
+
 class PhysicsWorld {
 public:
     /// Where Box3D's assert messages go (e.g. the engine log) before it breaks into the debugger.
     using AssertHandler = void (*)(const char* message);
     static void setAssertHandler(AssertHandler handler) noexcept;
 
-    explicit PhysicsWorld(Vec3f gravity = {0.0f, -9.81f, 0.0f});
+    /// Worlds created without an explicit job system use this one (null: single-threaded).
+    static void setDefaultJobs(PhysicsJobs* jobs) noexcept;
+    [[nodiscard]] static PhysicsJobs* defaultJobs() noexcept;
+
+    explicit PhysicsWorld(Vec3f gravity = {0.0f, -9.81f, 0.0f}, PhysicsJobs* jobs = defaultJobs());
     ~PhysicsWorld();
     PhysicsWorld(const PhysicsWorld&) = delete;
     PhysicsWorld& operator=(const PhysicsWorld&) = delete;
 
     void setGravity(Vec3f gravity) noexcept;
+    /// Steps on `jobs` from now on. A Box3D world's worker count is fixed when it's made, so an
+    /// empty world is rebuilt to match; with bodies in it this waits (returns false) for an empty one.
+    bool setJobs(PhysicsJobs* jobs);
+    /// Threads the step uses: 1 + the job system's workers when the world was (re)built.
+    [[nodiscard]] uint32_t stepThreads() const noexcept;
 
     [[nodiscard]] BodyId createBody(const BodyDesc& desc);
     void destroyBody(BodyId id) noexcept;

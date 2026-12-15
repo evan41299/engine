@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/core/Jobs.hpp"
 #include "engine/assets/AssetManager.hpp"
 #include "engine/audio/AudioEngine.hpp"
 #include "engine/core/Events.hpp"
@@ -29,6 +30,7 @@ struct AppConfig {
     int targetFps = 0; // 0 = uncapped
     bool msaa4x = false;
     float fixedDt = 1.0f / 60.0f;
+    int workerThreads = -1; // job threads: -1 = Jobs::autoWorkers(), 0 = everything on the main thread
     std::filesystem::path assetRoot = defaultAssetRoot();
     int exitAfterFrames = 0;          // > 0: quit after this many frames (smoke tests, captures)
     std::filesystem::path screenshot; // with exitAfterFrames: save the last frame (UI included) here
@@ -79,6 +81,10 @@ public:
     [[nodiscard]] AudioEngine& audio() noexcept { return audio_; }
     [[nodiscard]] Input& input() noexcept { return input_; }
     [[nodiscard]] EventBus& events() noexcept { return events_; }
+    /// Worker threads (physics steps on them; parallel_for for engine loops).
+    [[nodiscard]] Jobs& jobs() noexcept { return jobs_; }
+    /// -1 = auto. Restarts the workers if the count changes (between frames, never inside a job).
+    void setWorkerThreads(int workers);
     [[nodiscard]] const AppConfig& config() const noexcept { return cfg_; }
 
 private:
@@ -88,6 +94,7 @@ private:
     // Declaration order = init order; destruction runs in reverse, so layers die first
     // and the window last. A throwing subsystem still closes the window.
     AppConfig cfg_;
+    Jobs jobs_; // before everything that may step physics on it; stopped after the layers are gone
     Window window_;
     ImGuiLayer imgui_;
     AssetManager assets_;

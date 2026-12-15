@@ -1,0 +1,52 @@
+#pragma once
+#include <array>
+#include <atomic>
+#include <cstdint>
+
+#include <quilt.h>
+
+#include "engine/physics/PhysicsWorld.hpp"
+
+namespace eng {
+
+/// The engine's worker threads (a quilt scheduler) and the bridge physics steps through.
+///
+///     jobs.start(Jobs::autoWorkers());
+///     jobs.scheduler().parallel_for(0, n, 256, [&](uint32_t a, uint32_t b, quilt::TaskContext&) { ... });
+///
+/// With 0 workers everything runs on the calling thread (no threads are started).
+class Jobs final : public PhysicsJobs {
+public:
+    Jobs() = default;
+    ~Jobs() override { stop(); }
+    Jobs(const Jobs&) = delete;
+    Jobs& operator=(const Jobs&) = delete;
+
+    /// CPU cores - 1 (the main thread is the other one), at most kMaxAuto: Box3D scales best on
+    /// performance cores sharing a cache, and a game's other threads need room too.
+    static constexpr uint32_t kMaxAuto = 8;
+    [[nodiscard]] static uint32_t autoWorkers() noexcept;
+
+    /// (Re)starts with `workers` threads; waits for running work first. Not from inside a job.
+    void start(uint32_t workers);
+    void stop();
+
+    [[nodiscard]] quilt::Scheduler& scheduler() noexcept { return scheduler_; }
+    [[nodiscard]] bool running() const noexcept { return scheduler_.initialized(); }
+
+    // PhysicsJobs
+    [[nodiscard]] uint32_t workers() const noexcept override { return scheduler_.get_thread_count(); }
+    void* run(void (*task)(void*), void* context) override;
+    void wait(void* handle) override;
+
+private:
+    struct Slot {
+        quilt::TaskGroup group;
+        std::atomic<bool> used{false};
+    };
+    quilt::Scheduler scheduler_;
+    std::array<Slot, 512> slots_{}; // Box3D: at most B3_MAX_TASKS (256) per step, plus one carried over
+    std::atomic<uint32_t> next_{0};
+};
+
+} // namespace eng

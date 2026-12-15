@@ -859,6 +859,7 @@ void EditorLayer::popups() {
 void EditorLayer::applyProjectSettings() {
     const ProjectSettings& s = project_.settings;
     app_->setFixedDt(1.0f / static_cast<float>(s.physicsRate));
+    app_->setWorkerThreads(s.workerThreads); // physics picks it up at the next Play
     scene_->setSubSteps(s.physicsSubSteps);
     pipeline_->configure(s);
     prefab_->setLighting(s.lighting);
@@ -893,6 +894,12 @@ void EditorLayer::drawProjectSettings() {
     ImGui::SliderInt("Script Rate", &s.scriptRate, 10, 240, "%d ticks/s");
     track();
     ImGui::SetItemTooltip("How often `when tick` runs (deltaTime = 1 / rate). Collisions between ticks still arrive.");
+    const int autoWorkers = static_cast<int>(Jobs::autoWorkers());
+    ImGui::SliderInt("Worker Threads", &s.workerThreads, -1, std::max(autoWorkers * 2, 4),
+                     s.workerThreads < 0 ? TextFormat("auto (%d)", autoWorkers) : s.workerThreads == 0 ? "off (main thread)" : "%d");
+    track();
+    ImGui::SetItemTooltip("Threads the physics step is spread over, besides the main thread. Auto = CPU cores - 1, up to 8.\n"
+                          "Takes effect at the next Play. Physics results are the same for any count.");
 
     done |= renderSettings_.resolution(s);
     ImGui::SliderInt("Max FPS", &s.maxFps, 0, 360, s.maxFps == 0 ? "unlimited" : "%d");

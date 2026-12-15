@@ -44,10 +44,21 @@ Window::~Window() { CloseWindow(); }
 Application::Application(AppConfig cfg)
     : cfg_(std::move(cfg)), window_(cfg_), assets_(cfg_.assetRoot), materials_(assets_) {
     Profiler::get().setGpuBackend(glGpuTimers()); // GPU zones where the GL has timestamp queries
+    setWorkerThreads(cfg_.workerThreads);
+    PhysicsWorld::setDefaultJobs(&jobs_);
+}
+
+void Application::setWorkerThreads(int workers) {
+    const uint32_t n = workers < 0 ? Jobs::autoWorkers() : static_cast<uint32_t>(workers);
+    if (jobs_.running() == (n > 0) && jobs_.workers() == n) return;
+    jobs_.start(n);
+    TraceLog(LOG_INFO, "JOBS: %u worker thread%s", n, n == 1 ? "" : "s");
 }
 
 Application::~Application() {
     for (auto it = layers_.rbegin(); it != layers_.rend(); ++it) (*it)->onDetach();
+    layers_.clear(); // their scenes' physics worlds step on jobs_
+    PhysicsWorld::setDefaultJobs(nullptr);
 }
 
 void Application::flushPending() {

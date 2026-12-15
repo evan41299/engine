@@ -1,3 +1,6 @@
 [submodule "extern/swag"]
 	path = extern/swag
 	url = https://github.com/evan41299/Swag.git
+[submodule "extern/quilt"]
+	path = extern/quilt
+	url = https://github.com/evan41299/quilt

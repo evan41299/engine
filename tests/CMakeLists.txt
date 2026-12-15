@@ -11,19 +11,24 @@ add_test(NAME shader_tests COMMAND shader_tests)
 add_executable(hierarchy_tests hierarchy_test.cpp ${PROJECT_SOURCE_DIR}/engine/src/scene/Hierarchy.cpp ${PROJECT_SOURCE_DIR}/engine/src/render/Astronomy.cpp
     ${PROJECT_SOURCE_DIR}/engine/src/render/Cascades.cpp ${PROJECT_SOURCE_DIR}/engine/src/render/MeshTriangles.cpp)
 target_include_directories(hierarchy_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
-target_link_libraries(hierarchy_tests PRIVATE raylib EnTT::EnTT eng::physics eng::warnings)
+target_link_libraries(hierarchy_tests PRIVATE raylib EnTT::EnTT eng::physics swaggi::swaggi eng::warnings)
 add_test(NAME hierarchy_tests COMMAND hierarchy_tests)
 
 # Profiler (with a fake GPU timer) and project settings: no window, no GPU.
 add_executable(core_tests core_test.cpp ${PROJECT_SOURCE_DIR}/engine/src/core/Profiler.cpp ${PROJECT_SOURCE_DIR}/engine/src/project/Project.cpp)
 target_include_directories(core_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
-target_link_libraries(core_tests PRIVATE eng::shadertools nlohmann_json::nlohmann_json eng::warnings)
+target_link_libraries(core_tests PRIVATE eng::shadertools swaggi::swaggi nlohmann_json::nlohmann_json eng::warnings)
 add_test(NAME core_tests COMMAND core_tests)
 
 # Physics on the job system: matches single-threaded bit for bit, rebuilds, spreads over threads.
 add_executable(jobs_tests jobs_test.cpp)
 target_link_libraries(jobs_tests PRIVATE eng::jobs eng::physics eng::warnings)
 add_test(NAME jobs_tests COMMAND jobs_tests)
+
+# Global illumination on the job system: matches serial, uses the workers, emitters light their surroundings.
+add_executable(gi_tests gi_test.cpp)
+target_link_libraries(gi_tests PRIVATE eng::gi eng::warnings)
+add_test(NAME gi_tests COMMAND gi_tests)
 
 # Needs a GL context (opens a small window): sky capture and static geometry for GI.
 option(ENGINE_RENDER_TESTS "Tests that open a window and render (sky capture, static geometry)" OFF)

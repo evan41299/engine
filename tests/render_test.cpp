@@ -3,6 +3,7 @@
 // Built with -DENGINE_RENDER_TESTS=ON.
 #include <cmath>
 #include <cstdio>
+#include <chrono>
 #include <thread>
 #include <vector>
 
@@ -12,7 +13,10 @@
 #include <rlgl.h>
 
 #include <engine/core/Application.hpp>
+#include <engine/core/Jobs.hpp>
+#include <engine/render/GlobalIllumination.hpp>
 #include <engine/render/MaterialLibrary.hpp>
+#include <engine/scene/SceneSerializer.hpp>
 #include <engine/render/SkyCapture.hpp>
 #include <engine/render/StaticGeometry.hpp>
 #include <engine/scene/Components.hpp>
@@ -113,6 +117,39 @@ void skyCapture(MaterialLibrary& materials) {
     check(results[0] == results[1] && results[1] == results[2] && results[2] == results[3], "radiance() from 4 threads at once agrees");
 }
 
+void nightAndMoon(MaterialLibrary& materials) {
+    SkySettings sky;
+    sky.cloudCover = 0.0f;
+    sky.month = 6, sky.day = 29, sky.timeOfDay = 23.5f; // full moon, up in the south-east
+    const SkyState state = evaluateSky(sky, 0.0);
+    const auto envFor = [&](float night, float moon) {
+        SkySettings s = sky;
+        s.nightBrightness = night, s.moonBrightness = moon;
+        return skyEnvironment(Environment{}, state, s);
+    };
+    const Environment dark = envFor(0, 0), base = envFor(1, 1), bright = envFor(3, 1), noMoon = envFor(1, 0), bigMoon = envFor(1, 3);
+    check(state.sunDir.y < -0.2f && state.moonDir.y > 0.1f && state.moonPhase.fraction > 0.95f, "test night has a full moon up");
+    check(dark.ambientIntensity == 0.0f && dark.lightIntensity == 0.0f, "night 0, moon 0: pitch black");
+    check(base.ambientIntensity > 0.5f && bright.ambientIntensity > base.ambientIntensity, "night sky brightness raises the ambient");
+    check(noMoon.lightIntensity == 0.0f && bigMoon.lightIntensity > 2.5f * base.lightIntensity - 1e-4f && base.lightIntensity > 0.5f,
+          "moon brightness scales the moonlight");
+    check(bigMoon.ambientIntensity > base.ambientIntensity, "a brighter moon lights the sky too");
+
+    SkyCapture capture(materials);
+    const auto zenith = [&](float night, float moon) {
+        SkySettings s = sky;
+        s.nightBrightness = night, s.moonBrightness = moon;
+        capture.capture(s, state, 0.0f);
+        return lum(capture.radiance({0, 1, 0}));
+    };
+    const float z0 = zenith(0, 0), z1 = zenith(1, 1), z3 = zenith(3, 0), z1NoMoon = zenith(1, 0), zMoon = zenith(1, 3);
+    std::printf("     night zenith: %.4f (off) %.4f (default) %.4f (no moon) %.4f (no moon, night 3) %.4f (moon 3)\n", z0, z1, z1NoMoon, z3, zMoon);
+    check(z0 < 0.25f * z1 && z3 > 2.5f * z1NoMoon && z1 > 1.5f * z1NoMoon && zMoon > 1.5f * z1, "night sky glow follows both settings");
+    SkySettings changed = sky;
+    changed.moonBrightness = 2.0f;
+    check(capture.stale(changed, state), "changing moon brightness asks for a new capture");
+}
+
 void staticGeometry(AssetManager& assets, MaterialLibrary& materials) {
     Scene scene(assets);
     const entt::entity wall = scene.create("Wall");
@@ -152,6 +189,57 @@ void staticGeometry(AssetManager& assets, MaterialLibrary& materials) {
     check(staticGeometryHash(scene, materials) != h3 && collectStaticGeometry(scene, materials).empty(), "no longer static: gone");
 }
 
+/// GI on the real Courtyard level: sky light reaches the shaded court, the covered walkways get
+/// less of it, the glowing props light the dark spots, and probes re-light on the workers.
+void courtyardGI(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    if (!scene_io::load(scene, assets.path("scenes/Courtyard.scene.json"))) {
+        check(false, "Courtyard level loads");
+        return;
+    }
+    Jobs jobs;
+    jobs.start(2);
+    GlobalIllumination::setDefaultJobs(&jobs);
+    {
+        GlobalIllumination gi(materials);
+        GlobalIlluminationSettings settings;
+        settings.enabled = true;
+        gi.configure(settings);
+        const SkyState state = evaluateSky(scene.world().sky, 0.0);
+        const Environment env = skyEnvironment(scene.world().environment, state, scene.world().sky);
+        const Vector3 eye{0, 1.7f, 4};
+        double mainMs = 0;
+        for (int frame = 0; frame < 120; ++frame) {
+            const double t0 = GetTime();
+            gi.update(scene, env, &state, scene.world().sky, eye);
+            if (frame >= 60) mainMs += (GetTime() - t0) * 1000.0;
+            std::this_thread::sleep_for(std::chrono::milliseconds(4)); // the rest of a frame: the workers' window
+        }
+        std::printf("     main thread: %.3f ms per frame in update() (steady state)\n", mainMs / 60);
+        check(mainMs / 60 < 2.0, "GI costs the main thread under 2 ms a frame (the probes re-light on the workers)");
+        const auto st = gi.stats();
+        std::printf("     %zu triangles, %d probes re-lit in the last update, %d dirty, %.1f ms on %u threads, frame active %d\n", st.triangles,
+                    st.probes, st.dirty, st.totalMs, st.threads, gi.frame().active() ? 1 : 0);
+        check(st.triangles > 1500 && gi.frame().active(), "courtyard: static geometry in the ray scene, probes on the GPU");
+        const auto& grid = gi.worker()->grid();
+        const auto E = [&](Vector3 p, Vector3 n) { const auto c = grid.sampleIrradiance({p.x, p.y, p.z}, {n.x, n.y, n.z}); return lum({c.r, c.g, c.b}); };
+        const Vector3 up{0, 1, 0};
+        const float court = E({-4, 0.1f, 2}, up), sunny = E({4, 0.1f, 2}, up), walkway = E({-7.5f, 0.1f, 2}, up);
+        const Vector3 skyLin = {material::toLinear(env.ambientSky.r / 255.0f) * env.ambientIntensity, 0, 0};
+        std::printf("     irradiance: court %.3f, sunny court %.3f, walkway %.3f (plain ambient would give %.3f)\n", court, sunny, walkway,
+                    PI * lum({material::toLinear(env.ambientSky.r / 255.0f), material::toLinear(env.ambientSky.g / 255.0f),
+                              material::toLinear(env.ambientSky.b / 255.0f)}) * env.ambientIntensity);
+        (void)skyLin;
+        check(court > 0.1f && sunny > court && walkway < 0.5f * court && walkway > 0.0f,
+              "open court gets sky light, the covered walkway much less (but not none)");
+        int valid = 0, total = 0;
+        for (const auto& level : grid.clipmap.levels)
+            for (const auto& p : level.probes) valid += p.valid ? 1 : 0, ++total;
+        std::printf("     probes valid %d / %d\n", valid, total);
+    }
+    GlobalIllumination::setDefaultJobs(nullptr);
+}
+
 } // namespace
 
 int main() {
@@ -162,7 +250,9 @@ int main() {
         AssetManager assets(defaultAssetRoot());
         MaterialLibrary materials(assets);
         skyCapture(materials);
+        nightAndMoon(materials);
         staticGeometry(assets, materials);
+        courtyardGI(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

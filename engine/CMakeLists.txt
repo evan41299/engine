@@ -12,6 +12,13 @@ target_include_directories(engine_jobs PUBLIC include)
 target_compile_features(engine_jobs PUBLIC cxx_std_23)
 target_link_libraries(engine_jobs PUBLIC quilt::quilt eng::physics PRIVATE eng::warnings)
 
+# --- eng::gi: SwaGI probe updates on the job system, no raylib (unit-testable headless) ---
+add_library(engine_gi STATIC src/render/GIWorker.cpp)
+add_library(eng::gi ALIAS engine_gi)
+target_include_directories(engine_gi PUBLIC include)
+target_compile_features(engine_gi PUBLIC cxx_std_23)
+target_link_libraries(engine_gi PUBLIC swaggi::swaggi eng::jobs PRIVATE eng::warnings)
+
 # --- eng::shadertools: GLSL preprocessing, driver-log parsing, material parameters (text only) ---
 add_library(engine_shadertools STATIC src/render/ShaderBuild.cpp src/render/MaterialParams.cpp)
 add_library(eng::shadertools ALIAS engine_shadertools)
@@ -43,6 +50,7 @@ add_library(engine STATIC
     src/render/MeshTriangles.cpp
     src/render/StaticGeometry.cpp
     src/render/SkyCapture.cpp
+    src/render/GlobalIllumination.cpp
     src/script/ScriptFileSystem.cpp
     src/script/ScriptSystem.cpp
     src/ui/ImGuiLayer.cpp)
@@ -60,11 +68,11 @@ target_include_directories(engine PUBLIC include PRIVATE src)
 
 # PUBLIC = types that appear in include/ (raylib math, EnTT registry, ImGui for layers).
 target_link_libraries(engine
-    PUBLIC  eng::physics eng::jobs eng::shadertools raylib deps::imgui EnTT::EnTT
+    PUBLIC  eng::physics eng::jobs eng::gi eng::shadertools raylib deps::imgui EnTT::EnTT
     PRIVATE nlohmann_json::nlohmann_json swag::core eng::warnings)
 
 # Development fallback when no project is given: the engine repo's own Demo project.
 target_compile_definitions(engine PUBLIC ENGINE_DEFAULT_PROJECT="${PROJECT_SOURCE_DIR}/projects/Demo")
-target_compile_definitions(engine PRIVATE ENGINE_CONTENT_DIR="${PROJECT_SOURCE_DIR}/content")
+target_compile_definitions(engine PRIVATE ENGINE_CONTENT_DIR="${PROJECT_SOURCE_DIR}/content" ENGINE_SWAGGI_SHADERS="${SWAGGI_SHADER_DIR}")
 target_compile_definitions(engine PUBLIC ENG_PROFILING=$<BOOL:${ENGINE_PROFILING}>)
 target_precompile_headers(engine PRIVATE src/pch.hpp)

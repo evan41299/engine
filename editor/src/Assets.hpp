@@ -2,6 +2,7 @@
 #include <cctype>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 
@@ -48,6 +49,16 @@ inline constexpr const char* kAssetPayload = "ENGINE_ASSET";
     return "";
 }
 
+/// `name` if free in `dir`, else name_2, name_3... (keeps compound extensions like .scene.json).
+[[nodiscard]] inline std::filesystem::path freeName(const std::filesystem::path& dir, const std::string& name) {
+    std::error_code ec;
+    if (!std::filesystem::exists(dir / name, ec)) return dir / name;
+    const size_t dot = name.find('.');
+    const std::string stem = name.substr(0, dot), ext = dot == std::string::npos ? "" : name.substr(dot);
+    for (int i = 2;; ++i)
+        if (auto p = dir / (stem + "_" + std::to_string(i) + ext); !std::filesystem::exists(p, ec)) return p;
+}
+
 /// Starting content for files created from the editor.
 namespace templates {
 
@@ -75,11 +86,30 @@ inline constexpr std::string_view kScene = R"({
     return "// " + std::string(name) +
            ": add a Script component to an entity and pick this file. `me` is that entity.\n"
            "\n"
+           "\n"
+           "arg speed = 1.0 // @range(0,10) Shows in the inspector, per entity\n"
+           "\n"
            "on begin\n"
            "    print \"{me} is ready\"\n"
            "\n"
+           "when tick\n"
+           "    // every frame: deltaTime is the seconds since the last one\n"
+           "\n"
            "when me.hit\n"
            "    print \"{me} hit {me.lastHit}\"\n";
+}
+
+/// A new script from the template in `dir` (made if missing): `name`.swag, or name_2.swag... if taken.
+/// Returns its path, or empty if it couldn't be written.
+[[nodiscard]] inline std::filesystem::path newScript(const std::filesystem::path& dir, std::string name) {
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (name.empty()) name = "NewScript";
+    if (!name.ends_with(".swag")) name += ".swag";
+    const std::filesystem::path path = freeName(dir, name);
+    std::ofstream out(path);
+    out << script(path.stem().string());
+    return out ? path : std::filesystem::path{};
 }
 
 } // namespace templates

@@ -59,7 +59,8 @@ SkyCapture::~SkyCapture() {
 bool SkyCapture::stale(const SkySettings& settings, const SkyState& state) const noexcept {
     return !valid() || settings.enabled != last_.enabled || Vector3DotProduct(state.sunDir, last_.sun) < kStaleCos ||
            Vector3DotProduct(state.moonDir, last_.moon) < kStaleCos || std::abs(state.moonPhase.fraction - last_.phase) > 0.02f ||
-           std::abs(settings.cloudCover - last_.cover) > 0.01f;
+           std::abs(settings.cloudCover - last_.cover) > 0.01f || std::abs(settings.nightBrightness - last_.night) > 0.01f ||
+           std::abs(settings.moonBrightness - last_.moonGlow) > 0.01f;
 }
 
 bool SkyCapture::ensureTarget() {
@@ -107,7 +108,8 @@ bool SkyCapture::capture(const SkySettings& settings, const SkyState& state, flo
         MemFree(data);
     }
     pixels_ = std::move(pixels);
-    last_ = {state.sunDir, state.moonDir, state.moonPhase.fraction, settings.cloudCover, settings.enabled};
+    last_ = {state.sunDir, state.moonDir, state.moonPhase.fraction, settings.cloudCover, settings.nightBrightness, settings.moonBrightness,
+             settings.enabled};
     ++version_;
     return true;
 }

@@ -5,6 +5,7 @@
 
 #include "engine/core/Profiler.hpp"
 #include "engine/project/Project.hpp"
+#include "engine/render/GlobalIllumination.hpp"
 #include "engine/render/GpuTimers.hpp"
 
 namespace eng {
@@ -46,6 +47,7 @@ Application::Application(AppConfig cfg)
     Profiler::get().setGpuBackend(glGpuTimers()); // GPU zones where the GL has timestamp queries
     setWorkerThreads(cfg_.workerThreads);
     PhysicsWorld::setDefaultJobs(&jobs_);
+    GlobalIllumination::setDefaultJobs(&jobs_); // GI probe updates run on the same workers
 }
 
 void Application::setWorkerThreads(int workers) {
@@ -59,6 +61,7 @@ Application::~Application() {
     for (auto it = layers_.rbegin(); it != layers_.rend(); ++it) (*it)->onDetach();
     layers_.clear(); // their scenes' physics worlds step on jobs_
     PhysicsWorld::setDefaultJobs(nullptr);
+    GlobalIllumination::setDefaultJobs(nullptr);
 }
 
 void Application::flushPending() {

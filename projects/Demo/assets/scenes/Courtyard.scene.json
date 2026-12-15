@@ -6789,7 +6789,7 @@
     "position": [
      7.4,
      2.0,
-     7.0
+     4.5
     ],
     "rotation": [
      0,
@@ -6800,7 +6800,105 @@
     "scale": [
      0.2,
      4.0,
-     8.0
+     3.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "RampWall",
+   "Transform": {
+    "position": [
+     7.4,
+     2.0,
+     9.1
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.2,
+     4.0,
+     3.8
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "RampDoorHead",
+   "Transform": {
+    "position": [
+     7.4,
+     2.95,
+     6.6
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.2,
+     2.1,
+     1.2
     ]
    },
    "MeshRenderer": {
@@ -8140,6 +8238,710 @@
    }
   },
   {
+   "Tag": "Crystal",
+   "Transform": {
+    "position": [
+     -8.4,
+     0.8,
+     -14.3
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.35,
+     1.6,
+     0.35
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Crystal",
+   "Transform": {
+    "position": [
+     -8.0,
+     0.5,
+     -14.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.3,
+     1.0,
+     0.3
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Crystal",
+   "Transform": {
+    "position": [
+     -8.6,
+     0.35,
+     -13.8
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.7,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Crystal",
+   "Transform": {
+    "position": [
+     -7.7,
+     0.25,
+     -14.2
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.2,
+     0.5,
+     0.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "BrazierBase",
+   "Transform": {
+    "position": [
+     8.4,
+     0.25,
+     8.6
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.8,
+     0.5,
+     0.8
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "BrazierCoals",
+   "Transform": {
+    "position": [
+     8.4,
+     0.6,
+     8.6
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.2,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowAmber.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "GlowPanel",
+   "Transform": {
+    "position": [
+     0.0,
+     6.2,
+     -14.96
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     3.0,
+     1.6,
+     0.08
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowMagenta.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "GlowStrip",
+   "Transform": {
+    "position": [
+     7.6,
+     0.02,
+     12.75
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.04,
+     0.3
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowGreen.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "FountainWater",
+   "Transform": {
+    "position": [
+     0.0,
+     0.425,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.6,
+     0.35,
+     2.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "FountainOrb",
+   "Transform": {
+    "position": [
+     0,
+     1.6,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowAmber.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "Script": {
+    "path": "orbit.swag",
+    "args": {
+     "radius": 2.6,
+     "lapSeconds": 9.0,
+     "bob": 0.4,
+     "phase": 0.0
+    }
+   }
+  },
+  {
+   "Tag": "FountainOrb",
+   "Transform": {
+    "position": [
+     0,
+     1.6,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "Script": {
+    "path": "orbit.swag",
+    "args": {
+     "radius": 2.6,
+     "lapSeconds": 9.0,
+     "bob": 0.4,
+     "phase": 0.3333333333333333
+    }
+   }
+  },
+  {
+   "Tag": "FountainOrb",
+   "Transform": {
+    "position": [
+     0,
+     1.6,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowMagenta.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "Script": {
+    "path": "orbit.swag",
+    "args": {
+     "radius": 2.6,
+     "lapSeconds": 9.0,
+     "bob": 0.4,
+     "phase": 0.6666666666666666
+    }
+   }
+  },
+  {
+   "Tag": "WalkwayOrb",
+   "Transform": {
+    "position": [
+     -7.5,
+     2.0,
+     -11
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowAmber.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "Script": {
+    "path": "patrol.swag",
+    "args": {
+     "dz": 22.0,
+     "tripSeconds": 10.0
+    }
+   }
+  },
+  {
+   "Tag": "WalkwayOrb",
+   "Transform": {
+    "position": [
+     -5,
+     2.0,
+     13.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowGreen.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "Script": {
+    "path": "patrol.swag",
+    "args": {
+     "dx": 10.0,
+     "tripSeconds": 7.0,
+     "phase": 0.5
+    }
+   }
+  },
+  {
+   "Tag": "GalleryOrb",
+   "Transform": {
+    "position": [
+     -5,
+     6.0,
+     -13.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowMagenta.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "Script": {
+    "path": "patrol.swag",
+    "args": {
+     "dx": 10.0,
+     "tripSeconds": 6.0
+    }
+   }
+  },
+  {
+   "Tag": "GalleryOrb",
+   "Transform": {
+    "position": [
+     -7.5,
+     6.2,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "Script": {
+    "path": "orbit.swag",
+    "args": {
+     "radius": 0.7,
+     "lapSeconds": 4.0,
+     "bob": 0.5,
+     "reverse": true
+    }
+   }
+  },
+  {
+   "Tag": "TowerOrb",
+   "Transform": {
+    "position": [
+     0,
+     10.9,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.9,
+     0.9,
+     0.9
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowAmber.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "Script": {
+    "path": "orbit.swag",
+    "args": {
+     "radius": 7.0,
+     "lapSeconds": 20.0,
+     "bob": 1.0
+    }
+   }
+  },
+  {
    "Collider": {
     "halfExtents": [
      0.4,
@@ -8191,7 +8993,7 @@
      255
     ]
    },
-   "Parent": 172,
+   "Parent": 191,
    "Tag": "Body",
    "Transform": {
     "position": [
@@ -8217,7 +9019,7 @@
     "fov": 75.0,
     "primary": true
    },
-   "Parent": 172,
+   "Parent": 191,
    "Tag": "Camera",
    "Transform": {
     "position": [

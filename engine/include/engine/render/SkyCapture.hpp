@@ -27,7 +27,7 @@ public:
     SkyCapture& operator=(const SkyCapture&) = delete;
 
     /// The sky has changed enough since the last capture to show in GI: never captured, the sun or
-    /// moon moved more than about half a degree, the moon's phase or the cloud cover changed.
+    /// moon moved more than about half a degree, the moon's phase, the cloud cover or the night/moon brightness changed.
     /// (Clouds drifting don't count: GI can't see that.)
     [[nodiscard]] bool stale(const SkySettings& settings, const SkyState& state) const noexcept;
 
@@ -58,7 +58,7 @@ private:
     uint64_t version_ = 0;
     struct Key {
         Vector3 sun{}, moon{};
-        float phase = -1, cover = -1;
+        float phase = -1, cover = -1, night = -1, moonGlow = -1;
         bool enabled = false;
     } last_;
 };

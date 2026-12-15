@@ -193,7 +193,8 @@ std::vector<entt::entity> readEntities(Scene& scene, const Codec& codec, const j
 json writeSky(const SkySettings& s) {
     return {{"enabled", s.enabled},       {"drivesLight", s.drivesLight}, {"latitude", s.latitude},   {"longitude", s.longitude},
             {"utcOffset", s.utcOffset},   {"date", {s.year, s.month, s.day}},  {"timeOfDay", s.timeOfDay}, {"timeRunning", s.timeRunning},
-            {"timeScale", s.timeScale},   {"cloudCover", s.cloudCover}, {"cloudSpeed", s.cloudSpeed}, {"sunSize", s.sunSize}};
+            {"timeScale", s.timeScale},   {"cloudCover", s.cloudCover}, {"cloudSpeed", s.cloudSpeed}, {"sunSize", s.sunSize},
+            {"nightBrightness", s.nightBrightness}, {"moonBrightness", s.moonBrightness}};
 }
 
 void readSky(const json& j, SkySettings& s) {
@@ -210,6 +211,8 @@ void readSky(const json& j, SkySettings& s) {
     s.cloudCover = j.value("cloudCover", s.cloudCover);
     s.cloudSpeed = j.value("cloudSpeed", s.cloudSpeed);
     s.sunSize = j.value("sunSize", s.sunSize);
+    s.nightBrightness = j.value("nightBrightness", s.nightBrightness);
+    s.moonBrightness = j.value("moonBrightness", s.moonBrightness);
 }
 
 json writeWorld(const WorldSettings& w) {

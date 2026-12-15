@@ -73,10 +73,12 @@ private:
 /// The engine's own content folder (lit shader template, MasterLit...): "content" next to the
 /// executable when shipped, else the repo's content/ folder. Keys "engine:<path>" live here.
 [[nodiscard]] std::filesystem::path engineContentDir();
+/// SwaGI's GLSL (extern/swaggi/shaders; content/swaggi when shipped). Keys "swaggi:<file>" live here.
+[[nodiscard]] std::filesystem::path swaggiShaderDir();
 
 /// Owns all GPU-side assets. Must be created after the window (needs a GL context).
-/// Keys are "builtin:<name>", "engine:<path in engineContentDir()>" or a path relative to the
-/// asset root.
+/// Keys are "builtin:<name>", "engine:<path in engineContentDir()>", "swaggi:<file>" or a path
+/// relative to the asset root.
 class AssetManager {
 public:
     static constexpr std::array<std::string_view, 3> kBuiltinModels{"builtin:cube", "builtin:sphere", "builtin:plane"};

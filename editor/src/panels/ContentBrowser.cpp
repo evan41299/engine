@@ -43,16 +43,6 @@ std::string lowered(std::string s) {
     return s;
 }
 
-/// `name` if free in `dir`, else name_2, name_3... (keeps compound extensions like .scene.json).
-fs::path freeName(const fs::path& dir, const std::string& name) {
-    std::error_code ec;
-    if (!fs::exists(dir / name, ec)) return dir / name;
-    const size_t dot = name.find('.');
-    const std::string stem = name.substr(0, dot), ext = dot == std::string::npos ? "" : name.substr(dot);
-    for (int i = 2;; ++i)
-        if (auto p = dir / (stem + "_" + std::to_string(i) + ext); !fs::exists(p, ec)) return p;
-}
-
 /// Text clipped to `width` with an ellipsis.
 float textWidth(const std::string& text, float size) { return ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str()).x; }
 
@@ -165,6 +155,9 @@ void ContentBrowser::drawBar() {
         ImGui::PopID();
     }
 
+    ImGui::SameLine();
+    if (ImGui::SmallButton("+ Script")) ask(Ask::NewScript);
+    ImGui::SetItemTooltip("New Swag script in assets/scripts, opened in the code editor");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x * 0.3f));
     if (ImGui::InputTextWithHint("##filter", "Search all assets", filter_.data(), filter_.size())) dirty_ = true;
@@ -298,9 +291,14 @@ void ContentBrowser::apply(EditorContext& ctx, const std::string& name) {
     std::error_code ec;
     switch (ask_) {
     case Ask::NewFolder: fs::create_directories(freeName(current_, name), ec); break;
-    case Ask::NewScript: {
-        const std::string file = name.ends_with(".swag") ? name : name + ".swag";
-        std::ofstream(freeName(current_, file)) << templates::script(fs::path(file).stem().string());
+    case Ask::NewScript: { // scripts only run from assets/scripts: put it there unless we're already inside
+        const fs::path scripts = root_ / "scripts";
+        const auto rel = fs::relative(current_, scripts, ec);
+        const bool inside = !ec && !rel.empty() && *rel.begin() != "..";
+        if (const fs::path path = templates::newScript(inside ? current_ : scripts, name); !path.empty()) {
+            if (!inside) navigate(scripts);
+            ctx.openCode(path, 0);
+        } else ec = std::make_error_code(std::errc::io_error);
         break;
     }
     case Ask::NewScene: {

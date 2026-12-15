@@ -6,6 +6,7 @@
 #include <raylib.h>
 
 #include "engine/render/Environment.hpp"
+#include "engine/render/GlobalIllumination.hpp"
 #include "engine/render/Lighting.hpp"
 #include "engine/render/Shadows.hpp"
 #include "engine/render/Sky.hpp"
@@ -33,7 +34,7 @@ struct RenderStats {
 ///   renderer.draw(scene, cam);                    // sky + meshes; add grids/gizmos after
 class SceneRenderer {
 public:
-    explicit SceneRenderer(MaterialLibrary& materials) noexcept : materials_(materials), sky_(materials) {}
+    explicit SceneRenderer(MaterialLibrary& materials) : materials_(materials), sky_(materials), gi_(materials) {}
 
     /// The project's illumination method and its settings.
     void setLighting(const LightingSettings& lighting);
@@ -51,6 +52,7 @@ public:
     [[nodiscard]] const Environment& environment() const noexcept { return env_; }
     [[nodiscard]] MaterialLibrary& materials() noexcept { return materials_; }
     [[nodiscard]] const ShadowRenderer& shadows() const noexcept { return shadows_; }
+    [[nodiscard]] const GlobalIllumination& gi() const noexcept { return gi_; }
 
 private:
     struct Draw {
@@ -61,6 +63,7 @@ private:
     MaterialLibrary& materials_;
     SkyRenderer sky_;
     ShadowRenderer shadows_;
+    GlobalIllumination gi_;
     LightingSettings lighting_;
     Environment env_;
     std::optional<SkyState> skyState_;

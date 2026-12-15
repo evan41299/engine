@@ -1,0 +1,8242 @@
+{
+ "version": 1,
+ "world": {
+  "sky": {
+   "cloudCover": 0.25,
+   "cloudSpeed": 1.0,
+   "date": [
+    2026,
+    6,
+    21
+   ],
+   "drivesLight": true,
+   "enabled": true,
+   "latitude": 37.77,
+   "longitude": -122.42,
+   "sunSize": 1.0,
+   "timeOfDay": 15.5,
+   "timeRunning": false,
+   "timeScale": 60.0,
+   "utcOffset": -7.0
+  }
+ },
+ "entities": [
+  {
+   "Tag": "Floor",
+   "Transform": {
+    "position": [
+     0.0,
+     -0.25,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     19.2,
+     0.5,
+     31.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Court",
+   "Transform": {
+    "position": [
+     0.0,
+     0.025,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     12.0,
+     0.05,
+     24.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Tiles.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "WallWest",
+   "Transform": {
+    "position": [
+     -9.3,
+     4.6,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     9.2,
+     31.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "WallNorth",
+   "Transform": {
+    "position": [
+     0.0,
+     4.6,
+     -15.3
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     18.0,
+     9.2,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "WallEast",
+   "Transform": {
+    "position": [
+     9.3,
+     4.6,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     9.2,
+     31.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "WallSouth",
+   "Transform": {
+    "position": [
+     0.0,
+     4.6,
+     15.3
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     18.0,
+     9.2,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "GalleryW",
+   "Transform": {
+    "position": [
+     -7.5,
+     4.2,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     3.0,
+     0.4,
+     30.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "GalleryE",
+   "Transform": {
+    "position": [
+     6.75,
+     4.2,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.5,
+     0.4,
+     30.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "GalleryE",
+   "Transform": {
+    "position": [
+     8.25,
+     4.2,
+     -7.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.5,
+     0.4,
+     16.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "GalleryE",
+   "Transform": {
+    "position": [
+     8.25,
+     4.2,
+     13.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.5,
+     0.4,
+     4.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "GalleryN",
+   "Transform": {
+    "position": [
+     0.0,
+     4.2,
+     -13.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     12.0,
+     0.4,
+     3.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "GalleryS",
+   "Transform": {
+    "position": [
+     0.0,
+     4.2,
+     13.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     12.0,
+     0.4,
+     3.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "RoofW",
+   "Transform": {
+    "position": [
+     -7.2,
+     8.6,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     3.6,
+     0.4,
+     30.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "RoofE",
+   "Transform": {
+    "position": [
+     7.2,
+     8.6,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     3.6,
+     0.4,
+     30.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "RoofN",
+   "Transform": {
+    "position": [
+     0.0,
+     8.6,
+     -13.2
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     10.8,
+     0.4,
+     3.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "RoofS",
+   "Transform": {
+    "position": [
+     0.0,
+     8.6,
+     13.2
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     10.8,
+     0.4,
+     3.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     -6.0,
+     2.0,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -6.0,
+     6.4,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     6.0,
+     2.0,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     6.0,
+     6.4,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     -6.0,
+     2.0,
+     -9.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -6.0,
+     6.4,
+     -9.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     6.0,
+     2.0,
+     -9.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     6.0,
+     6.4,
+     -9.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     -6.0,
+     2.0,
+     -6.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -6.0,
+     6.4,
+     -6.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     6.0,
+     2.0,
+     -6.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     6.0,
+     6.4,
+     -6.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     -6.0,
+     2.0,
+     -3.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -6.0,
+     6.4,
+     -3.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     6.0,
+     2.0,
+     -3.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     6.0,
+     6.4,
+     -3.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     -6.0,
+     2.0,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -6.0,
+     6.4,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     6.0,
+     2.0,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     6.0,
+     6.4,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     -6.0,
+     2.0,
+     3.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -6.0,
+     6.4,
+     3.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     6.0,
+     2.0,
+     3.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     6.0,
+     6.4,
+     3.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     -6.0,
+     2.0,
+     6.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -6.0,
+     6.4,
+     6.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     6.0,
+     2.0,
+     6.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     6.0,
+     6.4,
+     6.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     -6.0,
+     2.0,
+     9.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -6.0,
+     6.4,
+     9.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     6.0,
+     2.0,
+     9.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     6.0,
+     6.4,
+     9.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     -6.0,
+     2.0,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -6.0,
+     6.4,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     6.0,
+     2.0,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     6.0,
+     6.4,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     -3.0,
+     2.0,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -3.0,
+     6.4,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     -3.0,
+     2.0,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -3.0,
+     6.4,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     0.0,
+     2.0,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     0.0,
+     6.4,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     0.0,
+     2.0,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     0.0,
+     6.4,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     3.0,
+     2.0,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     3.0,
+     6.4,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Pier",
+   "Transform": {
+    "position": [
+     3.0,
+     2.0,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     3.0,
+     6.4,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     3.65,
+     -10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     8.1,
+     -10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     -6.0,
+     4.875,
+     -10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     3.65,
+     -7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     8.1,
+     -7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     -6.0,
+     4.875,
+     -7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     3.65,
+     -4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     8.1,
+     -4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     -6.0,
+     4.875,
+     -4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     3.65,
+     -1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     8.1,
+     -1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     -6.0,
+     4.875,
+     -1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     3.65,
+     1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     8.1,
+     1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     -6.0,
+     4.875,
+     1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     3.65,
+     4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     8.1,
+     4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     -6.0,
+     4.875,
+     4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     3.65,
+     7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     8.1,
+     7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     -6.0,
+     4.875,
+     7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     3.65,
+     10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -6.0,
+     8.1,
+     10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     -6.0,
+     4.875,
+     10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -4.5,
+     3.65,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.7,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -4.5,
+     8.1,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.6,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     -4.5,
+     4.875,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.95,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -1.5,
+     3.65,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.7,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -1.5,
+     8.1,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.6,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     -1.5,
+     4.875,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.95,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     1.5,
+     3.65,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.7,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     1.5,
+     8.1,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.6,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     1.5,
+     4.875,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.95,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     4.5,
+     3.65,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.7,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     4.5,
+     8.1,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.6,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     4.5,
+     4.875,
+     -12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.95,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     3.65,
+     -10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     8.1,
+     -10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     6.0,
+     4.875,
+     -10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     3.65,
+     -7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     8.1,
+     -7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     6.0,
+     4.875,
+     -7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     3.65,
+     -4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     8.1,
+     -4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     6.0,
+     4.875,
+     -4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     3.65,
+     -1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     8.1,
+     -1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     6.0,
+     4.875,
+     -1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     3.65,
+     1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     8.1,
+     1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     6.0,
+     4.875,
+     1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     3.65,
+     4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     8.1,
+     4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     6.0,
+     4.875,
+     4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     3.65,
+     7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     8.1,
+     7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     6.0,
+     4.875,
+     7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     3.65,
+     10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.7,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     6.0,
+     8.1,
+     10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.6,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     6.0,
+     4.875,
+     10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.95,
+     2.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -4.5,
+     3.65,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.7,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -4.5,
+     8.1,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.6,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     -4.5,
+     4.875,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.95,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -1.5,
+     3.65,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.7,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     -1.5,
+     8.1,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.6,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     -1.5,
+     4.875,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.95,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     1.5,
+     3.65,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.7,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     1.5,
+     8.1,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.6,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     1.5,
+     4.875,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.95,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     4.5,
+     3.65,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.7,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     4.5,
+     8.1,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.6,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Balustrade",
+   "Transform": {
+    "position": [
+     4.5,
+     4.875,
+     12.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.4,
+     0.95,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Ramp",
+   "Transform": {
+    "position": [
+     8.25,
+     2.0627,
+     6.0604
+    ],
+    "rotation": [
+     -0.205773,
+     0,
+     0,
+     0.9786
+    ],
+    "scale": [
+     1.5,
+     0.3,
+     11.3252
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "RampRail",
+   "Transform": {
+    "position": [
+     7.4,
+     4.875,
+     6.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.2,
+     0.95,
+     10.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "RampWall",
+   "Transform": {
+    "position": [
+     7.4,
+     2.0,
+     7.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.2,
+     4.0,
+     8.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Curtain",
+   "Transform": {
+    "position": [
+     -5.55,
+     6.7,
+     -10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.06,
+     2.2,
+     2.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Cloth.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     30,
+     25,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Curtain",
+   "Transform": {
+    "position": [
+     5.55,
+     6.7,
+     -7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.06,
+     2.2,
+     2.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Cloth.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     40,
+     120,
+     50,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Curtain",
+   "Transform": {
+    "position": [
+     -5.55,
+     6.7,
+     -4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.06,
+     2.2,
+     2.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Cloth.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     40,
+     120,
+     50,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Curtain",
+   "Transform": {
+    "position": [
+     5.55,
+     6.7,
+     -1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.06,
+     2.2,
+     2.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Cloth.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     35,
+     60,
+     160,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Curtain",
+   "Transform": {
+    "position": [
+     -5.55,
+     6.7,
+     1.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.06,
+     2.2,
+     2.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Cloth.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     35,
+     60,
+     160,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Curtain",
+   "Transform": {
+    "position": [
+     5.55,
+     6.7,
+     4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.06,
+     2.2,
+     2.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Cloth.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     30,
+     25,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Curtain",
+   "Transform": {
+    "position": [
+     -5.55,
+     6.7,
+     7.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.06,
+     2.2,
+     2.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Cloth.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     30,
+     25,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Curtain",
+   "Transform": {
+    "position": [
+     5.55,
+     6.7,
+     10.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.06,
+     2.2,
+     2.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Cloth.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     40,
+     120,
+     50,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "FountainBase",
+   "Transform": {
+    "position": [
+     0.0,
+     0.15,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     3.2,
+     0.2,
+     3.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "FountainRim",
+   "Transform": {
+    "position": [
+     0.0,
+     0.525,
+     -1.45
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     3.2,
+     0.55,
+     0.3
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "FountainRim",
+   "Transform": {
+    "position": [
+     -1.45,
+     0.525,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.3,
+     0.55,
+     2.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "FountainRim",
+   "Transform": {
+    "position": [
+     0.0,
+     0.525,
+     1.45
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     3.2,
+     0.55,
+     0.3
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "FountainRim",
+   "Transform": {
+    "position": [
+     1.45,
+     0.525,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.3,
+     0.55,
+     2.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "FountainColumn",
+   "Transform": {
+    "position": [
+     0.0,
+     1.225,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     1.95,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "FountainBowl",
+   "Transform": {
+    "position": [
+     0.0,
+     2.325,
+     0.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.6,
+     0.25,
+     1.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Planter",
+   "Transform": {
+    "position": [
+     -3.5,
+     0.475,
+     -8.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.4,
+     0.85,
+     1.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Shrub",
+   "Transform": {
+    "position": [
+     -3.5,
+     1.4,
+     -8.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.1,
+     1.0,
+     1.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Cloth.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     60,
+     110,
+     45,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Planter",
+   "Transform": {
+    "position": [
+     3.5,
+     0.475,
+     -8.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.4,
+     0.85,
+     1.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Shrub",
+   "Transform": {
+    "position": [
+     3.5,
+     1.4,
+     -8.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.1,
+     1.0,
+     1.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Cloth.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     60,
+     110,
+     45,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Planter",
+   "Transform": {
+    "position": [
+     -3.5,
+     0.475,
+     8.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.4,
+     0.85,
+     1.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Shrub",
+   "Transform": {
+    "position": [
+     -3.5,
+     1.4,
+     8.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.1,
+     1.0,
+     1.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Cloth.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     60,
+     110,
+     45,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Planter",
+   "Transform": {
+    "position": [
+     3.5,
+     0.475,
+     8.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.4,
+     0.85,
+     1.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     170,
+     155,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Shrub",
+   "Transform": {
+    "position": [
+     3.5,
+     1.4,
+     8.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.1,
+     1.0,
+     1.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Cloth.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     60,
+     110,
+     45,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lantern",
+   "Transform": {
+    "position": [
+     -8.6,
+     2.65,
+     -6.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.5,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lantern",
+   "Transform": {
+    "position": [
+     -8.6,
+     2.65,
+     6.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.5,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lantern",
+   "Transform": {
+    "position": [
+     8.6,
+     2.65,
+     -6.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.5,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lantern",
+   "Transform": {
+    "position": [
+     0.0,
+     2.65,
+     -14.6
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.5,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lantern",
+   "Transform": {
+    "position": [
+     0.0,
+     2.65,
+     14.6
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.5,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lantern",
+   "Transform": {
+    "position": [
+     -4.5,
+     2.65,
+     14.6
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.5,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     -7.5,
+     0.8,
+     -10.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.8,
+     0.8,
+     0.8
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     216,
+     157,
+     97,
+     255
+    ]
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   }
+  },
+  {
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     -7.2,
+     0.8,
+     -9.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.8,
+     0.8,
+     0.8
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     216,
+     157,
+     97,
+     255
+    ]
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   }
+  },
+  {
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     -7.6,
+     1.8,
+     -9.4
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.8,
+     0.8,
+     0.8
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     216,
+     157,
+     97,
+     255
+    ]
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   }
+  },
+  {
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     4.5,
+     0.8,
+     13.6
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.8,
+     0.8,
+     0.8
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     216,
+     157,
+     97,
+     255
+    ]
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   }
+  },
+  {
+   "Collider": {
+    "halfExtents": [
+     0.4,
+     0.9,
+     0.4
+    ],
+    "radius": 0.4,
+    "shape": "capsule",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.0,
+    "lockRotation": true,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Script": {
+    "path": "firstperson.swag"
+   },
+   "Tag": "FirstPersonPlayer",
+   "Transform": {
+    "position": [
+     0,
+     1.0,
+     9.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "MeshRenderer": {
+    "material": "materials/Player.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "Parent": 172,
+   "Tag": "Body",
+   "Transform": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.8,
+     1.8,
+     0.8
+    ]
+   }
+  },
+  {
+   "Camera": {
+    "fov": 75.0,
+    "primary": true
+   },
+   "Parent": 172,
+   "Tag": "Camera",
+   "Transform": {
+    "position": [
+     0,
+     0.7,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,14 @@
+{
+  "material": "engine:materials/MasterLit.material.glsl",
+  "params": {
+    "baseColor": [0.72, 0.62, 0.48],
+    "secondColor": [0.55, 0.45, 0.34],
+    "colorVariation": 0.8,
+    "pattern": 1,
+    "patternScale": 0.9,
+    "contrast": 1.4,
+    "roughness": 0.8,
+    "bumpStrength": 0.4,
+    "occlusionFromPattern": 0.5
+  }
+}

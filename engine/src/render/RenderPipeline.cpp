@@ -15,6 +15,7 @@ RenderPipeline::~RenderPipeline() {
 
 void RenderPipeline::configure(const ProjectSettings& s) {
     renderer_.setLighting(s.lighting);
+    renderer_.setDepthPrepass(s.depthPrepass);
     post_.setSettings(s.post);
     resolution_ = s.resolution;
 }

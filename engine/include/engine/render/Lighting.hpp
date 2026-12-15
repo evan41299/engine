@@ -44,15 +44,23 @@ struct ShadowSettings {
 struct GlobalIlluminationSettings {
     bool enabled = false;
     float intensity = 1.0f;        // scales the bounced/sky light
-    bool dynamicEmitters = true;   // moving glowing MeshRenderers light their surroundings too
-    float emitterReach = 6.0f;     // meters: probes re-lit around an emitter that moved
+    bool dynamicEmitters = true;   // moving glowing objects' light bounces too (LightingSettings::emitters)
     SwagGI::GISettings probes = SwagGI::GISettings::preset(SwagGI::Quality::Medium); // grid, rays, quality
+};
+
+/// Moving (not Static) MeshRenderers with a glowing material light their surroundings: point lights
+/// at their centres (the nearest/brightest kMaxPointLights per view, no shadows). Static glowing
+/// meshes light things through global illumination instead.
+struct EmitterLightSettings {
+    bool enabled = true;
+    float range = 6.0f; // meters: where their light has faded out (and GI re-lights around one that moved)
 };
 
 struct LightingSettings {
     Illumination method = Illumination::CascadedShadows;
     ShadowSettings shadows;
     GlobalIlluminationSettings gi;
+    EmitterLightSettings emitters;
 };
 
 } // namespace eng

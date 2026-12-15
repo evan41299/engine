@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include <rlgl.h>
+
 #include "engine/assets/AssetManager.hpp"
 #include "engine/core/Profiler.hpp"
 #include "engine/render/MaterialLibrary.hpp"
@@ -25,6 +27,37 @@ std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha) {
         if (!fallback) fallback = view;
     }
     return fallback;
+}
+
+SceneRenderer::~SceneRenderer() {
+    if (depthShader_.id && depthShader_.id != rlGetShaderIdDefault()) UnloadShader(depthShader_);
+    if (depthMaterial_.maps) MemFree(depthMaterial_.maps);
+}
+
+void SceneRenderer::depthPrepass() {
+    if (!depthTried_) {
+        depthTried_ = true;
+        const auto vs = materials_.read("engine:shaders/depth.vs"), fs = materials_.read("engine:shaders/depth.fs");
+        if (vs && fs) depthShader_ = LoadShaderFromMemory(vs->c_str(), fs->c_str());
+        if (!depthShader_.id || depthShader_.id == rlGetShaderIdDefault()) {
+            TraceLog(LOG_WARNING, "RENDER: no depth prepass shader (content/shaders/depth.vs/.fs): drawing without one");
+            depthShader_ = {};
+        }
+        depthMaterial_ = LoadMaterialDefault();
+    }
+    if (!depthShader_.id) return;
+    ENG_PROFILE_GPU("Depth Prepass");
+    depthMaterial_.shader = depthShader_;
+    rlColorMask(false, false, false, false);
+    const std::string* last = nullptr;
+    bool opaque = true;
+    for (const Draw& d : draws_) { // sorted by material: one lookup per material
+        if (!last || *last != d.renderer->material) last = &d.renderer->material, opaque = materials_.opaque(*last);
+        if (!opaque) continue;
+        for (int i = 0; i < d.model->meshCount; ++i) DrawMesh(d.model->meshes[i], depthMaterial_, d.transform);
+    }
+    rlDrawRenderBatchActive();
+    rlColorMask(true, true, true, true);
 }
 
 void SceneRenderer::setLighting(const LightingSettings& lighting) {
@@ -54,7 +87,10 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     std::ranges::sort(draws_, {}, [](const Draw& d) -> const std::string& { return d.renderer->material; });
 
     // Global illumination: takes the probes re-lit during the last frame, starts the next round on the workers.
-    gi_.update(scene, env_, skyState_ ? &*skyState_ : nullptr, world.sky, view.position);
+    static const std::vector<PointLight> kNone;
+    const std::vector<PointLight>& glow = lighting_.emitters.enabled ? emitters_.collect(scene, lighting_.emitters.range) : kNone;
+    gi_.update(scene, env_, skyState_ ? &*skyState_ : nullptr, world.sky, view.position, glow, lighting_.emitters.range);
+    pickPointLights(glow, view.position, pointLights_);
 
     shadowed_ = false;
     switch (lighting_.method) {
@@ -80,6 +116,8 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     materials_.setHdrOutput(hdr_);
     if (shadowed_) materials_.setShadows(shadows_.frame());
     if (gi_.frame().active()) materials_.setGI(gi_.frame());
+    materials_.setPointLights(pointLights_);
+    if (prepass_) depthPrepass();
 
     for (const Draw& d : draws_) {
         const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);

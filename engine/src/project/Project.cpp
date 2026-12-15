@@ -51,7 +51,7 @@ void readPost(const json& j, PostSettings& p) {
 // Global illumination: our switches plus every SwaGI field by its reflected name ("gi.raysPerProbe").
 json writeGI(const GlobalIlluminationSettings& g) {
     json j{{"enabled", g.enabled}, {"intensity", g.intensity}, {"dynamicEmitters", g.dynamicEmitters},
-           {"emitterReach", g.emitterReach}, {"quality", SwagGI::qualityName(g.probes.quality)}};
+           {"quality", SwagGI::qualityName(g.probes.quality)}};
     SwagGI::GISettings probes = g.probes;
     json& out = j["probes"] = json::object();
     for (const SwagGI::SettingField& f : probes.fields())
@@ -67,7 +67,6 @@ void readGI(const json& j, GlobalIlluminationSettings& g) {
     g.enabled = j.value("enabled", g.enabled);
     g.intensity = std::clamp(j.value("intensity", g.intensity), 0.0f, 8.0f);
     g.dynamicEmitters = j.value("dynamicEmitters", g.dynamicEmitters);
-    g.emitterReach = std::clamp(j.value("emitterReach", g.emitterReach), 1.0f, 50.0f);
     const std::string quality = j.value("quality", std::string(SwagGI::qualityName(g.probes.quality)));
     for (const SwagGI::Quality q : {SwagGI::Quality::Low, SwagGI::Quality::Medium, SwagGI::Quality::High, SwagGI::Quality::Ultra})
         if (quality == SwagGI::qualityName(q)) g.probes.applyPreset(q);
@@ -134,6 +133,7 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             const std::string aa = it->value("antiAliasing", std::string(kAntiAliasingNames[0]));
             for (size_t i = 0; i < kAntiAliasingNames.size(); ++i)
                 if (kAntiAliasingNames[i] == aa) s.antiAliasing = static_cast<AntiAliasing>(i);
+            s.depthPrepass = it->value("depthPrepass", s.depthPrepass);
             if (const auto l = it->find("lighting"); l != it->end() && l->is_object()) {
                 LightingSettings& lt = s.lighting;
                 lt.method = illuminationFrom(l->value("method", std::string(toString(lt.method)))).value_or(lt.method);
@@ -150,6 +150,10 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
                     d.blend = std::clamp(sh->value("blend", d.blend), 0.0f, 0.5f);
                 }
                 if (const auto gi = l->find("gi"); gi != l->end() && gi->is_object()) readGI(*gi, lt.gi);
+                if (const auto em = l->find("emitters"); em != l->end() && em->is_object()) {
+                    lt.emitters.enabled = em->value("enabled", lt.emitters.enabled);
+                    lt.emitters.range = std::clamp(em->value("range", lt.emitters.range), 0.5f, 100.0f);
+                }
             }
             if (const auto po = it->find("post"); po != it->end() && po->is_object()) readPost(*po, s.post);
         }
@@ -171,14 +175,15 @@ bool Project::save(std::string* error) const {
                    {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated},
                    {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
                    {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen},
-                   {"antiAliasing", kAntiAliasingNames[static_cast<size_t>(s.antiAliasing)]},
+                   {"antiAliasing", kAntiAliasingNames[static_cast<size_t>(s.antiAliasing)]}, {"depthPrepass", s.depthPrepass},
                    {"lighting",
                     {{"method", toString(s.lighting.method)},
                      {"shadows",
                       {{"cascades", sh.cascades}, {"resolution", sh.resolution}, {"distance", sh.distance},
                        {"splitLambda", sh.splitLambda}, {"bias", sh.bias}, {"normalBias", sh.normalBias},
                        {"softness", sh.softness}, {"strength", sh.strength}, {"blend", sh.blend}}},
-                     {"gi", writeGI(s.lighting.gi)}}},
+                     {"gi", writeGI(s.lighting.gi)},
+                     {"emitters", {{"enabled", s.lighting.emitters.enabled}, {"range", s.lighting.emitters.range}}}}},
                    {"post", writePost(s.post)}}}};
     std::ofstream out(file(), std::ios::binary | std::ios::trunc);
     out << j.dump(2) << '\n';

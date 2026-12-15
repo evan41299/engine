@@ -1,4 +1,5 @@
 // Global illumination on the job system (GIWorker): headless, no window.
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -142,25 +143,32 @@ void sunBouncesUnderTheRoof() {
     check(lum(w.grid().sampleIrradiance(under, up)) < 0.1f * covered, "no light: dark again after re-lighting");
 }
 
+SwagGI::Light glowLight(Vec3 at) {
+    SwagGI::Light l;
+    l.type = SwagGI::Light::Type::Point;
+    l.pos = at;
+    l.color = {2.0f, 1.0f, 0.4f}; // an orb of radiance (8, 4, 1.6) and radius 0.3: L * pi * r^2
+    l.range = 6;
+    return l;
+}
+
 void emittersLightAndFollow() {
     GIWorker w(config());
     w.setStatic(courtyard());
     const Vec3 focus{8.75f, 1.5f, -3}, west{7.3f, 1.2f, -3}, east{10.2f, 1.2f, -3};
     settle(w, focus);
     const float dark = around(w.grid(), west);
-    SwagGI::Material glow;
-    glow.albedo = {0.1f, 0.1f, 0.1f}, glow.emissive = {1, 0.5f, 0.2f}, glow.emissiveStr = 8;
-    w.setEmitters({{{7.0f, 0.2f, -3.3f}, {7.6f, 0.8f, -2.7f}, glow}}, 6);
+    w.setEmitterLights({glowLight({7.3f, 0.5f, -3})}, 6);
     settle(w, focus);
     const float litWest = around(w.grid(), west), litEast = around(w.grid(), east);
-    std::printf("     dark room %.4f, glow west: west %.3f east %.3f\n", dark, litWest, litEast);
-    check(dark < 1e-3f && litWest > 0.05f && litWest > litEast, "a glowing box lights a dark room, brightest next to it");
-    w.setEmitters({{{9.9f, 0.2f, -3.3f}, {10.5f, 0.8f, -2.7f}, glow}}, 6); // moves to the east wall
+    std::printf("     dark room %.4f, light west: west %.3f east %.3f\n", dark, litWest, litEast);
+    check(dark < 1e-3f && litWest > 0.02f && litWest > litEast, "a moving light's bounce lights a dark room, brightest next to it");
+    w.setEmitterLights({glowLight({10.2f, 0.5f, -3})}, 6); // moves to the east wall
     settle(w, focus);
     const float movedWest = around(w.grid(), west), movedEast = around(w.grid(), east);
     std::printf("     after the move: west %.3f east %.3f\n", movedWest, movedEast);
-    check(movedEast > movedWest && movedEast > 0.5f * litWest, "its light follows it when it moves");
-    w.setEmitters({}, 6);
+    check(movedEast > movedWest && movedEast > 0.5f * litWest, "its bounce follows it when it moves");
+    w.setEmitterLights({}, 6);
     settle(w, focus);
     check(around(w.grid(), east) < 0.1f * movedEast, "removed: the room goes dark");
 }
@@ -169,25 +177,106 @@ void movingEmittersDontStarve() {
     GIWorker w(config());
     w.setStatic(courtyard());
     w.setLights({sun()});
-    SwagGI::Material glow;
-    glow.emissive = {1, 1, 1}, glow.emissiveStr = 5;
     int unresolved = 0;
-    for (int frame = 0; frame < 120; ++frame) { // three emitters racing around, moving every frame
-        std::vector<GIEmitter> e;
+    for (int frame = 0; frame < 120; ++frame) { // three lights racing around, moving every frame
+        std::vector<SwagGI::Light> lights;
         for (int k = 0; k < 3; ++k) {
             const float a = frame * 0.3f + k * 2.1f;
-            const Vec3 c{std::cos(a) * 4, 1.5f, std::sin(a) * 4};
-            e.push_back({c - Vec3{0.3f, 0.3f, 0.3f}, c + Vec3{0.3f, 0.3f, 0.3f}, glow});
+            lights.push_back(glowLight({std::cos(a) * 4, 1.5f, std::sin(a) * 4}));
         }
-        w.setEmitters(e, 8);
+        w.setEmitterLights(lights, 8);
         w.start(1 / 60.0f, {0, 1.5f, 0});
         w.finish();
     }
     for (const auto& level : w.grid().clipmap.levels)
-        for (const auto& p : level.probes)
-            unresolved += p.resolved ? 0 : 1;
+        for (const auto& p : level.probes) unresolved += p.resolved ? 0 : 1;
     std::printf("     never-lit probes after 120 frames: %d of %d\n", unresolved, w.grid().cfg.totalProbes() * w.grid().cfg.clipmapLevels);
-    check(unresolved == 0, "emitters moving every frame don't keep the rest of the grid from lighting");
+    check(unresolved == 0, "lights moving every frame don't keep the rest of the grid from lighting");
+}
+
+void unlitProbesAreInvalid() {
+    SwagGI::GIConfig c = config();
+    c.maxDirtyPerFrame = 20; // the first update lights only 20 probes
+    GIWorker w(c);
+    w.setStatic(courtyard());
+    w.setLights({sun()});
+    w.start(1 / 60.0f, {0, 1.5f, 0});
+    w.finish();
+    const auto& g = w.grid();
+    const SwagGI::AtlasInfo info = SwagGI::atlasInfo(g);
+    int mismatches = 0, validInAtlas = 0;
+    for (size_t l = 0; l < g.clipmap.levels.size(); ++l) {
+        const auto& level = g.clipmap.levels[l];
+        for (int sz = 0; sz < level.dimZ; ++sz)
+            for (int sy = 0; sy < level.dimY; ++sy)
+                for (int sx = 0; sx < level.dimX; ++sx) {
+                    const auto& p = level.at(sx, sy, sz);
+                    const size_t row = l * static_cast<size_t>(level.dimY * level.dimZ) + static_cast<size_t>(sz * level.dimY + sy);
+                    const bool valid = w.packed().atlas[(row * static_cast<size_t>(info.width) + static_cast<size_t>(sx * 13)) * 4 + 3] > 0.5f;
+                    validInAtlas += valid ? 1 : 0;
+                    mismatches += valid != (p.valid && p.resolved) ? 1 : 0;
+                }
+    }
+    check(mismatches == 0 && validInAtlas > 0 && validInAtlas <= 20, "probes not lit yet go to the GPU as invalid (no dark edges while scrolling)");
+}
+
+/// Frame-to-frame change of the GI at points away from three moving glowing objects, as analytic point
+/// lights and, for comparison, as small bright boxes in the ray scene (the old way).
+void flicker() {
+    std::vector<Vec3> points;
+    for (int i = 0; i < 40; ++i) points.push_back({-5.0f + (i % 8) * 1.4f, 0.8f + (i / 8) * 0.4f, -5.5f + (i % 5) * 1.2f});
+    const auto run = [&](bool asBoxes) {
+        GIWorker w(config());
+        w.setStatic(courtyard());
+        w.setLights({sun()});
+        w.setSky([](Vec3 d) { return d.y > 0 ? SwagGI::RGB{0.3f, 0.45f, 0.8f} : SwagGI::RGB{0.05f, 0.05f, 0.05f}; });
+        const auto place = [&](int frame) {
+            std::vector<SwagGI::Light> lights;
+            std::vector<GIMesh> scene = courtyard();
+            for (int k = 0; k < 3; ++k) {
+                const float a = frame * 0.02f + k * 2.1f; // ~5 cm a frame
+                const Vec3 c{std::cos(a) * 3.5f, 1.5f, -3 + std::sin(a) * 2};
+                SwagGI::Material glow;
+                glow.emissive = {8, 4, 1.6f}, glow.emissiveStr = 1;
+                GIMesh orb = box(c - Vec3{0.3f, 0.3f, 0.3f}, c + Vec3{0.3f, 0.3f, 0.3f}, glow);
+                orb.occludes = false;
+                scene.push_back(std::move(orb));
+                lights.push_back(glowLight(c));
+            }
+            if (asBoxes) {
+                w.setStatic(std::move(scene));
+            } else {
+                w.setEmitterLights(lights, 6);
+            }
+            return lights;
+        };
+        for (int f = 0; f < 40; ++f) {
+            place(0);
+            w.start(1.0f, {0, 1.5f, -2});
+            w.finish();
+        }
+        std::vector<float> before(points.size());
+        std::vector<float> changes;
+        for (int frame = 1; frame <= 90; ++frame) {
+            const auto lights = place(frame);
+            w.start(1.0f / 60.0f, {0, 1.5f, -2});
+            w.finish();
+            for (size_t i = 0; i < points.size(); ++i) {
+                const float e = around(w.grid(), points[i]);
+                bool nearLight = false;
+                for (const auto& l : lights) nearLight |= (l.pos - points[i]).lenSq() < 4.0f; // 2 m
+                if (frame > 1 && !nearLight && before[i] > 1e-3f) changes.push_back(std::abs(e - before[i]) / before[i]);
+                before[i] = e;
+            }
+        }
+        std::ranges::sort(changes);
+        return std::pair{changes[changes.size() * 99 / 100], changes.back()};
+    };
+    const auto [boxP99, boxMax] = run(true);
+    const auto [lightP99, lightMax] = run(false);
+    std::printf("     frame-to-frame GI change away from the glow: boxes p99 %.1f%% max %.1f%%, point lights p99 %.1f%% max %.1f%%\n",
+                boxP99 * 100, boxMax * 100, lightP99 * 100, lightMax * 100);
+    check(lightP99 < 0.25f * boxP99 && lightMax < 0.15f, "moving glow as point lights: GI steady from frame to frame (no flicker)");
 }
 
 /// `gi_tests --bench`: Medium quality on a courtyard-sized box scene (~2k triangles), every
@@ -221,6 +310,20 @@ void bench() {
     }
 }
 
+void halfFloats() {
+    const auto back = [](uint16_t h) { // half -> float, for checking
+        const uint32_t s = (h & 0x8000u) << 16, e = (h >> 10) & 0x1Fu, m = h & 0x3FFu;
+        if (e == 0) return std::bit_cast<float>(s) + (s ? -1.0f : 1.0f) * static_cast<float>(m) * std::ldexp(1.0f, -24);
+        if (e == 31) return std::bit_cast<float>(s | 0x7F800000u | (m << 13));
+        return std::bit_cast<float>(s | ((e + 112u) << 23) | (m << 13));
+    };
+    bool ok = toHalf(0.0f) == 0 && toHalf(1.0f) == 0x3C00 && toHalf(-2.0f) == 0xC000 && toHalf(65504.0f) == 0x7BFF && toHalf(1e9f) == 0x7BFF &&
+              toHalf(1e4f) == 0x70E2 && toHalf(5.9604645e-8f) == 0x0001 && back(toHalf(0.1f)) == 0.0999755859375f;
+    float worst = 0;
+    for (float f = 1e-4f; f < 6e4f; f *= 1.0137f) worst = std::max(worst, std::abs(back(toHalf(f)) - f) / f);
+    check(ok && worst <= 1.0f / 2048.0f + 1e-7f, "half floats: exact cases, and within half an ulp everywhere in range");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -229,11 +332,14 @@ int main(int argc, char** argv) {
         bench();
         return 0;
     }
+    halfFloats();
     serialMatchesJobs();
     staysOffTheMainThread();
     sunBouncesUnderTheRoof();
     emittersLightAndFollow();
     movingEmittersDontStarve();
+    unlitProbesAreInvalid();
+    flicker();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

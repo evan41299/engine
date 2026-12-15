@@ -20,21 +20,20 @@ struct GIMesh {
     bool occludes = true; // casts shadows for the lights
 };
 
-/// A moving glowing object, a box in the ray scene (it lights, it doesn't shadow).
-struct GIEmitter {
-    SwagGI::Vec3 min, max;
-    SwagGI::Material material;
-};
-
 /// One update's result for the GPU: the probe atlas and the clipmap window it was packed with
 /// (the two must match, so they travel together).
 struct GIPacked {
-    std::vector<float> atlas; // RGBA32F, size.width x size.height
+    std::vector<float> atlas;   // RGBA32F, size.width x size.height. Probes not lit yet are marked invalid
+                                // (their neighbours fill in), so a scrolling clipmap shows no dark edges
+    std::vector<uint16_t> half; // the same as half floats (what the GPU gets: half the fetch cost)
     SwagGI::AtlasInfo size;
     SwagGI::GpuLevels levels;
     float normalBias = 0.25f, visMargin = 0.0f; // visMargin 0: no leak weighting
     uint64_t version = 0;                       // bumps whenever atlas changes
 };
+
+/// IEEE half float, round to nearest even; overflow clamps to the largest half (65504), NaN stays NaN.
+[[nodiscard]] uint16_t toHalf(float f) noexcept;
 
 /// The CPU half of global illumination: SwaGI's probe grid and its ray scene (tinybvh), updated
 /// in the background on the engine's quilt workers. No raylib, so it runs in headless tests.
@@ -61,12 +60,13 @@ public:
 
     /// The static scene. Rebuilds the ray scene and re-lights every probe.
     void setStatic(std::vector<GIMesh> meshes);
-    /// Moving emitters: probes within `reach` of one that moved, appeared or changed re-light, once
-    /// the grid has caught up (no never-lit probe waiting, under half an update's worth dirty). So
-    /// probes that have never been lit go first, and emitters that never stop can't starve the rest.
-    void setEmitters(const std::vector<GIEmitter>& emitters, float reach);
     /// Lights (sun/moon). A real change re-lights every probe, at most every kRelightInterval.
     void setLights(std::vector<SwagGI::Light> lights);
+    /// Moving emitters' point lights (analytic: no ray noise, no probes masked inside them). Probes
+    /// within `reach` of one that moved, appeared, changed or went re-light, once the grid has caught
+    /// up (no never-lit probe waiting, under half an update's worth dirty). So probes that have never
+    /// been lit go first, and lights that never stop moving can't starve the rest.
+    void setEmitterLights(std::vector<SwagGI::Light> lights, float reach);
     /// Sky radiance for escaped rays (thread safe, no sun disk). Re-lights every probe.
     void setSky(SwagGI::SkyFn sky);
     void invalidateAll() noexcept { relight_ = true; }
@@ -98,18 +98,15 @@ private:
     void run();
     void markNear(SwagGI::Vec3 centre, float reach);
     void relightEmitters();
+    void maskUnlit();
 
     Jobs* jobs_ = nullptr;
     SwagGI::ProbeGrid grid_;
     SwagGI::TriScene scene_;
     bool built_ = false, sceneDirty_ = false, relight_ = false;
     std::vector<GIMesh> static_;
-    std::vector<GIEmitter> emitters_;
-    struct Applied {                    // per emitter: where (and how bright) it was when its probes were last re-lit
-        SwagGI::Vec3 at;
-        SwagGI::Material material;
-    };
-    std::vector<Applied> applied_;
+    std::vector<SwagGI::Light> sun_, emitters_;
+    std::vector<SwagGI::Light> applied_; // per emitter light: as it was when its probes were last re-lit
     float reach_ = 8.0f, sinceRelight_ = 1e9f, dt_ = 0;
     SwagGI::Vec3 focus_;
     GIPacked packed_;

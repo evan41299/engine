@@ -26,6 +26,7 @@ struct ProjectSettings {
     // Rendering
     Resolution resolution;                    // what the 3D view (and post effects) render at, and the upscale filter
     AntiAliasing antiAliasing = AntiAliasing::Off;
+    bool depthPrepass = true; // draw depth first so the lit shader runs once per pixel (no overdraw)
     int maxFps = 0;                           // 0 = unlimited
     bool vsync = false;
     // The shipped game's window

@@ -183,8 +183,9 @@ sub-steps; script rate (`when tick` runs at its own rate, and collisions between
 resolution (a scale of the window, or a fixed pixel height like 240, with a smooth or pixelated
 upscale; post effects run at it too, so low is both the retro look and the fast path); max FPS and
 VSync; lighting (illumination method and shadow settings); post processing (presets, tonemapping,
-bloom, the effect chain); the shipped game's window size, fullscreen and anti-aliasing (MSAA applies
-to what's drawn straight to the window, like the UI: the 3D view renders to its own target).
+bloom, the effect chain); anti-aliasing (off by default; MSAA 4x applies to what's drawn straight to
+the game window, like the UI, since the 3D view renders to its own target); the shipped game's window
+size and fullscreen.
 Saved in `project.json` as soon as an edit finishes. The editor's Play uses them right away.
 
 **Profiler** (Window > Profiler, or Stats > Open Profiler): where the frame time goes. A graph of

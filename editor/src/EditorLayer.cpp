@@ -908,8 +908,6 @@ void EditorLayer::drawProjectSettings() {
     if (ImGui::InputInt2("Size", size)) s.windowWidth = std::max(320, size[0]), s.windowHeight = std::max(200, size[1]);
     track();
     done |= ImGui::Checkbox("Fullscreen", &s.fullscreen);
-    ImGui::SameLine();
-    done |= ImGui::Checkbox("Anti-aliasing (MSAA 4x)", &s.msaa);
 
     applyProjectSettings(); // live: the editor's Play uses them right away
     if (done) {

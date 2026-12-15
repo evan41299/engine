@@ -96,7 +96,9 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             s.windowWidth = std::max(320, it->value("windowWidth", s.windowWidth));
             s.windowHeight = std::max(200, it->value("windowHeight", s.windowHeight));
             s.fullscreen = it->value("fullscreen", s.fullscreen);
-            s.msaa = it->value("msaa", s.msaa);
+            const std::string aa = it->value("antiAliasing", std::string(kAntiAliasingNames[0]));
+            for (size_t i = 0; i < kAntiAliasingNames.size(); ++i)
+                if (kAntiAliasingNames[i] == aa) s.antiAliasing = static_cast<AntiAliasing>(i);
             if (const auto l = it->find("lighting"); l != it->end() && l->is_object()) {
                 LightingSettings& lt = s.lighting;
                 lt.method = illuminationFrom(l->value("method", std::string(toString(lt.method)))).value_or(lt.method);
@@ -132,7 +134,8 @@ bool Project::save(std::string* error) const {
                   {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate},
                    {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated},
                    {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
-                   {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen}, {"msaa", s.msaa},
+                   {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen},
+                   {"antiAliasing", kAntiAliasingNames[static_cast<size_t>(s.antiAliasing)]},
                    {"lighting",
                     {{"method", toString(s.lighting.method)},
                      {"shadows",

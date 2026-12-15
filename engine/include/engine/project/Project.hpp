@@ -23,13 +23,13 @@ struct ProjectSettings {
     int physicsSubSteps = 4; // solver sub-steps per physics step (more = stiffer stacks, slower)
     int scriptRate = 60;     // script ticks per second (`when tick`, deltaTime)
     // Rendering
-    Resolution resolution; // what the 3D view (and post effects) render at, and the upscale filter
-    int maxFps = 0;        // 0 = unlimited
+    Resolution resolution;                    // what the 3D view (and post effects) render at, and the upscale filter
+    AntiAliasing antiAliasing = AntiAliasing::Off;
+    int maxFps = 0;                           // 0 = unlimited
     bool vsync = false;
     // The shipped game's window
     int windowWidth = 1280, windowHeight = 720;
     bool fullscreen = false;
-    bool msaa = true;
     // Lighting: the illumination method and its settings
     LightingSettings lighting;
     // Post processing: tonemapping, bloom and the effect chain

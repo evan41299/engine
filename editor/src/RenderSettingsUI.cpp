@@ -73,6 +73,10 @@ bool RenderSettingsUI::resolution(ProjectSettings& s) {
     }
     done |= ImGui::Checkbox("Pixelated Upscale", &r.pixelated);
     ImGui::SetItemTooltip("Stretch the low-resolution image with nearest-neighbour (crisp, blocky pixels) instead of smoothing");
+    int aa = static_cast<int>(s.antiAliasing);
+    if (ImGui::Combo("Anti-aliasing", &aa, kAntiAliasingLabels.data(), static_cast<int>(kAntiAliasingLabels.size())))
+        s.antiAliasing = static_cast<AntiAliasing>(aa), done = true;
+    ImGui::SetItemTooltip("MSAA smooths what's drawn straight to the game window (the HUD/UI), not the 3D view.\nTakes effect the next time the game starts.");
     return done;
 }
 

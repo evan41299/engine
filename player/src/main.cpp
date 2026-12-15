@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
 
     const eng::ProjectSettings& s = project->settings;
     eng::Application app({.title = project->name, .width = s.windowWidth, .height = s.windowHeight, .vsync = s.vsync,
-                          .targetFps = s.maxFps, .msaa4x = s.msaa, .fixedDt = 1.0f / static_cast<float>(s.physicsRate),
+                          .targetFps = s.maxFps, .msaa4x = s.antiAliasing == eng::AntiAliasing::Msaa4x, .fixedDt = 1.0f / static_cast<float>(s.physicsRate),
                           .assetRoot = project->assets(), .exitAfterFrames = capture.exitAfterFrames, .screenshot = capture.screenshot});
     app.push<PlayerLayer>(project->startupScenePath(), s);
     app.run();

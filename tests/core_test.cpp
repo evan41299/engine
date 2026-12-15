@@ -122,6 +122,7 @@ void projectSettings() {
     check(p.has_value(), "project created");
     if (!p) return;
     p->settings.resolution = {0.5f, 240, true};
+    p->settings.antiAliasing = AntiAliasing::Msaa4x;
     PostSettings& post = p->settings.post;
     post.hdr = false;
     post.bloom.intensity = 0.7f;
@@ -138,6 +139,7 @@ void projectSettings() {
     if (!q) return;
     const ProjectSettings& s = q->settings;
     check(s.resolution.scale == 0.5f && s.resolution.height == 240 && s.resolution.pixelated, "resolution round-trips");
+    check(s.antiAliasing == AntiAliasing::Msaa4x && ProjectSettings{}.antiAliasing == AntiAliasing::Off, "anti-aliasing round-trips, off by default");
     check(!s.post.hdr && s.post.bloom.intensity == 0.7f && s.post.tonemap.params.at("curve").v[0] == 1.0f, "tonemap and bloom round-trip");
     check(s.post.effects.size() == 2 && s.post.effects[0].shader == retro.shader && !s.post.effects[0].enabled &&
               s.post.effects[0].params.at("colorBits").v[0] == 4.0f && s.post.effects[0].params.at("palette").texture == "textures/pal.png" &&

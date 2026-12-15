@@ -28,6 +28,12 @@ struct Resolution {
     }
 };
 
+/// Edge smoothing. MSAA is the window's multisampling: it smooths what's drawn straight to the
+/// window (UI), not the 3D view, which renders to its own target. New methods (FXAA, ...) go here.
+enum class AntiAliasing : uint8_t { Off, Msaa4x };
+inline constexpr std::array<std::string_view, 2> kAntiAliasingNames{"off", "msaa4x"};
+inline constexpr std::array<const char*, 2> kAntiAliasingLabels{"Off", "MSAA 4x (window / UI only)"};
+
 /// One effect in the chain: a .post.glsl file and overrides of its parameters (uniforms).
 struct PostEffect {
     std::string shader;

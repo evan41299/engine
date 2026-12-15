@@ -27,7 +27,7 @@ struct AppConfig {
     int height = 900;
     bool vsync = false;
     int targetFps = 0; // 0 = uncapped
-    bool msaa4x = true;
+    bool msaa4x = false;
     float fixedDt = 1.0f / 60.0f;
     std::filesystem::path assetRoot = defaultAssetRoot();
     int exitAfterFrames = 0;          // > 0: quit after this many frames (smoke tests, captures)

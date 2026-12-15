@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/core/Profiler.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/CameraRig.hpp"
 #include "engine/scene/Hierarchy.hpp"
@@ -98,6 +99,7 @@ void Scene::createPendingBodies() {
 
 void Scene::fixedUpdate(float dt) {
     if (!simulating_) return;
+    ENG_PROFILE("Scene Step");
     createPendingBodies();
 
     for (auto [e, prev, t] : registry_.view<PreviousPose, const TransformComponent>().each()) prev = {t.position, t.rotation};
@@ -111,8 +113,12 @@ void Scene::fixedUpdate(float dt) {
         const float m = physics_.mass(body.id);
         physics_.applyForce(body.id, toPhys(Vector3Add(held.force, Vector3Scale(held.acceleration, m))));
     }
-    physics_.step(dt, subSteps_);
+    {
+        ENG_PROFILE("Physics (Box3D)");
+        physics_.step(dt, subSteps_);
+    }
     ++physicsSteps_;
+    ENG_PROFILE_COUNT("Physics bodies", physics_.bodyCount());
 
     // Only bodies that actually moved are touched (Box3D move events, contiguous).
     for (const BodyMove& m : physics_.moves()) {
@@ -129,7 +135,10 @@ void Scene::fixedUpdate(float dt) {
         }
     }
 
-    updateCameraArms(dt);
+    {
+        ENG_PROFILE("Camera Arms");
+        updateCameraArms(dt);
+    }
     for (auto [e, shake] : registry_.view<CameraShake>().each()) shake.trauma = std::max(0.0f, shake.trauma - 1.4f * dt);
 }
 

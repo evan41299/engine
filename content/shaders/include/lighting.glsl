@@ -11,6 +11,7 @@ uniform vec3 ambientGround; // linear
 uniform vec3 fogColor;      // linear
 uniform float fogDensity;   // 0 = off
 uniform float exposure;
+uniform int hdrOutput;   // 1: a post chain tonemaps, so output linear HDR
 uniform float time;
 
 #include "shadows.glsl"
@@ -75,3 +76,5 @@ vec3 applyFog(vec3 color, float dist) {
 }
 
 vec3 toDisplay(vec3 linear) { return toSrgb(tonemapAces(linear * exposure)); }
+// What the template writes: linear for the post chain, else display colors.
+vec3 toOutput(vec3 linear) { return hdrOutput != 0 ? linear : toDisplay(linear); }

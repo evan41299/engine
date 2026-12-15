@@ -9,6 +9,7 @@
 #include <raymath.h>
 #include <rlImGui.h>
 
+#include <engine/core/Profiler.hpp>
 #include <engine/assets/AssetManager.hpp>
 #include <engine/render/MaterialLibrary.hpp>
 #include <engine/render/SceneRenderer.hpp>
@@ -19,6 +20,7 @@
 #include <engine/script/ScriptSystem.hpp>
 
 #include "EditActions.hpp"
+#include "RenderImage.hpp"
 #include "ViewportTools.hpp"
 #include "panels/Panels.hpp"
 
@@ -126,6 +128,7 @@ bool PrefabEditor::save() {
 }
 
 void PrefabEditor::render() {
+    ENG_PROFILE_GPU("Prefab Viewport");
     if (width_ <= 0 || height_ <= 0) return;
     if (target_.texture.width != width_ || target_.texture.height != height_) {
         if (target_.id) UnloadRenderTexture(target_);
@@ -175,7 +178,7 @@ void PrefabEditor::drawViewport() {
     if (focused_ || hovered_ || needsFrame_ || resized) render();
     if (!target_.id) return;
 
-    rlImGuiImageRect(&target_.texture, width_, height_, {0, 0, static_cast<float>(width_), -static_cast<float>(height_)});
+    renderImage(target_.texture, {static_cast<float>(width_), static_cast<float>(height_)});
     const ImVec2 min = ImGui::GetItemRectMin();
     hovered_ = ImGui::IsItemHovered();
     if (!focused_ && !hovered_) {

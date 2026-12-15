@@ -16,6 +16,7 @@
 #include <rlImGui.h>
 #include <rlgl.h>
 
+#include <engine/core/Profiler.hpp>
 #include <engine/core/Application.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
@@ -23,6 +24,7 @@
 
 #include "Assets.hpp"
 #include "PrefabEditor.hpp"
+#include "RenderImage.hpp"
 #include "ViewportTools.hpp"
 
 using namespace eng;
@@ -65,7 +67,7 @@ void EditorLayer::onAttach(Application& app) {
         material_.open(key);
         *workspace_->open(Workspace::Material) = true;
     };
-    renderer_ = std::make_unique<SceneRenderer>(app.materials());
+    pipeline_ = std::make_unique<RenderPipeline>(app.materials());
     gizmoOp_ = ImGuizmo::TRANSLATE;
     app.events().sink<FileDropped>().connect<&EditorLayer::onFileDropped>(*this);
 
@@ -81,12 +83,11 @@ void EditorLayer::onAttach(Application& app) {
 void EditorLayer::onDetach() {
     app_->events().sink<FileDropped>().disconnect<&EditorLayer::onFileDropped>(*this);
     scripts_->stop(); // before the scene it points at goes away
-    if (viewport_.id) UnloadRenderTexture(viewport_);
     actions_.reset();
     ctx_.reset();
     scene_.reset();
     scripts_.reset();
-    renderer_.reset();
+    pipeline_.reset();
     workspace_.reset(); // saves imgui.ini; must happen before ImGui shuts down
 }
 
@@ -416,14 +417,7 @@ void EditorLayer::shortcuts() {
 
 void EditorLayer::onRender(float alpha) {
     if (viewportW_ <= 0 || viewportH_ <= 0) return;
-    // The 3D view renders at the project's render scale and is stretched to the panel.
-    const float scale = project_.settings.renderScale;
-    const int rw = std::max(1, static_cast<int>(static_cast<float>(viewportW_) * scale)), rh = std::max(1, static_cast<int>(static_cast<float>(viewportH_) * scale));
-    if (viewport_.texture.width != rw || viewport_.texture.height != rh) {
-        if (viewport_.id) UnloadRenderTexture(viewport_);
-        viewport_ = LoadRenderTexture(rw, rh);
-        SetTextureFilter(viewport_.texture, TEXTURE_FILTER_BILINEAR);
-    }
+    ENG_PROFILE("Viewport");
 
     // No blending outside simulation or while paused: there's no motion between steps to show.
     const float blend = playing() && !paused_ ? alpha : 1.0f;
@@ -435,21 +429,21 @@ void EditorLayer::onRender(float alpha) {
             gameCamActive_ = true;
         }
 
-    renderer_->prepare(*scene_, blend, renderCam_, static_cast<float>(rw) / static_cast<float>(rh));
-    BeginTextureMode(viewport_);
-    ClearBackground(scene_->world().background);
-    BeginMode3D(renderCam_);
-    renderStats_ = renderer_->draw(*scene_, renderCam_);
-    if (editingView() && workspace_->prefs().showGizmos) {
-        if (!gameCamActive_) DrawGrid(40, 1.0f);
-        viewport::drawHelpers(*scene_, ctx_->selected);
-    }
-    EndMode3D();
-    if (playing()) {
-        scripts_->setScreenSize(rw, rh);
-        drawHud(scripts_->hud()); // what scripts drew with `hud`
-    }
-    EndTextureMode();
+    // Render resolution, post processing and the upscale come from Project Settings. Editor helpers
+    // go in after post processing (not tonemapped or dithered) but still behind geometry.
+    RenderPipeline::Overlays overlays;
+    if (editingView() && workspace_->prefs().showGizmos)
+        overlays.world = [this] {
+            if (!gameCamActive_) DrawGrid(40, 1.0f);
+            viewport::drawHelpers(*scene_, ctx_->selected);
+        };
+    if (playing())
+        overlays.screen = [this] {
+            const auto [rw, rh] = pipeline_->resolution().size(viewportW_, viewportH_);
+            scripts_->setScreenSize(rw, rh);
+            drawHud(scripts_->hud()); // what scripts drew with `hud`
+        };
+    viewportImage_ = pipeline_->render(*scene_, blend, renderCam_, viewportW_, viewportH_, overlays);
 }
 
 // ---- viewport: picking + gizmo -----------------------------------------------------------------
@@ -517,9 +511,8 @@ void EditorLayer::drawViewport() {
         const ImVec2 size = ImGui::GetContentRegionAvail();
         viewportW_ = static_cast<int>(size.x);
         viewportH_ = static_cast<int>(size.y);
-        if (viewport_.id) {
-            rlImGuiImageRect(&viewport_.texture, viewportW_, viewportH_,
-                             {0, 0, static_cast<float>(viewport_.texture.width), -static_cast<float>(viewport_.texture.height)});
+        if (viewportImage_.id) {
+            renderImage(viewportImage_, {static_cast<float>(viewportW_), static_cast<float>(viewportH_)});
             const ImVec2 min = ImGui::GetItemRectMin();
             const bool imageHovered = ImGui::IsItemHovered();
             viewportDrop({min.x, min.y});
@@ -867,57 +860,8 @@ void EditorLayer::applyProjectSettings() {
     const ProjectSettings& s = project_.settings;
     app_->setFixedDt(1.0f / static_cast<float>(s.physicsRate));
     scene_->setSubSteps(s.physicsSubSteps);
-    renderer_->setLighting(s.lighting);
+    pipeline_->configure(s);
     prefab_->setLighting(s.lighting);
-}
-
-// The Lighting section of Project Settings. True when an edit finished (save now).
-bool EditorLayer::drawLightingSettings(LightingSettings& l) {
-    bool done = false;
-    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
-    ImGui::SeparatorText("Lighting");
-    int method = static_cast<int>(l.method);
-    if (ImGui::Combo("Illumination", &method, kIlluminationLabels.data(), static_cast<int>(kIlluminationLabels.size())))
-        l.method = static_cast<Illumination>(method), done = true;
-    ImGui::SetItemTooltip("How the sun/moon light is blocked and bounced. More methods (GI) slot in here.");
-    if (l.method != Illumination::CascadedShadows) return done;
-
-    ShadowSettings& s = l.shadows;
-    ImGui::PushID("shadows");
-    ImGui::SliderInt("Cascades", &s.cascades, 1, ShadowSettings::kMaxCascades);
-    track();
-    ImGui::SetItemTooltip("Slices of the view, near to far, each with its own shadow map: more = sharper far shadows, more draws");
-    static constexpr int kSizes[] = {512, 1024, 2048, 4096};
-    if (ImGui::BeginCombo("Resolution", TextFormat("%d", s.resolution))) {
-        for (const int size : kSizes)
-            if (ImGui::Selectable(TextFormat("%d", size), size == s.resolution)) s.resolution = size, done = true;
-        ImGui::EndCombo();
-    }
-    ImGui::SetItemTooltip("Texels per cascade side. Memory: %.0f MB", static_cast<double>(s.resolution) * s.resolution *
-                          (s.cascades > 1 ? 2 : 1) * (s.cascades > 2 ? 2 : 1) * 4.0 / (1024.0 * 1024.0));
-    ImGui::SliderFloat("Distance", &s.distance, 5.0f, 500.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
-    track();
-    ImGui::SetItemTooltip("How far from the camera shadows reach (they fade out at the end)");
-    ImGui::SliderFloat("Split Distribution", &s.splitLambda, 0.0f, 1.0f, "%.2f");
-    track();
-    ImGui::SetItemTooltip("0 = even slices, 1 = logarithmic (most detail close to the camera)");
-    static constexpr const char* kSoftness[] = {"Hard", "Soft", "Softer", "Softest"};
-    ImGui::SliderInt("Softness", &s.softness, 0, 3, kSoftness[std::clamp(s.softness, 0, 3)]);
-    track();
-    ImGui::SetItemTooltip("Filter width: 2x2, 4x4, 6x6 or 8x8 shadow-map taps per pixel");
-    ImGui::SliderFloat("Strength", &s.strength, 0.0f, 1.0f, "%.2f");
-    track();
-    ImGui::SliderFloat("Cascade Blend", &s.blend, 0.0f, 0.5f, "%.2f");
-    track();
-    ImGui::SetItemTooltip("Fraction of each cascade cross-faded into the next, hiding the seam");
-    ImGui::SliderFloat("Depth Bias", &s.bias, 0.0f, 5.0f, "%.2f texels");
-    track();
-    ImGui::SetItemTooltip("Raise if surfaces shadow themselves in stripes (acne); lower if shadows detach from their casters");
-    ImGui::SliderFloat("Normal Bias", &s.normalBias, 0.0f, 5.0f, "%.2f texels");
-    track();
-    ImGui::SetItemTooltip("Pushes the lookup off the surface: fixes acne on slopes with less detaching than depth bias");
-    ImGui::PopID();
-    return done;
 }
 
 // Project-wide settings, saved in project.json the moment an edit finishes.
@@ -950,16 +894,14 @@ void EditorLayer::drawProjectSettings() {
     track();
     ImGui::SetItemTooltip("How often `when tick` runs (deltaTime = 1 / rate). Collisions between ticks still arrive.");
 
-    ImGui::SeparatorText("Rendering");
-    ImGui::SliderFloat("Render Scale", &s.renderScale, 0.25f, 2.0f, "%.2fx");
-    track();
-    ImGui::SetItemTooltip("3D resolution as a fraction of the window (or viewport): 0.5 renders a quarter of the pixels");
+    done |= renderSettings_.resolution(s);
     ImGui::SliderInt("Max FPS", &s.maxFps, 0, 360, s.maxFps == 0 ? "unlimited" : "%d");
     track();
     done |= ImGui::Checkbox("VSync", &s.vsync);
     ImGui::TextDisabled("Max FPS and VSync apply to the shipped game (the editor keeps its own).");
 
-    done |= drawLightingSettings(s.lighting);
+    done |= renderSettings_.lighting(s.lighting);
+    done |= renderSettings_.post(s, *ctx_);
 
     ImGui::SeparatorText("Game Window");
     int size[2] = {s.windowWidth, s.windowHeight};
@@ -985,7 +927,11 @@ void EditorLayer::drawStats() {
         ImGui::Text("FPS: %d  (%.2f ms)", GetFPS(), static_cast<double>(GetFrameTime()) * 1000.0);
         ImGui::Text("Entities: %zu", scene_->registry().view<const Tag>().size());
         ImGui::Text("Bodies: %u", scene_->physics().bodyCount());
-        ImGui::Text("Draw calls: %u (+%u shadow)", renderStats_.drawCalls, renderStats_.shadowDrawCalls);
+        const FrameStats& fs = pipeline_->stats();
+        ImGui::Text("Draw calls: %u (+%u shadow)", fs.scene.drawCalls, fs.scene.shadowDrawCalls);
+        ImGui::Text("Render: %dx%d, %u post passes", fs.width, fs.height, fs.postPasses);
+        if (ImGui::SmallButton("Open Profiler")) *workspace_->open(Workspace::Profiler) = true;
+        ImGui::SetItemTooltip("Where the frame time goes: CPU and GPU zones, per frame and averaged");
         ImGui::Text("Script instructions/step: %u", scripts_->instructionsLastStep());
         ImGui::Text("Fly speed: %.1f", static_cast<double>(camera_.flySpeed()));
         ImGui::TextDisabled("RMB look + WASD/QE fly, Shift fast\nAlt+LMB orbit, MMB pan, wheel zoom, F focus\n"
@@ -1019,6 +965,7 @@ void EditorLayer::onImGui() {
     material_.draw(*ctx_, workspace_->open(Workspace::Material));
     prefab_->draw(*ctx_, workspace_->open(Workspace::Prefab));
     drawStats();
+    profiler_.draw(workspace_->open(Workspace::Profiler));
     drawProjectSettings();
 
     workspace_->popups();

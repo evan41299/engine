@@ -45,6 +45,10 @@ public:
     /// Draws what prepare collected from `view` (the same camera). Call inside BeginMode3D.
     RenderStats draw(const Scene& scene, const Camera3D& view);
 
+    /// Write linear HDR (for a post chain to tonemap) instead of display colors.
+    void setHdrOutput(bool hdr) noexcept { hdr_ = hdr; }
+    /// This frame's lighting (after the sky), valid after prepare.
+    [[nodiscard]] const Environment& environment() const noexcept { return env_; }
     [[nodiscard]] MaterialLibrary& materials() noexcept { return materials_; }
     [[nodiscard]] const ShadowRenderer& shadows() const noexcept { return shadows_; }
 
@@ -60,7 +64,7 @@ private:
     LightingSettings lighting_;
     Environment env_;
     std::optional<SkyState> skyState_;
-    bool shadowed_ = false;
+    bool shadowed_ = false, hdr_ = false;
     std::vector<Draw> draws_;                      // reused every frame
     std::vector<ShadowRenderer::Caster> casters_;  // ditto
 };

@@ -10,7 +10,7 @@
 #include <engine/core/Application.hpp>
 #include <engine/core/Log.hpp>
 #include <engine/project/Project.hpp>
-#include <engine/render/SceneRenderer.hpp>
+#include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/script/ScriptSystem.hpp>
@@ -37,8 +37,8 @@ public:
         scene_ = std::make_unique<Scene>(app.assets());
         scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
         scripts_->setSavePath(saveFile()); // the player's saves live with the user, not the game files
-        renderer_ = std::make_unique<SceneRenderer>(app.materials());
-        renderer_->setLighting(settings_.lighting);
+        pipeline_ = std::make_unique<RenderPipeline>(app.materials());
+        pipeline_->configure(settings_);
         app.setFixedDt(1.0f / static_cast<float>(settings_.physicsRate));
         scene_->setSubSteps(settings_.physicsSubSteps);
         if (settings_.fullscreen) ToggleFullscreen();
@@ -52,8 +52,7 @@ public:
         scripts_->stop();
         scene_.reset();
         scripts_.reset();
-        renderer_.reset();
-        if (target_.id) UnloadRenderTexture(target_);
+        pipeline_.reset();
     }
 
     void onFixedUpdate(float dt) override {
@@ -83,26 +82,11 @@ public:
         }
         static constexpr Camera3D kFallback{{0, 8, 14}, {0, 0, 0}, {0, 1, 0}, 60.0f, CAMERA_PERSPECTIVE};
         const Camera3D cam = primaryCamera(*scene_, alpha).value_or(kFallback);
-        // Below 1x render scale, the 3D view renders smaller and is stretched up; the HUD stays sharp.
-        const float scale = settings_.renderScale;
-        const bool scaled = std::abs(scale - 1.0f) > 0.01f;
-        const int rw = std::max(1, static_cast<int>(GetScreenWidth() * scale)), rh = std::max(1, static_cast<int>(GetScreenHeight() * scale));
-        if (scaled && (target_.texture.width != rw || target_.texture.height != rh)) {
-            if (target_.id) UnloadRenderTexture(target_);
-            target_ = LoadRenderTexture(rw, rh);
-            SetTextureFilter(target_.texture, TEXTURE_FILTER_BILINEAR);
-        }
-        renderer_->prepare(*scene_, alpha, cam, static_cast<float>(rw) / static_cast<float>(rh));
-        if (scaled) BeginTextureMode(target_);
-        ClearBackground(scene_->world().background);
-        BeginMode3D(cam);
-        renderer_->draw(*scene_, cam);
-        EndMode3D();
-        if (scaled) {
-            EndTextureMode();
-            DrawTexturePro(target_.texture, {0, 0, static_cast<float>(rw), -static_cast<float>(rh)},
-                           {0, 0, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight())}, {0, 0}, 0.0f, WHITE);
-        }
+        // The 3D view renders at the project's resolution, is post-processed and stretched to the
+        // window; the HUD is drawn on top at window resolution so it stays sharp.
+        const Texture2D& image = pipeline_->render(*scene_, alpha, cam, GetScreenWidth(), GetScreenHeight());
+        DrawTexturePro(image, {0, 0, static_cast<float>(image.width), -static_cast<float>(image.height)},
+                       {0, 0, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight())}, {0, 0}, 0.0f, WHITE);
         scripts_->setScreenSize(GetScreenWidth(), GetScreenHeight());
         drawHud(scripts_->hud());
     }
@@ -124,10 +108,10 @@ private:
     std::filesystem::path scenePath_;
     std::unique_ptr<Scene> scene_;
     std::unique_ptr<ScriptSystem> scripts_;
-    std::unique_ptr<SceneRenderer> renderer_;
+    std::unique_ptr<RenderPipeline> pipeline_;
     ProjectSettings settings_;
+
     Application* app_ = nullptr;
-    RenderTexture2D target_{};
     float scriptClock_ = 0.0f;
     bool loaded_ = false;
 };
@@ -142,7 +126,9 @@ int main(int argc, char** argv) {
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path beside = GetApplicationDirectory();
-    const fs::path where = argc > 1                                         ? fs::path(argv[1])
+    eng::AppConfig capture;
+    const auto args = eng::takeCaptureArgs(argc, argv, capture); // --frames N --screenshot file.png
+    const fs::path where = !args.empty()                                    ? fs::path(args.front())
                            : fs::exists(beside / eng::Project::kFileName, ec) ? beside
                                                                            : fs::path(ENGINE_PLAYER_PROJECT);
     std::string error;
@@ -155,7 +141,7 @@ int main(int argc, char** argv) {
     const eng::ProjectSettings& s = project->settings;
     eng::Application app({.title = project->name, .width = s.windowWidth, .height = s.windowHeight, .vsync = s.vsync,
                           .targetFps = s.maxFps, .msaa4x = s.msaa, .fixedDt = 1.0f / static_cast<float>(s.physicsRate),
-                          .assetRoot = project->assets()});
+                          .assetRoot = project->assets(), .exitAfterFrames = capture.exitAfterFrames, .screenshot = capture.screenshot});
     app.push<PlayerLayer>(project->startupScenePath(), s);
     app.run();
 }

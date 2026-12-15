@@ -30,7 +30,13 @@ struct AppConfig {
     bool msaa4x = true;
     float fixedDt = 1.0f / 60.0f;
     std::filesystem::path assetRoot = defaultAssetRoot();
+    int exitAfterFrames = 0;          // > 0: quit after this many frames (smoke tests, captures)
+    std::filesystem::path screenshot; // with exitAfterFrames: save the last frame (UI included) here
 };
+
+/// Takes `--frames N` and `--screenshot file.png` out of the command line into `cfg` (a screenshot
+/// alone means 120 frames in). Returns the other arguments.
+std::vector<std::string> takeCaptureArgs(int argc, char** argv, AppConfig& cfg);
 
 /// RAII window: opened first, closed last.
 class Window {
@@ -92,6 +98,7 @@ private:
     std::vector<std::unique_ptr<Layer>> layers_;
     std::vector<std::unique_ptr<Layer>> pending_;
     bool quit_ = false;
+    int frames_ = 0;
     float timeScale_ = 1.0f;
     bool passthrough_ = false;
 };

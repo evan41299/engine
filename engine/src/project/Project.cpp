@@ -7,12 +7,56 @@
 
 #include <nlohmann/json.hpp>
 
+#include "engine/render/ParamJson.hpp"
+
 namespace eng {
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
 namespace {
+
+PostEffect readEffect(const json& j, PostEffect e) {
+    e.shader = j.value("shader", e.shader);
+    e.enabled = j.value("enabled", e.enabled);
+    if (const auto p = j.find("params"); p != j.end() && p->is_object())
+        for (const auto& [name, value] : p->items()) e.params[name] = material::paramFromJson(value);
+    return e;
+}
+
+json writeEffect(const PostEffect& e) {
+    json params = json::object();
+    for (const auto& [name, value] : e.params) params[name] = material::paramToJson(value);
+    return {{"shader", e.shader}, {"enabled", e.enabled}, {"params", params}};
+}
+
+void readPost(const json& j, PostSettings& p) {
+    p.enabled = j.value("enabled", p.enabled);
+    p.hdr = j.value("hdr", p.hdr);
+    if (const auto t = j.find("tonemap"); t != j.end() && t->is_object()) p.tonemap = readEffect(*t, p.tonemap);
+    if (const auto b = j.find("bloom"); b != j.end() && b->is_object()) {
+        BloomSettings& d = p.bloom;
+        d.intensity = std::clamp(b->value("intensity", d.intensity), 0.0f, 10.0f);
+        d.threshold = std::max(0.0f, b->value("threshold", d.threshold));
+        d.knee = std::clamp(b->value("knee", d.knee), 0.0f, 1.0f);
+        d.levels = std::clamp(b->value("levels", d.levels), 1, 8);
+    }
+    if (const auto e = j.find("effects"); e != j.end() && e->is_array()) {
+        p.effects.clear();
+        for (const json& x : *e)
+            if (x.is_object() && x.contains("shader")) p.effects.push_back(readEffect(x, {}));
+    }
+}
+
+json writePost(const PostSettings& p) {
+    json effects = json::array();
+    for (const PostEffect& e : p.effects) effects.push_back(writeEffect(e));
+    return {{"enabled", p.enabled},
+            {"hdr", p.hdr},
+            {"tonemap", writeEffect(p.tonemap)},
+            {"bloom", {{"intensity", p.bloom.intensity}, {"threshold", p.bloom.threshold}, {"knee", p.bloom.knee}, {"levels", p.bloom.levels}}},
+            {"effects", effects}};
+}
 
 bool fail(std::string* error, std::string message) {
     if (error) *error = std::move(message);
@@ -44,7 +88,9 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             s.physicsRate = std::clamp(it->value("physicsRate", s.physicsRate), 10, 1000);
             s.physicsSubSteps = std::clamp(it->value("physicsSubSteps", s.physicsSubSteps), 1, 16);
             s.scriptRate = std::clamp(it->value("scriptRate", s.scriptRate), 1, 1000);
-            s.renderScale = std::clamp(it->value("renderScale", s.renderScale), 0.1f, 2.0f);
+            s.resolution.scale = std::clamp(it->value("renderScale", s.resolution.scale), 0.1f, 2.0f);
+            s.resolution.height = std::clamp(it->value("renderHeight", s.resolution.height), 0, 4320);
+            s.resolution.pixelated = it->value("pixelated", s.resolution.pixelated);
             s.maxFps = std::max(0, it->value("maxFps", s.maxFps));
             s.vsync = it->value("vsync", s.vsync);
             s.windowWidth = std::max(320, it->value("windowWidth", s.windowWidth));
@@ -67,6 +113,7 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
                     d.blend = std::clamp(sh->value("blend", d.blend), 0.0f, 0.5f);
                 }
             }
+            if (const auto po = it->find("post"); po != it->end() && po->is_object()) readPost(*po, s.post);
         }
         return p;
     } catch (const json::exception& ex) {
@@ -83,14 +130,16 @@ bool Project::save(std::string* error) const {
                  {"startupScene", startupScene},
                  {"settings",
                   {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate},
-                   {"renderScale", s.renderScale}, {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
+                   {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated},
+                   {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
                    {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen}, {"msaa", s.msaa},
                    {"lighting",
                     {{"method", toString(s.lighting.method)},
                      {"shadows",
                       {{"cascades", sh.cascades}, {"resolution", sh.resolution}, {"distance", sh.distance},
                        {"splitLambda", sh.splitLambda}, {"bias", sh.bias}, {"normalBias", sh.normalBias},
-                       {"softness", sh.softness}, {"strength", sh.strength}, {"blend", sh.blend}}}}}}}};
+                       {"softness", sh.softness}, {"strength", sh.strength}, {"blend", sh.blend}}}}},
+                   {"post", writePost(s.post)}}}};
     std::ofstream out(file(), std::ios::binary | std::ios::trunc);
     out << j.dump(2) << '\n';
     return out ? true : fail(error, "Couldn't write " + file().string());

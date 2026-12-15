@@ -16,6 +16,7 @@ target_link_libraries(engine_shadertools PRIVATE eng::warnings)
 add_library(engine STATIC
     src/core/Application.cpp
     src/core/Log.cpp
+    src/core/Profiler.cpp
     src/project/Project.cpp
     src/assets/AssetManager.cpp
     src/scene/CameraRig.cpp
@@ -29,6 +30,9 @@ add_library(engine STATIC
     src/render/SceneRenderer.cpp
     src/render/Cascades.cpp
     src/render/Shadows.cpp
+    src/render/GpuTimers.cpp
+    src/render/PostChain.cpp
+    src/render/RenderPipeline.cpp
     src/script/ScriptFileSystem.cpp
     src/script/ScriptSystem.cpp
     src/ui/ImGuiLayer.cpp)
@@ -52,4 +56,5 @@ target_link_libraries(engine
 # Development fallback when no project is given: the engine repo's own Demo project.
 target_compile_definitions(engine PUBLIC ENGINE_DEFAULT_PROJECT="${PROJECT_SOURCE_DIR}/projects/Demo")
 target_compile_definitions(engine PRIVATE ENGINE_CONTENT_DIR="${PROJECT_SOURCE_DIR}/content")
+target_compile_definitions(engine PUBLIC ENG_PROFILING=$<BOOL:${ENGINE_PROFILING}>)
 target_precompile_headers(engine PRIVATE src/pch.hpp)

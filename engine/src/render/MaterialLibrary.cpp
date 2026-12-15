@@ -9,6 +9,7 @@
 #include <rlgl.h>
 
 #include "engine/core/Log.hpp"
+#include "engine/render/ParamJson.hpp"
 
 namespace eng {
 
@@ -25,10 +26,12 @@ constexpr int kShadowSlot = 11;
 constexpr std::array<const char*, kGlobalCount> kGlobals{
     "viewPos",      "lightDir",     "lightColor",   "ambientSky",   "ambientGround", "fogColor",     "fogDensity",
     "exposure",     "time",         "viewForward",  "shadowCount",  "shadowAtlas",   "shadowSplits", "shadowTexels",
-    "shadowParams", "shadowMap",    "shadowMatrix[0]", "shadowMatrix[1]", "shadowMatrix[2]", "shadowMatrix[3]"};
+    "shadowParams", "shadowMap",    "shadowMatrix[0]", "shadowMatrix[1]", "shadowMatrix[2]", "shadowMatrix[3]",
+    "hdrOutput"};
 enum Global {
     ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
-    ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0
+    ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
+    HdrOutput = ShadowMatrix0 + 4
 };
 constexpr double kPollInterval = 0.5;
 constexpr int kMaxMaps = 12; // raylib MAX_MATERIAL_MAPS (config.h, not public)
@@ -41,30 +44,6 @@ fs::file_time_type stampOf(const fs::path& p) {
 
 Vector3 linear(Color c, float k) {
     return {material::toLinear(c.r / 255.0f) * k, material::toLinear(c.g / 255.0f) * k, material::toLinear(c.b / 255.0f) * k};
-}
-
-ParamValue fromJson(const json& j) {
-    ParamValue v;
-    if (j.is_boolean()) {
-        v.isBool = true;
-        v.v[0] = j.get<bool>() ? 1.0f : 0.0f;
-    } else if (j.is_number()) {
-        v.v[0] = j.get<float>();
-    } else if (j.is_array()) {
-        v.count = static_cast<uint8_t>(std::clamp<size_t>(j.size(), 1, 4));
-        for (size_t i = 0; i < v.count; ++i) v.v[i] = j[i].is_number() ? j[i].get<float>() : 0.0f;
-    } else if (j.is_string()) {
-        v.count = 0;
-        v.texture = j.get<std::string>();
-    }
-    return v;
-}
-
-json toJson(const ParamValue& v) {
-    if (!v.texture.empty() || v.count == 0) return v.texture;
-    if (v.isBool) return v.v[0] != 0.0f;
-    if (v.count == 1) return v.v[0];
-    return json(std::vector<float>(v.v.begin(), v.v.begin() + v.count));
 }
 
 } // namespace
@@ -142,8 +121,9 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
         return read(k);
     };
     const auto dialect = shader::native();
-    const auto vs = shader::preprocess(std::string(kVertexTemplate), reader, dialect);
-    const auto fsb = shader::preprocess(std::string(kFragmentTemplate), reader, dialect, p.key);
+    const bool post = material::isPost(p.key); // post effects go into the full-screen template instead
+    const auto vs = shader::preprocess(std::string(post ? kPostVertexTemplate : kVertexTemplate), reader, dialect);
+    const auto fsb = shader::preprocess(std::string(post ? kPostFragmentTemplate : kFragmentTemplate), reader, dialect, p.key);
 
     p.diagnostics = vs.problems;
     p.diagnostics.insert(p.diagnostics.end(), fsb.problems.begin(), fsb.problems.end());
@@ -189,12 +169,15 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     p.locs.assign(p.params.size(), -1);
     p.slots.assign(p.params.size(), -1);
     for (int i = 0; i < kMaxMaps; ++i) p.shader.locs[SHADER_LOC_MAP_DIFFUSE + i] = -1;
-    size_t nextSlot = 0;
+    // A post effect's slot 0 is the image so far (raylib binds it as texture0 when drawing).
+    if (post) p.shader.locs[SHADER_LOC_MAP_DIFFUSE] = GetShaderLocation(p.shader, "texture0");
+    size_t nextSlot = post ? 1 : 0;
+    const size_t maxSlots = post ? kPostTextures + 1 : kTextureSlots.size();
     for (size_t i = 0; i < p.params.size(); ++i) {
         p.locs[i] = GetShaderLocation(p.shader, p.params[i].name.c_str());
         if (p.params[i].type != ParamType::Texture || p.locs[i] < 0) continue;
-        if (nextSlot == kTextureSlots.size()) {
-            p.diagnostics.push_back({p.key, p.params[i].line, false, "Too many textures: only 8 per material"});
+        if (nextSlot == maxSlots) {
+            p.diagnostics.push_back({p.key, p.params[i].line, false, post ? "Too many textures: only 2 per post effect" : "Too many textures: only 8 per material"});
             continue;
         }
         p.slots[i] = kTextureSlots[nextSlot++];
@@ -232,7 +215,7 @@ bool MaterialLibrary::loadInstance(MaterialInstance& inst) {
     inst.material = j.value("material", std::string(material::kDefaultMaterial));
     inst.overrides.clear();
     if (const auto it = j.find("params"); it != j.end() && it->is_object())
-        for (const auto& [name, value] : it->items()) inst.overrides[name] = fromJson(value);
+        for (const auto& [name, value] : it->items()) inst.overrides[name] = material::paramFromJson(value);
     inst.stamp = stampOf(assets_.path(inst.key));
     inst.dirty = false;
     ++inst.revision;
@@ -242,7 +225,7 @@ bool MaterialLibrary::loadInstance(MaterialInstance& inst) {
 bool MaterialLibrary::save(MaterialInstance& inst) {
     if (!material::isInstance(inst.key)) return false;
     json params = json::object();
-    for (const auto& [name, value] : inst.overrides) params[name] = toJson(value);
+    for (const auto& [name, value] : inst.overrides) params[name] = material::paramToJson(value);
     const json j{{"material", inst.material}, {"params", params}};
     const fs::path path = assets_.path(inst.key);
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
@@ -294,7 +277,24 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     viewForward_ = Vector3Normalize(viewForward);
     time_ = time;
     shadows_ = {};
+    hdr_ = false;
     ++frame_;
+}
+
+void MaterialLibrary::setHdrOutput(bool hdr) noexcept {
+    hdr_ = hdr;
+    ++frame_;
+}
+
+MaterialProgram* MaterialLibrary::post(std::string_view effectKey, MaterialInstance& inst) {
+    MaterialProgram& p = program(effectKey);
+    if (!p.valid) return nullptr;
+    if (p.boundInstance != &inst || p.boundRevision != inst.revision) {
+        upload(p, inst);
+        p.boundInstance = &inst;
+        p.boundRevision = inst.revision;
+    }
+    return &p;
 }
 
 void MaterialLibrary::setShadows(const ShadowFrame& frame) noexcept {
@@ -379,6 +379,8 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
         set(Time, &time_, SHADER_UNIFORM_FLOAT);
         set(ViewForward, &viewForward_, SHADER_UNIFORM_VEC3);
         set(ShadowCount, &shadows_.count, SHADER_UNIFORM_INT);
+        const int hdr = hdr_ ? 1 : 0;
+        set(HdrOutput, &hdr, SHADER_UNIFORM_INT);
         if (shadows_.count > 0) {
             const auto n = static_cast<size_t>(shadows_.count);
             if (p->globals[ShadowAtlas] >= 0) SetShaderValueV(p->shader, p->globals[ShadowAtlas], shadows_.atlas.data(), SHADER_UNIFORM_VEC4, shadows_.count);

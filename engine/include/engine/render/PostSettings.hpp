@@ -1,0 +1,63 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "engine/render/MaterialParams.hpp"
+
+namespace eng {
+
+/// The resolution the 3D view renders at, and how it's stretched to the window / viewport.
+/// Post effects run at this resolution too, so a low one is both the retro look and the fast path.
+struct Resolution {
+    float scale = 1.0f;     // fraction of the output size (when height == 0)
+    int height = 0;         // fixed pixel height, e.g. 240 (width follows the aspect); 0 = use scale
+    bool pixelated = false; // nearest-neighbour upscale (crisp pixels) instead of smooth
+
+    [[nodiscard]] std::array<int, 2> size(int outW, int outH) const noexcept {
+        outW = std::max(outW, 1), outH = std::max(outH, 1);
+        if (height > 0) {
+            const int h = std::min(height, outH * 2);
+            return {std::max(1, static_cast<int>(std::lround(static_cast<double>(outW) * h / outH))), h};
+        }
+        return {std::max(1, static_cast<int>(static_cast<float>(outW) * scale)), std::max(1, static_cast<int>(static_cast<float>(outH) * scale))};
+    }
+};
+
+/// One effect in the chain: a .post.glsl file and overrides of its parameters (uniforms).
+struct PostEffect {
+    std::string shader;
+    bool enabled = true;
+    std::unordered_map<std::string, material::ParamValue> params;
+
+    [[nodiscard]] static PostEffect of(std::string_view shader) {
+        PostEffect e;
+        e.shader = shader;
+        return e;
+    }
+};
+
+/// Glow around bright pixels (HDR only). Dual-filter blur on a half-resolution mip chain.
+struct BloomSettings {
+    float intensity = 0.0f; // 0 = off (no passes run)
+    float threshold = 1.0f; // linear brightness where glow starts
+    float knee = 0.5f;      // softness of the threshold
+    int levels = 4;         // mip levels: more = wider glow
+};
+
+/// Scene (HDR) -> bloom -> tonemap (to display colors) -> effects, in order -> screen.
+struct PostSettings {
+    static constexpr std::string_view kTonemap = "engine:post/Tonemap.post.glsl";
+
+    bool enabled = true; // off: materials tonemap themselves, no extra passes (cheapest)
+    bool hdr = true;     // 16-bit float scene target (needed for bloom); off = 8-bit
+    PostEffect tonemap = PostEffect::of(kTonemap);
+    BloomSettings bloom;
+    std::vector<PostEffect> effects; // after tonemapping, in display (sRGB) colors
+};
+
+} // namespace eng

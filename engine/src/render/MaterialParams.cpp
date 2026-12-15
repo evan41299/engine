@@ -146,6 +146,7 @@ float toLinear(float srgb) { return std::pow(std::max(srgb, 0.0f), 2.2f); }
 
 bool isMaterial(std::string_view key) { return endsWith(key, kMaterialExt); }
 bool isInstance(std::string_view key) { return endsWith(key, kInstanceExt); }
+bool isPost(std::string_view key) { return endsWith(key, kPostExt); }
 
 std::string materialTemplate() {
     return R"(// A material: fill in the Surface for each pixel. Uniforms below are its parameters
@@ -163,6 +164,22 @@ void surface(SurfaceInput i, inout Surface s) {
     s.albedo = color * (0.6 + 0.4 * n) * i.tint.rgb;
     s.roughness = roughness;
     s.metallic = metallic;
+}
+)";
+}
+
+std::string postTemplate() {
+    return R"(// A post effect: return each pixel's color. source(uv) reads the image so far (display
+// colors, after tonemapping); uniforms are parameters, edited in Project Settings > Post Processing.
+// Also available: resolution, renderResolution, time, pixel(). See engine:shaders/post.fs.
+// Add a line `// @stage(output)` to run at window resolution instead of render resolution.
+
+uniform float strength = 1.0;             // @range(0,1)
+uniform vec3 tint = vec3(1.0, 0.9, 0.8);  // @color
+
+vec3 post(vec2 uv) {
+    vec3 c = source(uv);
+    return mix(c, c * tint, strength);
 }
 )";
 }

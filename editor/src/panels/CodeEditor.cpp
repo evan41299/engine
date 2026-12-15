@@ -175,7 +175,7 @@ std::vector<CodeEditor::Problem> CodeEditor::compileShader(EditorContext& ctx, D
     if (key.empty()) return {{0, false, "Not in the project or engine content: nothing to compile it with"}};
     const std::string text = doc.editor.GetText();
     std::vector<eng::shader::Diagnostic> diags;
-    if (eng::material::isMaterial(key)) {
+    if (eng::material::isMaterial(key) || eng::material::isPost(key)) {
         diags = ctx.materials->compile(key, text);
     } else {
         diags = ctx.materials->compileDependents(key, text);
@@ -212,7 +212,7 @@ void CodeEditor::revert(EditorContext& ctx, const Doc& doc) {
     // Closed without saving: put the materials back on the text that's on disk.
     if (!doc.compiledLive || !ctx.materials) return;
     const std::string key = ctx.materials->assets().keyOf(doc.file);
-    if (eng::material::isMaterial(key)) ctx.materials->compile(key);
+    if (eng::material::isMaterial(key) || eng::material::isPost(key)) ctx.materials->compile(key);
     else if (!key.empty()) ctx.materials->compileDependents(key);
 }
 

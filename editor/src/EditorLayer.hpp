@@ -9,7 +9,7 @@
 #include <engine/core/Events.hpp>
 #include <engine/core/Layer.hpp>
 #include <engine/project/Project.hpp>
-#include <engine/render/SceneRenderer.hpp>
+#include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
@@ -19,7 +19,9 @@
 #include "Workspace.hpp"
 #include "panels/CodeEditor.hpp"
 #include "PrefabEditor.hpp"
+#include "RenderSettingsUI.hpp"
 #include "panels/MaterialPanel.hpp"
+#include "panels/ProfilerPanel.hpp"
 #include "panels/ContentBrowser.hpp"
 #include "panels/SettingsPanel.hpp"
 #include "panels/Panels.hpp"
@@ -87,11 +89,13 @@ private:
     std::unique_ptr<EditorContext> ctx_;
     std::unique_ptr<EditActions> actions_;
     std::unique_ptr<Workspace> workspace_;
-    std::unique_ptr<eng::SceneRenderer> renderer_;
+    std::unique_ptr<eng::RenderPipeline> pipeline_;
     ContentBrowser browser_;
     CodeEditor code_;
     SettingsPanel settings_;
     MaterialPanel material_;
+    RenderSettingsUI renderSettings_;
+    ProfilerPanel profiler_;
     std::unique_ptr<PrefabEditor> prefab_; // needs the Application: made in onAttach
     WindowChrome chrome_;
 
@@ -99,7 +103,7 @@ private:
     Camera3D renderCam_{}; // what the viewport shows this frame (editor or game camera)
     bool gameCamActive_ = false;
 
-    RenderTexture2D viewport_{};
+    Texture2D viewportImage_{}; // what the viewport shows this frame (owned by pipeline_)
     int viewportW_ = 0, viewportH_ = 0;
     bool viewportHovered_ = false;
     int gizmoOp_ = 0;
@@ -110,7 +114,6 @@ private:
     [[nodiscard]] bool editingView() const noexcept { return !playing() || !mouseCaptured_; }
     void applyProjectSettings();
     void drawProjectSettings();
-    bool drawLightingSettings(eng::LightingSettings& lighting);
     void setMouseCaptured(bool on); // ImGuizmo::OPERATION (kept as int: ImGuizmo stays out of this header)
 
     bool paused_ = false;
@@ -128,5 +131,4 @@ private:
     std::string popupError_;
 
     std::string osTitle_;
-    eng::RenderStats renderStats_;
 };

@@ -15,6 +15,7 @@ uniform float cloudCover; // 0 clear .. 1 overcast
 uniform float cloudSpeed;
 uniform float skyTime;    // seconds, for cloud drift and twinkle
 uniform float exposure;
+uniform int hdrOutput; // 1: linear HDR for the post chain
 uniform float moonFraction; // lit part of the moon, 0 new .. 1 full (for its glow)
 
 const vec3 DAY_ZENITH = vec3(0.10, 0.28, 0.70);
@@ -105,5 +106,5 @@ void main() {
     vec3 ground = mix(vec3(0.01, 0.01, 0.012), vec3(0.07, 0.068, 0.065), day);
     color = mix(color, ground, smoothstep(0.0, -0.05, d.y));
 
-    finalColor = vec4(toSrgb(tonemapAces(color * exposure)), 1.0);
+    finalColor = vec4(hdrOutput != 0 ? color : toSrgb(tonemapAces(color * exposure)), 1.0);
 }

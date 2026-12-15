@@ -1,5 +1,6 @@
 // Engine headers first: Swag's standalone shim (pulled in by ScriptFileSystem.hpp) defines global
 // macros such as check() and TEXT() that must not leak into raylib/EnTT/nlohmann.
+#include "engine/core/Profiler.hpp"
 #include "engine/script/ScriptSystem.hpp"
 
 #include <algorithm>
@@ -1248,6 +1249,7 @@ void ScriptSystem::setAssetRoot(const fs::path& assetRoot) {
 void ScriptSystem::fixedUpdate(float dt) {
     Impl& s = *impl_;
     if (!s.running) return;
+    ENG_PROFILE("Scripts");
     s.time += dt;
     s.instructions = 0;
 
@@ -1266,9 +1268,12 @@ void ScriptSystem::fixedUpdate(float dt) {
         if (r.vm->HasFailed() || reg.all_of<Inactive>(e)) continue; // switched off: paused
         s.currentFile = &r.path;
         s.current = e;
+        ENG_PROFILE_DYNAMIC(r.path); // per script file, summed over its entities
         r.vm->Tick(dt, kBudgetPerStep, s);
         s.instructions += static_cast<uint32_t>(r.vm->InstructionsLastTick());
     }
+    ENG_PROFILE_COUNT("Script instructions", s.instructions);
+    ENG_PROFILE_COUNT("Scripts running", s.runners.size());
     s.current = entt::null;
     s.currentFile = nullptr;
     s.hudShown.swap(s.hudBuild); // what shows until the next step

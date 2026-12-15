@@ -90,7 +90,9 @@ private:
 
 int main() {
     eng::log::init(eng::log::defaultFile("engine-sandbox"));
-    eng::Application app({.title = "Sandbox"});
+    eng::AppConfig cfg;
+    cfg.title = "Sandbox";
+    eng::Application app(cfg);
     app.push<GameLayer>();
     app.run();
 }

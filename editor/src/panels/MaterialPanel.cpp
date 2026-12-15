@@ -12,12 +12,11 @@
 #include <engine/render/MaterialLibrary.hpp>
 
 #include "Assets.hpp"
+#include "ParamWidgets.hpp"
+#include "RenderImage.hpp"
 #include "panels/Panels.hpp"
 
 namespace fs = std::filesystem;
-using eng::material::ParamDesc;
-using eng::material::ParamType;
-using eng::material::ParamValue;
 
 namespace {
 
@@ -25,78 +24,6 @@ constexpr int kPreviewSize = 256;
 constexpr std::array<const char*, 3> kShapes{"builtin:sphere", "builtin:cube", "builtin:plane"};
 constexpr std::array<const char*, 3> kShapeNames{"Sphere", "Cube", "Plane"};
 const ImVec4 kErrorColor{1, 0.45f, 0.4f, 1}, kWarnColor{1, 0.8f, 0.35f, 1};
-
-/// Edits one parameter value with the widget its type and annotations ask for.
-/// Returns 0 = untouched, 1 = changing (drag in progress), 2 = finished (save now).
-int widget(const ParamDesc& d, ParamValue& v, eng::AssetManager& assets) {
-    const char* label = d.label.c_str();
-    bool changed = false;
-    switch (d.type) {
-    case ParamType::Float:
-        changed = d.hasRange() ? ImGui::SliderFloat(label, &v.v[0], d.min, d.max) : ImGui::DragFloat(label, &v.v[0], 0.01f);
-        break;
-    case ParamType::Int: {
-        int i = static_cast<int>(std::lround(v.v[0]));
-        if (!d.options.empty()) {
-            const int n = static_cast<int>(d.options.size());
-            if (ImGui::BeginCombo(label, i >= 0 && i < n ? d.options[static_cast<size_t>(i)].c_str() : "?")) {
-                for (int o = 0; o < n; ++o)
-                    if (ImGui::Selectable(d.options[static_cast<size_t>(o)].c_str(), o == i)) i = o, changed = true;
-                ImGui::EndCombo();
-            }
-            v.v[0] = static_cast<float>(i);
-            return changed ? 2 : 0;
-        }
-        changed = d.hasRange() ? ImGui::SliderInt(label, &i, static_cast<int>(d.min), static_cast<int>(d.max)) : ImGui::DragInt(label, &i);
-        v.v[0] = static_cast<float>(i);
-        break;
-    }
-    case ParamType::Bool: {
-        bool b = v.v[0] != 0.0f;
-        if (!ImGui::Checkbox(label, &b)) return 0;
-        v.v[0] = b ? 1.0f : 0.0f;
-        return 2;
-    }
-    case ParamType::Vec2:
-        changed = d.hasRange() ? ImGui::SliderFloat2(label, v.v.data(), d.min, d.max) : ImGui::DragFloat2(label, v.v.data(), 0.01f);
-        break;
-    case ParamType::Vec3:
-        changed = d.color ? ImGui::ColorEdit3(label, v.v.data(), ImGuiColorEditFlags_Float)
-                          : (d.hasRange() ? ImGui::SliderFloat3(label, v.v.data(), d.min, d.max) : ImGui::DragFloat3(label, v.v.data(), 0.01f));
-        break;
-    case ParamType::Vec4:
-        changed = d.color ? ImGui::ColorEdit4(label, v.v.data(), ImGuiColorEditFlags_Float | ImGuiColorEditFlags_AlphaBar)
-                          : (d.hasRange() ? ImGui::SliderFloat4(label, v.v.data(), d.min, d.max) : ImGui::DragFloat4(label, v.v.data(), 0.01f));
-        break;
-    case ParamType::Texture: {
-        // Thumbnail (or the default's name), drop target, clear.
-        const float thumb = ImGui::GetFrameHeight() * 2.0f;
-        const eng::TextureHandle h = v.texture.empty() ? eng::TextureHandle{} : assets.texture(v.texture);
-        if (const Texture2D* t = assets.get(h); t && t->id) rlImGuiImageSize(t, static_cast<int>(thumb), static_cast<int>(thumb));
-        else ImGui::Button(d.textureDefault.c_str(), {thumb, thumb});
-        int result = 0;
-        if (ImGui::BeginDragDropTarget()) {
-            if (const ImGuiPayload* p = ImGui::GetDragDropPayload(); p && p->IsDataType(kAssetPayload)) {
-                const std::string key = static_cast<const char*>(p->Data);
-                if (kindOf(key, false) == AssetKind::Picture && ImGui::AcceptDragDropPayload(kAssetPayload)) {
-                    v.texture = key;
-                    result = 2;
-                }
-            }
-            ImGui::EndDragDropTarget();
-        }
-        ImGui::SetItemTooltip("Drop an image from the Content Browser here");
-        ImGui::SameLine();
-        ImGui::BeginGroup();
-        ImGui::TextUnformatted(label);
-        ImGui::TextDisabled("%s", v.texture.empty() ? ("(" + d.textureDefault + ")").c_str() : v.texture.c_str());
-        ImGui::EndGroup();
-        return result;
-    }
-    }
-    if (!changed) return ImGui::IsItemDeactivatedAfterEdit() ? 2 : 0;
-    return ImGui::IsItemDeactivatedAfterEdit() ? 2 : 1;
-}
 
 } // namespace
 
@@ -198,8 +125,7 @@ void MaterialPanel::drawPreview(EditorContext& ctx) {
     EndTextureMode();
 
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - size) * 0.5f);
-    rlImGuiImageRect(&preview_.texture, static_cast<int>(size), static_cast<int>(size),
-                     {0, 0, static_cast<float>(kPreviewSize), -static_cast<float>(kPreviewSize)});
+    renderImage(preview_.texture, {size, size});
     if (ImGui::IsItemHovered() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
         const ImVec2 d = ImGui::GetIO().MouseDelta;
         yaw_ -= d.x * 0.01f;
@@ -218,57 +144,10 @@ void MaterialPanel::drawParams(EditorContext& ctx, eng::MaterialInstance& inst, 
         return;
     }
     ImGui::BeginDisabled(!editable);
-    std::string group = "\x01";
-    bool groupOpen = true;
-    bool save = false;
-    for (const ParamDesc& d : prog.params) {
-        if (d.hidden) continue;
-        if (d.group != group) {
-            group = d.group;
-            groupOpen = group.empty() || ImGui::CollapsingHeader(group.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
-        }
-        if (!groupOpen) continue;
-        ImGui::PushID(d.name.c_str());
-        const bool overridden = inst.overrides.contains(d.name);
-        ParamValue v = inst.value(d);
-        if (overridden) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.6f);
-        const int result = widget(d, v, lib.assets());
-        if (overridden) ImGui::PopStyleColor();
-        if (result) {
-            // Keep the value's shape in step with the declared type (old files may disagree).
-            const ParamValue shape = ParamValue::of(d.type);
-            v.count = shape.count;
-            v.isBool = shape.isBool;
-            inst.set(d.name, v);
-            save |= result == 2;
-        }
-        if (overridden) {
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Reset")) {
-                inst.reset(d.name);
-                save = true;
-            }
-            ImGui::SetItemTooltip("Back to the material's default");
-        }
-        ImGui::PopID();
-    }
+    const ParamEdit edit = paramList(prog.params, inst.overrides, lib.assets());
     ImGui::EndDisabled();
-
-    // Overrides the material no longer has (renamed/removed uniforms).
-    std::vector<std::string> unused;
-    for (const auto& [name, value] : inst.overrides)
-        if (std::ranges::none_of(prog.params, [&](const ParamDesc& d) { return d.name == name; })) unused.push_back(name);
-    if (!unused.empty() && ImGui::CollapsingHeader("Unused overrides")) {
-        for (const auto& name : unused) {
-            ImGui::PushID(name.c_str());
-            ImGui::BulletText("%s", name.c_str());
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Remove")) inst.reset(name), save = true;
-            ImGui::PopID();
-        }
-    }
-    if (save && editable) lib.save(inst);
+    if (edit.changed) inst.dirty = true, ++inst.revision;
+    if (edit.finished && editable) lib.save(inst);
 }
 
 void MaterialPanel::draw(EditorContext& ctx, bool* visible) {

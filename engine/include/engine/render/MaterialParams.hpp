@@ -19,6 +19,7 @@ namespace eng::material {
 
 inline constexpr std::string_view kMaterialExt = ".material.glsl"; // the GLSL ("master material")
 inline constexpr std::string_view kInstanceExt = ".mat.json";      // parameter overrides of one
+inline constexpr std::string_view kPostExt = ".post.glsl";         // a post-process effect (same parameter rules)
 inline constexpr std::string_view kDefaultMaterial = "engine:materials/MasterLit.material.glsl";
 
 enum class ParamType : uint8_t { Float, Int, Bool, Vec2, Vec3, Vec4, Texture };
@@ -72,8 +73,11 @@ struct ParamDesc {
 
 [[nodiscard]] bool isMaterial(std::string_view key);
 [[nodiscard]] bool isInstance(std::string_view key);
+[[nodiscard]] bool isPost(std::string_view key);
 
 /// Starting text for a new material file.
 [[nodiscard]] std::string materialTemplate();
+/// Starting text for a new post effect (.post.glsl).
+[[nodiscard]] std::string postTemplate();
 
 } // namespace eng::material

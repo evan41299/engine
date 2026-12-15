@@ -18,7 +18,7 @@
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 20; // engine uniforms every material may use (MaterialLibrary.cpp)
+inline constexpr size_t kGlobalCount = 21; // engine uniforms every material may use (MaterialLibrary.cpp)
 
 /// A compiled material ("master material"): the material's GLSL put into the lit template.
 struct MaterialProgram {
@@ -72,6 +72,9 @@ class MaterialLibrary {
 public:
     static constexpr std::string_view kVertexTemplate = "engine:shaders/lit.vs";
     static constexpr std::string_view kFragmentTemplate = "engine:shaders/lit.fs";
+    static constexpr std::string_view kPostVertexTemplate = "engine:shaders/post.vs";   // for *.post.glsl
+    static constexpr std::string_view kPostFragmentTemplate = "engine:shaders/post.fs";
+    static constexpr size_t kPostTextures = 2; // texture params per post effect (raylib binds 4 extra; 2 are the engine's)
 
     explicit MaterialLibrary(AssetManager& assets);
     ~MaterialLibrary();
@@ -108,6 +111,11 @@ public:
     void beginFrame(Vector3 viewPos, Vector3 viewForward, float time) noexcept;
     /// This view's shadow maps (copied; the texture must live until the view is drawn).
     void setShadows(const ShadowFrame& frame) noexcept;
+    /// Materials output linear HDR (a post chain tonemaps) instead of display colors. Cleared by beginFrame.
+    void setHdrOutput(bool hdr) noexcept;
+    /// A post effect (.post.glsl) with `inst`'s parameters uploaded; null while it has never compiled.
+    /// Its texture params are in inst.textures as (slot, texture); slot -> shader.locs[SHADER_LOC_MAP_DIFFUSE + slot].
+    MaterialProgram* post(std::string_view effectKey, MaterialInstance& inst);
 
     /// Ready to pass to DrawMesh: the instance's shader, uniforms and textures, tinted.
     /// The returned material is shared scratch: valid until the next bind.
@@ -133,6 +141,7 @@ private:
     uint64_t frame_ = 1;
     Vector3 viewPos_{}, viewForward_{0, 0, -1};
     ShadowFrame shadows_;
+    bool hdr_ = false;
     float time_ = 0.0f;
     double nextPoll_ = 0.0;
 };

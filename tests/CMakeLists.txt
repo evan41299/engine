@@ -13,3 +13,9 @@ add_executable(hierarchy_tests hierarchy_test.cpp ${PROJECT_SOURCE_DIR}/engine/s
 target_include_directories(hierarchy_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
 target_link_libraries(hierarchy_tests PRIVATE raylib EnTT::EnTT eng::physics eng::warnings)
 add_test(NAME hierarchy_tests COMMAND hierarchy_tests)
+
+# Profiler (with a fake GPU timer) and project settings: no window, no GPU.
+add_executable(core_tests core_test.cpp ${PROJECT_SOURCE_DIR}/engine/src/core/Profiler.cpp ${PROJECT_SOURCE_DIR}/engine/src/project/Project.cpp)
+target_include_directories(core_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
+target_link_libraries(core_tests PRIVATE eng::shadertools nlohmann_json::nlohmann_json eng::warnings)
+add_test(NAME core_tests COMMAND core_tests)

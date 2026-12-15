@@ -1,0 +1,61 @@
+#pragma once
+#include <functional>
+#include <memory>
+
+#include <raylib.h>
+
+#include "engine/render/Lighting.hpp"
+#include "engine/render/PostChain.hpp"
+#include "engine/render/PostSettings.hpp"
+#include "engine/render/SceneRenderer.hpp"
+
+namespace eng {
+
+struct ProjectSettings;
+
+struct FrameStats {
+    RenderStats scene;
+    uint32_t postPasses = 0;
+    int width = 0, height = 0; // render resolution
+};
+
+/// One view's whole frame: lighting passes, the scene at the project's render resolution, post
+/// processing, and the upscale to the output size. The editor viewport and the game both use it.
+///
+///     const Texture2D& image = pipeline.render(scene, alpha, cam, outW, outH);
+///     DrawTexturePro(image, {0, 0, w, -h}, ...);   // render textures are stored upside down
+class RenderPipeline {
+public:
+    /// Drawn into the finished image at render resolution with the scene's depth (gizmos, grids
+    /// inside BeginMode3D) and after it (2D: a HUD), before any @stage(output) effects.
+    struct Overlays {
+        std::function<void()> world;
+        std::function<void()> screen;
+    };
+
+    explicit RenderPipeline(MaterialLibrary& materials);
+    ~RenderPipeline();
+    RenderPipeline(const RenderPipeline&) = delete;
+    RenderPipeline& operator=(const RenderPipeline&) = delete;
+
+    /// Lighting, post processing and resolution from the project.
+    void configure(const ProjectSettings& settings);
+
+    /// Renders and returns the image to show (outW x outH, or the render size when nothing runs
+    /// at output resolution: stretch it, its filter is set for the upscale). Call outside
+    /// BeginTextureMode. Valid until the next render().
+    const Texture2D& render(const Scene& scene, float alpha, const Camera3D& camera, int outW, int outH, const Overlays& overlays = {});
+
+    [[nodiscard]] const FrameStats& stats() const noexcept { return stats_; }
+    [[nodiscard]] SceneRenderer& scene() noexcept { return renderer_; }
+    [[nodiscard]] const Resolution& resolution() const noexcept { return resolution_; }
+
+private:
+    SceneRenderer renderer_;
+    PostChain post_;
+    Resolution resolution_;
+    RenderTexture2D plain_{}; // when post processing is off
+    FrameStats stats_;
+};
+
+} // namespace eng

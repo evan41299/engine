@@ -26,6 +26,9 @@ struct ProjectSettings {
     int scriptRate = 60;     // script ticks per second (`when tick`, deltaTime)
     int workerThreads = -1;  // job threads physics steps on: -1 = auto (cores - 1, up to 8), 0 = main thread only
     int localPlayers = 1;    // players on this machine at the start (split screen); gamepads are handed out automatically
+    int maxPlayers = 1;      // more can join during Play (Start on a free gamepad, Enter on a free keyboard) up to this
+    bool splitScreen = true; // several players: a view each (else they share one view: a shared camera, e.g. top-down co-op)
+    SplitLayout splitLayout = SplitLayout::SideBySide;
     // Rendering
     Resolution resolution;                    // what the 3D view (and post effects) render at, and the upscale filter
     AntiAliasing antiAliasing = AntiAliasing::Off;

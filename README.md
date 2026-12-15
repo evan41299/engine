@@ -430,15 +430,15 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 |---|---|
 | entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `rightX/Y/Z`, `upX/Y/Z` (world axes), `localX/Y/Z`, `moveLocal(x,y,z)` (relative to the parent), `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
 | `input` | `down/pressed/released("jump")`, `value("jump")` (0..1: analog for sticks and triggers), `axis("left", "right")` (-1..1), `key("w")`, `bind("jump", "space")` (adds a binding for this run; Project Settings > Input keeps them), `players` (local players, settable), `gamepads`. All of it reads the input of the player who owns the entity (`me.player`) |
-| players | `me.player` (1..4: who controls this and what's attached under it; set it to hand an entity to another player). Project Settings > Input > Local Players sets how many there are |
+| players | `me.player` (1..4: who controls this and what's attached under it, 0 = shared; set it to hand an entity to another player), `input.players`, `input.joined` + `when input.playerJoined`, `world.player(n)`. See "Local multiplayer" |
 | `world` | `find(id)` (a device from `me.id`, which stays the same across saves and Play), `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
-| `audio` | `play("hit.wav")` (from `assets/audio`; build with `-DENGINE_AUDIO=ON`) |
+| `audio` | `play("hit.wav")` (from `assets/audio`, the same for everyone), `playAt("hit.wav", x, y, z)` (heard from there by the nearest view). Build with `-DENGINE_AUDIO=ON` |
 | `time` | `time.delta` (this tick's seconds, = `deltaTime`), `time.now` (game seconds since Play), `time.real` (real seconds), `time.ticks`, `time.scale` (1 normal, 0.25 slow motion, 0 frozen: slows physics and scripts together), `time.fps` |
 | physics | `me.push(x,y,z)` force in newtons and `me.accelerate(x,y,z)` in m/s², both held on every physics step until the script's next tick (push every tick you want it), so they behave the same at any frame/physics/script rate; `me.impulse` (instant, mass-aware), `me.addVelocity` (instant, any mass), `me.setVelocity`, `me.jumpTo(height)` (peaks at that many meters whatever the gravity, mass or rates), `me.mass` |
 | hierarchy | `me.parent`, `me.root`, `me.childCount`, `me.child(i)`, `me.findChild("Camera")` (any depth), `me.isChildOf(other)`, `me.attachTo(other)`, `me.detach()` (both keep the world position) |
 | camera | `cam.armYaw`, `cam.armPitch`, `cam.armLength` (CameraArm), `me.shake(amount)` (0.1 bump .. 1 explosion; shakes its own camera, one attached under it, or the main one), `input.mouseDX/DY`, `input.lockMouse(on)`, `input.mouseLocked` |
 | `math` | `sin cos tan asin acos atan2(y, x)` (radians), `rad(deg)`, `deg(rad)`, `sign(x)`, `pi`, `seed(n)` + `rand(min, max)` / `randInt(min, max)` (repeatable), `noise(x, y)` / `noise3(x, y, z)` (smooth, -1 to 1) |
-| `hud` | `text("Score {score}", x, y, size, color)`, `rect(x, y, w, h, color)`, `bar(x, y, w, h, fraction, color)`, `width`, `height`. Pixels from the top-left. Immediate mode: draw every tick what should show. |
+| `hud` | `text("Score {score}", x, y, size, color)`, `rect(x, y, w, h, color)`, `bar(x, y, w, h, fraction, color)`, `width`, `height`. Pixels from the top-left of the script's player's view (split screen), or of the screen for shared scripts. Immediate mode: draw every tick what should show. |
 | `save` | `set(key, value)`, `get(key, default)`, `has`, `remove`, `clear`, `write()`. Keeps bools, numbers, text and colors. Written when the game stops. Editor Play uses `<project>/.engine/save.json`, a shipped game uses `~/.local/share/<game>/save.json`. |
 
 More entity and world functions:
@@ -478,6 +478,54 @@ Events: `when me.hit` (collision), `when me.enter` / `when me.exit` (trigger col
 The language lives in its own repo, [evan41299/Swag](https://github.com/evan41299/Swag), checked out
 here as the `extern/swag` submodule. Language changes go there (with a test), then the engine moves its
 submodule pointer to the new commit.
+
+## Local multiplayer (split screen)
+
+Up to four players on one machine, each with their own controls, camera, HUD and (with audio on)
+ears. The `Coop` scene in the Demo is a working example.
+
+**Setting it up**
+1. A player prefab with a camera inside it (the Demo's `FirstPersonPlayer`). World Settings > Players
+   > **Player Prefab** spawns one for every player as they join, owned by them.
+2. **Player Starts**: Add Component > PlayerStart on empty entities, "For Player" 1-4 or anyone. A
+   player spawns at their own start, else a free "anyone" one. Facing: the start's -Z.
+3. Project Settings > Input: **Local Players** (how many at the start), **Can Join Up To** (Start on a
+   free gamepad or Enter on a free keyboard adds a player during Play; bind an action called `join`
+   to change that), **Split Screen** (a view each, side by side or stacked; off = one shared view)
+   and the bindings, with gamepad controls (`pad_lx-`, `pad_a`...) next to the keys.
+4. Play. Everyone joins: the starting players on the first ticks, the rest when they press Start.
+
+**How scripts think about players.** No special script type: what decides it is whether the entity has
+an owner.
+
+| | Owned (an Owner on it or above it) | Shared (no Owner anywhere above) |
+|---|---|---|
+| `input.*` | that player's controls only | anyone's controls |
+| `hud.*` | that player's view (`hud.width/height` are the view's) | the whole screen, across the split |
+| camera | their view | a shared-screen view |
+| `me.player` | 1-4 | 0 |
+| typical | the character, its gun, its camera | the game's rules, score, timers, "press Start" |
+
+So `firstperson.swag` doesn't know about split screen at all: each copy reads its own player's
+stick. The rules live on an ordinary entity with no Owner (the Coop scene's "Game", `coop.swag`):
+
+```swag
+when input.playerJoined               // every player, starting ones included, one per tick
+    who is input.joined               // 1..4
+    hero is world.player(who)         // their character (spawned from the Player Prefab)
+    body is hero.findChild("Body")
+    body.color = rgb(255, 110, 90)
+```
+
+More: `input.players` (how many; settable), `input.gamepads`, `me.player = 2` hands an entity (and
+what's under it) to player 2, `audio.playAt("hit.wav", x, y, z)` is heard by the nearest player's
+view. With Split Screen off (top-down co-op), there's one view through a shared camera and every
+HUD covers the screen: offset player HUDs by `me.player` yourself. C++: a `Join` phase (`ctx.player`),
+`ctx.ownerOf(e)`, `input.pressed(action, player)`.
+
+**Cost.** Each view renders the scene, shadows and post processing again: two players cost about
+twice the GPU time of one. GI is off in split views for now (they use the sun and sky light), and
+contact shadows stay on.
 
 ## How to write game C++
 
@@ -572,7 +620,8 @@ void jump(eng::game::Context& ctx) {
 ```
 
 Every entity belongs to a player: its own **Owner** component (Add Component > Owner, "Player 1-4"),
-or the nearest one above it in the hierarchy, else player one. Project Settings > Input > **Local
+or the nearest one above it in the hierarchy. An entity with no Owner is shared: `ctx.ownerOf(e)` is
+`eng::kAnyPlayer`, and asking for its input hears any player. Project Settings > Input > **Local
 Players** sets how many play on one machine; gamepads are handed out automatically (and again when one
 is plugged in or out): one player gets everything, several get a gamepad each, with the keyboard and
 mouse on player one. `Input::setDevices` hands out devices yourself. Never call raylib's

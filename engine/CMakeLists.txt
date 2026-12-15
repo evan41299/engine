@@ -30,6 +30,7 @@ target_link_libraries(engine_shadertools PRIVATE eng::warnings)
 add_library(engine STATIC
     src/core/Application.cpp
     src/core/Input.cpp
+    src/game/GameSession.cpp
     src/game/Registry.cpp
     src/core/InputMap.cpp
     src/core/Log.cpp
@@ -45,6 +46,7 @@ add_library(engine STATIC
     src/scene/SceneSerializer.cpp
     src/render/MaterialLibrary.cpp
     src/render/Astronomy.cpp
+    src/render/GameView.cpp
     src/render/Hud.cpp
     src/render/Sky.cpp
     src/render/SceneRenderer.cpp

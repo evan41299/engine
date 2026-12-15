@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include <raylib.h>
 
 #include "engine/render/Environment.hpp"
@@ -29,6 +30,9 @@ struct WorldSettings {
     Environment environment;               // sun, sky/ground ambient, fog, exposure (when the sky doesn't drive them)
     Color background{24, 24, 28, 255};     // what's behind everything
     Vector3 gravity{0.0f, -9.81f, 0.0f};   // m/s^2
+    /// Spawned for every player who joins during Play (prefabs/<name>.prefab.json), at a PlayerStart,
+    /// owned by that player. Empty: the level places its own characters.
+    std::string playerPrefab;
 };
 
 } // namespace eng

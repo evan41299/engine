@@ -73,6 +73,8 @@ void EditorLayer::onAttach(Application& app) {
         *workspace_->open(Workspace::Material) = true;
     };
     pipeline_ = std::make_unique<RenderPipeline>(app.materials());
+    session_ = std::make_unique<GameSession>(*scene_, *scripts_, app.input());
+    gameView_ = std::make_unique<GameView>(app.materials(), pipeline_.get()); // one view: the editor's pipeline (GI stays warm)
     gizmoOp_ = ImGuizmo::TRANSLATE;
     app.events().sink<FileDropped>().connect<&EditorLayer::onFileDropped>(*this);
 
@@ -87,7 +89,10 @@ void EditorLayer::onAttach(Application& app) {
 
 void EditorLayer::onDetach() {
     app_->events().sink<FileDropped>().disconnect<&EditorLayer::onFileDropped>(*this);
-    scripts_->stop(); // before the scene it points at goes away
+    session_->stop(); // before the scene it points at goes away
+    scripts_->stop();
+    session_.reset();
+    gameView_.reset();
     actions_.reset();
     ctx_.reset();
     scene_.reset();
@@ -251,26 +256,16 @@ void EditorLayer::play() {
     actions_->commit(); // the pre-play state is an undo step of its own
     if (workspace_->prefs().captureMouse) setMouseCaptured(true);
     skyClockAtPlay_ = scene_->skyClock();
-    scriptClock_ = 0.0f;
     snapshot_ = scene_io::toJson(*scene_);
     app_->input().setMap(project_.input); // each run starts from the project's bindings, not the last run's input.bind()s
-    app_->input().setPlayers(project_.settings.localPlayers);
-    app_->input().autoDevices();
     scripts_->clearMessages();
     paused_ = false;
     scene_->setSimulating(true);
-    gameRun(game::Phase::Start, 0.0f);
-    scripts_->start(*scene_);
-}
-
-void EditorLayer::gameRun(game::Phase phase, float dt) {
-    game::Context ctx{*scene_, app_->input(), dt};
-    game::run(phase, ctx);
+    session_->start(project_.settings); // local players, C++ Start systems, scripts; players join on the first ticks
 }
 
 void EditorLayer::stop() {
-    gameRun(game::Phase::Stop, 0.0f);
-    scripts_->stop();
+    session_->stop();
     setMouseCaptured(false); // also frees a mouse a script locked
     scene_->setSkyClock(skyClockAtPlay_); // the sky goes back with the rest of the level
     scene_->setSimulating(false);
@@ -392,25 +387,13 @@ void EditorLayer::onFileDropped(const FileDropped& e) { browser_.importFiles({e.
 void EditorLayer::onFixedUpdate(float dt) {
     if (paused_ && !stepOnce_) return;
     stepOnce_ = false;
-    scene_->fixedUpdate(dt); // physics step + transform sync
-    if (!playing()) return;
-    gameRun(game::Phase::PhysicsStep, dt);
-    // Game ticks run at their own rate (Script Rate); physics events wait for the next tick.
-    scripts_->collectPhysicsEvents();
-    const float scriptDt = 1.0f / static_cast<float>(project_.settings.scriptRate);
-    scriptClock_ += dt;
-    for (int i = 0; i < 8 && scriptClock_ >= scriptDt; ++i) {
-        app_->input().beginStep();             // this tick's InputFrame: C++ systems and scripts read the same one
-        gameRun(game::Phase::Tick, scriptDt);  // C++ systems first...
-        scripts_->fixedUpdate(scriptDt);       // ...then physics events -> scripts, and scripts tick
-        scriptClock_ -= scriptDt;
-    }
-    scriptClock_ = std::min(scriptClock_, scriptDt); // never build up a backlog
+    if (playing()) session_->fixedUpdate(dt); // physics, then the game ticks (GameSession has the order)
+    else scene_->fixedUpdate(dt);
 }
 
 void EditorLayer::onUpdate(float dt) {
     scripts_->pollHotReload(dt);
-    if (playing() && !paused_) gameRun(game::Phase::Frame, dt); // presentation-only C++ systems
+    if (playing() && !paused_) session_->frame(dt); // presentation-only C++ systems
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
     if (!gameCamActive_) camera_.update(viewportHovered_, dt);
     // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
@@ -467,16 +450,23 @@ void EditorLayer::onRender(float alpha) {
     const float blend = playing() && !paused_ ? alpha : 1.0f;
     renderCam_ = camera_.camera();
     gameCamActive_ = false;
-    if (playing() && workspace_->prefs().gameCamera)
-        if (const auto cam = primaryCamera(*scene_, blend)) {
-            renderCam_ = *cam;
-            gameCamActive_ = true;
-        }
+    const bool gizmos = editingView() && workspace_->prefs().showGizmos;
+    // Play through the game's cameras: every local player's view (split screen), HUDs, listeners.
+    if (playing() && workspace_->prefs().gameCamera && primaryCamera(*scene_, blend)) {
+        gameCamActive_ = true;
+        viewportImage_ = gameView_->render(
+            *scene_, blend, viewportW_, viewportH_, app_->input().players(),
+            [this](std::optional<PlayerId> only, int, int) { drawHud(scripts_->hud(), only); },
+            gizmos ? std::function<void()>([this] { viewport::drawHelpers(*scene_, ctx_->selected); }) : std::function<void()>{});
+        renderCam_ = gameView_->views().front().camera; // picking and drops use the first view
+        session_->viewsDrawn(*gameView_, viewportW_, viewportH_, &app_->audio());
+        return;
+    }
 
     // Render resolution, post processing and the upscale come from Project Settings. Editor helpers
     // go in after post processing (not tonemapped or dithered) but still behind geometry.
     RenderPipeline::Overlays overlays;
-    if (editingView() && workspace_->prefs().showGizmos)
+    if (gizmos)
         overlays.world = [this] {
             if (!gameCamActive_) DrawGrid(40, 1.0f);
             viewport::drawHelpers(*scene_, ctx_->selected);
@@ -907,6 +897,7 @@ void EditorLayer::applyProjectSettings() {
     app_->setWorkerThreads(s.workerThreads); // physics picks it up at the next Play
     scene_->setSubSteps(s.physicsSubSteps);
     pipeline_->configure(s);
+    gameView_->configure(s);
     prefab_->setLighting(s.lighting);
     if (!playing() && app_->input().map() != project_.input) app_->input().setMap(project_.input);
 }
@@ -965,8 +956,23 @@ void EditorLayer::drawProjectSettings() {
     ImGui::SetItemTooltip("Every .cpp in <project>/code is compiled into the editor and the player (ENGINE_COMPONENT, ENGINE_SYSTEM)");
 
     ImGui::SeparatorText("Input");
-    if (ImGui::SliderInt("Local Players", &s.localPlayers, 1, kMaxPlayers)) done = true;
-    ImGui::SetItemTooltip("Players on one machine when the game starts (split screen). Scripts: input.players");
+    if (ImGui::SliderInt("Local Players", &s.localPlayers, 1, kMaxPlayers)) s.maxPlayers = std::max(s.maxPlayers, s.localPlayers), done = true;
+    ImGui::SetItemTooltip("Players on one machine when the game starts. Scripts: input.players");
+    if (ImGui::SliderInt("Can Join Up To", &s.maxPlayers, s.localPlayers, kMaxPlayers)) done = true;
+    ImGui::SetItemTooltip("During Play, Start on a free gamepad (or Enter on a free keyboard) adds a player, up to this many.\n"
+                          "Bind an action called \"join\" to choose other buttons.");
+    if (std::max(s.localPlayers, s.maxPlayers) > 1) {
+        done |= ImGui::Checkbox("Split Screen", &s.splitScreen);
+        ImGui::SetItemTooltip("A view per player, through a camera they own. Off: everyone shares one view\n"
+                              "(a camera nobody owns), like top-down co-op. Split views don't use GI.");
+        if (s.splitScreen) {
+            int layout = static_cast<int>(s.splitLayout);
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(150);
+            if (ImGui::Combo("##layout", &layout, "Side by side\0Stacked\0")) s.splitLayout = static_cast<SplitLayout>(layout), done = true;
+            ImGui::SetItemTooltip("Two or three players. Four always get a 2x2 grid");
+        }
+    }
     if (s.localPlayers > 1) {
         const auto devices = Input::autoAssign(s.localPlayers, [&] {
             uint8_t mask = 0;

@@ -8,7 +8,9 @@ struct AudioEngine::Impl {};
 AudioEngine::AudioEngine() = default;
 AudioEngine::~AudioEngine() = default;
 void AudioEngine::playOneShot(const std::filesystem::path&) {}
+void AudioEngine::playAt(const std::filesystem::path&, Vector3) {}
 void AudioEngine::setMasterVolume(float) {}
+void AudioEngine::setListeners(std::span<const Camera3D>) {}
 void AudioEngine::setListener(float, float, float, float, float, float) {}
 
 } // namespace eng

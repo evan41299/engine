@@ -86,11 +86,19 @@ struct Script {
 };
 
 /// Which local player controls this entity and everything attached under it: its scripts' `input`
-/// reads that player's controls, and (with split screen) its camera is that player's view. Without
-/// an Owner anywhere above it, an entity belongs to player one. Saved as "player": 1..kMaxPlayers.
+/// reads that player's controls, its HUD draws in that player's part of a split screen, and its
+/// camera is that player's view. Without an Owner anywhere above it an entity is shared (kAnyPlayer):
+/// it reads anyone's input and its HUD covers the whole screen. Saved as "player": 1..kMaxPlayers.
 struct Owner {
     static constexpr const char* kName = "Owner";
     PlayerId player = 0;
+};
+
+/// Where a joining player's character appears (World Settings > Player Prefab): one for a given
+/// player, or for anyone. Saved as "player": 0 (anyone) or 1..kMaxPlayers.
+struct PlayerStart {
+    static constexpr const char* kName = "PlayerStart";
+    PlayerId player = kAnyPlayer;
 };
 
 /// Play renders through the primary camera (looking down the entity's local -Z).

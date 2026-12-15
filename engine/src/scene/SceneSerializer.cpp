@@ -75,7 +75,7 @@ constexpr Migration kSteps[] = {{1, &entityIds}};
 
 template <class... C>
 struct ComponentList {};
-using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner>;
+using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart>;
 
 /// Per-component encode/decode. Reads use value() defaults so older files stay loadable.
 struct Codec {
@@ -167,6 +167,12 @@ struct Codec {
 
     json write(const Owner& c) const { return {{"player", c.player + 1}}; } // people count players from 1
     void read(const json& j, Owner& c) const { c.player = static_cast<PlayerId>(std::clamp(j.value("player", 1), 1, kMaxPlayers) - 1); }
+
+    json write(const PlayerStart& c) const { return {{"player", c.player == kAnyPlayer ? 0 : c.player + 1}}; } // 0 = anyone
+    void read(const json& j, PlayerStart& c) const {
+        const int p = std::clamp(j.value("player", 0), 0, kMaxPlayers);
+        c.player = p == 0 ? kAnyPlayer : static_cast<PlayerId>(p - 1);
+    }
     void read(const json& j, CameraComponent& c) const {
         c.fov = j.value("fov", c.fov);
         c.primary = j.value("primary", c.primary);
@@ -377,7 +383,7 @@ json writeWorld(const WorldSettings& w) {
     return {{"sky", writeSky(w.sky)},{"lightDir", e.lightDir},         {"lightColor", e.lightColor}, {"lightIntensity", e.lightIntensity},
             {"ambientSky", e.ambientSky},     {"ambientGround", e.ambientGround}, {"ambientIntensity", e.ambientIntensity},
             {"fogColor", e.fogColor},         {"fogDensity", e.fogDensity}, {"exposure", e.exposure},
-            {"background", w.background},     {"gravity", w.gravity}};
+            {"background", w.background},     {"gravity", w.gravity}, {"playerPrefab", w.playerPrefab}};
 }
 
 void readWorld(const json& j, WorldSettings& w) {
@@ -393,6 +399,7 @@ void readWorld(const json& j, WorldSettings& w) {
     e.exposure = j.value("exposure", e.exposure);
     w.background = j.value("background", w.background);
     w.gravity = j.value("gravity", w.gravity);
+    w.playerPrefab = j.value("playerPrefab", w.playerPrefab);
     if (const auto it = j.find("sky"); it != j.end() && it->is_object()) readSky(*it, w.sky);
 }
 

@@ -317,8 +317,17 @@ bool editArm(CameraArm& a) {
 bool editOwner(Owner& o) {
     int player = o.player + 1;
     const bool changed = ImGui::SliderInt("Player", &player, 1, kMaxPlayers);
-    ImGui::SetItemTooltip("Who controls this and everything attached under it: its scripts read this player's input");
+    ImGui::SetItemTooltip("Who controls this and everything attached under it: its scripts read this player's input,\n"
+                          "its HUD goes in their view and its camera is their view. Without one: shared by everyone");
     o.player = static_cast<PlayerId>(player - 1);
+    return changed;
+}
+
+bool editPlayerStart(PlayerStart& s) {
+    int player = s.player == kAnyPlayer ? 0 : s.player + 1;
+    const bool changed = ImGui::SliderInt("For Player", &player, 0, kMaxPlayers, player == 0 ? "anyone" : "%d");
+    ImGui::SetItemTooltip("Where a joining player's character appears (World Settings > Player Prefab). Facing: this entity's -Z");
+    s.player = player == 0 ? kAnyPlayer : static_cast<PlayerId>(player - 1);
     return changed;
 }
 
@@ -413,6 +422,7 @@ void inspectorContents(EditorContext& ctx) {
     section<CameraComponent>(reg, e, true, editCamera, removed);
     section<CameraArm>(reg, e, true, editArm, removed);
     section<Owner>(reg, e, true, editOwner, removed);
+    section<PlayerStart>(reg, e, true, editPlayerStart, removed);
     gameComponents(scene, e);
     if (!editRequest.empty()) ctx.openCode(std::exchange(editRequest, {}), 0);
 
@@ -429,6 +439,7 @@ void inspectorContents(EditorContext& ctx) {
         addItem<CameraComponent>(reg, e, [] { return CameraComponent{}; });
         addItem<CameraArm>(reg, e, [] { return CameraArm{}; });
         addItem<Owner>(reg, e, [] { return Owner{}; });
+        addItem<PlayerStart>(reg, e, [] { return PlayerStart{}; });
         bool first = true;
         for (const game::ComponentType& type : game::registry().components()) {
             if (type.get(reg, e)) continue;

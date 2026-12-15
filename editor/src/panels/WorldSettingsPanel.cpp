@@ -7,6 +7,7 @@
 #include <imgui.h>
 #include <raymath.h>
 
+#include <engine/core/Platform.hpp>
 #include <engine/render/Sky.hpp>
 #include <engine/scene/Scene.hpp>
 
@@ -179,6 +180,21 @@ void worldSettings(EditorContext& ctx, bool* open) {
     if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
         done |= edit(changed, [&] { return ImGui::SliderFloat("Exposure", &env.exposure, 0.1f, 4.0f); });
         done |= color("Background", w.background, changed);
+    }
+    if (ImGui::CollapsingHeader("Players", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::BeginCombo("Player Prefab", w.playerPrefab.empty() ? "(none: the level has its own)" : w.playerPrefab.c_str())) {
+            if (ImGui::Selectable("(none)", w.playerPrefab.empty())) w.playerPrefab.clear(), changed = done = true;
+            std::error_code ec;
+            for (const auto& entry : std::filesystem::directory_iterator(ctx.prefabDir, ec)) {
+                const std::string file = eng::utf8(entry.path().filename());
+                if (!file.ends_with(".prefab.json")) continue;
+                const std::string name = file.substr(0, file.size() - std::string_view(".prefab.json").size());
+                if (ImGui::Selectable(name.c_str(), name == w.playerPrefab)) w.playerPrefab = name, changed = done = true;
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("Spawned for every player as they join (the starting ones too), at a Player Start,\n"
+                              "owned by them. Scripts hear it: when input.playerJoined");
     }
     if (ImGui::CollapsingHeader("Physics", ImGuiTreeNodeFlags_DefaultOpen)) {
         if (edit(changed, [&] { return ImGui::DragFloat3("Gravity", &w.gravity.x, 0.05f, -100.0f, 100.0f, "%.2f"); })) done = true;

@@ -104,6 +104,7 @@ void Input::merge(const DeviceState& state, PlayerDevices devices, std::bitset<I
 void Input::setPlayers(int count) {
     players_ = std::clamp(count, 1, kMaxPlayers);
     if (autoDevices_) devices_ = autoAssign(players_, connected_);
+    rebuildShared();
 }
 
 void Input::setDevices(PlayerId player, PlayerDevices devices) {
@@ -149,6 +150,8 @@ void Input::process(const DeviceState& state) {
         connected_ = state.connected;
         if (autoDevices_) devices_ = autoAssign(players_, connected_);
     }
+    if (players_ < joinUpTo_ && !blocked_) detectJoins(state);
+    prev_ = state;
     for (int i = 0; i < players_; ++i) {
         const auto p = static_cast<size_t>(i);
         std::bitset<InputFrame::kButtons> now;
@@ -170,6 +173,57 @@ void Input::process(const DeviceState& state) {
     }
 }
 
+// ---- joining ----
+
+bool Input::addPlayer(const DeviceState& state, PlayerDevices devices) {
+    if (players_ >= std::min(joinUpTo_, kMaxPlayers)) return false;
+    const auto p = static_cast<PlayerId>(players_++);
+    autoDevices_ = false; // from now on devices stay where joining put them
+    devices_[p] = devices;
+    gathering_[p] = {};
+    std::array<float, InputFrame::kPadAxes> axes{};
+    merge(state, devices, prevDown_[p], axes); // the join press itself isn't the new player's first "jump"
+    joins_.push_back(p);
+    return true;
+}
+
+void Input::detectJoins(const DeviceState& state) {
+    std::vector<int> keys, buttons; // join controls: the project's "join" action, else Enter / Start
+    if (const auto* join = controls(id("join"))) {
+        for (const Control c : *join)
+            if (c.kind == Control::Kind::Key) keys.push_back(c.code);
+            else if (c.kind == Control::Kind::PadButton) buttons.push_back(c.code);
+    } else {
+        keys = {KEY_ENTER, KEY_KP_ENTER};
+        buttons = {GAMEPAD_BUTTON_MIDDLE_RIGHT};
+    }
+    const auto owner = [&](auto&& owns) {
+        for (int p = 0; p < players_; ++p)
+            if (owns(devices_[static_cast<size_t>(p)])) return p;
+        return -1;
+    };
+    if (owner([](PlayerDevices d) { return d.keyboardMouse; }) < 0)
+        for (const int k : keys)
+            if (state.keysMouse[static_cast<size_t>(k)] && !prev_.keysMouse[static_cast<size_t>(k)] && addPlayer(state, {true, 0})) break;
+    for (int g = 0; g < DeviceState::kGamepads; ++g) {
+        if (!(state.connected & (1u << g))) continue;
+        const auto bitOf = static_cast<uint8_t>(1u << g);
+        const bool pressed = std::ranges::any_of(buttons, [&](int b) {
+            return b < InputFrame::kPadButtons && state.padButtons[static_cast<size_t>(g)][static_cast<size_t>(b)] &&
+                   !prev_.padButtons[static_cast<size_t>(g)][static_cast<size_t>(b)];
+        });
+        if (!pressed) continue;
+        const int p = owner([&](PlayerDevices d) { return (d.gamepads & bitOf) != 0; });
+        if (p >= 0) { // only a spare pad moves: a player's one and only device stays theirs
+            PlayerDevices& d = devices_[static_cast<size_t>(p)];
+            if (!d.keyboardMouse && d.gamepads == bitOf) continue;
+            if (players_ >= std::min(joinUpTo_, kMaxPlayers)) break;
+            d.gamepads = static_cast<uint8_t>(d.gamepads & ~bitOf);
+        }
+        addPlayer(state, {false, bitOf});
+    }
+}
+
 // ---- step side ----
 
 InputFrame Input::takeStep(PlayerId player) {
@@ -184,14 +238,36 @@ InputFrame Input::takeStep(PlayerId player) {
 }
 
 void Input::setStep(const InputFrame& frame, PlayerId player) {
-    if (player < kMaxPlayers) step_[player] = frame;
+    if (player >= kMaxPlayers) return;
+    step_[player] = frame;
+    rebuildShared();
 }
 
 void Input::beginStep() {
-    for (int p = 0; p < kMaxPlayers; ++p) setStep(p < players_ ? takeStep(static_cast<PlayerId>(p)) : InputFrame{}, static_cast<PlayerId>(p));
+    for (int p = 0; p < kMaxPlayers; ++p) step_[static_cast<size_t>(p)] = p < players_ ? takeStep(static_cast<PlayerId>(p)) : InputFrame{};
+    rebuildShared();
 }
 
-const InputFrame& Input::step(PlayerId player) const { return player < kMaxPlayers ? step_[player] : kNoInput; }
+void Input::rebuildShared() {
+    shared_ = {};
+    for (int i = 0; i < players_; ++i) {
+        const InputFrame& f = step_[static_cast<size_t>(i)];
+        shared_.down |= f.down;
+        shared_.pressed |= f.pressed;
+        shared_.released |= f.released;
+        for (size_t a = 0; a < shared_.axes.size(); ++a) { // the stick pushed furthest, by anyone
+            if (std::abs(f.axes[a]) > std::abs(shared_.axes[a])) shared_.axes[a] = f.axes[a];
+            if (std::abs(f.prevAxes[a]) > std::abs(shared_.prevAxes[a])) shared_.prevAxes[a] = f.prevAxes[a];
+        }
+        shared_.mouseDelta.x += f.mouseDelta.x;
+        shared_.mouseDelta.y += f.mouseDelta.y;
+    }
+}
+
+const InputFrame& Input::step(PlayerId player) const {
+    if (player == kAnyPlayer) return shared_;
+    return player < kMaxPlayers ? step_[player] : kNoInput;
+}
 
 // ---- queries ----
 

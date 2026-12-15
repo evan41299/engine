@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <entt/core/hashed_string.hpp>
@@ -50,7 +51,8 @@ struct DeviceState {
 /// Action-mapped input for up to kMaxPlayers local players. Bindings are data (InputMap, from
 /// project.json) shared by every player; each player has their own devices and their own InputFrame
 /// per step. Every query reads a step's frame, so code at the fixed rate never misses or
-/// double-counts a tap. Queries take the player (default: player one).
+/// double-counts a tap. Queries take the player (default: player one); kAnyPlayer reads everyone's
+/// input at once (any player pressing "start" presses it).
 class Input {
 public:
     using Action = entt::id_type; ///< hashed lower-case action name
@@ -72,6 +74,15 @@ public:
     void autoDevices();
     [[nodiscard]] PlayerDevices devices(PlayerId player) const { return player < kMaxPlayers ? devices_[player] : PlayerDevices{}; }
     [[nodiscard]] int gamepadsConnected() const noexcept;
+
+    /// Joining: while there are fewer than `upTo` players, a device nobody has pressing a join
+    /// control adds a player with that device (the "join" action's keys and pad buttons if the
+    /// project binds one, else Enter and a pad's Start). A pad that belongs to a player who has other
+    /// devices too can join as well: it moves to the new player. 0 or 1: no joining.
+    void setJoining(int upTo) noexcept { joinUpTo_ = upTo; }
+    [[nodiscard]] int joiningUpTo() const noexcept { return joinUpTo_; }
+    /// Players who joined since the last call (the game tick spawns them).
+    [[nodiscard]] std::vector<PlayerId> takeJoins() { return std::exchange(joins_, {}); }
 
     /// One player: keyboard, mouse and every gamepad. Several: player one has the keyboard and mouse;
     /// with a gamepad for everyone, player n gets gamepad n (player one keeps the keyboard too),
@@ -120,6 +131,9 @@ public:
 
 private:
     void rebuild();
+    void rebuildShared();
+    void detectJoins(const DeviceState& state);
+    bool addPlayer(const DeviceState& state, PlayerDevices devices);
     [[nodiscard]] const std::vector<Control>* controls(Action a) const;
 
     InputMap map_;
@@ -132,6 +146,10 @@ private:
     std::array<std::bitset<InputFrame::kButtons>, kMaxPlayers> prevDown_{}; // last frame: pressed/released are its edges
     std::array<InputFrame, kMaxPlayers> gathering_{};                       // since each player's last step
     std::array<InputFrame, kMaxPlayers> step_{};                            // what each player's step sees
+    InputFrame shared_;                                                     // every player at once (kAnyPlayer)
+    int joinUpTo_ = 0;
+    std::vector<PlayerId> joins_;
+    DeviceState prev_; // last frame's devices: joins happen on a press, not while held
 };
 
 } // namespace eng

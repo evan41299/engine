@@ -7,6 +7,7 @@
 #include <raylib.h>
 #include <raymath.h>
 
+#include "engine/core/Players.hpp"
 #include "engine/render/Environment.hpp"
 #include "engine/render/GlobalIllumination.hpp"
 #include "engine/render/Lighting.hpp"
@@ -26,9 +27,12 @@ struct RenderStats {
     uint32_t culled = 0; // meshes outside the view (still cast shadows)
 };
 
-/// The scene's primary CameraComponent as a raylib camera, interpolated like rendering.
-/// Falls back to any camera if none is marked primary; nullopt if the scene has none.
+/// Player one's camera (playerCamera(scene, 0)) as a raylib camera, interpolated like rendering;
+/// nullopt if the scene has none. With no Owners anywhere: the primary camera, else any.
 [[nodiscard]] std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha);
+/// The camera a player looks through: one they own (Owner, inherited), else a shared one, else
+/// anyone's; primary first in each group. kAnyPlayer: a shared one first (a shared-screen view).
+[[nodiscard]] std::optional<Camera3D> playerCamera(const Scene& scene, PlayerId player, float alpha);
 
 /// Draws every TransformComponent + MeshRenderer with its material, interpolating physics
 /// bodies between fixed steps. A frame is two calls:

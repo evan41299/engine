@@ -25,6 +25,10 @@
       "up",
       "pad_ly-"
     ],
+    "join": [
+      "enter",
+      "pad_start"
+    ],
     "jump": [
       "space",
       "pad_a"
@@ -33,6 +37,18 @@
       "a",
       "left",
       "pad_lx-"
+    ],
+    "lookdown": [
+      "pad_ry+"
+    ],
+    "lookleft": [
+      "pad_rx-"
+    ],
+    "lookright": [
+      "pad_rx+"
+    ],
+    "lookup": [
+      "pad_ry-"
     ],
     "right": [
       "d",

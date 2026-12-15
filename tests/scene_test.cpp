@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -13,7 +15,14 @@
 #include <engine/assets/AssetManager.hpp>
 #include <engine/core/Input.hpp>
 #include <engine/core/Migration.hpp>
+#include <engine/audio/AudioEngine.hpp>
+#include <engine/game/GameSession.hpp>
 #include <engine/game/Registry.hpp>
+#include <engine/project/Project.hpp>
+#include <engine/render/GameView.hpp>
+#include <engine/render/SceneRenderer.hpp>
+#include <engine/script/Hud.hpp>
+#include <engine/script/ScriptSystem.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
@@ -265,13 +274,129 @@ void players() {
     const entt::entity loose = scene.create("Prop");
     scene.registry().emplace<Parent>(child, root);
     scene.registry().emplace<Owner>(root, PlayerId{1});
-    check(hierarchy::ownerOf(scene.registry(), child) == 1 && hierarchy::ownerOf(scene.registry(), loose) == 0,
-          "ownership is inherited down the tree; unowned means player one");
+    check(hierarchy::ownerOf(scene.registry(), child) == 1 && hierarchy::ownerOf(scene.registry(), loose) == kAnyPlayer,
+          "ownership is inherited down the tree; unowned means shared");
     const std::string text = scene_io::toJson(scene);
     const EntityId cameraId = scene.idOf(child); // handles don't survive a reload; ids do
     check(json::parse(text)["entities"][0]["Owner"]["player"] == 2, "files count players from 1");
     scene_io::fromJson(scene, text);
     check(hierarchy::ownerOf(scene.registry(), scene.find(cameraId)) == 1, "ownership round-trips (and is still inherited)");
+}
+
+void splitScreen() {
+    // ---- shared input and joining ----
+    InputMap map;
+    for (const char* c : {"space", "pad_a"}) map.bind("jump", *parseControl(c));
+    Input input;
+    input.setMap(map);
+    input.setPlayers(2);
+    DeviceState s;
+    s.connected = 0b0011;
+    s.padButtons[1].set(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+    input.process(s);
+    input.beginStep();
+    check(input.pressed("jump", 1) && !input.pressed("jump", 0) && input.pressed("jump", kAnyPlayer), "shared input hears any player");
+
+    Input join;
+    join.setMap(map);
+    join.setPlayers(1); // player one: keyboard + both pads
+    join.setJoining(4);
+    DeviceState d;
+    d.connected = 0b0011;
+    join.process(d);
+    d.padButtons[1].set(GAMEPAD_BUTTON_MIDDLE_RIGHT); // Start on pad 2
+    d.padButtons[1].set(GAMEPAD_BUTTON_RIGHT_FACE_DOWN); // ...while holding A
+    join.process(d);
+    const auto joins = join.takeJoins();
+    check(joins == std::vector<PlayerId>{1} && join.players() == 2, "Start on a spare pad adds a player");
+    check(join.devices(0) == PlayerDevices{true, 0b0001} && join.devices(1) == PlayerDevices{false, 0b0010}, "...who takes that pad from player one");
+    join.beginStep();
+    check(!join.pressed("jump", 1), "the button held while joining isn't the new player's first press");
+    join.process(d);
+    check(join.takeJoins().empty(), "holding Start doesn't join again");
+    d.padButtons[1].reset();
+    join.process(d);
+    d.padButtons[1].set(GAMEPAD_BUTTON_MIDDLE_RIGHT);
+    join.process(d);
+    check(join.takeJoins().empty() && join.players() == 2, "a player's only device never leaves them");
+    d.padButtons[0].set(GAMEPAD_BUTTON_MIDDLE_RIGHT);
+    join.process(d);
+    check(join.players() == 3 && join.devices(0) == PlayerDevices{true, 0} && join.devices(2) == PlayerDevices{false, 0b0001},
+          "pad 1 splits off too: player one keeps the keyboard");
+    Input kb;
+    kb.setPlayers(1);
+    kb.setDevices(0, {false, 0b0001});
+    kb.setJoining(2);
+    DeviceState k;
+    k.connected = 0b0001;
+    kb.process(k);
+    k.keysMouse.set(KEY_ENTER);
+    kb.process(k);
+    check(kb.takeJoins() == std::vector<PlayerId>{1} && kb.devices(1) == PlayerDevices{true, 0}, "Enter on a free keyboard joins");
+
+    // ---- layouts ----
+    bool tiled = true;
+    for (int n = 1; n <= kMaxPlayers; ++n)
+        for (const SplitLayout layout : {SplitLayout::SideBySide, SplitLayout::Stacked}) {
+            const auto r = splitViews(n, 1281, 721, layout);
+            float area = 0;
+            for (int i = 0; i < n; ++i) area += r[static_cast<size_t>(i)].width * r[static_cast<size_t>(i)].height;
+            for (int i = 0; i < n; ++i)
+                for (int j = i + 1; j < n; ++j) tiled &= !CheckCollisionRecs(r[static_cast<size_t>(i)], r[static_cast<size_t>(j)]) ||
+                                                        GetCollisionRec(r[static_cast<size_t>(i)], r[static_cast<size_t>(j)]).width == 0 ||
+                                                        GetCollisionRec(r[static_cast<size_t>(i)], r[static_cast<size_t>(j)]).height == 0;
+            tiled &= area == 1281.0f * 721.0f;
+        }
+    check(tiled, "split views tile the screen exactly for 1-4 players, both layouts");
+    const auto side = splitViews(2, 100, 50, SplitLayout::SideBySide), stacked = splitViews(2, 100, 50, SplitLayout::Stacked);
+    check(side[1].x == 50 && side[1].height == 50 && stacked[1].y == 25 && stacked[1].width == 100, "side by side / stacked");
+
+    // ---- cameras and a session ----
+    const auto dir = std::filesystem::temp_directory_path() / "eng_split_test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "prefabs");
+    std::filesystem::create_directories(dir / "scripts");
+    std::ofstream(dir / "prefabs" / "Hero.prefab.json")
+        << R"({"version":2,"entities":[{"Id":"0000000000000001","Tag":"Hero","Script":{"path":"tag.swag"}},{"Id":"0000000000000002","Tag":"Eyes","Parent":"0000000000000001","Camera":{"fov":70,"primary":true}}]})";
+    std::ofstream(dir / "scripts" / "tag.swag") << "when tick\n    hud.text(\"me\", 0, 0, 10, white)\n";
+    AssetManager assets{dir};
+    Scene scene(assets);
+    const entt::entity sharedCam = scene.create("Overview");
+    scene.registry().emplace<CameraComponent>(sharedCam, CameraComponent{40, true});
+    const entt::entity startAny = scene.create("Start");
+    scene.registry().get<TransformComponent>(startAny).position = {1, 0, 0};
+    scene.registry().emplace<PlayerStart>(startAny);
+    const entt::entity startTwo = scene.create("Start P2");
+    scene.registry().get<TransformComponent>(startTwo).position = {2, 0, 0};
+    scene.registry().emplace<PlayerStart>(startTwo, PlayerId{1});
+    scene.world().playerPrefab = "Hero";
+
+    std::vector<PlayerId> joinedInCpp;
+    static std::vector<PlayerId>* sink = nullptr;
+    sink = &joinedInCpp;
+    game::registry().addSystem({"recordJoin", game::Phase::Join, [](game::Context& c) { sink->push_back(c.player); }});
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(dir, players, audio);
+    GameSession session(scene, scripts, players);
+    ProjectSettings settings;
+    settings.localPlayers = 2;
+    scene.setSimulating(true);
+    session.start(settings);
+    for (int i = 0; i < 3; ++i) session.fixedUpdate(1.0f / 60.0f);
+    const entt::entity h1 = session.character(0), h2 = session.character(1);
+    check(h1 != entt::null && h2 != entt::null && h1 != h2, "every starting player joins and gets the level's player prefab");
+    check(hierarchy::ownerOf(scene.registry(), h1) == 0 && hierarchy::ownerOf(scene.registry(), h2) == 1, "...owned by them");
+    check(scene.registry().get<TransformComponent>(h2).position.x == 2 && scene.registry().get<TransformComponent>(h1).position.x == 1,
+          "...at their own PlayerStart, else one for anyone");
+    check(joinedInCpp == std::vector<PlayerId>{0, 1}, "C++ Join systems hear each player, one per tick");
+    std::set<int> hudOwners;
+    for (const HudCommand& c : scripts.hud()) hudOwners.insert(c.player);
+    check(hudOwners == std::set<int>{0, 1}, "a script's hud (and input) belongs to its entity's player, not to everyone");
+    const auto cam1 = playerCamera(scene, 1, 1.0f), shared = playerCamera(scene, kAnyPlayer, 1.0f);
+    check(cam1 && cam1->fovy == 70 && shared && shared->fovy == 40, "each player looks through their own camera; a shared view through the shared one");
+    session.stop();
+    std::filesystem::remove_all(dir);
 }
 
 void gameCode() {
@@ -320,6 +445,7 @@ void gameCode() {
 
     Input input;
     game::Context ctx{scene, input, 0.016f};
+    game::run(game::Phase::Start, ctx); // a fresh "Play": earlier tests may have switched systems off
     ran.clear();
     game::run(game::Phase::Tick, ctx);
     check(ran == std::vector<std::string>{"first", "second"}, "systems run in order");
@@ -339,6 +465,7 @@ int main() {
     upgrades();
     inputs();
     players();
+    splitScreen();
     gameCode();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;

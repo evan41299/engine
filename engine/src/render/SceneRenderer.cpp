@@ -17,20 +17,26 @@
 
 namespace eng {
 
-std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha) {
+std::optional<Camera3D> playerCamera(const Scene& scene, PlayerId player, float alpha) {
     const auto& reg = scene.registry();
-    std::optional<Camera3D> fallback;
-    for (auto [e, cam, t] : reg.view<const CameraComponent, const TransformComponent>().each()) {
-        const auto pose = hierarchy::worldPose(reg, e, alpha); // a camera attached to a player follows it
-        const Camera3D c{pose.position, Vector3Add(pose.position, forwardOf(pose.rotation)),
-                         Vector3RotateByQuaternion({0, 1, 0}, pose.rotation), cam.fov, CAMERA_PERSPECTIVE};
-        const auto* shake = reg.try_get<CameraShake>(e);
-        const Camera3D view = shake ? applyShake(c, shake->trauma, GetTime()) : c;
-        if (cam.primary) return view;
-        if (!fallback) fallback = view;
+    entt::entity best = entt::null;
+    int bestRank = 1 << 30;
+    for (auto [e, cam] : reg.view<const CameraComponent>().each()) {
+        if (!reg.all_of<TransformComponent>(e)) continue;
+        const PlayerId owner = hierarchy::ownerOf(reg, e);
+        // theirs, then shared, then anyone's; primary first within each; then the oldest entity
+        const int rank = (owner == player ? 0 : owner == kAnyPlayer ? 2 : 4) + (cam.primary ? 0 : 1);
+        if (rank < bestRank || (rank == bestRank && entt::to_integral(e) < entt::to_integral(best))) best = e, bestRank = rank;
     }
-    return fallback;
+    if (best == entt::null) return std::nullopt;
+    const auto pose = hierarchy::worldPose(reg, best, alpha); // a camera attached to a player follows it
+    const Camera3D c{pose.position, Vector3Add(pose.position, forwardOf(pose.rotation)),
+                     Vector3RotateByQuaternion({0, 1, 0}, pose.rotation), reg.get<CameraComponent>(best).fov, CAMERA_PERSPECTIVE};
+    const auto* shake = reg.try_get<CameraShake>(best);
+    return shake ? applyShake(c, shake->trauma, GetTime()) : c;
 }
+
+std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha) { return playerCamera(scene, 0, alpha); }
 
 SceneRenderer::~SceneRenderer() {
     if (depthShader_.id && depthShader_.id != rlGetShaderIdDefault()) UnloadShader(depthShader_);

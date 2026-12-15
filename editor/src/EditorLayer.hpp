@@ -8,8 +8,10 @@
 
 #include <engine/core/Events.hpp>
 #include <engine/core/Layer.hpp>
+#include <engine/game/GameSession.hpp>
 #include <engine/game/Registry.hpp>
 #include <engine/project/Project.hpp>
+#include <engine/render/GameView.hpp>
 #include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/script/ScriptSystem.hpp>
@@ -45,8 +47,7 @@ public:
 private:
     // projects and scene files
     bool openProject(const std::filesystem::path& path);
-    /// Runs the C++ game systems of one phase on the scene (game/Registry.hpp).
-    void gameRun(eng::game::Phase phase, float dt);
+
     /// Logs asset names that break on another OS (bad characters, case-only clashes, long paths).
     static void reportNonPortableNames(const std::filesystem::path& assets);
     /// Is this project's code/ the one compiled in? (warns on open when it isn't)
@@ -117,7 +118,8 @@ private:
     int gizmoOp_ = 0;
     double skyClockAtPlay_ = 0.0;
     bool mouseCaptured_ = false, focusViewport_ = false;
-    float scriptClock_ = 0.0f;
+    std::unique_ptr<eng::GameSession> session_; // Play: tick order, local players joining
+    std::unique_ptr<eng::GameView> gameView_;   // Play through the game's cameras: one view or a split screen
     /// Selecting, gizmos and selection boxes: in edit mode, and in Play once the mouse is freed (Shift+F1).
     [[nodiscard]] bool editingView() const noexcept { return !playing() || !mouseCaptured_; }
     void applyProjectSettings();

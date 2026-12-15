@@ -580,7 +580,12 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     std::vector<entt::entity> toRecycle;
 
     std::vector<HudCommand> hudBuild, hudShown;      // drawn this step / last complete step
-    int screenW = 1280, screenH = 720;
+    PlayerId joined = kAnyPlayer;                    // the last player to join (input.joined)
+    int screenW = 1280, screenH = 720;                             // the whole picture (shared HUD)
+    std::array<std::array<int, 2>, kMaxPlayers> viewSize{};         // each player's view; 0 = the whole picture
+    [[nodiscard]] std::array<int, 2> hudSize(PlayerId p) const {
+        return p < kMaxPlayers && viewSize[p][0] > 0 ? viewSize[p] : std::array<int, 2>{screenW, screenH};
+    }
 
     noise::Pcg32 rng;
 
@@ -705,8 +710,10 @@ struct ScriptSystem::Impl::Call {
         return sys.classOf(lower(args[i].GetName().S), &e) == &sys.entityClass ? e : entt::entity{entt::null};
     }
     [[nodiscard]] CameraArm* arm() const { return reg().try_get<CameraArm>(self); }
-    /// The player whose input this script reads: its entity's owner (Owner, inherited down the tree).
-    [[nodiscard]] PlayerId player() const { return hierarchy::ownerOf(reg(), self); }
+    /// The player the running script belongs to: its entity's owner (Owner, inherited down the tree).
+    /// Whose input `input.*` reads and whose view `hud.*` draws in. (Not `self`: calls on global
+    /// devices like input and hud have no entity of their own.)
+    [[nodiscard]] PlayerId player() const { return hierarchy::ownerOf(reg(), sys.current); }
     /// After a cast: remember the hit for world.hitX/Y/Z, hitNormalX/Y/Z, hitDistance; return the device.
     bool retHit(const std::optional<RayHit>& hit, float length) const {
         sys.lastRay.hit = hit.has_value();
@@ -878,8 +885,11 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           });
 
     E.add("getName", {}, "text", "Device name", [](Call& c) { return c.retString(c.sys.nameOf.at(c.self)); });
-    E.add("getPlayer", {}, "int", "Which player controls this (1..4): its own Owner or the nearest above it",
-          [](Call& c) { return c.retInt(c.player() + 1); });
+    E.add("getPlayer", {}, "int", "Which player controls this (1..4): its own Owner or the nearest above it. 0: shared (everyone)",
+          [](Call& c) {
+              const PlayerId p = hierarchy::ownerOf(c.reg(), c.self); // this entity's (me.player, other.player)
+              return c.retInt(p == kAnyPlayer ? 0 : p + 1);
+          });
     E.add("setPlayer", {Param("player", F)}, "", "Hand this (and what's attached under it) to player 1..4",
           [](Call& c) {
               const int p = static_cast<int>(c.num(0));
@@ -1060,6 +1070,8 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
               return c.ok();
           });
     I.add("getGamepads", {}, "int", "Gamepads plugged in", [](Call& c) { return c.retInt(c.sys.input.gamepadsConnected()); });
+    I.add("getJoined", {}, "int", "The player who just joined (in `when input.playerJoined`): 1..4",
+          [](Call& c) { return c.retInt(c.sys.joined == kAnyPlayer ? 0 : c.sys.joined + 1); });
     I.add("lockMouse", {Param("on", EType::Bool)}, "", "Hide and capture the mouse for looking around (Esc in the editor frees it)",
           [](Call& c) {
               if (c.args[0].B) DisableCursor();
@@ -1076,6 +1088,19 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
 
     // ---- world ----
     auto& W = worldClass;
+    W.add("player", {Param("number", F)}, "device", "Player n's character (1..4): the top-most entity they own, or null",
+          [](Call& c) {
+              const int n = static_cast<int>(c.num(0));
+              if (n < 1 || n > kMaxPlayers) return c.retDevice(entt::null);
+              entt::entity best = entt::null;
+              for (auto [e, o] : c.reg().view<const Owner>().each()) {
+                  if (o.player != n - 1) continue;
+                  const entt::entity p = hierarchy::parentOf(c.reg(), e);
+                  if (p != entt::null && hierarchy::ownerOf(c.reg(), p) == o.player) continue; // inside another of theirs
+                  if (best == entt::null || entt::to_integral(e) < entt::to_integral(best)) best = e;
+              }
+              return c.retDevice(best);
+          });
     W.add("find", {Param("id", S)}, "device", "The device with this id (from getId), or null",
           [](Call& c) {
               const auto id = EntityId::parse(c.str(0));
@@ -1137,8 +1162,11 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     W.add("getTime", {}, "float", "Seconds since Play", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.time)); });
 
     // ---- audio ----
-    audioClass.add("play", {Param("file", S)}, "", "Play a sound from assets/audio",
-                   [](Call& c) { c.sys.audio.playOneShot(c.sys.audioRoot / c.str(0)); return c.ok(); });
+    audioClass.add("play", {Param("file", S)}, "", "Play a sound from assets/audio, the same for everyone (music, UI)",
+                   [](Call& c) { c.sys.audio.playOneShot(c.sys.audioRoot / eng::fromUtf8(c.str(0))); return c.ok(); });
+    audioClass.add("playAt", {Param("file", S), Param("x", F), Param("y", F), Param("z", F)}, "",
+                   "Play a sound at a point: heard from there by the nearest player (split screen: each view listens)",
+                   [](Call& c) { c.sys.audio.playAt(c.sys.audioRoot / eng::fromUtf8(c.str(0)), c.vec(1)); return c.ok(); });
 
     // ---- math: what Swag's builtins don't have (angles in radians; rad/deg convert) ----
     auto& M = mathClass;
@@ -1173,22 +1201,23 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     auto& H = hudClass;
     H.add("text", {Param("text", S), Param("x", F), Param("y", F), Param("size", F), Param("color", C)}, "", "Text on screen this tick",
           [](Call& c) {
-              c.sys.hudBuild.push_back({HudCommand::Kind::Text, c.num(1), c.num(2), 0, 0, c.num(3), 0, c.color(4), c.str(0)});
+              c.sys.hudBuild.push_back({HudCommand::Kind::Text, c.num(1), c.num(2), 0, 0, c.num(3), 0, c.color(4), c.str(0), c.player()});
               return c.ok();
           });
     H.add("rect", {Param("x", F), Param("y", F), Param("w", F), Param("h", F), Param("color", C)}, "", "Filled box on screen this tick",
           [](Call& c) {
-              c.sys.hudBuild.push_back({HudCommand::Kind::Rect, c.num(0), c.num(1), c.num(2), c.num(3), 0, 0, c.color(4), {}});
+              c.sys.hudBuild.push_back({HudCommand::Kind::Rect, c.num(0), c.num(1), c.num(2), c.num(3), 0, 0, c.color(4), {}, c.player()});
               return c.ok();
           });
     H.add("bar", {Param("x", F), Param("y", F), Param("w", F), Param("h", F), Param("fraction", F), Param("color", C)}, "",
           "Health/progress bar, fraction 0 to 1",
           [](Call& c) {
-              c.sys.hudBuild.push_back({HudCommand::Kind::Bar, c.num(0), c.num(1), c.num(2), c.num(3), 0, c.num(4), c.color(5), {}});
+              c.sys.hudBuild.push_back({HudCommand::Kind::Bar, c.num(0), c.num(1), c.num(2), c.num(3), 0, c.num(4), c.color(5), {}, c.player()});
               return c.ok();
           });
-    H.add("getWidth", {}, "float", "Screen width in pixels", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.screenW)); });
-    H.add("getHeight", {}, "float", "Screen height in pixels", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.screenH)); });
+    H.add("getWidth", {}, "float", "Width of where this script's HUD goes: its player's view (split screen), else the screen",
+          [](Call& c) { return c.retFloat(static_cast<float>(c.sys.hudSize(c.player())[0])); });
+    H.add("getHeight", {}, "float", "Height of the same", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.hudSize(c.player())[1])); });
 
     // ---- save: values that outlive the game (high score, unlocked levels, settings) ----
     const auto Any = EType::Null;
@@ -1320,7 +1349,21 @@ void ScriptSystem::collectPhysicsEvents() {
 
 std::span<const HudCommand> ScriptSystem::hud() const noexcept { return impl_->hudShown; }
 
+void ScriptSystem::playerJoined(PlayerId player) {
+    Impl& s = *impl_;
+    if (!s.running) return;
+    s.syncRunners(); // the joining player's character (just spawned) hears it too
+    s.joined = player;
+    const FName device("input"), event("playerJoined");
+    for (auto& [_, r] : s.runners) r.vm->Emit(device, event);
+}
+
+void ScriptSystem::setViewSize(PlayerId player, int width, int height) noexcept {
+    if (player < kMaxPlayers) impl_->viewSize[player] = {width, height};
+}
+
 void ScriptSystem::setScreenSize(int width, int height) noexcept {
+    impl_->viewSize = {}; // one view: every HUD gets the whole picture
     impl_->screenW = width;
     impl_->screenH = height;
 }

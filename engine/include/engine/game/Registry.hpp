@@ -49,13 +49,15 @@ enum class Phase {
     PhysicsStep, ///< after each physics step (Physics Rate); no input
     Frame,       ///< once per rendered frame: presentation only
     Stop,        ///< once when Play stops (before scripts stop)
+    Join,        ///< a player joined (every starting player too), after their character spawned: ctx.player
 };
 
 /// What a system gets.
 struct Context {
     Scene& scene;
     Input& input; ///< this tick's input, per player: input.pressed("jump", ctx.ownerOf(e))
-    float dt;     ///< seconds this phase covers (0 for Start/Stop)
+    float dt;     ///< seconds this phase covers (0 for Start/Stop/Join)
+    PlayerId player = kAnyPlayer; ///< Join: who joined
     [[nodiscard]] entt::registry& registry() const;
     /// The player controlling `e` (its Owner, or the nearest above it; else player one).
     [[nodiscard]] PlayerId ownerOf(entt::entity e) const;

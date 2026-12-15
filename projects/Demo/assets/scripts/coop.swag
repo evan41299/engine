@@ -1,0 +1,27 @@
+// Co-op rules. This entity has no Owner, so it's shared: it hears every player's input and its HUD
+// covers the whole screen, across the split. The characters themselves come from World Settings >
+// Player Prefab (FirstPersonPlayer), one per player, spawned at the Player Starts.
+// Try it: Project Settings > Input > Local Players 2-4, or Can Join Up To 4 and press Start on a gamepad.
+
+message is ""
+messageTime is 0.0
+
+when input.playerJoined
+    who is input.joined
+    hero is world.player(who)                 // their character: owned by them, so it reads their controls
+    if hero != null
+        body is hero.findChild("Body")
+        tint is rgb(90, 160, 255)
+        if who == 2 then tint = rgb(255, 110, 90)
+        if who == 3 then tint = rgb(110, 220, 120)
+        if who == 4 then tint = rgb(240, 200, 70)
+        if body != null then body.color = tint
+    message = "Player {who} joined"
+    messageTime = 2.5
+
+when tick
+    messageTime = max(0.0, messageTime - deltaTime)
+    if messageTime > 0
+        hud.text(message, hud.width / 2 - 90, 20, 28, white)
+    if input.players == 1
+        hud.text("Project Settings > Input > Local Players for split screen", 20, hud.height - 36, 20, rgb(200, 200, 200))

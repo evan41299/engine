@@ -20,7 +20,7 @@
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 41; // engine uniforms every material may use (MaterialLibrary.cpp)
+inline constexpr size_t kGlobalCount = 45; // engine uniforms every material may use (MaterialLibrary.cpp)
 
 /// A compiled material ("master material"): the material's GLSL put into the lit template.
 struct MaterialProgram {
@@ -117,6 +117,8 @@ public:
     void setShadows(const ShadowFrame& frame) noexcept;
     /// This view's global illumination probes (the texture must live until the view is drawn).
     void setGI(const GIFrame& frame) noexcept;
+    /// This view's contact shadows: materials in the prepass darken their indirect light by them.
+    void setContactShadows(const AOFrame& ao) noexcept;
     /// This view's half-resolution GI (needs setGI too): materials in the prepass upsample it.
     void setGIBuffer(const GIBuffer& buffer) noexcept;
     /// This view's point lights (the first kMaxPointLights).
@@ -161,6 +163,7 @@ private:
     ShadowFrame shadows_;
     GIFrame gi_;
     GIBuffer giBuffer_;
+    AOFrame ao_;
     int pointCount_ = 0;
     std::array<Vector4, kMaxPointLights> pointPos_{}, pointColor_{}; // xyz + radius, rgb + range
     bool hdr_ = false;

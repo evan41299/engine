@@ -1,4 +1,5 @@
 #include "engine/render/SceneRenderer.hpp"
+#include "engine/render/ShaderBuild.hpp"
 
 #include <algorithm>
 #include <array>
@@ -39,8 +40,10 @@ SceneRenderer::~SceneRenderer() {
 void SceneRenderer::drawDepth() {
     if (!depthTried_) {
         depthTried_ = true;
-        const auto vs = materials_.read("engine:shaders/depth.vs"), fs = materials_.read("engine:shaders/depth.fs");
-        if (vs && fs) depthShader_ = LoadShaderFromMemory(vs->c_str(), fs->c_str());
+        const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
+        const auto vs = materials_.read("engine:shaders/depth.vs");
+        const auto fs = shader::preprocess("engine:shaders/depth.fs", read, shader::native());
+        if (vs && fs.problems.empty()) depthShader_ = LoadShaderFromMemory(vs->c_str(), fs.code.c_str());
         if (!depthShader_.id || depthShader_.id == rlGetShaderIdDefault()) {
             TraceLog(LOG_WARNING, "RENDER: no depth prepass shader (content/shaders/depth.vs/.fs): drawing without one");
             depthShader_ = {};
@@ -168,6 +171,8 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     materials_.setPointLights(pointLights_);
     if (giBuffer_.active() && gi_.frame().active()) materials_.setGIBuffer(giBuffer_);
     giBuffer_ = {};
+    if (ao_.active()) materials_.setContactShadows(ao_);
+    ao_ = {};
     if (prepass_ && !prepassDone_) depthOnlyPrepass();
     prepassDone_ = false;
 

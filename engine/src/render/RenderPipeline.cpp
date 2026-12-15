@@ -66,6 +66,11 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
                 EndMode3D();
                 EndTextureMode();
             }
+            if (renderer_.lighting().contactShadows.enabled) {
+                ENG_PROFILE_GPU("Contact Shadows");
+                if (buffers_.resolveContactShadows(renderer_.lighting().contactShadows, renderer_.prepassView(), renderer_.prepassProjection()))
+                    renderer_.setContactShadows(buffers_.aoFrame());
+            }
             if (renderer_.gi().frame().active()) {
                 ENG_PROFILE_GPU("GI (half res)");
                 if (buffers_.resolveGI(renderer_.gi().frame(), renderer_.environment(), renderer_.prepassView(), renderer_.prepassProjection(),

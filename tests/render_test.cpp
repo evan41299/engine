@@ -19,6 +19,9 @@
 #include <engine/core/Jobs.hpp>
 #include <engine/render/GlobalIllumination.hpp>
 #include <engine/render/MaterialLibrary.hpp>
+#include <engine/render/PostChain.hpp>
+#include <engine/render/SceneRenderer.hpp>
+#include <engine/render/ViewBuffers.hpp>
 #include <engine/render/ShaderBuild.hpp>
 #include <engine/render/PointLights.hpp>
 #include <engine/scene/SceneSerializer.hpp>
@@ -415,6 +418,44 @@ void giLevelBlend(AssetManager& assets, MaterialLibrary& materials) {
     check(jumpNew < 0.5f * jumpOld, "surfaces fade into the fine level smoothly as you walk up (no brightness pop)");
 }
 
+/// Contact shadows on the Courtyard through the real passes: the prepass into a G-buffer, then SwaGI's
+/// GTAO and blur through our adapter. Floor right against the fountain's base is darker than open floor.
+void contactShadows(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    if (!scene_io::load(scene, assets.path("scenes/Courtyard.scene.json"))) return;
+    constexpr int kW = 320, kH = 180;
+    RenderTexture2D target = makeTarget(kW, kH, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, true);
+    ViewBuffers buffers(materials);
+    SceneRenderer renderer(materials);
+    LightingSettings lighting;
+    lighting.contactShadows.enabled = true;
+    renderer.setLighting(lighting);
+    const Camera3D cam{{0, 1.7f, 6}, {0, 0.2f, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE};
+    check(target.id && buffers.ensure(kW, kH, target.depth.id), "G-buffer shares the scene target's depth");
+    renderer.prepare(scene, 1.0f, cam, static_cast<float>(kW) / kH);
+    BeginTextureMode(buffers.gbuffer());
+    ClearBackground({128, 255, 128, 0});
+    BeginMode3D(cam);
+    renderer.drawPrepass(cam);
+    EndMode3D();
+    EndTextureMode();
+    const bool ran = buffers.resolveContactShadows(lighting.contactShadows, renderer.prepassView(), renderer.prepassProjection());
+    check(ran && buffers.aoFrame().active(), "contact shadow passes build and run (SwaGI's GTAO + blur on our G-buffer)");
+    if (ran) {
+        auto* px = static_cast<unsigned char*>(rlReadTexturePixels(buffers.aoFrame().texture, kW, kH, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8));
+        const auto aoAt = [&](Vector3 world) {
+            const Vector2 s = GetWorldToScreenEx(world, cam, kW, kH);
+            const int x = static_cast<int>(s.x), y = kH - 1 - static_cast<int>(s.y); // texture rows count from the bottom
+            return x < 0 || y < 0 || x >= kW || y >= kH ? -1.0f : px[(y * kW + x) * 4] / 255.0f;
+        };
+        const float crease = aoAt({0, 0.06f, 1.68f}), open = aoAt({0.0f, 0.06f, 3.5f});
+        MemFree(px);
+        std::printf("     AO: floor against the fountain base %.2f, open floor %.2f\n", crease, open);
+        check(crease >= 0 && open > 0.85f && crease < open - 0.1f, "contact shadows darken creases, not open ground");
+    }
+    freeTarget(target);
+}
+
 } // namespace
 
 int main() {
@@ -429,6 +470,7 @@ int main() {
         staticGeometry(assets, materials);
         courtyardGI(assets, materials);
         giLevelBlend(assets, materials);
+        contactShadows(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

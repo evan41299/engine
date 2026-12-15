@@ -201,6 +201,15 @@ Unreal's material → material instance split, in GLSL:
   lit pass then shades only the surface you see in each pixel. rlgl has no `glDepthFunc(GL_LEQUAL)`,
   hence the push. Materials whose code mentions `alphaClip` or `discard` are left out. The prepass
   writes into the G-buffer (normals and view depth) that half-resolution GI reads.
+- **Contact shadows** (Project Settings > Lighting > Contact Shadows; off by default, on in the Demo):
+  SwaGI's GTAO, screen-space ambient occlusion from the depth+normal prepass, so it needs Depth
+  Prepass. It darkens the indirect light (GI or the plain ambient) and sky reflections in creases and
+  where things meet, finer than the probes' 0.8 m spacing. Multi-bounce gives bright surfaces back
+  what plain AO over-darkens. SwaGI's `swaggi_gtao.fs` and `swaggi_ao_blur.fs` run unchanged: the
+  G-buffer uses their octahedral normal encoding, and `include/gtao_gbuffer.glsl` replaces only their
+  depth decode (ours is a float). Radius, Strength and Half Resolution are up front (half by default,
+  about a third of the cost); the rest of SwaGI's AO settings are under *Advanced*, generated from
+  its settings table. Saved under `lighting.contactShadows`.
 - **Frustum culling:** meshes whose world bounding box is outside the view aren't prepassed or drawn.
   They still cast shadows (cascades cull separately). The profiler counts them under "Culled meshes".
 - **What GI reads:**

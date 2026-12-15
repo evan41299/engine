@@ -29,6 +29,7 @@ constexpr int kGIUnit = 12;
 // alone) and the prepass normals on 13; GL 3.3 guarantees units 0..15.
 constexpr std::array<int, 3> kGIBufferUnits{7, 8, 9};
 constexpr int kGINormalUnit = 13;
+constexpr int kAOUnit = 14; // contact shadows
 constexpr std::array<const char*, kGlobalCount> kGlobals{
     "viewPos",      "lightDir",     "lightColor",   "ambientSky",   "ambientGround", "fogColor",     "fogDensity",
     "exposure",     "time",         "viewForward",  "shadowCount",  "shadowAtlas",   "shadowSplits", "shadowTexels",
@@ -36,13 +37,14 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "hdrOutput",
     "giEnabled", "giIntensity", "swaggiAtlas", "swaggiLevelCount", "swaggiProbeDim", "swaggiLevelSpacing", "swaggiLevelBase",
     "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin", "pointLightCount", "pointLightPos", "pointLightColor",
-    "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus"};
+    "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus",
+    "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce"};
 enum Global {
     ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
     ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
     HdrOutput = ShadowMatrix0 + 4,
     GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
-    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, GlobalEnd
+    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, AOEnabled, AOBuffer, AOScale, AOMultiBounce, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -319,8 +321,14 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     shadows_ = {};
     gi_ = {};
     giBuffer_ = {};
+    ao_ = {};
     pointCount_ = 0;
     hdr_ = false;
+    ++frame_;
+}
+
+void MaterialLibrary::setContactShadows(const AOFrame& ao) noexcept {
+    ao_ = ao;
     ++frame_;
 }
 
@@ -484,7 +492,15 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
             set(SwaggiVisMargin, &g.visMargin, SHADER_UNIFORM_FLOAT);
             set(GIFocus, g.focus.data(), SHADER_UNIFORM_VEC3);
         }
-        // Materials that discard pixels aren't in the prepass, so the buffer has nothing for them.
+        // Materials that discard pixels aren't in the prepass, so the prepass buffers have nothing for them.
+        const int ao = ao_.active() && !p->clips ? 1 : 0;
+        set(AOEnabled, &ao, SHADER_UNIFORM_INT);
+        if (ao) {
+            const int multi = ao_.multiBounce ? 1 : 0;
+            set(AOBuffer, &kAOUnit, SHADER_UNIFORM_INT);
+            set(AOScale, &ao_.scale, SHADER_UNIFORM_INT);
+            set(AOMultiBounce, &multi, SHADER_UNIFORM_INT);
+        }
         const int fromBuffer = gi && giBuffer_.active() && !p->clips ? 1 : 0;
         set(GIBufferEnabled, &fromBuffer, SHADER_UNIFORM_INT);
         if (fromBuffer) {
@@ -500,6 +516,11 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
     }
     for (const auto& [slot, tex] : inst->textures) scratch_.maps[slot].texture = tex;
     if (shadows_.count > 0) scratch_.maps[kShadowSlot].texture = shadows_.map;
+    if (ao_.active()) {
+        rlActiveTextureSlot(kAOUnit);
+        rlEnableTexture(ao_.texture);
+        rlActiveTextureSlot(0);
+    }
     if (gi_.active()) { // raylib's DrawMesh binds units 0..11 only: put the atlas on its own unit
         rlActiveTextureSlot(kGIUnit);
         rlEnableTexture(gi_.texture);

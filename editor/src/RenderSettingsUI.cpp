@@ -103,6 +103,7 @@ bool RenderSettingsUI::lighting(LightingSettings& l) {
         done |= ImGui::IsItemDeactivatedAfterEdit();
         ImGui::SetItemTooltip("Where their light has faded out. With GI on, probes this close to one that moved re-light first");
     }
+    done |= contactShadows(l.contactShadows);
     done |= globalIllumination(l.gi);
     return done;
 }
@@ -144,6 +145,55 @@ bool RenderSettingsUI::shadows(ShadowSettings& s) {
     ImGui::SliderFloat("Normal Bias", &s.normalBias, 0.0f, 5.0f, "%.2f texels");
     track();
     ImGui::SetItemTooltip("Pushes the lookup off the surface: fixes acne on slopes with less detaching than depth bias");
+    ImGui::PopID();
+    return done;
+}
+
+bool RenderSettingsUI::contactShadows(SwagGI::AOSettings& a) {
+    bool done = false;
+    ImGui::SeparatorText("Contact Shadows");
+    ImGui::PushID("ao");
+    done |= ImGui::Checkbox("Enabled", &a.enabled);
+    ImGui::SetItemTooltip("Screen-space ambient occlusion (SwaGI's GTAO): darkens the indirect light in creases and where\n"
+                          "things meet, finer than the GI probes can. Needs Depth Prepass (Rendering). Costs two full-screen passes.");
+    if (a.enabled) {
+        // Generated from SwaGI's reflected settings ("ao.*"): new AO options show up here by themselves.
+        SwagGI::GISettings holder;
+        holder.ao = a;
+        bool edited = false;
+        const auto field = [&](const SwagGI::SettingField& f) {
+            const char* label = f.name.c_str() + 3;
+            switch (f.kind) {
+            case SwagGI::SettingField::Kind::Int:
+                ImGui::SliderInt(label, static_cast<int*>(f.ptr), static_cast<int>(f.min), static_cast<int>(f.max));
+                edited |= ImGui::IsItemDeactivatedAfterEdit();
+                break;
+            case SwagGI::SettingField::Kind::Float:
+                ImGui::SliderFloat(label, static_cast<float*>(f.ptr), f.min, f.max, "%.2f");
+                edited |= ImGui::IsItemDeactivatedAfterEdit();
+                break;
+            case SwagGI::SettingField::Kind::Bool: edited |= ImGui::Checkbox(label, static_cast<bool*>(f.ptr)); break;
+            }
+            if (f.help) ImGui::SetItemTooltip("%s", f.help);
+        };
+        static constexpr std::string_view kMain[] = {"ao.radius", "ao.strength", "ao.halfRes"};
+        const auto fields = holder.fields();
+        for (const SwagGI::SettingField& f : fields)
+            if (std::ranges::find(kMain, std::string_view(f.name)) != std::end(kMain)) field(f);
+        if (ImGui::TreeNode("Advanced")) {
+            for (const SwagGI::SettingField& f : fields)
+                if (f.name.starts_with("ao.") && f.name != "ao.enabled" && std::ranges::find(kMain, std::string_view(f.name)) == std::end(kMain)) field(f);
+            ImGui::TreePop();
+        }
+        if (edited) {
+            holder.sanitize();
+            a = holder.ao;
+            a.enabled = true;
+            done = true;
+        } else {
+            a = holder.ao;
+        }
+    }
     ImGui::PopID();
     return done;
 }

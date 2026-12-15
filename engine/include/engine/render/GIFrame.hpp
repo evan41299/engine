@@ -15,6 +15,14 @@ struct GIFrame {
     [[nodiscard]] bool active() const noexcept { return texture != 0 && levels.count > 0; }
 };
 
+/// Contact shadows (ViewBuffers::resolveContactShadows): what the lit shader multiplies indirect light by.
+struct AOFrame {
+    unsigned texture = 0; // AO in r, at full or half resolution
+    int scale = 1;        // 2: half resolution
+    bool multiBounce = true;
+    [[nodiscard]] bool active() const noexcept { return texture != 0; }
+};
+
 /// Half-resolution GI from a depth+normal prepass (ViewBuffers): what the lit shader upsamples.
 struct GIBuffer {
     std::array<unsigned, 3> irradiance{}; // half res RGBA16F: irradiance as a + b . n (gi.glsl's GIL1)

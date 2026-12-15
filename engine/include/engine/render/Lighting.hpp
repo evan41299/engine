@@ -57,11 +57,22 @@ struct EmitterLightSettings {
     float range = 6.0f; // meters: where their light has faded out (and GI re-lights around one that moved)
 };
 
+/// Contact shadows: SwaGI's GTAO, screen-space ambient occlusion from the depth+normal prepass (so it
+/// needs Depth Prepass on). It darkens the indirect light (GI or the plain ambient) in creases and
+/// where things meet, finer than the GI probes' spacing can.
+inline SwagGI::AOSettings defaultContactShadows() {
+    SwagGI::AOSettings a;
+    a.enabled = false; // costs two full-screen passes: opt in
+    a.halfRes = true;  // about 3x cheaper; the depth-aware blur keeps edges clean
+    return a;
+}
+
 struct LightingSettings {
     Illumination method = Illumination::CascadedShadows;
     ShadowSettings shadows;
     GlobalIlluminationSettings gi;
     EmitterLightSettings emitters;
+    SwagGI::AOSettings contactShadows = defaultContactShadows();
 };
 
 } // namespace eng

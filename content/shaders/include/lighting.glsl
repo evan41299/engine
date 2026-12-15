@@ -27,6 +27,7 @@ uniform vec4 pointLightColor[MAX_POINT_LIGHTS]; // linear rgb x intensity, range
 
 uniform int giEnabled;     // 1: indirect light from the GI probes instead of the flat ambient
 #include "gi.glsl"
+#include "gbuffer.glsl"
 
 // Half-resolution GI (ViewBuffers), when the view has a depth+normal prepass: irradiance (+ its normal
 // gradient) computed once per 2x2 pixels, upsampled here by depth and normal and adjusted for the
@@ -36,7 +37,18 @@ uniform int giBufferEnabled;
 uniform sampler2D giBuffer0;  // half res: (a, by.r)
 uniform sampler2D giBuffer1;  //           (bx, by.g)
 uniform sampler2D giBuffer2;  //           (bz, by.b)
-uniform sampler2D giNormals;  // full res G-buffer: rgb 0.5 + 0.5 n, a view depth
+uniform sampler2D giNormals;  // full res G-buffer (gbuffer.glsl)
+
+// Contact shadows (SwaGI's GTAO from the prepass): darken indirect light in creases and where things
+// meet. Multi-bounce (Jimenez 2016) gives bright surfaces back some of what plain AO over-darkens.
+uniform int aoEnabled;
+uniform sampler2D aoBuffer;
+uniform int aoScale;       // 2: the AO is half resolution
+uniform int aoMultiBounce;
+
+float contactShadow() {
+    return aoEnabled != 0 ? texelFetch(aoBuffer, ivec2(gl_FragCoord.xy) / aoScale, 0).r : 1.0;
+}
 
 bool giFromBuffer(vec3 worldPos, vec3 geometric, vec3 n, out vec3 E) {
     ivec2 size = textureSize(giBuffer0, 0);
@@ -52,8 +64,8 @@ bool giFromBuffer(vec3 worldPos, vec3 geometric, vec3 n, out vec3 E) {
         ivec2 t = clamp(base + o, ivec2(0), size - 1);
         vec4 g = texelFetch(giNormals, t * 2, 0); // the sample's own normal and depth
         float bilinear = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 1e-3;
-        float depthMatch = max(1.0 - abs(g.a - z) / tolerance, 0.0);
-        float normalMatch = pow(max(dot(g.xyz * 2.0 - 1.0, geometric), 0.0), 8.0);
+        float depthMatch = max(1.0 - abs(gbufViewDepth(g) - z) / tolerance, 0.0);
+        float normalMatch = pow(max(dot(gbufNormal(g), geometric), 0.0), 8.0);
         float w = bilinear * depthMatch * depthMatch * normalMatch;
         if (w <= 0.0) continue;
         vec4 t0 = texelFetch(giBuffer0, t, 0), t1 = texelFetch(giBuffer1, t, 0), t2 = texelFetch(giBuffer2, t, 0);
@@ -140,8 +152,10 @@ vec3 shade(Surface s, SurfaceInput i) {
         diffuseIndirect = E * (1.0 / PI);
         skyVisible = clamp(luminance(diffuseIndirect) / max(luminance(hemisphere(n)), 1e-4), 0.0, 1.0);
     }
-    vec3 ambient = diffuseColor * diffuseIndirect
-                 + envBrdf(f0, rough, NoV) * hemisphere(reflect(-v, n)) * skyVisible;
+    float ao = contactShadow();
+    vec3 aoDiffuse = aoMultiBounce != 0 ? swaggiMultiBounceAO(ao, diffuseColor) : vec3(ao);
+    vec3 ambient = diffuseColor * diffuseIndirect * aoDiffuse
+                 + envBrdf(f0, rough, NoV) * hemisphere(reflect(-v, n)) * skyVisible * ao;
     return direct + ambient * s.occlusion + s.emissive;
 }
 

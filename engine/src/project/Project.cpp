@@ -82,6 +82,38 @@ void readGI(const json& j, GlobalIlluminationSettings& g) {
     g.probes.refreshQuality();
 }
 
+// Contact shadows: SwaGI's AO fields by their reflected names without the "ao." prefix ("radius").
+json writeContactShadows(const SwagGI::AOSettings& a) {
+    SwagGI::GISettings holder;
+    holder.ao = a;
+    json j = json::object();
+    for (const SwagGI::SettingField& f : holder.fields()) {
+        if (!f.name.starts_with("ao.")) continue;
+        const std::string name = f.name.substr(3);
+        switch (f.kind) {
+        case SwagGI::SettingField::Kind::Int: j[name] = *static_cast<int*>(f.ptr); break;
+        case SwagGI::SettingField::Kind::Float: j[name] = *static_cast<float*>(f.ptr); break;
+        case SwagGI::SettingField::Kind::Bool: j[name] = *static_cast<bool*>(f.ptr); break;
+        }
+    }
+    return j;
+}
+
+void readContactShadows(const json& j, SwagGI::AOSettings& a) {
+    SwagGI::GISettings holder;
+    holder.ao = a;
+    for (const SwagGI::SettingField& f : holder.fields()) {
+        if (!f.name.starts_with("ao.")) continue;
+        if (const auto v = j.find(f.name.substr(3)); v != j.end() && v->is_primitive()) switch (f.kind) {
+            case SwagGI::SettingField::Kind::Int: *static_cast<int*>(f.ptr) = v->get<int>(); break;
+            case SwagGI::SettingField::Kind::Float: *static_cast<float*>(f.ptr) = v->get<float>(); break;
+            case SwagGI::SettingField::Kind::Bool: *static_cast<bool*>(f.ptr) = v->get<bool>(); break;
+            }
+    }
+    holder.sanitize();
+    a = holder.ao;
+}
+
 json writePost(const PostSettings& p) {
     json effects = json::array();
     for (const PostEffect& e : p.effects) effects.push_back(writeEffect(e));
@@ -151,6 +183,7 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
                     d.blend = std::clamp(sh->value("blend", d.blend), 0.0f, 0.5f);
                 }
                 if (const auto gi = l->find("gi"); gi != l->end() && gi->is_object()) readGI(*gi, lt.gi);
+                if (const auto cs = l->find("contactShadows"); cs != l->end() && cs->is_object()) readContactShadows(*cs, lt.contactShadows);
                 if (const auto em = l->find("emitters"); em != l->end() && em->is_object()) {
                     lt.emitters.enabled = em->value("enabled", lt.emitters.enabled);
                     lt.emitters.range = std::clamp(em->value("range", lt.emitters.range), 0.5f, 100.0f);
@@ -184,7 +217,8 @@ bool Project::save(std::string* error) const {
                        {"splitLambda", sh.splitLambda}, {"bias", sh.bias}, {"normalBias", sh.normalBias},
                        {"softness", sh.softness}, {"strength", sh.strength}, {"blend", sh.blend}}},
                      {"gi", writeGI(s.lighting.gi)},
-                     {"emitters", {{"enabled", s.lighting.emitters.enabled}, {"range", s.lighting.emitters.range}}}}},
+                     {"emitters", {{"enabled", s.lighting.emitters.enabled}, {"range", s.lighting.emitters.range}}},
+                     {"contactShadows", writeContactShadows(s.lighting.contactShadows)}}},
                    {"post", writePost(s.post)}}}};
     std::ofstream out(file(), std::ios::binary | std::ios::trunc);
     out << j.dump(2) << '\n';

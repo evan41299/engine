@@ -65,6 +65,8 @@ public:
     [[nodiscard]] const Matrix& prepassProjection() const noexcept { return prepassProjection_; }
     /// This frame's half-resolution GI for the next draw() (ViewBuffers::resolveGI).
     void setGIBuffer(const GIBuffer& buffer) noexcept { giBuffer_ = buffer; }
+    /// This frame's contact shadows for the next draw() (ViewBuffers::resolveContactShadows).
+    void setContactShadows(const AOFrame& ao) noexcept { ao_ = ao; }
     /// Write linear HDR (for a post chain to tonemap) instead of display colors.
     void setHdrOutput(bool hdr) noexcept { hdr_ = hdr; }
     /// This frame's lighting (after the sky), valid after prepare.
@@ -97,6 +99,7 @@ private:
     bool depthTried_ = false, prepassDone_ = false;
     Matrix prepassView_ = MatrixIdentity(), prepassProjection_ = MatrixIdentity();
     GIBuffer giBuffer_;
+    AOFrame ao_;
     std::vector<Draw> draws_;                      // reused every frame
     std::unordered_map<const Model*, BoundingBox> bounds_; // model space, for culling
     uint32_t culled_ = 0;

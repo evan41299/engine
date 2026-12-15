@@ -1,5 +1,8 @@
 #include "engine/render/ViewBuffers.hpp"
 
+#include <optional>
+#include <string>
+
 #include <raymath.h>
 #include <rlgl.h>
 
@@ -13,7 +16,7 @@ namespace eng {
 namespace {
 
 // Texture units past raylib's material maps (0..11); 12 is the probe atlas (MaterialLibrary).
-constexpr int kAtlasUnit = 12, kNormalUnit = 13;
+constexpr int kAtlasUnit = 12, kNormalUnit = 13, kRawAOUnit = 15;
 
 std::filesystem::file_time_type stampOf(const std::filesystem::path& p) {
     std::error_code ec;
@@ -36,7 +39,8 @@ void bindUnit(int unit, unsigned texture) {
 
 ViewBuffers::~ViewBuffers() {
     release();
-    if (shader_.id && shader_.id != rlGetShaderIdDefault()) UnloadShader(shader_);
+    for (Shader* s : {&shader_, &gtao_.shader, &blur_.shader})
+        if (s->id && s->id != rlGetShaderIdDefault()) UnloadShader(*s);
 }
 
 void ViewBuffers::release() {
@@ -47,6 +51,8 @@ void ViewBuffers::release() {
         t = 0;
     }
     freeTarget(half_);
+    freeTarget(aoRaw_);
+    freeTarget(ao_);
     depth_ = 0;
 }
 
@@ -150,6 +156,110 @@ bool ViewBuffers::resolveGI(const GIFrame& gi, const Environment& env, const Mat
     rlActiveDrawBuffers(1);
     rlEnableColorBlend();
     EndTextureMode();
+    return true;
+}
+
+void ViewBuffers::build(Pass& pass, const char* swaggiFile) {
+    pass.tried = true;
+    const std::string key = std::string("swaggi:") + swaggiFile;
+    // SwaGI's shaders mark where their G-buffer decode goes with a comment; ours goes there instead.
+    const shader::Reader read = [&](const std::string& k) -> std::optional<std::string> {
+        auto text = materials_.read(k);
+        if (text && k == key) {
+            const std::string mark = "//#include \"swaggi_gbuf_common.glsl\"";
+            if (const size_t at = text->find(mark); at != std::string::npos)
+                text->replace(at, mark.size(), "#include \"engine:shaders/include/gtao_gbuffer.glsl\"");
+        }
+        return text;
+    };
+    const auto built = shader::preprocess(key, read, shader::native());
+    pass.files.clear();
+    pass.stamps.clear();
+    for (const auto& k : built.files) {
+        pass.files.push_back(materials_.assets().path(k));
+        pass.stamps.push_back(stampOf(pass.files.back()));
+    }
+    const Shader s = built.problems.empty() ? LoadShaderFromMemory(nullptr, built.code.c_str()) : Shader{};
+    if (!s.id || s.id == rlGetShaderIdDefault()) {
+        TraceLog(LOG_WARNING, "AO: %s failed to build%s", swaggiFile, pass.shader.id ? ": keeping the last one" : ": no contact shadows");
+        return;
+    }
+    if (pass.shader.id && pass.shader.id != rlGetShaderIdDefault()) UnloadShader(pass.shader);
+    pass.shader = s;
+    pass.shader.locs[SHADER_LOC_MAP_DIFFUSE] = -1; // raylib's batch would point texture0 at unit 0 (its white texture)
+}
+
+bool ViewBuffers::ready(Pass& pass, const char* swaggiFile) {
+    bool changed = !pass.tried;
+    for (size_t i = 0; i < pass.files.size() && !changed; ++i) changed = stampOf(pass.files[i]) != pass.stamps[i];
+    if (changed) build(pass, swaggiFile);
+    return pass.shader.id != 0;
+}
+
+bool ViewBuffers::resolveContactShadows(const SwagGI::AOSettings& a, const Matrix& view, const Matrix& projection) {
+    if (!a.enabled || !gbuffer_.id) return false;
+    if (GetTime() >= nextAOPoll_ || !gtao_.tried) {
+        nextAOPoll_ = GetTime() + 0.5;
+        ready(gtao_, "swaggi_gtao.fs");
+        ready(blur_, "swaggi_ao_blur.fs");
+    }
+    if (!gtao_.shader.id || !blur_.shader.id) return false;
+
+    const int scale = a.halfRes ? 2 : 1;
+    const int w = (gbuffer_.texture.width + scale - 1) / scale, h = (gbuffer_.texture.height + scale - 1) / scale;
+    if (!ao_.id || ao_.texture.width != w || ao_.texture.height != h) {
+        freeTarget(aoRaw_);
+        freeTarget(ao_);
+        aoRaw_ = makeTarget(w, h, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, false);
+        ao_ = makeTarget(w, h, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, false);
+        if (!aoRaw_.id || !ao_.id) {
+            freeTarget(aoRaw_);
+            freeTarget(ao_);
+            return false;
+        }
+        SetTextureFilter(aoRaw_.texture, TEXTURE_FILTER_POINT);
+        SetTextureFilter(ao_.texture, TEXTURE_FILTER_POINT);
+    }
+    aoScale_ = scale;
+    aoMultiBounce_ = a.multiBounce;
+
+    const auto set = [](const Shader& s, const char* name, const void* v, int type) {
+        if (const int loc = GetShaderLocation(s, name); loc >= 0) SetShaderValue(s, loc, v, type);
+    };
+    const float tanHalfFovY = 1.0f / projection.m5, aspect = projection.m5 / projection.m0;
+    const Shader& g = gtao_.shader;
+    set(g, "texture0", &kNormalUnit, SHADER_UNIFORM_INT);
+    if (const int loc = GetShaderLocation(g, "matView"); loc >= 0) SetShaderValueMatrix(g, loc, view);
+    set(g, "scale", &scale, SHADER_UNIFORM_INT);
+    set(g, "tanHalfFovY", &tanHalfFovY, SHADER_UNIFORM_FLOAT);
+    set(g, "aspect", &aspect, SHADER_UNIFORM_FLOAT);
+    set(g, "aoRadius", &a.radius, SHADER_UNIFORM_FLOAT);
+    set(g, "aoFalloff", &a.falloff, SHADER_UNIFORM_FLOAT);
+    set(g, "aoSlices", &a.slices, SHADER_UNIFORM_INT);
+    set(g, "aoSteps", &a.steps, SHADER_UNIFORM_INT);
+    set(g, "aoStrength", &a.strength, SHADER_UNIFORM_FLOAT);
+    set(g, "aoPower", &a.power, SHADER_UNIFORM_FLOAT);
+    set(g, "aoMaxScreenRadius", &a.maxScreenRadius, SHADER_UNIFORM_FLOAT);
+    set(g, "aoMaxDepth", &a.maxDepth, SHADER_UNIFORM_FLOAT);
+    const Shader& b = blur_.shader;
+    set(b, "texture0", &kRawAOUnit, SHADER_UNIFORM_INT);
+    set(b, "texture1", &kNormalUnit, SHADER_UNIFORM_INT);
+    set(b, "scale", &scale, SHADER_UNIFORM_INT);
+    set(b, "aoBlurRadius", &a.blurRadius, SHADER_UNIFORM_INT);
+    set(b, "aoMaxDepth", &a.maxDepth, SHADER_UNIFORM_FLOAT);
+
+    bindUnit(kNormalUnit, gbuffer_.texture.id);
+    for (auto [target, shader] : {std::pair{&aoRaw_, &g}, std::pair{&ao_, &b}}) {
+        if (target == &ao_) bindUnit(kRawAOUnit, aoRaw_.texture.id);
+        BeginTextureMode(*target);
+        rlDisableColorBlend();
+        BeginShaderMode(*shader);
+        DrawRectangle(0, 0, w, h, WHITE); // every texel: the shaders read gl_FragCoord
+        EndShaderMode();
+        rlEnableColorBlend();
+        EndTextureMode();
+    }
+    bindUnit(kRawAOUnit, 0);
     return true;
 }
 

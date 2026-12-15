@@ -1,5 +1,7 @@
 #include "RenderSettingsUI.hpp"
 
+#include <engine/render/PointLights.hpp>
+
 #include <algorithm>
 #include <filesystem>
 
@@ -77,6 +79,9 @@ bool RenderSettingsUI::resolution(ProjectSettings& s) {
     if (ImGui::Combo("Anti-aliasing", &aa, kAntiAliasingLabels.data(), static_cast<int>(kAntiAliasingLabels.size())))
         s.antiAliasing = static_cast<AntiAliasing>(aa), done = true;
     ImGui::SetItemTooltip("MSAA smooths what's drawn straight to the game window (the HUD/UI), not the 3D view.\nTakes effect the next time the game starts.");
+    done |= ImGui::Checkbox("Depth Prepass", &s.depthPrepass);
+    ImGui::SetItemTooltip("Draw every opaque mesh's depth first, so the lit shader (shadows, GI) runs only for the surface\n"
+                          "you see in each pixel instead of everything behind it too. Costs a second, cheap draw per mesh.");
     return done;
 }
 
@@ -88,6 +93,16 @@ bool RenderSettingsUI::lighting(LightingSettings& l) {
         l.method = static_cast<Illumination>(method), done = true;
     ImGui::SetItemTooltip("How the sun/moon light is blocked (shadows). Bounced light is Global Illumination, below.");
     if (l.method == Illumination::CascadedShadows) done |= shadows(l.shadows);
+    ImGui::SeparatorText("Glowing Objects");
+    done |= ImGui::Checkbox("Moving Glow Casts Light", &l.emitters.enabled);
+    ImGui::SetItemTooltip("Moving (not Static) meshes with a glowing material light their surroundings: point lights at\n"
+                          "their centres, the %d that matter most per view, no shadows. Static glowing meshes light\n"
+                          "things through Global Illumination instead.", kMaxPointLights);
+    if (l.emitters.enabled) {
+        ImGui::SliderFloat("Light Range", &l.emitters.range, 0.5f, 30.0f, "%.1f m");
+        done |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SetItemTooltip("Where their light has faded out. With GI on, probes this close to one that moved re-light first");
+    }
     done |= globalIllumination(l.gi);
     return done;
 }
@@ -159,13 +174,8 @@ bool RenderSettingsUI::globalIllumination(GlobalIlluminationSettings& g) {
     ImGui::SliderFloat("Intensity", &g.intensity, 0.0f, 4.0f, "%.2f");
     track();
     ImGui::SetItemTooltip("Scales the bounced and sky light (1 = physically matched to the plain ambient)");
-    done |= ImGui::Checkbox("Moving Emitters", &g.dynamicEmitters);
-    ImGui::SetItemTooltip("Moving MeshRenderers with a glowing material light their surroundings (as boxes in the ray scene)");
-    if (g.dynamicEmitters) {
-        ImGui::SliderFloat("Emitter Reach", &g.emitterReach, 1.0f, 30.0f, "%.1f m");
-        track();
-        ImGui::SetItemTooltip("Probes this close to an emitter that moved re-light first. Bigger = farther glow, more work");
-    }
+    done |= ImGui::Checkbox("Moving Glow Bounces", &g.dynamicEmitters);
+    ImGui::SetItemTooltip("The light of moving glowing objects (Glowing Objects, above) bounces off surfaces too");
     ImGui::TextDisabled("%d probes | %d rays/frame | full refresh %d frames", cost.probes, cost.rayBudgetPerFrame, cost.fullRefreshFrames);
     if (ImGui::TreeNode("Advanced")) {
         // Generated from SwaGI's reflected settings table: new SwaGI options show up here by themselves.

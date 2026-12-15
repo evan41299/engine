@@ -13,13 +13,14 @@
 #include "engine/assets/AssetManager.hpp"
 #include "engine/render/Environment.hpp"
 #include "engine/render/GIFrame.hpp"
+#include "engine/render/PointLights.hpp"
 #include "engine/render/MaterialParams.hpp"
 #include "engine/render/ShaderBuild.hpp"
 #include "engine/render/Shadows.hpp"
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 32; // engine uniforms every material may use (MaterialLibrary.cpp)
+inline constexpr size_t kGlobalCount = 35; // engine uniforms every material may use (MaterialLibrary.cpp)
 
 /// A compiled material ("master material"): the material's GLSL put into the lit template.
 struct MaterialProgram {
@@ -27,6 +28,7 @@ struct MaterialProgram {
     Shader shader{};
     bool valid = false;                          // has a working shader (maybe from an earlier compile)
     bool failed = false;                         // the latest compile failed
+    bool clips = false;                          // its code can discard pixels (alphaClip, discard): kept out of the depth prepass
     std::vector<material::ParamDesc> params;     // of the working shader
     std::vector<shader::Diagnostic> diagnostics; // of the latest compile
     std::vector<std::string> files;              // every file it's built from (hot reload)
@@ -115,12 +117,16 @@ public:
     void setShadows(const ShadowFrame& frame) noexcept;
     /// This view's global illumination probes (the texture must live until the view is drawn).
     void setGI(const GIFrame& frame) noexcept;
+    /// This view's point lights (the first kMaxPointLights).
+    void setPointLights(const std::vector<PointLight>& lights) noexcept;
     /// Materials output linear HDR (a post chain tonemaps) instead of display colors. Cleared by beginFrame.
     void setHdrOutput(bool hdr) noexcept;
     /// A post effect (.post.glsl) with `inst`'s parameters uploaded; null while it has never compiled.
     /// Its texture params are in inst.textures as (slot, texture); slot -> shader.locs[SHADER_LOC_MAP_DIFFUSE + slot].
     MaterialProgram* post(std::string_view effectKey, MaterialInstance& inst);
 
+    /// Its pixels are all solid (it never discards), so the depth prepass may draw it.
+    [[nodiscard]] bool opaque(std::string_view instanceKey);
     /// Ready to pass to DrawMesh: the instance's shader, uniforms and textures, tinted.
     /// The returned material is shared scratch: valid until the next bind.
     const Material& bind(std::string_view instanceKey, Color tint);
@@ -152,6 +158,8 @@ private:
     Vector3 viewPos_{}, viewForward_{0, 0, -1};
     ShadowFrame shadows_;
     GIFrame gi_;
+    int pointCount_ = 0;
+    std::array<Vector4, kMaxPointLights> pointPos_{}, pointColor_{}; // xyz + radius, rgb + range
     bool hdr_ = false;
     float time_ = 0.0f;
     double nextPoll_ = 0.0;

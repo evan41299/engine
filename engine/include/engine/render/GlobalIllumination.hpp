@@ -10,6 +10,7 @@
 #include "engine/render/GIWorker.hpp"
 #include "engine/render/Lighting.hpp"
 #include "engine/render/MaterialParams.hpp"
+#include "engine/render/PointLights.hpp"
 #include "engine/render/SkyCapture.hpp"
 
 namespace eng {
@@ -28,7 +29,7 @@ class Scene;
 /// then hands over this frame's inputs and starts the next round. So GI runs a frame behind,
 /// on the job system, while the main thread renders and simulates.
 ///   - Static MeshRenderers are what rays hit (re-collected when staticGeometryHash changes).
-///   - Moving MeshRenderers whose material glows are boxes that light their surroundings.
+///   - Moving glowing objects (EmitterLights) are point lights, so their light bounces.
 ///   - The sun or moon is a directional light; the sky (SkyCapture) lights escaped rays, scaled
 ///     so open ground gets the same light as the plain ambient, which keeps the World Settings
 ///     (Day Intensity, Night Sky and Moon Brightness) in charge of the overall level.
@@ -46,7 +47,9 @@ public:
     [[nodiscard]] bool enabled() const noexcept { return settings_.enabled; }
 
     /// Main thread, once per frame before drawing; outside any render target (it may capture the sky).
-    void update(const Scene& scene, const Environment& env, const SkyState* sky, const SkySettings& skySettings, Vector3 focus);
+    /// `emitters`: moving glowing objects' lights (EmitterLights), bounced when the settings say so.
+    void update(const Scene& scene, const Environment& env, const SkyState* sky, const SkySettings& skySettings, Vector3 focus,
+                const std::vector<PointLight>& emitters, float emitterRange);
 
     /// For MaterialLibrary::setGI. Inactive until the first probes arrive (or when off).
     [[nodiscard]] const GIFrame& frame() const noexcept { return frame_; }
@@ -61,9 +64,7 @@ public:
 private:
     void upload(const GIPacked& packed);
     void gatherStatic(const Scene& scene);
-    void gatherEmitters(const Scene& scene);
     void gatherSky(const Environment& env, const SkyState* sky, const SkySettings& skySettings);
-    [[nodiscard]] const material::GISurface& surfaceOf(const std::string& material);
 
     MaterialLibrary& materials_;
     GlobalIlluminationSettings settings_;
@@ -78,13 +79,6 @@ private:
         Vector3 sky{}, ground{};
         bool set = false;
     } skyKey_;
-    struct CachedSurface {
-        material::GISurface surface;
-        double at = 0;
-    };
-    std::unordered_map<std::string, CachedSurface> surfaces_;
-    std::unordered_map<const Model*, BoundingBox> bounds_;
-    std::vector<GIEmitter> emitters_; // reused
 };
 
 } // namespace eng

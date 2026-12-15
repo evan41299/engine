@@ -15,6 +15,7 @@ out vec3 vNormal;
 out vec3 vLocalNormal;
 out vec2 vUV;
 out vec4 vColor;
+invariant gl_Position; // matches depth.vs exactly (the depth prepass)
 
 void main() {
     vLocalPos = vertexPosition;

@@ -28,7 +28,7 @@ Vector3 linear(Color c, float k) {
 float lum(Vector3 c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; }
 bool near(Vector3 a, Vector3 b, float rel) { return Vector3Distance(a, b) <= rel * std::max(lum(a), lum(b)) + 1e-5f; }
 
-SwagGI::Material materialOf(const material::GISurface& s, Color tint) {
+SwagGI::Material materialOf(const material::GISurface& s, Color tint) { // tint: albedo only (as in MasterLit)
     SwagGI::Material m;
     m.albedo = rgb(s.albedo);
     if (s.tinted) {
@@ -56,7 +56,6 @@ void GlobalIllumination::release() {
     uploaded_ = geometryHash_ = 0;
     nextGeometryCheck_ = 0;
     skyKey_ = {};
-    emitters_.clear();
 }
 
 void GlobalIllumination::configure(const GlobalIlluminationSettings& settings) {
@@ -70,7 +69,8 @@ void GlobalIllumination::configure(const GlobalIlluminationSettings& settings) {
     frame_.intensity = settings_.intensity;
 }
 
-void GlobalIllumination::update(const Scene& scene, const Environment& env, const SkyState* sky, const SkySettings& skySettings, Vector3 focus) {
+void GlobalIllumination::update(const Scene& scene, const Environment& env, const SkyState* sky, const SkySettings& skySettings, Vector3 focus,
+                                const std::vector<PointLight>& emitters, float emitterRange) {
     if (!settings_.enabled) return;
     ENG_PROFILE("Global Illumination");
     if (!worker_) worker_ = std::make_unique<GIWorker>(settings_.probes.gi);
@@ -90,7 +90,17 @@ void GlobalIllumination::update(const Scene& scene, const Environment& env, cons
     {
         ENG_PROFILE("GI Gather");
         gatherStatic(scene);
-        gatherEmitters(scene);
+        std::vector<SwagGI::Light> points;
+        if (settings_.dynamicEmitters)
+            for (const PointLight& p : emitters) {
+                SwagGI::Light l;
+                l.type = SwagGI::Light::Type::Point;
+                l.pos = vec(p.position);
+                l.color = {p.color.x, p.color.y, p.color.z};
+                l.range = p.range;
+                points.push_back(l);
+            }
+        worker_->setEmitterLights(std::move(points), emitterRange);
     }
     {
         ENG_PROFILE("GI Sky");
@@ -114,21 +124,21 @@ void GlobalIllumination::update(const Scene& scene, const Environment& env, cons
 }
 
 void GlobalIllumination::upload(const GIPacked& packed) {
-    if (packed.atlas.empty()) return;
+    if (packed.half.empty()) return;
     if (atlas_.id && (atlas_.width != packed.size.width || atlas_.height != packed.size.height)) {
         UnloadTexture(atlas_);
         atlas_ = {};
     }
     if (!atlas_.id) {
-        atlas_.id = rlLoadTexture(packed.atlas.data(), packed.size.width, packed.size.height, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
+        atlas_.id = rlLoadTexture(packed.half.data(), packed.size.width, packed.size.height, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
         atlas_.width = packed.size.width;
         atlas_.height = packed.size.height;
         atlas_.mipmaps = 1;
-        atlas_.format = PIXELFORMAT_UNCOMPRESSED_R32G32B32A32;
+        atlas_.format = PIXELFORMAT_UNCOMPRESSED_R16G16B16A16;
         SetTextureFilter(atlas_, TEXTURE_FILTER_POINT); // texelFetch only, but keep it exact
         SetTextureWrap(atlas_, TEXTURE_WRAP_CLAMP);
     } else {
-        UpdateTexture(atlas_, packed.atlas.data());
+        UpdateTexture(atlas_, packed.half.data());
     }
     frame_.texture = atlas_.id;
     frame_.levels = packed.levels;
@@ -156,41 +166,6 @@ void GlobalIllumination::gatherStatic(const Scene& scene) {
         meshes.push_back(std::move(g));
     }
     worker_->setStatic(std::move(meshes));
-}
-
-const material::GISurface& GlobalIllumination::surfaceOf(const std::string& material) {
-    CachedSurface& c = surfaces_[material];
-    if (const double now = GetTime(); c.at == 0 || now - c.at > 1.0) { // material edits show within a second
-        c.surface = materials_.giSurface(material);
-        c.at = now;
-    }
-    return c.surface;
-}
-
-void GlobalIllumination::gatherEmitters(const Scene& scene) {
-    emitters_.clear();
-    if (settings_.dynamicEmitters) {
-        const auto& reg = scene.registry();
-        const AssetManager& assets = scene.assets();
-        for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each()) {
-            if (mr.isStatic) continue; // part of the static scene already
-            const material::GISurface& s = surfaceOf(mr.material);
-            if (s.emissiveStrength * std::max({s.emissive[0], s.emissive[1], s.emissive[2]}) < 0.05f) continue;
-            const Model* model = assets.get(mr.model);
-            if (!model) continue;
-            auto [it, fresh] = bounds_.try_emplace(model);
-            if (fresh) it->second = GetModelBoundingBox(*model);
-            const BoundingBox b = it->second;
-            const Matrix world = MatrixMultiply(model->transform, hierarchy::worldMatrix(reg, e));
-            Vector3 mn{1e30f, 1e30f, 1e30f}, mx{-1e30f, -1e30f, -1e30f};
-            for (int i = 0; i < 8; ++i) {
-                const Vector3 p = Vector3Transform({i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z}, world);
-                mn = Vector3Min(mn, p), mx = Vector3Max(mx, p);
-            }
-            emitters_.push_back({vec(mn), vec(mx), materialOf(s, mr.tint)});
-        }
-    }
-    worker_->setEmitters(emitters_, settings_.emitterReach);
 }
 
 void GlobalIllumination::gatherSky(const Environment& env, const SkyState* sky, const SkySettings& skySettings) {

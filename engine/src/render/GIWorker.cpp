@@ -15,13 +15,6 @@ namespace {
 using Clock = std::chrono::steady_clock;
 double msSince(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
 
-SwagGI::Vec3 centre(const GIEmitter& e) { return (e.min + e.max) * 0.5f; }
-
-bool sameMaterial(const SwagGI::Material& a, const SwagGI::Material& b) {
-    const auto near = [](SwagGI::RGB x, SwagGI::RGB y) { return std::abs(x.r - y.r) + std::abs(x.g - y.g) + std::abs(x.b - y.b) < 1e-3f; };
-    return near(a.albedo, b.albedo) && near(a.emissive, b.emissive) && std::abs(a.emissiveStr - b.emissiveStr) < 1e-3f;
-}
-
 bool sameLight(const SwagGI::Light& a, const SwagGI::Light& b) {
     const float brightest = std::max({a.color.r, a.color.g, a.color.b, b.color.r, b.color.g, b.color.b, 1e-3f});
     const float colour = std::max({std::abs(a.color.r - b.color.r), std::abs(a.color.g - b.color.g), std::abs(a.color.b - b.color.b)});
@@ -30,7 +23,29 @@ bool sameLight(const SwagGI::Light& a, const SwagGI::Light& b) {
            std::abs(a.range - b.range) < 1e-3f;
 }
 
+/// `l` moved to `pos`: compares just its color, intensity and range.
+SwagGI::Light atPosition(SwagGI::Light l, SwagGI::Vec3 pos) {
+    l.pos = pos;
+    return l;
+}
+
 } // namespace
+
+uint16_t toHalf(float f) noexcept {
+    const uint32_t x = std::bit_cast<uint32_t>(f);
+    const uint32_t sign = (x >> 16) & 0x8000u, mag = x & 0x7FFFFFFFu;
+    if (mag > 0x7F800000u) return static_cast<uint16_t>(sign | 0x7E00u);            // NaN
+    if (mag >= 0x477FF000u) return static_cast<uint16_t>(sign | 0x7BFFu);           // >= 65520 (or inf): largest half
+    if (mag < 0x38800000u) {                                                        // half subnormal or zero
+        if (mag < 0x33000000u) return static_cast<uint16_t>(sign);
+        const uint32_t m = (mag & 0x007FFFFFu) | 0x00800000u;
+        const uint32_t shift = 126u - (mag >> 23);                                  // 14..24
+        const uint32_t h = m >> shift, rest = m & ((1u << shift) - 1u), halfway = 1u << (shift - 1u);
+        return static_cast<uint16_t>(sign | (h + (rest > halfway || (rest == halfway && (h & 1u)) ? 1u : 0u)));
+    }
+    const uint32_t h = ((mag - 0x38000000u) >> 13), rest = mag & 0x1FFFu;          // rebias 127 -> 15
+    return static_cast<uint16_t>(sign | (h + (rest > 0x1000u || (rest == 0x1000u && (h & 1u)) ? 1u : 0u)));
+}
 
 GIWorker::GIWorker(const SwagGI::GIConfig& config) {
     grid_.init(config);
@@ -55,15 +70,17 @@ void GIWorker::setStatic(std::vector<GIMesh> meshes) {
     sinceRelight_ = 1e9f; // geometry changed: no waiting
 }
 
-void GIWorker::setEmitters(const std::vector<GIEmitter>& emitters, float reach) {
+void GIWorker::setLights(std::vector<SwagGI::Light> lights) {
+    bool same = lights.size() == sun_.size();
+    for (size_t i = 0; same && i < lights.size(); ++i) same = sameLight(lights[i], sun_[i]);
+    if (same) return;
+    sun_ = std::move(lights);
+    relight_ = true;
+}
+
+void GIWorker::setEmitterLights(std::vector<SwagGI::Light> lights, float reach) {
+    emitters_ = std::move(lights);
     reach_ = reach;
-    bool changed = emitters.size() != emitters_.size();
-    for (size_t i = 0; !changed && i < emitters.size(); ++i)
-        changed = (emitters[i].min - emitters_[i].min).lenSq() > 1e-4f || (emitters[i].max - emitters_[i].max).lenSq() > 1e-4f ||
-                  !sameMaterial(emitters[i].material, emitters_[i].material);
-    if (!changed) return;
-    emitters_ = emitters;
-    sceneDirty_ = true;
 }
 
 void GIWorker::relightEmitters() {
@@ -77,28 +94,20 @@ void GIWorker::relightEmitters() {
                 ++dirty;
             }
     if (dirty * 2 > grid_.cfg.maxDirtyPerFrame) return;
-    const float step = std::max(0.5f, reach_ * 0.05f);           // re-light after moving this far
+    const float step = std::max(0.5f, reach_ * 0.05f); // re-light after moving this far
     for (size_t i = 0; i < emitters_.size(); ++i) {
-        const SwagGI::Vec3 c = centre(emitters_[i]);
+        const SwagGI::Light& l = emitters_[i];
         if (i >= applied_.size()) {
-            markNear(c, reach_);
-            applied_.push_back({c, emitters_[i].material});
-        } else if ((c - applied_[i].at).lenSq() > step * step || !sameMaterial(emitters_[i].material, applied_[i].material)) {
-            markNear(applied_[i].at, reach_); // where its light was...
-            markNear(c, reach_);              // ...and where it is now
-            applied_[i] = {c, emitters_[i].material};
+            markNear(l.pos, reach_);
+            applied_.push_back(l);
+        } else if ((l.pos - applied_[i].pos).lenSq() > step * step || !sameLight(atPosition(l, applied_[i].pos), applied_[i])) {
+            markNear(applied_[i].pos, reach_); // where its light was...
+            markNear(l.pos, reach_);           // ...and where it is now
+            applied_[i] = l;
         }
     }
-    for (size_t i = emitters_.size(); i < applied_.size(); ++i) markNear(applied_[i].at, reach_); // gone
-    applied_.resize(emitters_.size(), Applied{});
-}
-
-void GIWorker::setLights(std::vector<SwagGI::Light> lights) {
-    bool same = lights.size() == grid_.lights.size();
-    for (size_t i = 0; same && i < lights.size(); ++i) same = sameLight(lights[i], grid_.lights[i]);
-    if (same) return;
-    grid_.lights = std::move(lights);
-    relight_ = true;
+    for (size_t i = emitters_.size(); i < applied_.size(); ++i) markNear(applied_[i].pos, reach_); // gone
+    applied_.resize(emitters_.size());
 }
 
 void GIWorker::setSky(SwagGI::SkyFn sky) {
@@ -111,6 +120,22 @@ void GIWorker::markNear(SwagGI::Vec3 c, float reach) {
     for (auto& level : grid_.clipmap.levels)
         for (auto& p : level.probes)
             if ((p.pos - c).lenSq() < r2) p.dirty = true;
+}
+
+void GIWorker::maskUnlit() {
+    // packAtlas marks only probes inside geometry invalid. A probe that has never been resolved (just
+    // scrolled in, or at start) holds zeros: invalid too, so the shader leans on its lit neighbours.
+    const SwagGI::AtlasInfo info = SwagGI::atlasInfo(grid_);
+    for (size_t l = 0; l < grid_.clipmap.levels.size(); ++l) {
+        const auto& level = grid_.clipmap.levels[l];
+        for (int sz = 0; sz < level.dimZ; ++sz)
+            for (int sy = 0; sy < level.dimY; ++sy)
+                for (int sx = 0; sx < level.dimX; ++sx)
+                    if (!level.at(sx, sy, sz).resolved) {
+                        const size_t row = l * static_cast<size_t>(level.dimY * level.dimZ) + static_cast<size_t>(sz * level.dimY + sy);
+                        packed_.atlas[(row * static_cast<size_t>(info.width) + static_cast<size_t>(sx * SwagGI::ATLAS_TEXELS)) * 4 + 3] = 0.0f;
+                    }
+    }
 }
 
 void GIWorker::start(float dt, SwagGI::Vec3 focus) {
@@ -166,7 +191,6 @@ void GIWorker::run() {
     if (sceneDirty_) {
         scene_.clear();
         for (const GIMesh& m : static_) scene_.addMesh(m.vertices, m.indices, m.material, m.occludes);
-        for (const GIEmitter& e : emitters_) scene_.addBox(e.min, e.max, e.material, false);
         if (scene_.triangleCount() > 0) scene_.build();
         built_ = scene_.triangleCount() > 0;
         sceneDirty_ = false;
@@ -181,6 +205,8 @@ void GIWorker::run() {
 
     std::array<int, SwagGI::MAX_GPU_LEVELS * 3> before{};
     if (!packed_.atlas.empty()) std::copy(std::begin(packed_.levels.base), std::end(packed_.levels.base), before.begin());
+    grid_.lights = sun_;
+    grid_.lights.insert(grid_.lights.end(), emitters_.begin(), emitters_.end());
     grid_.update(dt_, focus_);
     relightEmitters(); // for the next update
 
@@ -188,6 +214,9 @@ void GIWorker::run() {
     const bool scrolled = !std::equal(before.begin(), before.end(), std::begin(levels.base));
     if (grid_.lastUpdated > 0 || scrolled || packed_.atlas.empty()) { // nothing new: keep the GPU copy
         SwagGI::packAtlas(grid_, packed_.atlas);
+        maskUnlit();
+        packed_.half.resize(packed_.atlas.size());
+        std::ranges::transform(packed_.atlas, packed_.half.begin(), toHalf);
         packed_.size = SwagGI::atlasInfo(grid_);
         packed_.levels = levels;
         packed_.normalBias = grid_.cfg.normalBias;

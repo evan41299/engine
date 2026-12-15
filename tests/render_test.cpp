@@ -3,6 +3,7 @@
 // Built with -DENGINE_RENDER_TESTS=ON.
 #include <cmath>
 #include <cstdio>
+#include <algorithm>
 #include <chrono>
 #include <thread>
 #include <vector>
@@ -16,6 +17,7 @@
 #include <engine/core/Jobs.hpp>
 #include <engine/render/GlobalIllumination.hpp>
 #include <engine/render/MaterialLibrary.hpp>
+#include <engine/render/PointLights.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/render/SkyCapture.hpp>
 #include <engine/render/StaticGeometry.hpp>
@@ -202,6 +204,13 @@ void courtyardGI(AssetManager& assets, MaterialLibrary& materials) {
     GlobalIllumination::setDefaultJobs(&jobs);
     {
         GlobalIllumination gi(materials);
+        EmitterLights emitters(materials);
+        const auto& lights = emitters.collect(scene, 6.0f);
+        bool bright = true;
+        for (const PointLight& l : lights) bright &= std::max({l.color.x, l.color.y, l.color.z}) > 0.1f && l.radius > 0.1f;
+        std::printf("     %zu point lights from the moving orbs\n", lights.size());
+        // The level has 8 orbs and a dozen static glowing props (crystals, lanterns...): only the orbs count.
+        check(lights.size() == 8 && bright, "the Courtyard's 8 moving orbs are point lights; static glowing props are not");
         GlobalIlluminationSettings settings;
         settings.enabled = true;
         gi.configure(settings);
@@ -211,7 +220,7 @@ void courtyardGI(AssetManager& assets, MaterialLibrary& materials) {
         double mainMs = 0;
         for (int frame = 0; frame < 120; ++frame) {
             const double t0 = GetTime();
-            gi.update(scene, env, &state, scene.world().sky, eye);
+            gi.update(scene, env, &state, scene.world().sky, eye, emitters.collect(scene, 6.0f), 6.0f);
             if (frame >= 60) mainMs += (GetTime() - t0) * 1000.0;
             std::this_thread::sleep_for(std::chrono::milliseconds(4)); // the rest of a frame: the workers' window
         }

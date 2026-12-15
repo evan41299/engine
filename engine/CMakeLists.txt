@@ -51,6 +51,7 @@ add_library(engine STATIC
     src/render/StaticGeometry.cpp
     src/render/SkyCapture.cpp
     src/render/GlobalIllumination.cpp
+    src/render/PointLights.cpp
     src/script/ScriptFileSystem.cpp
     src/script/ScriptSystem.cpp
     src/ui/ImGuiLayer.cpp)

@@ -134,10 +134,10 @@ Unreal's material → material instance split, in GLSL:
   glowing materials lighting what's around them. A grid of probes (L2 spherical harmonics, a clipmap
   that follows the camera) fires rays at the Static meshes. The sun or moon is a light, and rays that
   escape see the sky (the `SkyCapture` cubemap, scaled so open ground matches the plain ambient, so
-  World Settings still set the overall level). Moving MeshRenderers with a glowing material light
-  their surroundings too; they're boxes in the ray scene. With GI on, `shade()` uses the probes'
-  light for diffuse instead of the flat ambient and dims sky reflections under cover by the same amount.
-  - **Settings:** Quality (Low/Medium/High/Ultra), Intensity, Moving Emitters, Emitter Reach. Under
+  World Settings still set the overall level). Moving glowing objects' point lights (below) bounce
+  too. With GI on, `shade()` uses the probes' light for diffuse instead of the flat ambient and dims
+  sky reflections under cover by the same amount.
+  - **Settings:** Quality (Low/Medium/High/Ultra), Intensity, Moving Glow Bounces. Under
     *Advanced* is every SwaGI knob (probe counts and spacing, rays, budget, leak weighting,
     temporal blend...), generated from SwaGI's settings table. Saved in project.json under
     `lighting.gi`.
@@ -146,8 +146,10 @@ Unreal's material → material instance split, in GLSL:
     job. Inside it, a nested `parallel_for` resolves the probes. The main thread pays about 0.15 ms.
     The update only runs on a worker, so a main thread helping out while it waits for physics never
     gets stuck with it. Results match a single-threaded update bit for bit. Light and sky changes
-    re-light every probe at most four times a second. A moving emitter re-lights only the probes
-    near it, and only once the grid has caught up, so probes that have never been lit go first. Cost
+    re-light every probe at most four times a second. A moving light re-lights only the probes near
+    it, and only once the grid has caught up, so probes that have never been lit go first. Probes
+    not lit yet (just scrolled in) go to the GPU as invalid, so their lit neighbours fill in instead
+    of dark bands at the clipmap's edges. The atlas is half floats, which halves the fetch cost. Cost
     on 2 cores (Release, Medium, every probe kept dirty): 96 probes × 128 rays a frame, 2.2 ms on
     the workers.
   - **Profiler:** "Global Illumination" (main thread: GI Wait, Upload, Gather, Sky), plus counters
@@ -156,6 +158,22 @@ Unreal's material → material instance split, in GLSL:
     ThreadSanitizer), `engine/render/GlobalIllumination.*` (scene to inputs, atlas upload, sky),
     `lighting.glsl` (includes `swaggi:swaggi.glsl`). Not done yet: SwaGI's GTAO pass (needs a
     depth+normal prepass), so creases and contact shadows come from the probes' 0.8 m spacing only.
+  - **The lookup:** `giIrradiance()` in `lighting.glsl` is SwaGI's level blend computed finest level
+    first. It gives the same result but stops at the first level that fully covers the point. Each
+    level is 8 probes of up to 14 texel fetches, which is most of the lit shader's cost, so the
+    depth prepass (below) matters most with GI on.
+- **Glowing objects cast light:** moving (not Static) MeshRenderers whose material glows are point
+  lights at their centres. The lit shader adds their light directly (GGX, no shadows, the 16 that
+  matter most per view), and GI bounces it. Intensity is radiance × π r², and the light fades to 0 at
+  the range. Static glowing meshes light through GI instead, as part of its ray scene, so nothing is
+  counted twice. Project Settings > Lighting > Glowing Objects. This also fixed GI flicker: as small
+  bright boxes in the ray scene, moving orbs were hit by only a few of a probe's rays and changed
+  every time it re-lit. The GI test measures frame-to-frame change away from the glow: 26.6% (99th
+  percentile) as boxes, 1.3% as lights.
+- **Depth prepass** (Project Settings > Rendering, on by default): every opaque mesh's depth is drawn
+  first with `depth.vs`, the same position as `lit.vs` (both `invariant`) pushed a hair farther. The
+  lit pass then shades only the surface you see in each pixel. rlgl has no `glDepthFunc(GL_LEQUAL)`,
+  hence the push. Materials whose code mentions `alphaClip` or `discard` are left out.
 - **What GI reads:**
   - **GI colours:** each material has a bounce colour and glow, shown under *Global Illumination* in
     the Material panel. They're worked out from the parameters: base colour (mixed with second colour

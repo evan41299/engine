@@ -8,6 +8,7 @@
 #include "engine/render/Environment.hpp"
 #include "engine/render/GlobalIllumination.hpp"
 #include "engine/render/Lighting.hpp"
+#include "engine/render/PointLights.hpp"
 #include "engine/render/Shadows.hpp"
 #include "engine/render/Sky.hpp"
 
@@ -34,7 +35,10 @@ struct RenderStats {
 ///   renderer.draw(scene, cam);                    // sky + meshes; add grids/gizmos after
 class SceneRenderer {
 public:
-    explicit SceneRenderer(MaterialLibrary& materials) : materials_(materials), sky_(materials), gi_(materials) {}
+    explicit SceneRenderer(MaterialLibrary& materials) : materials_(materials), sky_(materials), gi_(materials), emitters_(materials) {}
+    ~SceneRenderer();
+    SceneRenderer(const SceneRenderer&) = delete;
+    SceneRenderer& operator=(const SceneRenderer&) = delete;
 
     /// The project's illumination method and its settings.
     void setLighting(const LightingSettings& lighting);
@@ -46,6 +50,8 @@ public:
     /// Draws what prepare collected from `view` (the same camera). Call inside BeginMode3D.
     RenderStats draw(const Scene& scene, const Camera3D& view);
 
+    /// Draw depth first so the lit shader runs once per pixel (see depth.vs).
+    void setDepthPrepass(bool on) noexcept { prepass_ = on; }
     /// Write linear HDR (for a post chain to tonemap) instead of display colors.
     void setHdrOutput(bool hdr) noexcept { hdr_ = hdr; }
     /// This frame's lighting (after the sky), valid after prepare.
@@ -60,14 +66,20 @@ private:
         const Model* model;
         Matrix transform;
     };
+    void depthPrepass();
     MaterialLibrary& materials_;
     SkyRenderer sky_;
     ShadowRenderer shadows_;
     GlobalIllumination gi_;
+    EmitterLights emitters_;
+    std::vector<PointLight> pointLights_; // this view's, at most kMaxPointLights
     LightingSettings lighting_;
     Environment env_;
     std::optional<SkyState> skyState_;
-    bool shadowed_ = false, hdr_ = false;
+    bool shadowed_ = false, hdr_ = false, prepass_ = true;
+    Shader depthShader_{};
+    Material depthMaterial_{};
+    bool depthTried_ = false;
     std::vector<Draw> draws_;                      // reused every frame
     std::vector<ShadowRenderer::Caster> casters_;  // ditto
 };

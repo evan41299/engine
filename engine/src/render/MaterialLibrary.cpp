@@ -31,13 +31,13 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "shadowParams", "shadowMap",    "shadowMatrix[0]", "shadowMatrix[1]", "shadowMatrix[2]", "shadowMatrix[3]",
     "hdrOutput",
     "giEnabled", "giIntensity", "swaggiAtlas", "swaggiLevelCount", "swaggiProbeDim", "swaggiLevelSpacing", "swaggiLevelBase",
-    "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin"};
+    "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin", "pointLightCount", "pointLightPos", "pointLightColor"};
 enum Global {
     ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
     ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
     HdrOutput = ShadowMatrix0 + 4,
     GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
-    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, GlobalEnd
+    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -173,6 +173,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     p.shader = sh;
     p.valid = true;
     p.params = source ? material::parse(*source) : std::vector<material::ParamDesc>{};
+    p.clips = source && (source->find("alphaClip") != std::string::npos || source->find("discard") != std::string::npos);
     p.locs.assign(p.params.size(), -1);
     p.slots.assign(p.params.size(), -1);
     for (int i = 0; i < kMaxMaps; ++i) p.shader.locs[SHADER_LOC_MAP_DIFFUSE + i] = -1;
@@ -312,7 +313,18 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     time_ = time;
     shadows_ = {};
     gi_ = {};
+    pointCount_ = 0;
     hdr_ = false;
+    ++frame_;
+}
+
+void MaterialLibrary::setPointLights(const std::vector<PointLight>& lights) noexcept {
+    pointCount_ = static_cast<int>(std::min(lights.size(), pointPos_.size()));
+    for (int i = 0; i < pointCount_; ++i) {
+        const PointLight& l = lights[static_cast<size_t>(i)];
+        pointPos_[static_cast<size_t>(i)] = {l.position.x, l.position.y, l.position.z, l.radius};
+        pointColor_[static_cast<size_t>(i)] = {l.color.x, l.color.y, l.color.z, l.range};
+    }
     ++frame_;
 }
 
@@ -385,6 +397,13 @@ void MaterialLibrary::upload(MaterialProgram& p, MaterialInstance& inst) {
     }
 }
 
+bool MaterialLibrary::opaque(std::string_view instanceKey) {
+    MaterialInstance* inst = instance(instanceKey);
+    if (!inst) inst = instance("");
+    const MaterialProgram& p = program(inst->material);
+    return !p.valid || !p.clips; // a broken one draws with MasterLit (opaque)
+}
+
 const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) {
     if (!scratch_.maps) scratch_ = LoadMaterialDefault();
     MaterialInstance* inst = instance(instanceKey);
@@ -429,6 +448,12 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
             set(ShadowParams, &shadows_.params, SHADER_UNIFORM_VEC4);
             for (size_t c = 0; c < n; ++c) // one at a time: raylib's array upload transposes wrongly on WebGL
                 if (const int loc = p->globals[static_cast<size_t>(ShadowMatrix0) + c]; loc >= 0) SetShaderValueMatrix(p->shader, loc, shadows_.matrices[c]);
+        }
+        set(PointLightCount, &pointCount_, SHADER_UNIFORM_INT);
+        if (pointCount_ > 0) {
+            if (p->globals[PointLightPos] >= 0) SetShaderValueV(p->shader, p->globals[PointLightPos], pointPos_.data(), SHADER_UNIFORM_VEC4, pointCount_);
+            if (p->globals[PointLightColor] >= 0)
+                SetShaderValueV(p->shader, p->globals[PointLightColor], pointColor_.data(), SHADER_UNIFORM_VEC4, pointCount_);
         }
         const int gi = gi_.active() ? 1 : 0;
         set(GIEnabled, &gi, SHADER_UNIFORM_INT);

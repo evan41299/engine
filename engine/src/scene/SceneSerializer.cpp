@@ -1,6 +1,7 @@
 #include "engine/scene/SceneSerializer.hpp"
 #include "engine/core/Platform.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <unordered_map>
@@ -9,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include "engine/core/Migration.hpp"
+#include "engine/game/Registry.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
@@ -168,16 +170,113 @@ struct Codec {
     }
 };
 
+// ---- Game components (game/Registry.hpp): saved from their fields() list ----
+
+json writeColor(Color c) { return {c.r, c.g, c.b, c.a}; }
+
+/// Fields -> a JSON object. Enums with names are saved by name (survive reordering), refs as id text.
+struct FieldWriter final : Fields {
+    json out = json::object();
+    void field(const char* n, bool& v, const FieldInfo&) override { out[n] = v; }
+    void field(const char* n, int32_t& v, const FieldInfo& i) override {
+        if (v >= 0 && static_cast<size_t>(v) < i.names.size()) out[n] = i.names[static_cast<size_t>(v)];
+        else out[n] = v;
+    }
+    void field(const char* n, float& v, const FieldInfo&) override { out[n] = v; }
+    void field(const char* n, std::string& v, const FieldInfo&) override { out[n] = v; }
+    void field(const char* n, Vector2& v, const FieldInfo&) override { out[n] = {v.x, v.y}; }
+    void field(const char* n, Vector3& v, const FieldInfo&) override { out[n] = {v.x, v.y, v.z}; }
+    void field(const char* n, Color& v, const FieldInfo&) override { out[n] = writeColor(v); }
+    void field(const char* n, EntityRef& v, const FieldInfo&) override { out[n] = v ? json(v.id.str()) : json(nullptr); }
+};
+
+/// A JSON object -> fields. Anything missing or of the wrong shape keeps the component's default,
+/// so adding, removing or retyping a field never breaks old levels.
+struct FieldReader final : Fields {
+    const json& in;
+    explicit FieldReader(const json& j) : in(j) {}
+    const json* at(const char* n) const {
+        const auto it = in.find(n);
+        return it == in.end() ? nullptr : &*it;
+    }
+    bool floats(const json* j, size_t count) const {
+        return j && j->is_array() && j->size() == count && std::ranges::all_of(*j, [](const json& x) { return x.is_number(); });
+    }
+    void field(const char* n, bool& v, const FieldInfo&) override {
+        if (const json* j = at(n); j && j->is_boolean()) v = j->get<bool>();
+    }
+    void field(const char* n, int32_t& v, const FieldInfo& i) override {
+        const json* j = at(n);
+        if (j && j->is_number_integer()) v = j->get<int32_t>();
+        else if (j && j->is_string())
+            for (size_t k = 0; k < i.names.size(); ++k)
+                if (j->get<std::string>() == i.names[k]) v = static_cast<int32_t>(k);
+    }
+    void field(const char* n, float& v, const FieldInfo&) override {
+        if (const json* j = at(n); j && j->is_number()) v = j->get<float>();
+    }
+    void field(const char* n, std::string& v, const FieldInfo&) override {
+        if (const json* j = at(n); j && j->is_string()) v = j->get<std::string>();
+    }
+    void field(const char* n, Vector2& v, const FieldInfo&) override {
+        if (const json* j = at(n); floats(j, 2)) v = {(*j)[0].get<float>(), (*j)[1].get<float>()};
+    }
+    void field(const char* n, Vector3& v, const FieldInfo&) override {
+        if (const json* j = at(n); floats(j, 3)) v = {(*j)[0].get<float>(), (*j)[1].get<float>(), (*j)[2].get<float>()};
+    }
+    void field(const char* n, Color& v, const FieldInfo&) override {
+        if (const json* j = at(n); floats(j, 4)) v = j->get<Color>();
+    }
+    void field(const char* n, EntityRef& v, const FieldInfo&) override {
+        if (const json* j = at(n); j && j->is_string()) v.id = EntityId::parse(j->get<std::string>()).value_or(EntityId{});
+        else if (j && j->is_null()) v = {};
+    }
+};
+
+/// Re-points references at entities that were copied along (a prefab instance, a paste).
+struct RefRemapper final : Fields {
+    const std::unordered_map<uint64_t, EntityId>& to;
+    explicit RefRemapper(const std::unordered_map<uint64_t, EntityId>& m) : to(m) {}
+    using Fields::field; // only refs change; the other types keep the no-op defaults
+    void field(const char*, EntityRef& v, const FieldInfo&) override {
+        if (const auto it = to.find(v.id.value); it != to.end()) v.id = it->second;
+    }
+};
+
+template <class... C>
+constexpr bool builtinName(std::string_view key, ComponentList<C...>) {
+    return ((key == C::kName) || ...) || key == EntityId::kName || key == "Parent";
+}
+
 template <class... C>
 json writeEntity(const entt::registry& reg, entt::entity e, const Codec& codec, ComponentList<C...>) {
     json j = json::object();
     ([&] { if (const auto* c = reg.try_get<C>(e)) j[C::kName] = codec.write(*c); }(), ...);
+    auto& mut = const_cast<entt::registry&>(reg); // the visitor interface takes references; FieldWriter only reads
+    for (const game::ComponentType& type : game::registry().components())
+        if (void* c = type.get(mut, e)) {
+            FieldWriter w;
+            type.fields(c, w);
+            j[type.name] = std::move(w.out);
+        }
+    if (const auto* unknown = reg.try_get<UnknownComponents>(e))
+        for (const auto& [name, text] : unknown->json) j[name] = json::parse(text, nullptr, false);
     return j;
 }
 
 template <class... C>
-void readEntity(entt::registry& reg, entt::entity e, const json& j, const Codec& codec, ComponentList<C...>) {
+void readEntity(entt::registry& reg, entt::entity e, const json& j, const Codec& codec, ComponentList<C...> list) {
     ([&] { if (const auto it = j.find(C::kName); it != j.end()) codec.read(*it, reg.get_or_emplace<C>(e)); }(), ...);
+    for (const auto& [key, value] : j.items()) {
+        if (builtinName(key, list)) continue;
+        if (const game::ComponentType* type = game::registry().component(key)) {
+            type->emplace(reg, e);
+            FieldReader r(value);
+            type->fields(type->get(reg, e), r);
+        } else {
+            reg.get_or_emplace<UnknownComponents>(e).json[key] = value.dump();
+        }
+    }
 }
 
 json parse(std::string_view text, const char* what) {
@@ -216,6 +315,15 @@ std::vector<entt::entity> readEntities(Scene& scene, const Codec& codec, const j
         readEntity(scene.registry(), e, je, codec, SerializedComponents{});
         if (!fileId.empty() && !byFileId.try_emplace(fileId, e).second)
             TraceLog(LOG_WARNING, "SCENE: two entities share the id %s; the second got a new one", fileId.c_str());
+    }
+    if (freshIds) { // references between the copied entities follow them to their new ids
+        std::unordered_map<uint64_t, EntityId> remap;
+        for (const auto& [fileId, e] : byFileId)
+            if (const auto old = EntityId::parse(fileId)) remap.emplace(old->value, scene.idOf(e));
+        RefRemapper r(remap);
+        for (const entt::entity e : made)
+            for (const game::ComponentType& type : game::registry().components())
+                if (void* c = type.get(scene.registry(), e)) type.fields(c, r);
     }
     for (size_t i = 0; i < made.size(); ++i) {
         const auto it = list[i].find("Parent");

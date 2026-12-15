@@ -1,4 +1,5 @@
 #include "panels/Panels.hpp"
+#include "../FieldInspector.hpp"
 #include "../NameCheck.hpp"
 #include <engine/core/Platform.hpp>
 
@@ -6,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <initializer_list>
+#include <optional>
 #include <utility>
 
 #include <imgui.h>
@@ -318,6 +320,45 @@ bool editCamera(CameraComponent& c) {
     return changed;
 }
 
+/// C++ game components (game/Registry.hpp), drawn from their fields() lists, and components this
+/// editor doesn't have the C++ for (kept as they are).
+void gameComponents(Scene& scene, entt::entity e) {
+    auto& reg = scene.registry();
+    std::optional<const game::ComponentType*> removeType;
+    for (const game::ComponentType& type : game::registry().components()) {
+        void* c = type.get(reg, e);
+        if (!c) continue;
+        ImGui::PushID(type.name.c_str());
+        const bool open = ImGui::CollapsingHeader(type.name.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
+        ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight());
+        if (ImGui::SmallButton("x")) removeType = &type;
+        else if (open) editor::drawFields(type, c, scene);
+        ImGui::PopID();
+    }
+    if (removeType) (*removeType)->remove(reg, e);
+
+    auto* unknown = reg.try_get<UnknownComponents>(e);
+    if (!unknown) return;
+    std::optional<std::string> forget;
+    for (const auto& [name, text] : unknown->json) {
+        ImGui::PushID(name.c_str());
+        const bool open = ImGui::CollapsingHeader((name + " (not built in)").c_str(), ImGuiTreeNodeFlags_AllowOverlap);
+        ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight());
+        if (ImGui::SmallButton("x")) forget = name;
+        ImGui::SetItemTooltip("Remove it from this entity for good");
+        if (open) {
+            ImGui::TextWrapped("This component's C++ isn't built into this editor, so it can't be edited or run here. "
+                               "It's kept unchanged when you save.");
+            ImGui::TextDisabled("%s", text.c_str());
+        }
+        ImGui::PopID();
+    }
+    if (forget) {
+        unknown->json.erase(*forget);
+        if (unknown->json.empty()) reg.remove<UnknownComponents>(e);
+    }
+}
+
 template <class C>
 void addItem(entt::registry& reg, entt::entity e, auto&& make) {
     if (!reg.all_of<C>(e) && ImGui::MenuItem(C::kName)) reg.emplace<C>(e, make());
@@ -363,6 +404,7 @@ void inspectorContents(EditorContext& ctx) {
         if (!ctx.scripts.running()) ctx.scripts.validate(scene); // report errors as soon as a script is picked
     section<CameraComponent>(reg, e, true, editCamera, removed);
     section<CameraArm>(reg, e, true, editArm, removed);
+    gameComponents(scene, e);
     if (!editRequest.empty()) ctx.openCode(std::exchange(editRequest, {}), 0);
 
     // Any physics-relevant edit while simulating rebuilds the body from current data.
@@ -377,6 +419,12 @@ void inspectorContents(EditorContext& ctx) {
         addItem<Script>(reg, e, [] { return Script{}; });
         addItem<CameraComponent>(reg, e, [] { return CameraComponent{}; });
         addItem<CameraArm>(reg, e, [] { return CameraArm{}; });
+        bool first = true;
+        for (const game::ComponentType& type : game::registry().components()) {
+            if (type.get(reg, e)) continue;
+            if (std::exchange(first, false)) ImGui::SeparatorText("Game (C++)");
+            if (ImGui::MenuItem(type.name.c_str())) type.emplace(reg, e);
+        }
         ImGui::EndPopup();
     }
 }

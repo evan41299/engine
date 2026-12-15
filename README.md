@@ -16,8 +16,9 @@ eng::shadertools ── GLSL #include/#line preprocessing, driver-log parsing, m
 scene_io ── JSON save/load (assets/scenes/*.scene.json)
 ```
 
-- **Adding a component:** define it in `scene/Components.hpp` with `kName`, add it to
-  `SerializedComponents` and give it a `write`/`read` pair in `SceneSerializer.cpp`.
+- **Adding a component:** game components are plain structs in the project's C++ (see "C++ game
+  code"). Engine built-ins live in `scene/Components.hpp` with `kName`, in `SerializedComponents`
+  with a `write`/`read` pair in `SceneSerializer.cpp`, and in `game::Registry::reserved`.
 - **Physics:** entities with Transform + RigidBody + Collider get a Box3D body when the scene
   simulates. Only bodies Box3D reports as moved are synced back. `eng::physics` has no raylib
   dependency and is tested headless (`ctest`).
@@ -475,6 +476,51 @@ Events: `when me.hit` (collision), `when me.enter` / `when me.exit` (trigger col
 The language lives in its own repo, [evan41299/Swag](https://github.com/evan41299/Swag), checked out
 here as the `extern/swag` submodule. Language changes go there (with a test), then the engine moves its
 submodule pointer to the new commit.
+
+## C++ game code
+
+Every `.cpp` in a project's `code/` folder is compiled into that build's editor and player
+(`cmake/GameModule.cmake`; `-DENGINE_PROJECT=<folder>` picks the project, default `projects/Demo`).
+A component is a struct with a name and a `fields()` list; that one list is how it's saved, drawn in
+the Inspector (Add Component > Game (C++)) and reached from Swag. A system is a function run in a
+phase. `projects/Demo/code/Gameplay.cpp` has two small examples (Spin, Follow).
+
+```cpp
+#include <engine/game/Registry.hpp>
+#include <engine/scene/Scene.hpp>
+
+struct Health {
+    static constexpr const char* kName = "Health";
+    float hp = 100;
+    eng::EntityRef lastAttacker;            // another entity, by its permanent id
+    void fields(eng::Fields& f) {
+        f("hp", hp, {.min = 0, .max = 100, .tip = "Dies at 0"});
+        f("lastAttacker", lastAttacker);
+    }
+};
+ENGINE_COMPONENT(Health);
+
+void regenerate(eng::game::Context& ctx) {  // ctx.scene, ctx.input (this tick's), ctx.dt
+    for (auto [e, h] : ctx.registry().view<Health>().each()) h.hp = std::min(100.0f, h.hp + 2 * ctx.dt);
+}
+ENGINE_SYSTEM("Regenerate", Tick, regenerate);
+```
+
+- **Field types:** bool, int32, float, std::string, Vector2, Vector3, Color, `EntityRef`, and enums
+  (`{.names = kNames}` saves them by name). A struct with no fields is a tag.
+- **Phases:** `Start` and `Stop` (Play begins/ends), `Tick` (each game tick at Script Rate, before
+  scripts, with the same input frame), `PhysicsStep` (after each physics step), `Frame` (per frame,
+  presentation only). Order within a phase: `ENGINE_SYSTEM_ORDERED(name, phase, order, fn)`, then name.
+  A system that throws is logged and switched off until the next Play.
+- **From Swag:** `me.hasComponent("Health")`, `me.addComponent("Health")`, `me.removeComponent`,
+  `me.readField("Health", "hp")`, `me.writeField("Health", "hp", 50)` (references read and write as devices).
+- **Safety:** fields missing from a file, or of the wrong type, keep their defaults, so adding,
+  renaming or retyping a field never breaks a level. A component this build has no C++ for (another
+  project's code, an older build) is kept unchanged and shown as "not built in"; the editor warns on
+  open when a project's `code/` isn't the one compiled in.
+- **Libraries:** an optional `code/CMakeLists.txt` runs with the game module, e.g.
+  `target_link_libraries(game_module PRIVATE fmt::fmt)`.
+- Rebuild (and restart the editor) to pick up C++ changes; Swag scripts still hot-reload.
 
 ## Shipping
 

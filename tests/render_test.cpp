@@ -442,11 +442,14 @@ void contactShadows(AssetManager& assets, MaterialLibrary& materials) {
     const bool ran = buffers.resolveContactShadows(lighting.contactShadows, renderer.prepassView(), renderer.prepassProjection());
     check(ran && buffers.aoFrame().active(), "contact shadow passes build and run (SwaGI's GTAO + blur on our G-buffer)");
     if (ran) {
-        auto* px = static_cast<unsigned char*>(rlReadTexturePixels(buffers.aoFrame().texture, kW, kH, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8));
+        // Read at the AO texture's own size: at half resolution it's a quarter of the view (reading it as
+        // full size leaves three quarters of the buffer uninitialized, which made this check flaky).
+        const int scale = buffers.aoFrame().scale, w = kW / scale, h = kH / scale;
+        auto* px = static_cast<unsigned char*>(rlReadTexturePixels(buffers.aoFrame().texture, w, h, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8));
         const auto aoAt = [&](Vector3 world) {
             const Vector2 s = GetWorldToScreenEx(world, cam, kW, kH);
-            const int x = static_cast<int>(s.x), y = kH - 1 - static_cast<int>(s.y); // texture rows count from the bottom
-            return x < 0 || y < 0 || x >= kW || y >= kH ? -1.0f : px[(y * kW + x) * 4] / 255.0f;
+            const int x = static_cast<int>(s.x) / scale, y = h - 1 - static_cast<int>(s.y) / scale; // texture rows count from the bottom
+            return x < 0 || y < 0 || x >= w || y >= h ? -1.0f : px[(y * w + x) * 4] / 255.0f;
         };
         const float crease = aoAt({0, 0.06f, 1.68f}), open = aoAt({0.0f, 0.06f, 3.5f});
         MemFree(px);

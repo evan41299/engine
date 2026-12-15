@@ -10,6 +10,7 @@ add_executable(editor
     src/ParamWidgets.cpp
     src/RenderSettingsUI.cpp
     src/InputBindingsUI.cpp
+    src/FieldInspector.cpp
     src/code/Languages.cpp
     src/panels/HierarchyPanel.cpp
     src/panels/InspectorPanel.cpp
@@ -21,6 +22,6 @@ add_executable(editor
     src/panels/SettingsPanel.cpp
     src/panels/ProfilerPanel.cpp)
 target_include_directories(editor PRIVATE src)
-target_link_libraries(editor PRIVATE eng::engine eng::warnings)
+target_link_libraries(editor PRIVATE eng::engine eng::game eng::warnings)
 target_precompile_headers(editor PRIVATE <imgui.h> <entt/entity/registry.hpp> <raylib.h> <raymath.h>)
 set_target_properties(editor PROPERTIES ENABLE_EXPORTS ON) # -rdynamic: function names in crash stack traces

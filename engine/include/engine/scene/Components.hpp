@@ -113,6 +113,13 @@ struct CameraArm {
     bool collide = true;
 };
 
+/// Components a file has that no code here knows: a game component whose C++ isn't built into this
+/// editor, or one from a newer engine. Kept as JSON text and written back unchanged, so opening and
+/// saving a level never loses them.
+struct UnknownComponents {
+    std::map<std::string, std::string> json; // name -> its JSON
+};
+
 // --- Runtime-only (never serialized) -----------------------------------------
 
 /// Forces a script asked for this tick (me.push / me.accelerate), applied on every physics step

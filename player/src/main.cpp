@@ -1,6 +1,5 @@
 // The shipped game: load a scene, simulate it, run its Swag scripts, render through its camera.
 #include <algorithm>
-#include <engine/core/Platform.hpp>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -10,6 +9,8 @@
 
 #include <engine/core/Application.hpp>
 #include <engine/core/Log.hpp>
+#include <engine/core/Platform.hpp>
+#include <engine/game/Registry.hpp>
 #include <engine/project/Project.hpp>
 #include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/Scene.hpp>
@@ -40,10 +41,12 @@ public:
         loaded_ = scene_io::load(*scene_, scenePath_);
         if (!loaded_) return;
         scene_->setSimulating(true);
+        run(game::Phase::Start, 0.0f);
         scripts_->start(*scene_);
     }
 
     void onDetach() override {
+        if (loaded_) run(game::Phase::Stop, 0.0f);
         scripts_->stop();
         scene_.reset();
         scripts_.reset();
@@ -51,11 +54,15 @@ public:
     }
 
     void onFixedUpdate(float dt) override {
+        if (!loaded_) return;
         scene_->fixedUpdate(dt);
+        run(game::Phase::PhysicsStep, dt);
         scripts_->collectPhysicsEvents();
-        const float scriptDt = 1.0f / static_cast<float>(settings_.scriptRate); // scripts at their own rate
+        const float scriptDt = 1.0f / static_cast<float>(settings_.scriptRate); // game ticks at their own rate
         scriptClock_ += dt;
         for (int i = 0; i < 8 && scriptClock_ >= scriptDt; ++i) {
+            app_->input().beginStep(); // one InputFrame for this tick's C++ systems and scripts
+            run(game::Phase::Tick, scriptDt);
             scripts_->fixedUpdate(scriptDt);
             scriptClock_ -= scriptDt;
         }
@@ -64,6 +71,7 @@ public:
 
     void onUpdate(float dt) override {
         scripts_->pollHotReload(dt); // handy when run from the build folder against the source assets
+        if (loaded_) run(game::Phase::Frame, dt);
         if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
         app_->setTimeScale(scene_->timeScale()); // time.scale from scripts (the day/night cycle runs in the scene's fixed step)
     }
@@ -103,6 +111,11 @@ private:
     std::unique_ptr<Scene> scene_;
     std::unique_ptr<ScriptSystem> scripts_;
     std::unique_ptr<RenderPipeline> pipeline_;
+    void run(game::Phase phase, float dt) {
+        game::Context ctx{*scene_, app_->input(), dt};
+        game::run(phase, ctx);
+    }
+
     ProjectSettings settings_;
 
     Application* app_ = nullptr;

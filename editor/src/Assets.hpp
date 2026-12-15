@@ -13,6 +13,7 @@ enum class AssetKind : uint8_t { Folder, Scene, Prefab, Script, ShaderSource, Ma
 /// ImGui drag-and-drop payload type. Data: the asset's key (path relative to assets/, or
 /// "engine:<path>" for engine content), NUL-terminated.
 inline constexpr const char* kAssetPayload = "ENGINE_ASSET";
+inline constexpr const char* kEntityPayload = "ENGINE_ENTITY"; // data: entt::entity (dragged from the Hierarchy)
 
 [[nodiscard]] inline AssetKind kindOf(const std::filesystem::path& p, bool isDirectory) {
     if (isDirectory) return AssetKind::Folder;

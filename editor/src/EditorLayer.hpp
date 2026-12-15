@@ -8,6 +8,7 @@
 
 #include <engine/core/Events.hpp>
 #include <engine/core/Layer.hpp>
+#include <engine/game/Registry.hpp>
 #include <engine/project/Project.hpp>
 #include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/Scene.hpp>
@@ -44,8 +45,13 @@ public:
 private:
     // projects and scene files
     bool openProject(const std::filesystem::path& path);
+    /// Runs the C++ game systems of one phase on the scene (game/Registry.hpp).
+    void gameRun(eng::game::Phase phase, float dt);
     /// Logs asset names that break on another OS (bad characters, case-only clashes, long paths).
     static void reportNonPortableNames(const std::filesystem::path& assets);
+    /// Is this project's code/ the one compiled in? (warns on open when it isn't)
+    [[nodiscard]] bool gameCodeBuiltIn() const;
+    void reportGameCode() const;
     void openScene(const std::filesystem::path& file); // asks about unsaved changes first
     void loadScene(const std::filesystem::path& file); // doesn't
     void newScene();

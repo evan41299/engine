@@ -75,6 +75,7 @@ add_subdirectory(extern/swag)
 add_subdirectory(extern/quilt) # header-only: quilt::quilt
 add_subdirectory(extern/swaggi) # swaggi::swaggi (as a subproject: just the library) + SWAGGI_SHADER_DIR
 add_subdirectory(engine)
+include(GameModule) # the game project's code/ folder: eng::game, linked by the editor and player
 add_subdirectory(editor)
 add_subdirectory(player)
 add_subdirectory(sandbox)

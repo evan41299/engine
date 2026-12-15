@@ -452,6 +452,52 @@
           1.0
         ]
       }
+    },
+    {
+      "Follow": {
+        "height": 1.0,
+        "speed": 3.0,
+        "stopDistance": 1.5,
+        "target": "7b3412b21bf06f0d"
+      },
+      "Id": "5eed00000000c0de",
+      "MeshRenderer": {
+        "material": "materials/Gold.mat.json",
+        "model": "builtin:sphere",
+        "tint": [
+          250,
+          200,
+          40,
+          255
+        ]
+      },
+      "Spin": {
+        "axis": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "degreesPerSecond": 180.0
+      },
+      "Tag": "Pet",
+      "Transform": {
+        "position": [
+          3.0,
+          1.0,
+          3.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.4,
+          0.4,
+          0.4
+        ]
+      }
     }
   ],
   "version": 2

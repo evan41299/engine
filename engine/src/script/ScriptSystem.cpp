@@ -23,6 +23,7 @@
 
 #include "engine/audio/AudioEngine.hpp"
 #include "engine/core/Input.hpp"
+#include "engine/game/Registry.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
@@ -99,6 +100,70 @@ FSwagValue toSwagAny(const ScriptValue& v) {
         else if constexpr (std::is_same_v<T, std::string>) return FSwagValue::MakeString(FString(x));
         else return FSwagValue::MakeColor(x.r, x.g, x.b, x.a);
     }, v);
+}
+
+// ---- Game components' fields, for me.readField / me.writeField ----
+
+/// Reads one named field into a script value.
+struct FieldGet final : Fields {
+    std::string_view want;
+    bool found = false, vector = false;
+    FSwagValue value;
+    std::optional<EntityRef> ref; // a reference: the caller turns it into a device
+    explicit FieldGet(std::string_view w) : want(w) {}
+    bool is(const char* n) { return !found && (found = (want == n)); }
+    void field(const char* n, bool& v, const FieldInfo&) override { if (is(n)) value = FSwagValue::MakeBool(v); }
+    void field(const char* n, int32_t& v, const FieldInfo& i) override {
+        if (!is(n)) return;
+        value = v >= 0 && static_cast<size_t>(v) < i.names.size() ? FSwagValue::MakeString(FString(std::string(i.names[static_cast<size_t>(v)])))
+                                                                 : FSwagValue::MakeInt(v);
+    }
+    void field(const char* n, float& v, const FieldInfo&) override { if (is(n)) value = FSwagValue::MakeFloat(v); }
+    void field(const char* n, std::string& v, const FieldInfo&) override { if (is(n)) value = FSwagValue::MakeString(FString(v)); }
+    void field(const char* n, Vector2&, const FieldInfo&) override { vector |= is(n); }
+    void field(const char* n, Vector3&, const FieldInfo&) override { vector |= is(n); }
+    void field(const char* n, Color& v, const FieldInfo&) override { if (is(n)) value = FSwagValue::MakeColor(v.r, v.g, v.b, v.a); }
+    void field(const char* n, EntityRef& v, const FieldInfo&) override { if (is(n)) ref = v; }
+};
+
+/// Writes a script value into one named field (types convert where it's obvious: int <-> float).
+struct FieldSet final : Fields {
+    std::string_view want;
+    const FSwagValue& in;
+    std::optional<EntityId> device; // the value as an entity's id, when it's a device (or null)
+    bool found = false;
+    std::string error;
+    FieldSet(std::string_view w, const FSwagValue& v) : want(w), in(v) {}
+    bool is(const char* n) { return !found && (found = (want == n)); }
+    bool number() const { return in.Type == EType::Int || in.Type == EType::Float; }
+    void wrong(const char* type) { error = std::string("'") + std::string(want) + "' takes " + type; }
+    void field(const char* n, bool& v, const FieldInfo&) override {
+        if (is(n)) in.Type == EType::Bool ? void(v = in.B) : wrong("true/false");
+    }
+    void field(const char* n, int32_t& v, const FieldInfo& i) override {
+        if (!is(n)) return;
+        if (number()) v = static_cast<int32_t>(in.AsDouble());
+        else if (in.Type == EType::String && std::ranges::contains(i.names, in.GetString().S, [](const char* s) { return std::string(s); }))
+            v = static_cast<int32_t>(std::ranges::find(i.names, in.GetString().S, [](const char* s) { return std::string(s); }) - i.names.begin());
+        else wrong(i.names.empty() ? "a whole number" : "one of its names");
+    }
+    void field(const char* n, float& v, const FieldInfo&) override {
+        if (is(n)) number() ? void(v = static_cast<float>(in.AsDouble())) : wrong("a number");
+    }
+    void field(const char* n, std::string& v, const FieldInfo&) override {
+        if (is(n)) in.Type == EType::String ? void(v = in.GetString().S) : wrong("text");
+    }
+    void field(const char* n, Vector2&, const FieldInfo&) override { if (is(n)) error = "vector fields can't be set from scripts yet"; }
+    void field(const char* n, Vector3&, const FieldInfo&) override { if (is(n)) error = "vector fields can't be set from scripts yet"; }
+    void field(const char* n, Color& v, const FieldInfo&) override;
+    void field(const char* n, EntityRef& v, const FieldInfo&) override {
+        if (is(n)) device ? void(v.id = *device) : wrong("a device (or null)");
+    }
+};
+
+Color colorOf(const FSwagValue& v);
+void FieldSet::field(const char* n, Color& v, const FieldInfo&) {
+    if (is(n)) in.Type == EType::Color ? void(v = colorOf(in)) : wrong("a color");
 }
 
 Color colorOf(const FSwagValue& v) {
@@ -811,6 +876,49 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           });
 
     E.add("getName", {}, "text", "Device name", [](Call& c) { return c.retString(c.sys.nameOf.at(c.self)); });
+    // ---- C++ game components (game/Registry.hpp) ----
+    const auto AnyValue = EType::Null;
+    E.add("hasComponent", {Param("component", S)}, "true/false", "Does it have this C++ component",
+          [](Call& c) {
+              const auto* type = game::registry().component(c.str(0));
+              return c.retBool(type && type->get(c.reg(), c.self) != nullptr);
+          });
+    E.add("addComponent", {Param("component", S)}, "", "Add a C++ component with its default values",
+          [](Call& c) {
+              const auto* type = game::registry().component(c.str(0));
+              if (!type) return c.fail("No C++ component called '" + c.str(0) + "' is built into this game");
+              if (!type->get(c.reg(), c.self)) type->emplace(c.reg(), c.self);
+              return c.ok();
+          });
+    E.add("removeComponent", {Param("component", S)}, "", "",
+          [](Call& c) {
+              if (const auto* type = game::registry().component(c.str(0))) type->remove(c.reg(), c.self);
+              return c.ok();
+          });
+    E.add("readField", {Param("component", S), Param("field", S)}, "any", "A C++ component's field: me.readField(\"Health\", \"hp\")",
+          [](Call& c) {
+              const auto* type = game::registry().component(c.str(0));
+              void* comp = type ? type->get(c.reg(), c.self) : nullptr;
+              if (!comp) return c.fail("This entity has no '" + c.str(0) + "' component");
+              FieldGet get(c.str(1));
+              type->fields(comp, get);
+              if (!get.found) return c.fail("'" + c.str(0) + "' has no field '" + c.str(1) + "'");
+              if (get.vector) return c.fail("vector fields can't be read from scripts yet");
+              if (get.ref) return c.retDevice(c.sys.scene->find(get.ref->id));
+              return c.retValue(get.value);
+          });
+    E.add("writeField", {Param("component", S), Param("field", S), Param("value", AnyValue)}, "", "Set a C++ component's field: me.writeField(\"Health\", \"hp\", 50)",
+          [](Call& c) {
+              const auto* type = game::registry().component(c.str(0));
+              void* comp = type ? type->get(c.reg(), c.self) : nullptr;
+              if (!comp) return c.fail("This entity has no '" + c.str(0) + "' component");
+              FieldSet set(c.str(1), c.args[2]);
+              if (c.args[2].Type == EType::Null) set.device = EntityId{};
+              else if (const entt::entity e = c.entity(2); e != entt::null) set.device = c.sys.scene->idOf(e);
+              type->fields(comp, set);
+              if (!set.found) return c.fail("'" + c.str(0) + "' has no field '" + c.str(1) + "'");
+              return set.error.empty() ? c.ok() : c.fail(set.error);
+          });
     E.add("getId", {}, "text", "Permanent id: the same after saving, reloading, Play and Stop. Keep it in save data, get the device back with world.find",
           [](Call& c) { return c.retString(c.sys.scene->idOf(c.self).str()); });
     E.add("getLastHit", {}, "device", "What this last hit, entered or left (null if nothing yet)",
@@ -1221,7 +1329,7 @@ void ScriptSystem::setAssetRoot(const fs::path& assetRoot) {
     clearMessages();
 }
 
-void ScriptSystem::fixedUpdate(float dt) {
+void ScriptSystem::fixedUpdate(float dt) { // the caller has called Input::beginStep() for this tick
     Impl& s = *impl_;
     if (!s.running) return;
     ENG_PROFILE("Scripts");
@@ -1236,7 +1344,6 @@ void ScriptSystem::fixedUpdate(float dt) {
     s.tickDt = dt;
     ++s.ticks;
     s.scene->registry().clear<HeldForce>(); // forces are re-asked each tick (scripts push every tick they want it)
-    s.input.beginStep(); // this tick's InputFrame: everything the scripts' input queries read
     const auto& reg = s.scene->registry();
     for (auto& [e, r] : s.runners) {
         if (r.vm->HasFailed() || reg.all_of<Inactive>(e)) continue; // switched off: paused

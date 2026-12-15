@@ -1,15 +1,19 @@
-// Headless (no window): entity ids, scene/prefab round trips, file-format upgrades and input actions.
+// Headless (no window): entity ids, scene/prefab round trips, file-format upgrades, input actions and
+// C++ game components/systems (game/Registry.hpp).
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
 #include <engine/assets/AssetManager.hpp>
 #include <engine/core/Input.hpp>
 #include <engine/core/Migration.hpp>
+#include <engine/game/Registry.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
@@ -19,6 +23,55 @@ using namespace eng;
 using json = nlohmann::json;
 
 namespace {
+
+enum class Mood { Calm, Angry, Sleepy };
+constexpr const char* kMoods[] = {"calm", "angry", "sleepy"};
+
+/// Every field type a game component can have.
+struct Probe {
+    static constexpr const char* kName = "Probe";
+    bool flag = false;
+    int32_t count = 1;
+    float speed = 2.5f;
+    std::string label = "probe";
+    Vector2 size{1, 2};
+    Vector3 offset{0, 0, 0};
+    Color tint = WHITE;
+    Mood mood = Mood::Calm;
+    EntityRef friendOf;
+    void fields(Fields& f) {
+        f("flag", flag);
+        f("count", count);
+        f("speed", speed);
+        f("label", label);
+        f("size", size);
+        f("offset", offset);
+        f("tint", tint);
+        f("mood", mood, {.names = kMoods});
+        f("friendOf", friendOf);
+    }
+};
+ENGINE_COMPONENT(Probe);
+
+struct Marker { // a tag component: no data
+    static constexpr const char* kName = "Marker";
+    void fields(Fields&) {}
+};
+ENGINE_COMPONENT(Marker);
+
+struct Imposter { // tries to take a built-in name
+    static constexpr const char* kName = "Transform";
+    int x = 0;
+    void fields(Fields& f) { f("x", x); }
+};
+
+std::vector<std::string> ran;
+ENGINE_SYSTEM_ORDERED("second", Tick, 5, [](game::Context&) { ran.push_back("second"); });
+ENGINE_SYSTEM("first", Tick, [](game::Context&) { ran.push_back("first"); });
+ENGINE_SYSTEM("thrower", PhysicsStep, [](game::Context&) {
+    ran.push_back("thrower");
+    throw std::runtime_error("boom");
+});
 
 int failures = 0;
 void check(bool ok, const char* what) {
@@ -155,6 +208,63 @@ void inputs() {
     check(input.value("nothing") == 0.0f && !input.pressed("nothing"), "unbound actions are simply off");
 }
 
+void gameCode() {
+    auto& registry = game::registry();
+    check(registry.component("Probe") != nullptr, "ENGINE_COMPONENT registers the type");
+    bool allReserved = true;
+    for (const char* n : {"Tag", "Transform", "MeshRenderer", "RigidBody", "Collider", "Script", "Camera", "CameraArm", "Id", "Parent"})
+        allReserved &= game::Registry::reserved(n);
+    check(allReserved && !registry.addComponent<Imposter>() && !registry.addComponent<Probe>(), "built-in and taken names are refused");
+
+    AssetManager assets{{}};
+    Scene scene(assets);
+    const entt::entity a = scene.create("A");
+    const entt::entity b = scene.create("B");
+    scene.registry().emplace<Parent>(b, a);
+    Probe& p = scene.registry().emplace<Probe>(b);
+    scene.registry().emplace<Marker>(a);
+    p = {true, 7, -1.5f, "hello", {3, 4}, {5, 6, 7}, Color{1, 2, 3, 4}, Mood::Sleepy, {scene.idOf(a)}};
+
+    const std::string text = scene_io::toJson(scene);
+    const json saved = json::parse(text);
+    const json& probeJson = saved["entities"][1]["Probe"];
+    check(probeJson["mood"] == "sleepy" && probeJson["friendOf"] == scene.idOf(a).str(), "enums save by name, references by id");
+    scene_io::fromJson(scene, text);
+    const auto* q = scene.registry().try_get<Probe>(scene.find(scene.idOf(b)));
+    check(q && q->flag && q->count == 7 && q->speed == -1.5f && q->label == "hello" && q->size.y == 4 && q->offset.z == 7 &&
+              q->tint.a == 4 && q->mood == Mood::Sleepy && q->friendOf.id == scene.idOf(a),
+          "every field type round-trips");
+    check(scene_io::toJson(scene) == text, "game components keep save -> load -> save byte-identical");
+    check(scene.registry().all_of<Marker>(scene.find(scene.idOf(a))) && saved["entities"][0]["Marker"] == json::object(), "tag components round-trip");
+
+    // A prefab whose child points at its root: each instance's child points at its own root.
+    const entt::entity copy = scene_io::instantiate(scene, scene_io::entityToJson(scene, scene.find(scene.idOf(a))));
+    const auto tree = hierarchy::subtree(scene.registry(), copy);
+    const auto* cp = tree.size() == 2 ? scene.registry().try_get<Probe>(tree[1]) : nullptr;
+    check(cp && cp->friendOf.id == scene.idOf(copy), "references inside a copied prefab follow the copy");
+
+    // Missing / mistyped fields keep defaults; components nobody here knows are kept as they are.
+    scene_io::fromJson(scene, R"({"version":2,"entities":[{"Id":"00000000000000aa","Tag":"X",
+        "Probe":{"count":"lots","speed":9},"Mystery":{"answer":42,"list":[1,2]}}]})");
+    const entt::entity x = scene.find(EntityId{0xaa});
+    const auto* px = scene.registry().try_get<Probe>(x);
+    check(px && px->count == 1 && px->speed == 9.0f && px->label == "probe", "missing or mistyped fields keep their defaults");
+    const json again = json::parse(scene_io::toJson(scene));
+    check(again["entities"][0]["Mystery"] == json::parse(R"({"answer":42,"list":[1,2]})"), "unknown components survive load and save unchanged");
+
+    Input input;
+    game::Context ctx{scene, input, 0.016f};
+    ran.clear();
+    game::run(game::Phase::Tick, ctx);
+    check(ran == std::vector<std::string>{"first", "second"}, "systems run in order");
+    game::run(game::Phase::PhysicsStep, ctx);
+    game::run(game::Phase::PhysicsStep, ctx);
+    check(std::ranges::count(ran, "thrower") == 1, "a system that throws is switched off...");
+    game::run(game::Phase::Start, ctx);
+    game::run(game::Phase::PhysicsStep, ctx);
+    check(std::ranges::count(ran, "thrower") == 2, "...until the next Play");
+}
+
 } // namespace
 
 int main() {
@@ -162,6 +272,7 @@ int main() {
     roundTrip();
     upgrades();
     inputs();
+    gameCode();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

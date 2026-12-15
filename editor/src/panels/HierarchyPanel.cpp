@@ -1,6 +1,6 @@
 #include "panels/Panels.hpp"
-#include <engine/core/Platform.hpp>
 
+#include "Assets.hpp"
 #include "EditActions.hpp"
 
 #include <algorithm>
@@ -11,6 +11,7 @@
 
 #include <imgui.h>
 
+#include <engine/core/Platform.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
@@ -22,7 +23,6 @@ namespace {
 
 using namespace eng;
 
-constexpr const char* kEntityPayload = "ENGINE_ENTITY"; // data: entt::entity
 
 entt::entity spawnPrimitive(Scene& scene, const char* name, std::string_view model, ColliderShape shape) {
     const entt::entity e = scene.create(name);

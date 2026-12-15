@@ -1,4 +1,6 @@
 #include "EditorLayer.hpp"
+#include <engine/game/Registry.hpp>
+
 #include "InputBindingsUI.hpp"
 #include "NameCheck.hpp"
 #include <engine/core/Platform.hpp>
@@ -117,6 +119,7 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     workspace_->addRecentProject(project_.root.string());
     TraceLog(LOG_INFO, "EDITOR: opened project %s (%s)", project_.name.c_str(), eng::utf8(project_.root).c_str());
     reportNonPortableNames(project_.assets());
+    reportGameCode();
 
     std::error_code ec;
     if (std::filesystem::exists(project_.startupScenePath(), ec)) loadScene(project_.startupScenePath());
@@ -130,6 +133,22 @@ void EditorLayer::reportNonPortableNames(const std::filesystem::path& assets) {
     for (std::size_t i = 0; i < std::min(issues.size(), kShown); ++i)
         TraceLog(LOG_WARNING, "PROJECT: assets/%s: %s", issues[i].path.c_str(), issues[i].problem.c_str());
     if (issues.size() > kShown) TraceLog(LOG_WARNING, "PROJECT: ...and %zu more file names that won't work on every OS", issues.size() - kShown);
+}
+
+bool EditorLayer::gameCodeBuiltIn() const {
+    std::error_code ec;
+    return std::filesystem::weakly_canonical(project_.root, ec) == std::filesystem::weakly_canonical(game::builtInProject(), ec);
+}
+
+void EditorLayer::reportGameCode() const {
+    std::error_code ec;
+    bool hasCode = false;
+    for (auto it = std::filesystem::recursive_directory_iterator(project_.root / "code", ec); !ec && it != decltype(it){}; it.increment(ec))
+        hasCode |= it->path().extension() == ".cpp";
+    if (hasCode && !gameCodeBuiltIn())
+        TraceLog(LOG_WARNING, "PROJECT: %s has C++ in code/ that isn't built into this editor (it has %s's). Its C++ components are "
+                              "kept unchanged but can't be edited or run. Rebuild with -DENGINE_PROJECT=%s",
+                 project_.name.c_str(), eng::utf8(game::builtInProject().filename()).c_str(), eng::utf8(project_.root).c_str());
 }
 
 void EditorLayer::openScene(const std::filesystem::path& file) {
@@ -238,10 +257,17 @@ void EditorLayer::play() {
     scripts_->clearMessages();
     paused_ = false;
     scene_->setSimulating(true);
+    gameRun(game::Phase::Start, 0.0f);
     scripts_->start(*scene_);
 }
 
+void EditorLayer::gameRun(game::Phase phase, float dt) {
+    game::Context ctx{*scene_, app_->input(), dt};
+    game::run(phase, ctx);
+}
+
 void EditorLayer::stop() {
+    gameRun(game::Phase::Stop, 0.0f);
     scripts_->stop();
     setMouseCaptured(false); // also frees a mouse a script locked
     scene_->setSkyClock(skyClockAtPlay_); // the sky goes back with the rest of the level
@@ -366,12 +392,15 @@ void EditorLayer::onFixedUpdate(float dt) {
     stepOnce_ = false;
     scene_->fixedUpdate(dt); // physics step + transform sync
     if (!playing()) return;
-    // Scripts tick at their own rate (project setting); physics events wait for the next tick.
+    gameRun(game::Phase::PhysicsStep, dt);
+    // Game ticks run at their own rate (Script Rate); physics events wait for the next tick.
     scripts_->collectPhysicsEvents();
     const float scriptDt = 1.0f / static_cast<float>(project_.settings.scriptRate);
     scriptClock_ += dt;
     for (int i = 0; i < 8 && scriptClock_ >= scriptDt; ++i) {
-        scripts_->fixedUpdate(scriptDt); // physics events -> scripts, then scripts tick
+        app_->input().beginStep();             // this tick's InputFrame: C++ systems and scripts read the same one
+        gameRun(game::Phase::Tick, scriptDt);  // C++ systems first...
+        scripts_->fixedUpdate(scriptDt);       // ...then physics events -> scripts, and scripts tick
         scriptClock_ -= scriptDt;
     }
     scriptClock_ = std::min(scriptClock_, scriptDt); // never build up a backlog
@@ -379,6 +408,7 @@ void EditorLayer::onFixedUpdate(float dt) {
 
 void EditorLayer::onUpdate(float dt) {
     scripts_->pollHotReload(dt);
+    if (playing() && !paused_) gameRun(game::Phase::Frame, dt); // presentation-only C++ systems
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
     if (!gameCamActive_) camera_.update(viewportHovered_, dt);
     // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
@@ -923,6 +953,14 @@ void EditorLayer::drawProjectSettings() {
 
     done |= renderSettings_.lighting(s.lighting);
     done |= renderSettings_.post(s, *ctx_);
+
+    ImGui::SeparatorText("C++");
+    if (gameCodeBuiltIn())
+        ImGui::TextDisabled("code/: %d .cpp file(s) built in: %zu component(s), %zu system(s)", game::builtInSourceCount(),
+                            game::registry().components().size(), game::registry().systems().size());
+    else
+        ImGui::TextDisabled("This editor carries %s's code/; rebuild with -DENGINE_PROJECT for this one's", eng::utf8(game::builtInProject().filename()).c_str());
+    ImGui::SetItemTooltip("Every .cpp in <project>/code is compiled into the editor and the player (ENGINE_COMPONENT, ENGINE_SYSTEM)");
 
     ImGui::SeparatorText("Input");
     done |= editor::inputBindings(project_.input);

@@ -1,4 +1,6 @@
 #pragma once
+#include <array>
+
 #include <swaggi/atlas.h>
 
 namespace eng {
@@ -9,7 +11,15 @@ struct GIFrame {
     unsigned texture = 0;
     SwagGI::GpuLevels levels;
     float normalBias = 0.25f, visMargin = 0.0f, intensity = 1.0f;
+    std::array<float, 3> focus{}; // where the windows were centred (gi.glsl's giFocus)
     [[nodiscard]] bool active() const noexcept { return texture != 0 && levels.count > 0; }
+};
+
+/// Half-resolution GI from a depth+normal prepass (ViewBuffers): what the lit shader upsamples.
+struct GIBuffer {
+    std::array<unsigned, 3> irradiance{}; // half res RGBA16F: irradiance as a + b . n (gi.glsl's GIL1)
+    unsigned normals = 0;                 // full res G-buffer: normal + view depth
+    [[nodiscard]] bool active() const noexcept { return irradiance[0] != 0 && normals != 0; }
 };
 
 } // namespace eng

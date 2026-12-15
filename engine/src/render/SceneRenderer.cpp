@@ -1,6 +1,8 @@
 #include "engine/render/SceneRenderer.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 
 #include <rlgl.h>
 
@@ -34,7 +36,7 @@ SceneRenderer::~SceneRenderer() {
     if (depthMaterial_.maps) MemFree(depthMaterial_.maps);
 }
 
-void SceneRenderer::depthPrepass() {
+void SceneRenderer::drawDepth() {
     if (!depthTried_) {
         depthTried_ = true;
         const auto vs = materials_.read("engine:shaders/depth.vs"), fs = materials_.read("engine:shaders/depth.fs");
@@ -46,18 +48,33 @@ void SceneRenderer::depthPrepass() {
         depthMaterial_ = LoadMaterialDefault();
     }
     if (!depthShader_.id) return;
-    ENG_PROFILE_GPU("Depth Prepass");
     depthMaterial_.shader = depthShader_;
-    rlColorMask(false, false, false, false);
     const std::string* last = nullptr;
     bool opaque = true;
     for (const Draw& d : draws_) { // sorted by material: one lookup per material
+        if (!d.visible) continue;
         if (!last || *last != d.renderer->material) last = &d.renderer->material, opaque = materials_.opaque(*last);
         if (!opaque) continue;
         for (int i = 0; i < d.model->meshCount; ++i) DrawMesh(d.model->meshes[i], depthMaterial_, d.transform);
     }
     rlDrawRenderBatchActive();
+}
+
+void SceneRenderer::depthOnlyPrepass() { // depth only, into the target draw() is drawing to
+    ENG_PROFILE_GPU("Depth Prepass");
+    rlColorMask(false, false, false, false);
+    drawDepth();
     rlColorMask(true, true, true, true);
+}
+
+void SceneRenderer::drawPrepass(const Camera3D& view) {
+    (void)view;
+    prepassView_ = rlGetMatrixModelview(); // what BeginMode3D(view) set: positions rebuilt from depth must match exactly
+    prepassProjection_ = rlGetMatrixProjection();
+    rlDisableColorBlend(); // the G-buffer holds data (normal, depth in alpha): raylib's default alpha blending would mix it
+    drawDepth();
+    rlEnableColorBlend();
+    prepassDone_ = true;
 }
 
 void SceneRenderer::setLighting(const LightingSettings& lighting) {
@@ -83,6 +100,38 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each())
         if (const Model* src = assets.get(mr.model))
             draws_.push_back({&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha))});
+    // Frustum culling: a mesh whose world box is outside any plane of the view isn't drawn (or prepassed).
+    {
+        const Matrix vp = MatrixMultiply(MatrixLookAt(view.position, view.target, view.up),
+                                         MatrixPerspective(view.fovy * DEG2RAD, aspect, RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR));
+        const std::array<float, 4> r0{vp.m0, vp.m4, vp.m8, vp.m12}, r1{vp.m1, vp.m5, vp.m9, vp.m13}, r2{vp.m2, vp.m6, vp.m10, vp.m14},
+            r3{vp.m3, vp.m7, vp.m11, vp.m15};
+        std::array<std::array<float, 4>, 6> planes{}; // clip = vp * p: inside when -w <= x, y, z <= w
+        for (size_t i = 0; i < 4; ++i) {
+            planes[0][i] = r3[i] + r0[i], planes[1][i] = r3[i] - r0[i];
+            planes[2][i] = r3[i] + r1[i], planes[3][i] = r3[i] - r1[i];
+            planes[4][i] = r3[i] + r2[i], planes[5][i] = r3[i] - r2[i];
+        }
+        culled_ = 0;
+        for (Draw& d : draws_) {
+            auto [it, fresh] = bounds_.try_emplace(d.model);
+            if (fresh) it->second = GetModelBoundingBox(*d.model);
+            const BoundingBox& b = it->second;
+            const Vector3 c = Vector3Scale(Vector3Add(b.min, b.max), 0.5f), e = Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f);
+            const Vector3 wc = Vector3Transform(c, d.transform); // world box: centre + |matrix| * extent
+            const Matrix& m = d.transform;
+            const Vector3 we{std::abs(m.m0) * e.x + std::abs(m.m4) * e.y + std::abs(m.m8) * e.z,
+                             std::abs(m.m1) * e.x + std::abs(m.m5) * e.y + std::abs(m.m9) * e.z,
+                             std::abs(m.m2) * e.x + std::abs(m.m6) * e.y + std::abs(m.m10) * e.z};
+            d.visible = true;
+            for (const auto& p : planes)
+                if (p[0] * wc.x + p[1] * wc.y + p[2] * wc.z + p[3] + std::abs(p[0]) * we.x + std::abs(p[1]) * we.y + std::abs(p[2]) * we.z < 0) {
+                    d.visible = false;
+                    ++culled_;
+                    break;
+                }
+        }
+    }
     // Grouped by material so each instance's parameters are uploaded once per frame.
     std::ranges::sort(draws_, {}, [](const Draw& d) -> const std::string& { return d.renderer->material; });
 
@@ -117,14 +166,19 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     if (shadowed_) materials_.setShadows(shadows_.frame());
     if (gi_.frame().active()) materials_.setGI(gi_.frame());
     materials_.setPointLights(pointLights_);
-    if (prepass_) depthPrepass();
+    if (giBuffer_.active() && gi_.frame().active()) materials_.setGIBuffer(giBuffer_);
+    giBuffer_ = {};
+    if (prepass_ && !prepassDone_) depthOnlyPrepass();
+    prepassDone_ = false;
 
     for (const Draw& d : draws_) {
+        if (!d.visible) continue;
         const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
         for (int i = 0; i < d.model->meshCount; ++i) DrawMesh(d.model->meshes[i], material, d.transform);
         stats.drawCalls += static_cast<uint32_t>(d.model->meshCount);
     }
     stats.shadowDrawCalls = shadowed_ ? shadows_.drawCalls() : 0;
+    stats.culled = culled_;
     return stats;
 }
 

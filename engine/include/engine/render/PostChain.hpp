@@ -12,6 +12,12 @@
 
 namespace eng {
 
+/// A color target, optionally with a depth texture: its own (sharedDepth == 0) or one shared with
+/// other targets. Null on failure.
+[[nodiscard]] RenderTexture2D makeTarget(int w, int h, int format, bool withDepth, unsigned sharedDepth = 0);
+/// Frees a target. Shared depth is detached first so it survives (raylib deletes attached depth).
+void freeTarget(RenderTexture2D& t, bool sharedDepth = false);
+
 /// Post processing for one view: owns its render targets and runs
 ///
 ///   scene (HDR) -> bloom -> tonemap -> effects -> [upscale -> @stage(output) effects]

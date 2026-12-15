@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <algorithm>
 #include <chrono>
+#include <optional>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -17,6 +19,7 @@
 #include <engine/core/Jobs.hpp>
 #include <engine/render/GlobalIllumination.hpp>
 #include <engine/render/MaterialLibrary.hpp>
+#include <engine/render/ShaderBuild.hpp>
 #include <engine/render/PointLights.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/render/SkyCapture.hpp>
@@ -241,12 +244,175 @@ void courtyardGI(AssetManager& assets, MaterialLibrary& materials) {
         (void)skyLin;
         check(court > 0.1f && sunny > court && walkway < 0.5f * court && walkway > 0.0f,
               "open court gets sky light, the covered walkway much less (but not none)");
+        { // fine vs coarse level at the same points (both cover them): they should agree
+            const auto only = [&](size_t level) {
+                SwagGI::ProbeGrid g = grid;
+                g.clipmap.levels = {grid.clipmap.levels[level]};
+                g.cfg.clipmapLevels = 1;
+                return g;
+            };
+            const SwagGI::ProbeGrid fine = only(0), coarse = only(1);
+            const auto lumOf = [](SwagGI::RGB c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; };
+            const SwagGI::ClipMapLevel& l0 = grid.clipmap.levels[0];
+            std::vector<float> ratios;
+            double sumF = 0, sumC = 0;
+            for (int ix = 1; ix < l0.dimX - 1; ++ix)
+                for (int iz = 1; iz < l0.dimZ - 1; ++iz)
+                    for (const Vector3 n : {Vector3{0, 1, 0}, Vector3{1, 0, 0}, Vector3{-1, 0, 0}, Vector3{0, 0, 1}}) {
+                        const SwagGI::Vec3 p{(l0.baseX + ix + 0.5f) * l0.spacing, 0.3f, (l0.baseZ + iz + 0.5f) * l0.spacing};
+                        const float f = lumOf(fine.sampleIrradiance(p, {n.x, n.y, n.z})), c = lumOf(coarse.sampleIrradiance(p, {n.x, n.y, n.z}));
+                        if (f > 0.02f) ratios.push_back(c / f), sumF += f, sumC += c;
+                    }
+            std::ranges::sort(ratios);
+            std::printf("     coarse/fine at %zu points: mean of sums %.2f, median %.2f, p10 %.2f, p90 %.2f\n", ratios.size(), sumC / sumF,
+                        ratios[ratios.size() / 2], ratios[ratios.size() / 10], ratios[ratios.size() * 9 / 10]);
+        }
         int valid = 0, total = 0;
         for (const auto& level : grid.clipmap.levels)
             for (const auto& p : level.probes) valid += p.valid ? 1 : 0, ++total;
         std::printf("     probes valid %d / %d\n", valid, total);
     }
     GlobalIllumination::setDefaultJobs(nullptr);
+}
+
+/// Evaluates the GI lookup GLSL (gi.glsl's giIrradiance, or SwaGI's own swaggiIndirectIrradiance) at
+/// points on the GPU, through the real shader include chain.
+class GIProbeHarness {
+public:
+    explicit GIProbeHarness(MaterialLibrary& materials) {
+        const std::string fs = R"(#version 330
+#include "engine:shaders/include/gi.glsl"
+uniform sampler2D points;  // row 0: positions, row 1: normals
+uniform int useSwaggiBlend;
+out vec4 finalColor;
+void main() {
+    int i = int(gl_FragCoord.x);
+    vec3 p = texelFetch(points, ivec2(i, 0), 0).xyz, n = texelFetch(points, ivec2(i, 1), 0).xyz;
+    vec3 E = useSwaggiBlend != 0 ? swaggiIndirectIrradiance(p, n) * giIntensity : giIrradiance(p, n, vec3(1.0));
+    finalColor = vec4(E, 1.0);
+})";
+        const shader::Reader read = [&](const std::string& k) -> std::optional<std::string> { return k == "test:gi.fs" ? std::optional(fs) : materials.read(k); };
+        const auto built = shader::preprocess("test:gi.fs", read, shader::native());
+        shader_ = LoadShaderFromMemory(nullptr, built.code.c_str());
+        ok_ = built.problems.empty() && shader_.id && shader_.id != rlGetShaderIdDefault();
+    }
+    ~GIProbeHarness() {
+        if (ok_) UnloadShader(shader_);
+    }
+    [[nodiscard]] bool ok() const { return ok_; }
+
+    std::vector<float> eval(const GIFrame& gi, const std::vector<Vector3>& pos, const std::vector<Vector3>& normals, bool swaggiBlend) {
+        const int n = static_cast<int>(pos.size());
+        std::vector<float> data(static_cast<size_t>(n) * 2 * 4);
+        for (int i = 0; i < n; ++i) {
+            const auto put = [&](int row, Vector3 v) {
+                float* t = &data[(static_cast<size_t>(row) * static_cast<size_t>(n) + static_cast<size_t>(i)) * 4];
+                t[0] = v.x, t[1] = v.y, t[2] = v.z, t[3] = 1;
+            };
+            put(0, pos[static_cast<size_t>(i)]);
+            put(1, normals[static_cast<size_t>(i)]);
+        }
+        const unsigned tex = rlLoadTexture(data.data(), n, 2, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
+        RenderTexture2D out{};
+        out.id = rlLoadFramebuffer();
+        out.texture = {rlLoadTexture(nullptr, n, 1, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1), n, 1, 1, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32};
+        rlFramebufferAttach(out.id, out.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
+        const auto at = [&](const char* name) { return GetShaderLocation(shader_, name); };
+        const int pointsUnit = 1, atlasUnit = 12, blend = swaggiBlend ? 1 : 0;
+        SetShaderValue(shader_, at("points"), &pointsUnit, SHADER_UNIFORM_INT);
+        SetShaderValue(shader_, at("swaggiAtlas"), &atlasUnit, SHADER_UNIFORM_INT);
+        SetShaderValue(shader_, at("useSwaggiBlend"), &blend, SHADER_UNIFORM_INT);
+        SetShaderValue(shader_, at("giIntensity"), &gi.intensity, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(shader_, at("giFocus"), gi.focus.data(), SHADER_UNIFORM_VEC3);
+        SetShaderValue(shader_, at("swaggiLevelCount"), &gi.levels.count, SHADER_UNIFORM_INT);
+        SetShaderValue(shader_, at("swaggiProbeDim"), gi.levels.dim, SHADER_UNIFORM_IVEC3);
+        SetShaderValueV(shader_, at("swaggiLevelSpacing"), gi.levels.spacing, SHADER_UNIFORM_FLOAT, SwagGI::MAX_GPU_LEVELS);
+        SetShaderValueV(shader_, at("swaggiLevelBase"), gi.levels.base, SHADER_UNIFORM_IVEC3, SwagGI::MAX_GPU_LEVELS);
+        SetShaderValue(shader_, at("swaggiLatticeOffset"), &gi.levels.offset, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(shader_, at("swaggiLevelFade"), &gi.levels.fade, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(shader_, at("swaggiNormalBias"), &gi.normalBias, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(shader_, at("swaggiVisMargin"), &gi.visMargin, SHADER_UNIFORM_FLOAT);
+        BeginTextureMode(out);
+        rlDisableColorBlend();
+        rlActiveTextureSlot(pointsUnit);
+        rlEnableTexture(tex);
+        rlActiveTextureSlot(atlasUnit);
+        rlEnableTexture(gi.texture);
+        rlActiveTextureSlot(0);
+        BeginShaderMode(shader_);
+        DrawRectangle(0, 0, n, 1, WHITE);
+        EndShaderMode();
+        rlEnableColorBlend();
+        EndTextureMode();
+        auto* px = static_cast<float*>(rlReadTexturePixels(out.texture.id, n, 1, out.texture.format));
+        std::vector<float> result;
+        for (int i = 0; i < n; ++i) result.push_back(lum({px[i * 4], px[i * 4 + 1], px[i * 4 + 2]}));
+        MemFree(px);
+        UnloadRenderTexture(out);
+        rlUnloadTexture(tex);
+        return result;
+    }
+
+private:
+    Shader shader_{};
+    bool ok_ = false;
+};
+
+/// The GI lookup's level blend on the GPU: distant surfaces don't change when only the fine level
+/// scrolls (they flickered), and surfaces brighten/darken little as the fine level takes them over.
+void giLevelBlend(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    if (!scene_io::load(scene, assets.path("scenes/Courtyard.scene.json"))) return;
+    GIProbeHarness harness(materials);
+    check(harness.ok(), "GI lookup GLSL builds standalone (test harness)");
+    if (!harness.ok()) return;
+    GlobalIllumination gi(materials);
+    GlobalIlluminationSettings settings;
+    settings.enabled = true;
+    settings.dynamicEmitters = false;
+    gi.configure(settings);
+    const SkyState state = evaluateSky(scene.world().sky, 0.0);
+    const Environment env = skyEnvironment(scene.world().environment, state, scene.world().sky);
+    const auto settle = [&](Vector3 eye) { for (int f = 0; f < 60; ++f) gi.update(scene, env, &state, scene.world().sky, eye, {}, 6.0f); };
+
+    // Far flicker: points 9+ m from the camera; the camera moves one fine cell along x without the coarse window moving.
+    std::vector<Vector3> far, up;
+    for (int i = 0; i < 24; ++i) far.push_back({-4.5f + static_cast<float>(i % 6) * 1.7f, 0.06f + static_cast<float>(i / 12) * 2.0f, -11.0f + static_cast<float>((i / 6) % 2) * 0.9f});
+    up.assign(far.size(), {0, 1, 0});
+    float worstNew = 0, worstOld = 0;
+    for (const float x0 : {0.05f, 0.85f}) {
+        settle({x0, 1.7f, 2.0f});
+        const auto baseNew = harness.eval(gi.frame(), far, up, false), baseOld = harness.eval(gi.frame(), far, up, true);
+        const int coarseBase = gi.worker()->grid().clipmap.levels[1].baseX;
+        settle({x0 + 0.8f, 1.7f, 2.0f});
+        if (gi.worker()->grid().clipmap.levels[1].baseX != coarseBase) continue; // the coarse window moved too: not this test
+        const auto nextNew = harness.eval(gi.frame(), far, up, false), nextOld = harness.eval(gi.frame(), far, up, true);
+        for (size_t i = 0; i < far.size(); ++i) {
+            worstNew = std::max(worstNew, std::abs(nextNew[i] - baseNew[i]) / std::max(baseNew[i], 1e-3f));
+            worstOld = std::max(worstOld, std::abs(nextOld[i] - baseOld[i]) / std::max(baseOld[i], 1e-3f));
+        }
+    }
+    std::printf("     far points when only the fine level scrolls: worst change %.1f%% (SwaGI's blend: %.1f%%)\n", worstNew * 100, worstOld * 100);
+    check(worstNew < 0.01, "distant GI doesn't move when the camera moves a fine cell (no far flicker)");
+
+    // Walking up to things in 10 cm steps (about a frame's movement): the biggest step-to-step change at
+    // points the fine level takes over. A pop is one step carrying most of the change.
+    std::vector<Vector3> targets{{-4.0f, 0.06f, -6.0f}, {4.0f, 0.06f, -6.0f}, {-5.65f, 1.5f, -6.5f}, {5.65f, 1.5f, -5.5f}, {0.0f, 0.06f, -8.0f}};
+    std::vector<Vector3> normals{{0, 1, 0}, {0, 1, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}};
+    float jumpNew = 0, jumpOld = 0;
+    std::vector<float> prevNew, prevOld;
+    settle({0, 1.7f, 8.0f});
+    for (int step = 0; step <= 80; ++step) {
+        for (int f = 0; f < 6; ++f) gi.update(scene, env, &state, scene.world().sky, {0, 1.7f, 8.0f - static_cast<float>(step) * 0.1f}, {}, 6.0f);
+        const auto eNew = harness.eval(gi.frame(), targets, normals, false), eOld = harness.eval(gi.frame(), targets, normals, true);
+        for (size_t i = 0; step > 0 && i < targets.size(); ++i) {
+            jumpNew = std::max(jumpNew, std::abs(eNew[i] - prevNew[i]) / std::max(prevNew[i], 1e-3f));
+            jumpOld = std::max(jumpOld, std::abs(eOld[i] - prevOld[i]) / std::max(prevOld[i], 1e-3f));
+        }
+        prevNew = eNew, prevOld = eOld;
+    }
+    std::printf("     walking up (10 cm steps): biggest step at a point %.1f%% (SwaGI's window-edge blend: %.1f%%)\n", jumpNew * 100, jumpOld * 100);
+    check(jumpNew < 0.5f * jumpOld, "surfaces fade into the fine level smoothly as you walk up (no brightness pop)");
 }
 
 } // namespace
@@ -262,6 +428,7 @@ int main() {
         nightAndMoon(materials);
         staticGeometry(assets, materials);
         courtyardGI(assets, materials);
+        giLevelBlend(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

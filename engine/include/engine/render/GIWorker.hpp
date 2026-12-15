@@ -29,6 +29,7 @@ struct GIPacked {
     SwagGI::AtlasInfo size;
     SwagGI::GpuLevels levels;
     float normalBias = 0.25f, visMargin = 0.0f; // visMargin 0: no leak weighting
+    SwagGI::Vec3 focus;                         // what the last update centred the windows on (set even when not repacked)
     uint64_t version = 0;                       // bumps whenever atlas changes
 };
 
@@ -70,6 +71,10 @@ public:
     /// Sky radiance for escaped rays (thread safe, no sun disk). Re-lights every probe.
     void setSky(SwagGI::SkyFn sky);
     void invalidateAll() noexcept { relight_ = true; }
+    /// What the GPU gets eases toward newly lit probes over about `seconds` (0 = at once), so light that
+    /// changes in steps (a moving glow re-lighting its probes every half meter) fades instead of popping.
+    /// A probe that just scrolled in, or was invalid, shows its new value at once.
+    void setSmoothing(float seconds) noexcept { smoothing_ = seconds; }
 
     void start(float dt, SwagGI::Vec3 focus);
     void finish();
@@ -98,7 +103,8 @@ private:
     void run();
     void markNear(SwagGI::Vec3 centre, float reach);
     void relightEmitters();
-    void maskUnlit();
+    void maskUnlit(std::vector<float>& atlas);
+    bool smooth();
 
     Jobs* jobs_ = nullptr;
     SwagGI::ProbeGrid grid_;
@@ -107,7 +113,10 @@ private:
     std::vector<GIMesh> static_;
     std::vector<SwagGI::Light> sun_, emitters_;
     std::vector<SwagGI::Light> applied_; // per emitter light: as it was when its probes were last re-lit
-    float reach_ = 8.0f, sinceRelight_ = 1e9f, dt_ = 0;
+    float reach_ = 8.0f, sinceRelight_ = 1e9f, dt_ = 0, smoothing_ = 0.15f;
+    std::vector<float> fresh_;            // this update's atlas, before smoothing
+    std::vector<SwagGI::Vec3> slotCell_;  // per probe slot: the cell (position) the displayed values are for
+    bool settling_ = false;               // the displayed atlas is still easing toward the probes
     SwagGI::Vec3 focus_;
     GIPacked packed_;
     Stats stats_;

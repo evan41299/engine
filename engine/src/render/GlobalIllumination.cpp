@@ -75,6 +75,7 @@ void GlobalIllumination::update(const Scene& scene, const Environment& env, cons
     ENG_PROFILE("Global Illumination");
     if (!worker_) worker_ = std::make_unique<GIWorker>(settings_.probes.gi);
     worker_->setJobs(gDefaultJobs);
+    worker_->setSmoothing(settings_.smoothing);
     {
         ENG_PROFILE("GI Wait");
         worker_->finish(); // usually long done: it had a whole frame
@@ -87,6 +88,8 @@ void GlobalIllumination::update(const Scene& scene, const Environment& env, cons
         ENG_PROFILE("GI Upload");
         upload(worker_->packed());
     }
+    const SwagGI::Vec3 f = worker_->packed().focus; // moves every frame: the shader's level weights follow it smoothly
+    frame_.focus = {f.x, f.y, f.z};
     {
         ENG_PROFILE("GI Gather");
         gatherStatic(scene);

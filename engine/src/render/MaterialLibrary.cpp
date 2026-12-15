@@ -25,19 +25,24 @@ constexpr std::array<int, 8> kTextureSlots{0, 1, 2, 3, 4, 5, 6, 10};
 constexpr int kShadowSlot = 11;
 // The GI probe atlas: a texture unit past raylib's material maps (0..11), so DrawMesh never touches it.
 constexpr int kGIUnit = 12;
+// Half-res GI on 7..9 (raylib's cubemap slots: our materials never use them, so DrawMesh leaves them
+// alone) and the prepass normals on 13; GL 3.3 guarantees units 0..15.
+constexpr std::array<int, 3> kGIBufferUnits{7, 8, 9};
+constexpr int kGINormalUnit = 13;
 constexpr std::array<const char*, kGlobalCount> kGlobals{
     "viewPos",      "lightDir",     "lightColor",   "ambientSky",   "ambientGround", "fogColor",     "fogDensity",
     "exposure",     "time",         "viewForward",  "shadowCount",  "shadowAtlas",   "shadowSplits", "shadowTexels",
     "shadowParams", "shadowMap",    "shadowMatrix[0]", "shadowMatrix[1]", "shadowMatrix[2]", "shadowMatrix[3]",
     "hdrOutput",
     "giEnabled", "giIntensity", "swaggiAtlas", "swaggiLevelCount", "swaggiProbeDim", "swaggiLevelSpacing", "swaggiLevelBase",
-    "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin", "pointLightCount", "pointLightPos", "pointLightColor"};
+    "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin", "pointLightCount", "pointLightPos", "pointLightColor",
+    "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus"};
 enum Global {
     ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
     ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
     HdrOutput = ShadowMatrix0 + 4,
     GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
-    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GlobalEnd
+    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -313,8 +318,14 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     time_ = time;
     shadows_ = {};
     gi_ = {};
+    giBuffer_ = {};
     pointCount_ = 0;
     hdr_ = false;
+    ++frame_;
+}
+
+void MaterialLibrary::setGIBuffer(const GIBuffer& buffer) noexcept {
+    giBuffer_ = buffer;
     ++frame_;
 }
 
@@ -471,6 +482,14 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
             set(SwaggiLevelFade, &g.levels.fade, SHADER_UNIFORM_FLOAT);
             set(SwaggiNormalBias, &g.normalBias, SHADER_UNIFORM_FLOAT);
             set(SwaggiVisMargin, &g.visMargin, SHADER_UNIFORM_FLOAT);
+            set(GIFocus, g.focus.data(), SHADER_UNIFORM_VEC3);
+        }
+        // Materials that discard pixels aren't in the prepass, so the buffer has nothing for them.
+        const int fromBuffer = gi && giBuffer_.active() && !p->clips ? 1 : 0;
+        set(GIBufferEnabled, &fromBuffer, SHADER_UNIFORM_INT);
+        if (fromBuffer) {
+            for (int b = 0; b < 3; ++b) set(static_cast<Global>(GIBuffer0 + b), &kGIBufferUnits[static_cast<size_t>(b)], SHADER_UNIFORM_INT);
+            set(GINormals, &kGINormalUnit, SHADER_UNIFORM_INT);
         }
         p->boundFrame = frame_;
     }
@@ -484,6 +503,14 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
     if (gi_.active()) { // raylib's DrawMesh binds units 0..11 only: put the atlas on its own unit
         rlActiveTextureSlot(kGIUnit);
         rlEnableTexture(gi_.texture);
+        if (giBuffer_.active()) {
+            for (size_t b = 0; b < 3; ++b) {
+                rlActiveTextureSlot(kGIBufferUnits[b]);
+                rlEnableTexture(giBuffer_.irradiance[b]);
+            }
+            rlActiveTextureSlot(kGINormalUnit);
+            rlEnableTexture(giBuffer_.normals);
+        }
         rlActiveTextureSlot(0);
     }
     return scratch_;

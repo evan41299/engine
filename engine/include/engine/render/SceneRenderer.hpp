@@ -1,9 +1,11 @@
 #pragma once
 #include <cstdint>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #include <raylib.h>
+#include <raymath.h>
 
 #include "engine/render/Environment.hpp"
 #include "engine/render/GlobalIllumination.hpp"
@@ -21,6 +23,7 @@ struct MeshRenderer;
 struct RenderStats {
     uint32_t drawCalls = 0;
     uint32_t shadowDrawCalls = 0;
+    uint32_t culled = 0; // meshes outside the view (still cast shadows)
 };
 
 /// The scene's primary CameraComponent as a raylib camera, interpolated like rendering.
@@ -52,6 +55,16 @@ public:
 
     /// Draw depth first so the lit shader runs once per pixel (see depth.vs).
     void setDepthPrepass(bool on) noexcept { prepass_ = on; }
+    [[nodiscard]] bool depthPrepass() const noexcept { return prepass_; }
+    /// The prepass into a G-buffer (normals; its depth shared with the target draw() goes to), inside
+    /// BeginMode3D(view). draw() then skips its own. Without this call draw() does a depth-only
+    /// prepass itself (when enabled).
+    void drawPrepass(const Camera3D& view);
+    /// The matrices drawPrepass drew with (for passes that rebuild positions from its depth).
+    [[nodiscard]] const Matrix& prepassView() const noexcept { return prepassView_; }
+    [[nodiscard]] const Matrix& prepassProjection() const noexcept { return prepassProjection_; }
+    /// This frame's half-resolution GI for the next draw() (ViewBuffers::resolveGI).
+    void setGIBuffer(const GIBuffer& buffer) noexcept { giBuffer_ = buffer; }
     /// Write linear HDR (for a post chain to tonemap) instead of display colors.
     void setHdrOutput(bool hdr) noexcept { hdr_ = hdr; }
     /// This frame's lighting (after the sky), valid after prepare.
@@ -65,8 +78,10 @@ private:
         const MeshRenderer* renderer;
         const Model* model;
         Matrix transform;
+        bool visible = true; // inside the view frustum (shadow casters use every draw)
     };
-    void depthPrepass();
+    void depthOnlyPrepass();
+    void drawDepth();
     MaterialLibrary& materials_;
     SkyRenderer sky_;
     ShadowRenderer shadows_;
@@ -79,8 +94,12 @@ private:
     bool shadowed_ = false, hdr_ = false, prepass_ = true;
     Shader depthShader_{};
     Material depthMaterial_{};
-    bool depthTried_ = false;
+    bool depthTried_ = false, prepassDone_ = false;
+    Matrix prepassView_ = MatrixIdentity(), prepassProjection_ = MatrixIdentity();
+    GIBuffer giBuffer_;
     std::vector<Draw> draws_;                      // reused every frame
+    std::unordered_map<const Model*, BoundingBox> bounds_; // model space, for culling
+    uint32_t culled_ = 0;
     std::vector<ShadowRenderer::Caster> casters_;  // ditto
 };
 

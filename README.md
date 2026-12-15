@@ -137,7 +137,7 @@ Unreal's material → material instance split, in GLSL:
   World Settings still set the overall level). Moving glowing objects' point lights (below) bounce
   too. With GI on, `shade()` uses the probes' light for diffuse instead of the flat ambient and dims
   sky reflections under cover by the same amount.
-  - **Settings:** Quality (Low/Medium/High/Ultra), Intensity, Moving Glow Bounces. Under
+  - **Settings:** Quality (Low/Medium/High/Ultra), Intensity, Smoothing, Moving Glow Bounces. Under
     *Advanced* is every SwaGI knob (probe counts and spacing, rays, budget, leak weighting,
     temporal blend...), generated from SwaGI's settings table. Saved in project.json under
     `lighting.gi`.
@@ -149,19 +149,45 @@ Unreal's material → material instance split, in GLSL:
     re-light every probe at most four times a second. A moving light re-lights only the probes near
     it, and only once the grid has caught up, so probes that have never been lit go first. Probes
     not lit yet (just scrolled in) go to the GPU as invalid, so their lit neighbours fill in instead
-    of dark bands at the clipmap's edges. The atlas is half floats, which halves the fetch cost. Cost
+    of dark bands at the clipmap's edges. *Smoothing* (0.15 s by default) eases what the GPU gets
+    toward newly lit probes, so light that changes in steps (a moving glow re-lights its probes every
+    half meter) fades instead of popping: the biggest frame-to-frame probe change drops from 21% to 4%
+    in the GI test. A probe that just scrolled in shows at once. The atlas is half floats. Cost
     on 2 cores (Release, Medium, every probe kept dirty): 96 probes × 128 rays a frame, 2.2 ms on
     the workers.
   - **Profiler:** "Global Illumination" (main thread: GI Wait, Upload, Gather, Sky), plus counters
     for probes re-lit, update ms on the workers, and threads used.
   - Code: `engine/render/GIWorker.*` (the CPU side, no raylib: tested headless and under
     ThreadSanitizer), `engine/render/GlobalIllumination.*` (scene to inputs, atlas upload, sky),
-    `lighting.glsl` (includes `swaggi:swaggi.glsl`). Not done yet: SwaGI's GTAO pass (needs a
-    depth+normal prepass), so creases and contact shadows come from the probes' 0.8 m spacing only.
-  - **The lookup:** `giIrradiance()` in `lighting.glsl` is SwaGI's level blend computed finest level
-    first. It gives the same result but stops at the first level that fully covers the point. Each
-    level is 8 probes of up to 14 texel fetches, which is most of the lit shader's cost, so the
-    depth prepass (below) matters most with GI on.
+    `engine/render/ViewBuffers.*` (G-buffer and half-res GI), shaders `include/gi.glsl`,
+    `gi_resolve.fs`, `lighting.glsl`. Not done yet: SwaGI's GTAO pass, which the G-buffer now makes
+    possible; until then, creases and contact shadows come from the probes' 0.8 m spacing only.
+  - **Half resolution:** with the depth prepass on, GI is looked up once per 2x2 pixels.
+    1. The prepass writes each pixel's normal and view depth into an RGBA16F G-buffer that shares
+       the scene's depth.
+    2. `gi_resolve.fs` rebuilds positions from that depth and the camera basis.
+    3. It stores the exact irradiance for the surface's geometric normal plus its L1 gradient, in
+       three RGBA16F targets written in one pass.
+    4. The lit shader blends the 4 nearest samples, weighted by depth and normal, and applies the
+       gradient for its bumped normal (luminance only, at most 1.5× either way).
+    Edges where no sample matches, and materials outside the prepass, look the probes up per pixel.
+    Each probe lookup is 8 probes × up to 14 texel fetches per level, so doing it a quarter as
+    often is the big saving: GI cost about 4× less in total today.
+
+    Lessons, so nobody repeats them:
+    - Turn off raylib's default alpha blending for data passes; it squared the depth stored in alpha.
+    - Store view depth instead of reading the depth buffer, whose precision is up to the driver.
+    - L1 alone isn't enough: next to a strong light it goes negative facing away from it (a cyan
+      fountain turned the floor beside it red).
+  - **The level blend** (`giIrradiance` in `gi.glsl`) is SwaGI's, finest level first, with three
+    changes:
+    1. Level weights come from the distance to where the probes were centred, not from the window
+       edges. The windows jump a cell at a time, so walking up to something used to brighten it in
+       one step; now it fades. The biggest step in the GL test drops from 18.6% to 4.5%.
+    2. A coarse level only hands its doubtful share to a finer level where that one has probes.
+       Outside its window, the finer level would just stretch its edge probes, so distant surfaces
+       changed whenever the camera moved a cell.
+    3. Past the coarsest window it fades to the plain ambient.
 - **Glowing objects cast light:** moving (not Static) MeshRenderers whose material glows are point
   lights at their centres. The lit shader adds their light directly (GGX, no shadows, the 16 that
   matter most per view), and GI bounces it. Intensity is radiance × π r², and the light fades to 0 at
@@ -173,7 +199,10 @@ Unreal's material → material instance split, in GLSL:
 - **Depth prepass** (Project Settings > Rendering, on by default): every opaque mesh's depth is drawn
   first with `depth.vs`, the same position as `lit.vs` (both `invariant`) pushed a hair farther. The
   lit pass then shades only the surface you see in each pixel. rlgl has no `glDepthFunc(GL_LEQUAL)`,
-  hence the push. Materials whose code mentions `alphaClip` or `discard` are left out.
+  hence the push. Materials whose code mentions `alphaClip` or `discard` are left out. The prepass
+  writes into the G-buffer (normals and view depth) that half-resolution GI reads.
+- **Frustum culling:** meshes whose world bounding box is outside the view aren't prepassed or drawn.
+  They still cast shadows (cascades cull separately). The profiler counts them under "Culled meshes".
 - **What GI reads:**
   - **GI colours:** each material has a bounce colour and glow, shown under *Global Illumination* in
     the Material panel. They're worked out from the parameters: base colour (mixed with second colour

@@ -1,4 +1,5 @@
 #include "panels/Panels.hpp"
+#include <engine/core/Platform.hpp>
 
 #include <algorithm>
 #include <array>
@@ -285,7 +286,7 @@ bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
     changed |= editArgs(scripts, e, s);
     if (const std::string name = scripts.deviceName(e); !name.empty())
         ImGui::TextDisabled("Other scripts call this entity: %s", name.c_str());
-    ImGui::TextDisabled("Files live in %s", scripts.scriptRoot().c_str());
+    ImGui::TextDisabled("Files live in %s", eng::utf8(scripts.scriptRoot()).c_str());
     return changed;
 }
 

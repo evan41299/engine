@@ -1,4 +1,5 @@
 #include "panels/Panels.hpp"
+#include <engine/core/Platform.hpp>
 
 #include "EditActions.hpp"
 
@@ -122,7 +123,7 @@ void hierarchyContents(EditorContext& ctx) {
             const size_t count = hierarchy::subtree(reg, e).size();
             if (ImGui::MenuItem(count > 1 ? "Save as Prefab (with children)" : "Save as Prefab")) {
                 const auto file = ctx.prefabDir / (fileSafe(tag.name) + ".prefab.json");
-                if (scene_io::savePrefab(ctx.scene, e, file)) TraceLog(LOG_INFO, "EDITOR: saved prefab %s (%zu entities)", file.c_str(), count);
+                if (scene_io::savePrefab(ctx.scene, e, file)) TraceLog(LOG_INFO, "EDITOR: saved prefab %s (%zu entities)", eng::utf8(file).c_str(), count);
             }
             ImGui::Separator();
             if (ImGui::MenuItem(count > 1 ? "Delete (with children)" : "Delete", "Del")) action = Action::Delete;

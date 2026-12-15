@@ -1,4 +1,5 @@
 #include "panels/CodeEditor.hpp"
+#include <engine/core/Platform.hpp>
 
 #include <algorithm>
 #include <fstream>
@@ -227,7 +228,7 @@ void CodeEditor::closePrompt(EditorContext& ctx) {
         ImGui::CloseCurrentPopup();
         return ImGui::EndPopup();
     }
-    ImGui::Text("Save changes to %s?", (*it)->file.filename().c_str());
+    ImGui::Text("Save changes to %s?", eng::utf8((*it)->file.filename()).c_str());
     ImGui::Spacing();
     bool close = false;
     if (ImGui::Button("Save")) {
@@ -286,7 +287,7 @@ void CodeEditor::draw(EditorContext& ctx, bool* visible, const CodeEditorStyle& 
                 active = &doc;
                 // Status line: path, problems, disk conflicts.
                 const std::string shown = ctx.materials ? ctx.materials->assets().keyOf(doc.file) : std::string{};
-                ImGui::TextDisabled("%s", shown.empty() ? doc.file.c_str() : shown.c_str());
+                ImGui::TextDisabled("%s", (shown.empty() ? eng::utf8(doc.file) : shown).c_str());
                 if (doc.lang != Lang::Text) {
                     const auto errors = std::ranges::count_if(doc.problems, &Problem::error);
                     ImGui::SameLine();

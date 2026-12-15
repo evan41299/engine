@@ -1,4 +1,5 @@
 #include "engine/scene/SceneSerializer.hpp"
+#include "engine/core/Platform.hpp"
 
 #include <fstream>
 #include <unordered_map>
@@ -318,7 +319,7 @@ bool load(Scene& scene, const std::filesystem::path& file) {
         fromJson(scene, ss.str());
         return true;
     } catch (const std::exception& err) {
-        TraceLog(LOG_ERROR, "SCENE: %s (%s)", err.what(), file.c_str());
+        TraceLog(LOG_ERROR, "SCENE: %s (%s)", err.what(), eng::utf8(file).c_str());
         return false;
     }
 }

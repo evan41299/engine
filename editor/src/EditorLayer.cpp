@@ -1,4 +1,5 @@
 #include "EditorLayer.hpp"
+#include <engine/core/Platform.hpp>
 
 #include <algorithm>
 #include <cfloat>
@@ -97,7 +98,7 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     std::string error;
     auto project = Project::load(path, &error);
     if (!project) {
-        TraceLog(LOG_WARNING, "EDITOR: can't open project %s: %s", path.c_str(), error.c_str());
+        TraceLog(LOG_WARNING, "EDITOR: can't open project %s: %s", eng::utf8(path).c_str(), error.c_str());
         return false;
     }
     if (playing()) stop();
@@ -112,7 +113,7 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     project_ = std::move(*project);
     applyProjectSettings();
     workspace_->addRecentProject(project_.root.string());
-    TraceLog(LOG_INFO, "EDITOR: opened project %s (%s)", project_.name.c_str(), project_.root.c_str());
+    TraceLog(LOG_INFO, "EDITOR: opened project %s (%s)", project_.name.c_str(), eng::utf8(project_.root).c_str());
 
     std::error_code ec;
     if (std::filesystem::exists(project_.startupScenePath(), ec)) loadScene(project_.startupScenePath());
@@ -128,7 +129,7 @@ void EditorLayer::loadScene(const std::filesystem::path& file) {
     if (playing()) stop();
     ctx_->selected = entt::null;
     if (!scene_io::load(*scene_, file)) {
-        TraceLog(LOG_ERROR, "EDITOR: couldn't load scene %s", file.c_str());
+        TraceLog(LOG_ERROR, "EDITOR: couldn't load scene %s", eng::utf8(file).c_str());
         return;
     }
     scenePath_ = file;
@@ -246,18 +247,18 @@ void EditorLayer::save() {
     }
     if (playing()) { // save the level as it was before Play (never mid-simulation), and keep playing
         std::ofstream out(scenePath_, std::ios::binary | std::ios::trunc);
-        if (!(out << snapshot_)) return TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", scenePath_.c_str());
+        if (!(out << snapshot_)) return TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", eng::utf8(scenePath_).c_str());
         actions_->markSaved(); // the snapshot is the last committed (pre-Play) state
-        TraceLog(LOG_INFO, "EDITOR: saved %s (the level as it was before Play)", scenePath_.c_str());
+        TraceLog(LOG_INFO, "EDITOR: saved %s (the level as it was before Play)", eng::utf8(scenePath_).c_str());
         return;
     }
     actions_->commit();
     if (!scene_io::save(*scene_, scenePath_)) {
-        TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", scenePath_.c_str());
+        TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", eng::utf8(scenePath_).c_str());
         return;
     }
     actions_->markSaved();
-    TraceLog(LOG_INFO, "EDITOR: saved %s", scenePath_.c_str());
+    TraceLog(LOG_INFO, "EDITOR: saved %s", eng::utf8(scenePath_).c_str());
     if (afterSave_) std::exchange(afterSave_, nullptr)(); // "Save" in the unsaved-changes prompt
 }
 
@@ -271,7 +272,7 @@ void EditorLayer::reload() {
     if (scenePath_.empty()) return;
     if (playing()) stop();
     ctx_->selected = entt::null;
-    if (!scene_io::load(*scene_, scenePath_)) TraceLog(LOG_WARNING, "EDITOR: couldn't reload %s", scenePath_.c_str());
+    if (!scene_io::load(*scene_, scenePath_)) TraceLog(LOG_WARNING, "EDITOR: couldn't reload %s", eng::utf8(scenePath_).c_str());
     actions_->reset(true);
     scripts_->validate(*scene_);
 }
@@ -300,10 +301,8 @@ void EditorLayer::openExternally(const std::filesystem::path& file, int line) {
         OpenURL(("file://" + file.string()).c_str());
         return;
     }
-    // Fill the template; the path is single-quoted for the shell (a ' inside becomes '\'').
-    std::string quoted = "'";
-    for (const char c : file.string()) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    quoted += "'";
+    // Fill the template; the path is quoted for the platform's shell.
+    const std::string quoted = eng::platform::shellQuote(eng::utf8(file));
     std::string cmd = command;
     auto fill = [&](std::string_view key, const std::string& value) {
         for (size_t at = cmd.find(key); at != std::string::npos; at = cmd.find(key, at + value.size())) cmd.replace(at, key.size(), value);
@@ -312,7 +311,7 @@ void EditorLayer::openExternally(const std::filesystem::path& file, int line) {
     fill("{line}", std::to_string(std::max(line, 1)));
     if (command.find("{file}") == std::string::npos) cmd += " " + quoted;
     TraceLog(LOG_INFO, "EDITOR: %s", cmd.c_str());
-    if (std::system((cmd + " >/dev/null 2>&1 &").c_str()) != 0) TraceLog(LOG_WARNING, "EDITOR: couldn't run the external editor");
+    if (!eng::platform::launchDetached(cmd)) TraceLog(LOG_WARNING, "EDITOR: couldn't run the external editor");
 }
 
 std::string EditorLayer::sceneLabel() const {
@@ -751,7 +750,7 @@ void EditorLayer::fileMenu() {
         for (const std::string& entry : recent) {
             const std::filesystem::path path = entry;
             if (path == project_.root) continue;
-            if (ImGui::MenuItem(path.filename().c_str(), path.c_str()))
+            if (ImGui::MenuItem(eng::utf8(path.filename()).c_str(), eng::utf8(path).c_str()))
                 guard([this, path] {
                     if (!openProject(path)) workspace_->removeRecentProject(path.string());
                 }, true);
@@ -824,7 +823,7 @@ void EditorLayer::popups() {
         ImGui::InputText("Name", text1_.data(), text1_.size());
         ImGui::InputText("Location", text2_.data(), text2_.size());
         const std::filesystem::path root = std::filesystem::path(text2_.data()) / text1_.data();
-        ImGui::TextDisabled("Creates %s", root.c_str());
+        ImGui::TextDisabled("Creates %s", eng::utf8(root).c_str());
         error();
         if (const Choice c = okCancel("Create", text1_[0] && text2_[0]); c == Choice::Ok) {
             if (auto created = Project::create(root, text1_.data(), &popupError_)) {
@@ -921,7 +920,7 @@ void EditorLayer::drawProjectSettings() {
         std::string error;
         if (!project_.save(&error)) TraceLog(LOG_ERROR, "EDITOR: %s", error.c_str());
     }
-    ImGui::TextDisabled("Saved to %s", project_.file().c_str());
+    ImGui::TextDisabled("Saved to %s", eng::utf8(project_.file()).c_str());
     ImGui::End();
 }
 

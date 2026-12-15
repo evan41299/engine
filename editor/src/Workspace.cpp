@@ -1,5 +1,7 @@
 #include "Workspace.hpp"
 
+#include <engine/core/Platform.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -20,9 +22,7 @@ constexpr const char* kPrefsSection = "EditorPrefs";   // stays in imgui.ini onl
 constexpr const char* kRecentSection = "EditorRecent"; // stays in imgui.ini only
 
 fs::path defaultConfigDir() {
-    if (const char* x = std::getenv("XDG_CONFIG_HOME"); x && *x) return fs::path(x) / "engine-editor";
-    if (const char* h = std::getenv("HOME"); h && *h) return fs::path(h) / ".config" / "engine-editor";
-    return fs::current_path() / ".engine-editor";
+    return eng::platform::configDir() / "engine-editor";
 }
 
 std::string readFile(const fs::path& p) {

@@ -1,4 +1,5 @@
 #include "PrefabEditor.hpp"
+#include <engine/core/Platform.hpp>
 
 #include <algorithm>
 #include <fstream>
@@ -124,7 +125,7 @@ bool PrefabEditor::save() {
     }
     actions_->markSaved();
     status_ = "Saved";
-    TraceLog(LOG_INFO, "EDITOR: saved prefab %s", file_.c_str());
+    TraceLog(LOG_INFO, "EDITOR: saved prefab %s", eng::utf8(file_).c_str());
     return true;
 }
 
@@ -166,7 +167,7 @@ void PrefabEditor::drawToolbar() {
         if (ImGui::RadioButton(label, gizmoOp_ == op)) gizmoOp_ = op;
         ImGui::SameLine();
     }
-    ImGui::TextDisabled("%s%s  %s", file_.filename().c_str(), hasUnsaved() ? " *" : "", status_.c_str());
+    ImGui::TextDisabled("%s%s  %s", eng::utf8(file_.filename()).c_str(), hasUnsaved() ? " *" : "", status_.c_str());
 }
 
 void PrefabEditor::drawViewport() {
@@ -223,7 +224,7 @@ void PrefabEditor::prompt() {
         askSwitch_ = false;
     }
     if (!ImGui::BeginPopupModal("Unsaved Prefab", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
-    ImGui::Text("Save changes to %s?", file_.filename().c_str());
+    ImGui::Text("Save changes to %s?", eng::utf8(file_.filename()).c_str());
     const auto next = [&] {
         ImGui::CloseCurrentPopup();
         load(std::exchange(pending_, {}));

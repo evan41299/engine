@@ -1,4 +1,5 @@
 #include "engine/core/Application.hpp"
+#include "engine/core/Platform.hpp"
 
 #include <imgui.h>
 #include <rlgl.h>
@@ -142,7 +143,7 @@ void Application::run() {
             if (!cfg_.screenshot.empty()) {
                 rlDrawRenderBatchActive();
                 Image shot = LoadImageFromScreen();
-                if (!ExportImage(shot, cfg_.screenshot.string().c_str())) TraceLog(LOG_ERROR, "APP: couldn't write %s", cfg_.screenshot.c_str());
+                if (!ExportImage(shot, cfg_.screenshot.string().c_str())) TraceLog(LOG_ERROR, "APP: couldn't write %s", eng::utf8(cfg_.screenshot).c_str());
                 UnloadImage(shot);
             }
             quit_ = true;

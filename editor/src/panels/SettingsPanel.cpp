@@ -1,4 +1,5 @@
 #include "panels/SettingsPanel.hpp"
+#include <engine/core/Platform.hpp>
 
 #include <cstring>
 
@@ -92,7 +93,7 @@ void SettingsPanel::general(Workspace& ws) {
     ImGui::DragFloat("Scale step", &p.snapScale, 0.01f, 0.01f, 10.0f, "%.2f");
 
     ImGui::SeparatorText("Files");
-    ImGui::TextDisabled("Settings, layouts and style live in %s", ws.configDir().c_str());
+    ImGui::TextDisabled("Settings, layouts and style live in %s", eng::utf8(ws.configDir()).c_str());
     if (ImGui::Button("Open Settings Folder")) OpenURL(("file://" + ws.configDir().string()).c_str());
 }
 
@@ -191,5 +192,5 @@ void SettingsPanel::style() {
     }
     if (ImGui::CollapsingHeader("Everything else (ImGui style editor)")) ImGui::ShowStyleEditor(&reference_);
     ImGui::Spacing();
-    ImGui::TextDisabled("Changes save automatically to %s", styleFile_.c_str());
+    ImGui::TextDisabled("Changes save automatically to %s", eng::utf8(styleFile_).c_str());
 }

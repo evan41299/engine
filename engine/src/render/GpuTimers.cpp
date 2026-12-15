@@ -3,9 +3,14 @@
 #include <rlgl.h>
 
 // raylib doesn't expose GL's query functions; GLFW (inside raylib's desktop build) can look them up.
-#if defined(__GNUC__) && !defined(__EMSCRIPTEN__)
-extern "C" __attribute__((weak)) void* glfwGetProcAddress(const char* name);
+#if defined(_WIN32)
+extern "C" void* glfwGetProcAddress(const char* name); // raylib's Windows build always has GLFW inside
 #define ENG_GL_TIMERS 1
+#define ENG_HAVE_GLFW true
+#elif defined(__GNUC__) && !defined(__EMSCRIPTEN__)
+extern "C" __attribute__((weak)) void* glfwGetProcAddress(const char* name); // weak: headless builds have no GLFW
+#define ENG_GL_TIMERS 1
+#define ENG_HAVE_GLFW (glfwGetProcAddress != nullptr)
 #endif
 
 namespace eng {
@@ -29,7 +34,7 @@ template <class F> bool load(F& fn, const char* name) {
 
 const GpuTimerBackend* glGpuTimers() {
 #ifdef ENG_GL_TIMERS
-    if (!glfwGetProcAddress || rlGetVersion() < RL_OPENGL_33 || rlGetVersion() > RL_OPENGL_43) return nullptr;
+    if (!ENG_HAVE_GLFW || rlGetVersion() < RL_OPENGL_33 || rlGetVersion() > RL_OPENGL_43) return nullptr;
     static const bool ok = load(genQueries, "glGenQueries") && load(queryCounter, "glQueryCounter") &&
                            load(getQueryObjectiv, "glGetQueryObjectiv") && load(getQueryObjectui64v, "glGetQueryObjectui64v");
     static const GpuTimerBackend backend{

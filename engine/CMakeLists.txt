@@ -30,6 +30,7 @@ target_link_libraries(engine_shadertools PRIVATE eng::warnings)
 add_library(engine STATIC
     src/core/Application.cpp
     src/core/Log.cpp
+    src/core/Platform.cpp
     src/core/Profiler.cpp
     src/project/Project.cpp
     src/assets/AssetManager.cpp

@@ -1,5 +1,6 @@
 // The shipped game: load a scene, simulate it, run its Swag scripts, render through its camera.
 #include <algorithm>
+#include <engine/core/Platform.hpp>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -19,14 +20,8 @@ namespace {
 
 using namespace eng;
 
-/// ~/.local/share/<game>/save.json (XDG_DATA_HOME respected).
-std::filesystem::path saveFile() {
-    std::filesystem::path base;
-    if (const char* x = std::getenv("XDG_DATA_HOME"); x && *x) base = x;
-    else if (const char* h = std::getenv("HOME"); h && *h) base = std::filesystem::path(h) / ".local" / "share";
-    else base = std::filesystem::temp_directory_path();
-    return base / ENGINE_GAME_ID / "save.json";
-}
+/// <data dir>/<game>/save.json: %APPDATA%, ~/Library/Application Support or ~/.local/share.
+std::filesystem::path saveFile() { return platform::dataDir() / ENGINE_GAME_ID / "save.json"; }
 
 class PlayerLayer final : public Layer {
 public:
@@ -76,7 +71,7 @@ public:
 
     void onRender(float alpha) override {
         if (!loaded_) {
-            DrawText(TextFormat("No scene at %s", scenePath_.c_str()), 20, 20, 20, RAYWHITE);
+            DrawText(TextFormat("No scene at %s", eng::utf8(scenePath_).c_str()), 20, 20, 20, RAYWHITE);
             DrawText("Open the project in the editor, save a scene and use File > Set as Startup Scene.", 20, 50, 20, GRAY);
             return;
         }

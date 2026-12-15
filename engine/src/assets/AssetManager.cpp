@@ -1,4 +1,5 @@
 #include "engine/assets/AssetManager.hpp"
+#include "engine/core/Platform.hpp"
 
 namespace eng {
 
@@ -73,19 +74,19 @@ void AssetManager::setRoot(std::filesystem::path root) {
 ModelHandle AssetManager::model(std::string_view key) {
     return models_.acquire(key, [this](std::string_view k) {
         if (k.starts_with(kBuiltin)) return loadBuiltin(k.substr(kBuiltin.size()));
-        const std::string path = this->path(k).string();
-        Model m = LoadModel(path.c_str());
+        const std::filesystem::path path = this->path(k);
+        Model m = LoadModel(eng::utf8(path).c_str());
         if (m.meshCount > 0 && m.meshes[0].vertexCount > 0) return m;
         UnloadModel(m); // missing/corrupt file: keep the handle valid with a visible fallback
-        TraceLog(LOG_WARNING, "ASSETS: failed to load '%s', using cube", path.c_str());
+        TraceLog(LOG_WARNING, "ASSETS: failed to load '%s', using cube", eng::utf8(path).c_str());
         return loadBuiltin("cube");
     });
 }
 
 TextureHandle AssetManager::texture(std::string_view key) {
     return textures_.acquire(key, [this](std::string_view k) {
-        const std::string path = this->path(k).string();
-        Texture2D t = LoadTexture(path.c_str());
+        const std::filesystem::path path = this->path(k);
+        Texture2D t = LoadTexture(eng::utf8(path).c_str());
         if (t.id != 0 && t.mipmaps == 1) {
             GenTextureMipmaps(&t);
             SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);

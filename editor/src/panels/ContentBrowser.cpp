@@ -1,4 +1,5 @@
 #include "panels/ContentBrowser.hpp"
+#include <engine/core/Platform.hpp>
 
 #include <algorithm>
 #include <cfloat>
@@ -125,7 +126,7 @@ void ContentBrowser::drawTree(const fs::path& dir) {
 
     if (dir == engine_) flags |= ImGuiTreeNodeFlags_DefaultOpen;
     const std::string label = dir == root_ ? "assets" : dir == engine_ ? "engine" : dir.filename().string();
-    const bool open = ImGui::TreeNodeEx(dir.c_str(), flags, "%s", label.c_str());
+    const bool open = ImGui::TreeNodeEx(eng::utf8(dir).c_str(), flags, "%s", label.c_str());
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) navigate(dir);
     if (open) {
         for (const auto& c : children) drawTree(c);
@@ -150,8 +151,8 @@ void ContentBrowser::drawBar() {
         ImGui::SameLine(0, 2);
         ImGui::TextDisabled(">");
         ImGui::SameLine(0, 2);
-        ImGui::PushID(walk.c_str());
-        if (ImGui::SmallButton(part.c_str())) navigate(walk);
+        ImGui::PushID(eng::utf8(walk).c_str());
+        if (ImGui::SmallButton(eng::utf8(part).c_str())) navigate(walk);
         ImGui::PopID();
     }
 
@@ -230,7 +231,7 @@ void ContentBrowser::drawTiles(EditorContext& ctx) {
     const Item* toOpen = nullptr;
     int column = 0;
     for (const Item& item : items_) {
-        ImGui::PushID(item.path.c_str());
+        ImGui::PushID(eng::utf8(item.path).c_str());
         if (column++ % columns != 0) ImGui::SameLine();
 
         ImGui::InvisibleButton("##tile", size);

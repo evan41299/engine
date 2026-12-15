@@ -29,4 +29,15 @@ namespace eng {
     return {s.begin(), s.end()};
 }
 
+/// A path from UTF-8 text: path(std::string) uses the ANSI code page on Windows.
+[[nodiscard]] inline std::filesystem::path fromUtf8(std::string_view s) {
+    return std::u8string_view(reinterpret_cast<const char8_t*>(s.data()), s.size());
+}
+
+/// utf8() with '/' separators on every OS: the form keys and saved paths use.
+[[nodiscard]] inline std::string utf8Generic(const std::filesystem::path& p) {
+    const auto s = p.generic_u8string();
+    return {s.begin(), s.end()};
+}
+
 } // namespace eng

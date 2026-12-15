@@ -1,4 +1,5 @@
 #include "panels/Panels.hpp"
+#include "../NameCheck.hpp"
 #include <engine/core/Platform.hpp>
 
 #include <algorithm>
@@ -260,12 +261,16 @@ bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
     if (ImGui::BeginPopup("New script")) {
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         bool create = ImGui::InputText("Name", &newScriptName, ImGuiInputTextFlags_EnterReturnsTrue);
+        const bool nameOk = editor::portableName(newScriptName);
+        ImGui::BeginDisabled(!nameOk);
         create |= ImGui::Button("Create");
+        ImGui::EndDisabled();
+        create &= nameOk;
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
         if (create) {
             if (const auto path = templates::newScript(scripts.scriptRoot(), newScriptName); !path.empty()) {
-                s.path = std::filesystem::relative(path, scripts.scriptRoot()).generic_string();
+                s.path = eng::utf8Generic(std::filesystem::relative(path, scripts.scriptRoot()));
                 editRequest = path;
                 changed = true;
             }

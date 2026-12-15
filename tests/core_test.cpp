@@ -1,11 +1,14 @@
 // Headless tests for engine core pieces with no GPU: the profiler (with a fake GPU timer) and the
-// project file's rendering settings.
+// project file's rendering settings, and file names that must work on every OS.
 #include <cmath>
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <thread>
 #include <unordered_map>
 
+#include <engine/core/FileNames.hpp>
 #include <engine/core/Profiler.hpp>
 #include <engine/project/Project.hpp>
 
@@ -150,11 +153,55 @@ void projectSettings() {
     fs::remove_all(dir);
 }
 
+void portableNames() {
+    namespace fs = std::filesystem;
+    using files::nameProblem;
+    for (const char* ok : {"wood.png", "My Scene.scene.json", "conveyor.swag", "console.txt", "com10.png", "lpt0", ".gitkeep"})
+        check(nameProblem(ok).empty(), ok);
+    for (const char* bad : {"", ".", "..", "boss:phase2.png", "a/b", "a\\b", "what?.txt", "trailing.", "trailing ", "CON",
+                            "nul.txt", "Com1.png", "lpt9.json", "tab\tname"})
+        check(!nameProblem(bad).empty(), (std::string("rejects '") + bad + "'").c_str());
+    check(!nameProblem(std::string(256, 'a')).empty(), "rejects 256-byte names");
+
+    const fs::path dir = fs::temp_directory_path() / "eng_names_test";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "Textures" / "Props");
+    std::ofstream(dir / "Textures" / "Props" / "Wood.png") << "x";
+    check(files::onDiskSpelling(dir, "Textures/Props/Wood.png") == "Textures/Props/Wood.png", "exact spelling kept");
+    check(files::onDiskSpelling(dir, "textures/props/WOOD.png") == "Textures/Props/Wood.png", "case-only mismatch resolved");
+    check(files::onDiskSpelling(dir, "textures/missing.png").empty(), "missing file stays missing");
+
+    files::CaseFix fix;
+    std::string onDisk;
+    const fs::path resolved = fix.resolve(dir, "textures/props/wood.png", &onDisk);
+    check(onDisk == "Textures/Props/Wood.png" && fs::exists(resolved), "CaseFix loads the disk spelling and reports it");
+    onDisk.clear();
+    (void)fix.resolve(dir, "textures/props/wood.png", &onDisk);
+    check(onDisk.empty(), "CaseFix reports a misspelling once");
+
+    std::ofstream(dir / "Textures" / std::string(220, 'n').append(".png")) << "x";
+#ifndef _WIN32 // Windows can't create these: that's the point
+    std::ofstream(dir / "Textures" / "props") << "x";
+    std::ofstream(dir / "boss:phase2.png") << "x";
+#endif
+    const auto issues = files::audit(dir);
+    const auto flagged = [&](std::string_view what) {
+        return std::ranges::any_of(issues, [&](const files::Issue& i) { return i.path.find(what) != std::string::npos; });
+    };
+    check(flagged(std::string(220, 'n')), "audit flags long paths");
+#ifndef _WIN32
+    check(flagged("boss:phase2.png"), "audit flags Windows-only bad names");
+    check(issues.size() == 3 && flagged("Textures/"), "audit flags case-only clashes once");
+#endif
+    fs::remove_all(dir);
+}
+
 } // namespace
 
 int main() {
     profiler();
     projectSettings();
+    portableNames();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

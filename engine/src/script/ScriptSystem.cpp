@@ -1,6 +1,7 @@
 // Engine headers first: Swag's standalone shim (pulled in by ScriptFileSystem.hpp) defines global
 // macros such as check() and TEXT() that must not leak into raylib/EnTT/nlohmann.
 #include "engine/core/Profiler.hpp"
+#include "engine/core/Platform.hpp"
 #include "engine/script/ScriptSystem.hpp"
 
 #include <algorithm>
@@ -1463,7 +1464,7 @@ std::vector<std::string> ScriptSystem::listScripts() const {
     std::error_code ec;
     const fs::path& root = impl_->files.root();
     for (const auto& entry : fs::recursive_directory_iterator(root, ec))
-        if (entry.is_regular_file() && entry.path().extension() == ".swag") out.push_back(fs::relative(entry.path(), root).generic_string());
+        if (entry.is_regular_file() && entry.path().extension() == ".swag") out.push_back(eng::utf8Generic(fs::relative(entry.path(), root)));
     std::ranges::sort(out);
     return out;
 }

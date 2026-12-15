@@ -1,4 +1,5 @@
 #include "panels/ContentBrowser.hpp"
+#include "../NameCheck.hpp"
 #include <engine/core/Platform.hpp>
 
 #include <algorithm>
@@ -82,8 +83,8 @@ bool ContentBrowser::inEngine(const fs::path& p) const {
 const fs::path& ContentBrowser::baseOf(const fs::path& p) const { return inEngine(p) ? engine_ : root_; }
 
 std::string ContentBrowser::relative(const fs::path& p) const {
-    if (inEngine(p)) return "engine:" + fs::relative(p, engine_).generic_string();
-    return fs::relative(p, root_).generic_string();
+    if (inEngine(p)) return "engine:" + eng::utf8Generic(fs::relative(p, engine_));
+    return eng::utf8Generic(fs::relative(p, root_));
 }
 
 void ContentBrowser::scan() {
@@ -368,7 +369,7 @@ void ContentBrowser::drawPopups(EditorContext& ctx) {
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         const bool enter = ImGui::InputText("##name", name_.data(), name_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
         const std::string name = name_.data();
-        const bool valid = !name.empty() && name.find('/') == std::string::npos && name != "." && name != "..";
+        const bool valid = editor::portableName(name);
         ImGui::BeginDisabled(!valid);
         const bool ok = ImGui::Button("OK") || (enter && valid);
         ImGui::EndDisabled();
@@ -385,14 +386,22 @@ void ContentBrowser::drawPopups(EditorContext& ctx) {
 
 void ContentBrowser::importFiles(const std::vector<std::string>& paths) {
     int copied = 0;
+    std::string badName; // a file that copies fine here but can't exist on another OS
     for (const std::string& src : paths) {
         std::error_code ec;
-        const fs::path from(src);
-        fs::copy(from, freeName(current_, from.filename().string()), fs::copy_options::recursive, ec);
-        if (!ec) ++copied;
+        const fs::path from = eng::fromUtf8(src);
+        const fs::path to = freeName(current_, eng::utf8(from.filename()));
+        fs::copy(from, to, fs::copy_options::recursive, ec);
+        if (ec) continue;
+        ++copied;
+        if (!badName.empty()) continue;
+        const std::string name = eng::utf8(to.filename());
+        if (const auto problem = eng::files::nameProblem(name); !problem.empty()) badName = "'" + name + "': " + std::string(problem);
+        else if (const auto inner = eng::files::audit(to); !inner.empty()) badName = "'" + name + "/" + inner[0].path + "': " + inner[0].problem;
     }
     status_ = "Imported " + std::to_string(copied) + " of " + std::to_string(paths.size()) + " into " +
               (current_ == root_ ? "assets" : relative(current_));
+    if (!badName.empty()) status_ += ". Rename " + badName;
     dirty_ = true;
 }
 

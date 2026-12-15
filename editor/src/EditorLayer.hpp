@@ -44,6 +44,8 @@ public:
 private:
     // projects and scene files
     bool openProject(const std::filesystem::path& path);
+    /// Logs asset names that break on another OS (bad characters, case-only clashes, long paths).
+    static void reportNonPortableNames(const std::filesystem::path& assets);
     void openScene(const std::filesystem::path& file); // asks about unsaved changes first
     void loadScene(const std::filesystem::path& file); // doesn't
     void newScene();

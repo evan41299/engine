@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include "engine/core/FileNames.hpp"
 #include <compare>
 #include <cstdint>
 #include <filesystem>
@@ -111,6 +112,7 @@ public:
 
 private:
     std::filesystem::path root_;
+    mutable files::CaseFix caseFix_; // path() stays const: the cache is an implementation detail
     uint32_t generation_ = 0;
     detail::AssetCache<Model> models_;
     detail::AssetCache<Texture2D> textures_;

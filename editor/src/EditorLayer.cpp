@@ -1,4 +1,5 @@
 #include "EditorLayer.hpp"
+#include "NameCheck.hpp"
 #include <engine/core/Platform.hpp>
 
 #include <algorithm>
@@ -114,11 +115,20 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     applyProjectSettings();
     workspace_->addRecentProject(project_.root.string());
     TraceLog(LOG_INFO, "EDITOR: opened project %s (%s)", project_.name.c_str(), eng::utf8(project_.root).c_str());
+    reportNonPortableNames(project_.assets());
 
     std::error_code ec;
     if (std::filesystem::exists(project_.startupScenePath(), ec)) loadScene(project_.startupScenePath());
     else newScene();
     return true;
+}
+
+void EditorLayer::reportNonPortableNames(const std::filesystem::path& assets) {
+    constexpr std::size_t kShown = 20;
+    const auto issues = eng::files::audit(assets);
+    for (std::size_t i = 0; i < std::min(issues.size(), kShown); ++i)
+        TraceLog(LOG_WARNING, "PROJECT: assets/%s: %s", issues[i].path.c_str(), issues[i].problem.c_str());
+    if (issues.size() > kShown) TraceLog(LOG_WARNING, "PROJECT: ...and %zu more file names that won't work on every OS", issues.size() - kShown);
 }
 
 void EditorLayer::openScene(const std::filesystem::path& file) {
@@ -315,7 +325,7 @@ void EditorLayer::openExternally(const std::filesystem::path& file, int line) {
 }
 
 std::string EditorLayer::sceneLabel() const {
-    return scenePath_.empty() ? "Untitled scene" : std::filesystem::relative(scenePath_, project_.assets()).generic_string();
+    return scenePath_.empty() ? "Untitled scene" : eng::utf8Generic(std::filesystem::relative(scenePath_, project_.assets()));
 }
 
 void EditorLayer::placeAsset(const std::string& asset, Vector3 at) {
@@ -687,7 +697,7 @@ std::vector<std::string> sceneFiles(const std::filesystem::path& assets) {
     std::error_code ec;
     for (const auto& e : std::filesystem::recursive_directory_iterator(assets, ec))
         if (e.is_regular_file() && kindOf(e.path(), false) == AssetKind::Scene)
-            out.push_back(std::filesystem::relative(e.path(), assets).generic_string());
+            out.push_back(eng::utf8Generic(std::filesystem::relative(e.path(), assets)));
     std::ranges::sort(out);
     return out;
 }
@@ -809,7 +819,7 @@ void EditorLayer::popups() {
         focusFirst();
         const bool enter = ImGui::InputText("Name", text1_.data(), text1_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
         const std::string name = text1_.data();
-        const bool valid = !name.empty() && name.find('/') == std::string::npos;
+        const bool valid = editor::portableName(name);
         switch (okCancel("Save", valid, enter)) {
         case Choice::Ok: ImGui::CloseCurrentPopup(); saveAs(name); break;
         case Choice::Cancel: afterSave_ = nullptr; ImGui::CloseCurrentPopup(); break;
@@ -824,8 +834,9 @@ void EditorLayer::popups() {
         ImGui::InputText("Location", text2_.data(), text2_.size());
         const std::filesystem::path root = std::filesystem::path(text2_.data()) / text1_.data();
         ImGui::TextDisabled("Creates %s", eng::utf8(root).c_str());
+        const bool nameOk = editor::portableName(text1_.data());
         error();
-        if (const Choice c = okCancel("Create", text1_[0] && text2_[0]); c == Choice::Ok) {
+        if (const Choice c = okCancel("Create", nameOk && text2_[0]); c == Choice::Ok) {
             if (auto created = Project::create(root, text1_.data(), &popupError_)) {
                 ImGui::CloseCurrentPopup();
                 guard([this, root] { openProject(root); }, true);

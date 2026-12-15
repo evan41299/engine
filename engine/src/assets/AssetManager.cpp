@@ -16,7 +16,7 @@ std::string inside(const std::filesystem::path& dir, const std::filesystem::path
     const auto rel = std::filesystem::relative(std::filesystem::weakly_canonical(file, ec),
                                                std::filesystem::weakly_canonical(dir, ec), ec);
     if (ec || rel.empty() || *rel.begin() == "..") return {};
-    return rel.generic_string();
+    return utf8Generic(rel);
 }
 
 Model loadBuiltin(std::string_view name) {
@@ -50,7 +50,12 @@ std::filesystem::path AssetManager::path(std::string_view key) const {
     if (key.starts_with(kBuiltin) || key.empty()) return {};
     if (key.starts_with(kEngine)) return engineContentDir() / key.substr(kEngine.size());
     if (key.starts_with(kSwaggi)) return swaggiShaderDir() / key.substr(kSwaggi.size());
-    return root_ / key;
+    std::string onDisk;
+    auto file = caseFix_.resolve(root_, key, &onDisk);
+    if (!onDisk.empty())
+        TraceLog(LOG_WARNING, "ASSETS: '%.*s' is spelled '%s' on disk; loading it, but fix the reference (case matters on Linux)",
+                 int(key.size()), key.data(), onDisk.c_str());
+    return file;
 }
 
 std::string AssetManager::keyOf(const std::filesystem::path& file) const {
@@ -68,6 +73,7 @@ void AssetManager::setRoot(std::filesystem::path root) {
     models_.clear([](Model& m) { UnloadModel(m); });
     textures_.clear([](Texture2D& t) { UnloadTexture(t); });
     root_ = std::move(root);
+    caseFix_.clear();
     ++generation_;
 }
 

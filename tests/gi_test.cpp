@@ -1,0 +1,239 @@
+// Global illumination on the job system (GIWorker): headless, no window.
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <string_view>
+#include <thread>
+
+#include <engine/core/Jobs.hpp>
+#include <engine/render/GIWorker.hpp>
+#include <swaggi/settings.h>
+
+using namespace eng;
+using SwagGI::Vec3;
+
+namespace {
+
+int failures = 0;
+void check(bool ok, const char* what) {
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", what);
+    failures += ok ? 0 : 1;
+}
+
+float lum(SwagGI::RGB c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; }
+
+/// Light arriving from every direction: irradiance averaged over the six axis normals.
+float around(const SwagGI::ProbeGrid& g, Vec3 p) {
+    float sum = 0;
+    for (const Vec3 n : {Vec3{1, 0, 0}, Vec3{-1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, -1, 0}, Vec3{0, 0, 1}, Vec3{0, 0, -1}}) sum += lum(g.sampleIrradiance(p, n));
+    return sum / 6;
+}
+
+/// A solid box as a closed mesh, every face wound counter-clockwise seen from outside.
+GIMesh box(Vec3 mn, Vec3 mx, SwagGI::Material m = {}) {
+    GIMesh g;
+    g.material = m;
+    for (int i = 0; i < 8; ++i) g.vertices.push_back({i & 1 ? mx.x : mn.x, i & 2 ? mx.y : mn.y, i & 4 ? mx.z : mn.z});
+    const Vec3 c = (mn + mx) * 0.5f;
+    constexpr unsigned faces[6][4] = {{0, 2, 6, 4}, {1, 5, 7, 3}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 6, 7, 5}};
+    for (const auto& f : faces)
+        for (const auto& t : {std::array<unsigned, 3>{f[0], f[1], f[2]}, std::array<unsigned, 3>{f[0], f[2], f[3]}}) {
+            const Vec3 a = g.vertices[t[0]], b = g.vertices[t[1]], d = g.vertices[t[2]];
+            const bool outward = (b - a).cross(d - a).dot(a - c) > 0;
+            g.indices.insert(g.indices.end(), {t[0], outward ? t[1] : t[2], outward ? t[2] : t[1]});
+        }
+    return g;
+}
+
+/// A covered walkway: floor, a roof on pillars-free walls on three sides, open to the south (+z)
+/// where the sun comes in low; a closed dark room beside it (x > 6) for emitters.
+std::vector<GIMesh> courtyard() {
+    return {box({-12, -1, -12}, {12, 0, 12}),   // ground slab
+            box({-6, 3, -6}, {6, 3.5f, 0}),     // walkway roof (open south of z = 0)
+            box({-6.5f, 0, -6.5f}, {6, 3.5f, -6}), // back wall
+            box({-6.5f, 0, -6}, {-6, 3.5f, 0}),  // west wall
+            // dark room x 6..11, z -6..0: closed on every side
+            box({6, 0, -6.5f}, {11.5f, 3.5f, -6}), box({6, 0, 0}, {11.5f, 3.5f, 0.5f}),
+            box({6, 0, -6}, {6.5f, 3.5f, 0}), box({11, 0, -6}, {11.5f, 3.5f, 0}), box({6, 3, -6}, {11.5f, 3.5f, 0.5f})};
+}
+
+SwagGI::GIConfig config() {
+    SwagGI::GIConfig c;
+    c.probeCountX = 12, c.probeCountY = 6, c.probeCountZ = 12, c.probeSpacing = 1.0f, c.clipmapLevels = 2;
+    c.raysPerProbe = 64, c.maxDirtyPerFrame = 200, c.rayMaxDist = 30;
+    return c;
+}
+
+SwagGI::Light sun() {
+    SwagGI::Light l;
+    l.type = SwagGI::Light::Type::Directional;
+    l.dir = Vec3{0.2f, -0.5f, -1.0f}.norm(); // low, from the south: lights the open court, not under the roof
+    l.color = {3, 2.8f, 2.5f};
+    return l;
+}
+
+void settle(GIWorker& w, Vec3 focus, int maxFrames = 60) {
+    for (int i = 0; i < maxFrames; ++i) {
+        w.start(1.0f / 60.0f, focus);
+        w.finish();
+        if (w.stats().dirty == 0) return;
+    }
+}
+
+void serialMatchesJobs() {
+    Jobs jobs;
+    jobs.start(3);
+    GIWorker serial(config()), threaded(config());
+    threaded.setJobs(&jobs);
+    for (GIWorker* w : {&serial, &threaded}) {
+        w->setStatic(courtyard());
+        w->setLights({sun()});
+        w->setSky([](Vec3 d) { return d.y > 0 ? SwagGI::RGB{0.3f, 0.45f, 0.8f} : SwagGI::RGB{0, 0, 0}; });
+    }
+    uint32_t maxThreads = 0;
+    bool same = true;
+    for (int frame = 0; frame < 12; ++frame) {
+        const Vec3 focus{std::sin(frame * 0.4f) * 3, 1.5f, 0}; // moving: scrolls the clipmap too
+        serial.start(1 / 60.0f, focus);
+        threaded.start(1 / 60.0f, focus);
+        serial.finish();
+        threaded.finish();
+        maxThreads = std::max(maxThreads, threaded.stats().threads);
+        same &= serial.packed().atlas == threaded.packed().atlas && serial.packed().version == threaded.packed().version;
+    }
+    check(same, "quilt update matches the serial one bit for bit (12 frames, scrolling)");
+    check(maxThreads > 1, "probes resolve on more than one thread");
+    std::printf("     %d probes, %d rays, resolve %.2f ms, %u threads, %zu triangles\n", threaded.stats().probes, threaded.stats().rays,
+                threaded.stats().resolveMs, maxThreads, threaded.stats().triangles);
+}
+
+void staysOffTheMainThread() {
+    Jobs jobs;
+    jobs.start(2);
+    GIWorker w(config());
+    w.setJobs(&jobs);
+    w.setStatic(courtyard());
+    w.setLights({sun()});
+    const auto t0 = std::chrono::steady_clock::now();
+    w.start(1 / 60.0f, {0, 1.5f, 0}); // a full first update: every probe dirty
+    const double startMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    // Meanwhile the main thread waits for its own work, helping with whatever is queued (as a physics step does).
+    for (int i = 0; i < 50; ++i) {
+        quilt::TaskGroup g;
+        jobs.scheduler().dispatch(quilt::Priority::HIGH, [](quilt::TaskContext&) { std::this_thread::sleep_for(std::chrono::microseconds(200)); }, &g);
+        jobs.scheduler().wait(g);
+    }
+    w.finish();
+    std::printf("     start() %.3f ms, update %.1f ms\n", startMs, w.stats().totalMs);
+    check(startMs < 1.0 && w.stats().totalMs > 5 * startMs, "start() returns at once; the update runs in the background");
+    check(w.stats().onWorker, "the update job runs on a worker even when the main thread helps while waiting");
+}
+
+void sunBouncesUnderTheRoof() {
+    GIWorker w(config());
+    w.setStatic(courtyard());
+    w.setLights({sun()});
+    settle(w, {0, 1.5f, -2});
+    const Vec3 under{0, 2.0f, -4}, up{0, 1, 0}, wall{1, 0, 0};
+    const float covered = lum(w.grid().sampleIrradiance(under, up)) + lum(w.grid().sampleIrradiance(under, wall));
+    check(covered > 0.01f, "sunlight bounces in under the roof (no sky: bounce only)");
+    w.setLights({});
+    for (int i = 0; i < 30; ++i) settle(w, {0, 1.5f, -2}, 1);
+    check(lum(w.grid().sampleIrradiance(under, up)) < 0.1f * covered, "no light: dark again after re-lighting");
+}
+
+void emittersLightAndFollow() {
+    GIWorker w(config());
+    w.setStatic(courtyard());
+    const Vec3 focus{8.75f, 1.5f, -3}, west{7.3f, 1.2f, -3}, east{10.2f, 1.2f, -3};
+    settle(w, focus);
+    const float dark = around(w.grid(), west);
+    SwagGI::Material glow;
+    glow.albedo = {0.1f, 0.1f, 0.1f}, glow.emissive = {1, 0.5f, 0.2f}, glow.emissiveStr = 8;
+    w.setEmitters({{{7.0f, 0.2f, -3.3f}, {7.6f, 0.8f, -2.7f}, glow}}, 6);
+    settle(w, focus);
+    const float litWest = around(w.grid(), west), litEast = around(w.grid(), east);
+    std::printf("     dark room %.4f, glow west: west %.3f east %.3f\n", dark, litWest, litEast);
+    check(dark < 1e-3f && litWest > 0.05f && litWest > litEast, "a glowing box lights a dark room, brightest next to it");
+    w.setEmitters({{{9.9f, 0.2f, -3.3f}, {10.5f, 0.8f, -2.7f}, glow}}, 6); // moves to the east wall
+    settle(w, focus);
+    const float movedWest = around(w.grid(), west), movedEast = around(w.grid(), east);
+    std::printf("     after the move: west %.3f east %.3f\n", movedWest, movedEast);
+    check(movedEast > movedWest && movedEast > 0.5f * litWest, "its light follows it when it moves");
+    w.setEmitters({}, 6);
+    settle(w, focus);
+    check(around(w.grid(), east) < 0.1f * movedEast, "removed: the room goes dark");
+}
+
+void movingEmittersDontStarve() {
+    GIWorker w(config());
+    w.setStatic(courtyard());
+    w.setLights({sun()});
+    SwagGI::Material glow;
+    glow.emissive = {1, 1, 1}, glow.emissiveStr = 5;
+    int unresolved = 0;
+    for (int frame = 0; frame < 120; ++frame) { // three emitters racing around, moving every frame
+        std::vector<GIEmitter> e;
+        for (int k = 0; k < 3; ++k) {
+            const float a = frame * 0.3f + k * 2.1f;
+            const Vec3 c{std::cos(a) * 4, 1.5f, std::sin(a) * 4};
+            e.push_back({c - Vec3{0.3f, 0.3f, 0.3f}, c + Vec3{0.3f, 0.3f, 0.3f}, glow});
+        }
+        w.setEmitters(e, 8);
+        w.start(1 / 60.0f, {0, 1.5f, 0});
+        w.finish();
+    }
+    for (const auto& level : w.grid().clipmap.levels)
+        for (const auto& p : level.probes)
+            unresolved += p.resolved ? 0 : 1;
+    std::printf("     never-lit probes after 120 frames: %d of %d\n", unresolved, w.grid().cfg.totalProbes() * w.grid().cfg.clipmapLevels);
+    check(unresolved == 0, "emitters moving every frame don't keep the rest of the grid from lighting");
+}
+
+/// `gi_tests --bench`: Medium quality on a courtyard-sized box scene (~2k triangles), every
+/// probe kept dirty so each update spends its whole budget: the worst case per frame.
+void bench() {
+    std::vector<GIMesh> scene = courtyard();
+    for (int x = -5; x <= 5; ++x) // pillars and crates: ~1.6k more triangles
+        for (int z = -5; z <= 5; ++z) scene.push_back(box({x * 2.0f, 0, z * 2.0f}, {x * 2.0f + 0.4f, 1.0f + (x + z + 10) % 3, z * 2.0f + 0.4f}));
+    SwagGI::GISettings medium = SwagGI::GISettings::preset(SwagGI::Quality::Medium);
+    for (const uint32_t workers : {0u, 1u, 2u}) {
+        Jobs jobs;
+        jobs.start(workers);
+        GIWorker w(medium.gi);
+        w.setJobs(&jobs);
+        w.setStatic(scene);
+        w.setLights({sun()});
+        w.setSky([](Vec3 d) { return d.y > 0 ? SwagGI::RGB{0.3f, 0.45f, 0.8f} : SwagGI::RGB{0.05f, 0.05f, 0.05f}; });
+        settle(w, {0, 1.5f, 0}, 3);
+        double total = 0, resolve = 0;
+        int rays = 0;
+        constexpr int kFrames = 60;
+        for (int i = 0; i < kFrames; ++i) {
+            w.invalidateAll();
+            w.start(1.0f, {0, 1.5f, 0}); // dt 1 s: the re-light throttle never holds it back
+            w.finish();
+            total += w.stats().totalMs, resolve += w.stats().resolveMs, rays += w.stats().rays;
+        }
+        std::printf("bench %u workers: %d probes x %d rays a frame, update %.2f ms (resolve %.2f), %.0f ns/ray, %zu triangles\n", workers,
+                    w.stats().probes, medium.gi.raysPerProbe, total / kFrames, resolve / kFrames, resolve * 1e6 / std::max(rays, 1),
+                    w.stats().triangles);
+    }
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    if (argc > 1 && std::string_view(argv[1]) == "--bench") {
+        bench();
+        return 0;
+    }
+    serialMatchesJobs();
+    staysOffTheMainThread();
+    sunBouncesUnderTheRoof();
+    emittersLightAndFollow();
+    movingEmittersDontStarve();
+    std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
+    return failures ? 1 : 0;
+}

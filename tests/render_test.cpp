@@ -3,6 +3,7 @@
 // Built with -DENGINE_RENDER_TESTS=ON.
 #include <cmath>
 #include <cstdio>
+#include <chrono>
 #include <thread>
 #include <vector>
 
@@ -12,7 +13,10 @@
 #include <rlgl.h>
 
 #include <engine/core/Application.hpp>
+#include <engine/core/Jobs.hpp>
+#include <engine/render/GlobalIllumination.hpp>
 #include <engine/render/MaterialLibrary.hpp>
+#include <engine/scene/SceneSerializer.hpp>
 #include <engine/render/SkyCapture.hpp>
 #include <engine/render/StaticGeometry.hpp>
 #include <engine/scene/Components.hpp>
@@ -185,6 +189,57 @@ void staticGeometry(AssetManager& assets, MaterialLibrary& materials) {
     check(staticGeometryHash(scene, materials) != h3 && collectStaticGeometry(scene, materials).empty(), "no longer static: gone");
 }
 
+/// GI on the real Courtyard level: sky light reaches the shaded court, the covered walkways get
+/// less of it, the glowing props light the dark spots, and probes re-light on the workers.
+void courtyardGI(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    if (!scene_io::load(scene, assets.path("scenes/Courtyard.scene.json"))) {
+        check(false, "Courtyard level loads");
+        return;
+    }
+    Jobs jobs;
+    jobs.start(2);
+    GlobalIllumination::setDefaultJobs(&jobs);
+    {
+        GlobalIllumination gi(materials);
+        GlobalIlluminationSettings settings;
+        settings.enabled = true;
+        gi.configure(settings);
+        const SkyState state = evaluateSky(scene.world().sky, 0.0);
+        const Environment env = skyEnvironment(scene.world().environment, state, scene.world().sky);
+        const Vector3 eye{0, 1.7f, 4};
+        double mainMs = 0;
+        for (int frame = 0; frame < 120; ++frame) {
+            const double t0 = GetTime();
+            gi.update(scene, env, &state, scene.world().sky, eye);
+            if (frame >= 60) mainMs += (GetTime() - t0) * 1000.0;
+            std::this_thread::sleep_for(std::chrono::milliseconds(4)); // the rest of a frame: the workers' window
+        }
+        std::printf("     main thread: %.3f ms per frame in update() (steady state)\n", mainMs / 60);
+        check(mainMs / 60 < 2.0, "GI costs the main thread under 2 ms a frame (the probes re-light on the workers)");
+        const auto st = gi.stats();
+        std::printf("     %zu triangles, %d probes re-lit in the last update, %d dirty, %.1f ms on %u threads, frame active %d\n", st.triangles,
+                    st.probes, st.dirty, st.totalMs, st.threads, gi.frame().active() ? 1 : 0);
+        check(st.triangles > 1500 && gi.frame().active(), "courtyard: static geometry in the ray scene, probes on the GPU");
+        const auto& grid = gi.worker()->grid();
+        const auto E = [&](Vector3 p, Vector3 n) { const auto c = grid.sampleIrradiance({p.x, p.y, p.z}, {n.x, n.y, n.z}); return lum({c.r, c.g, c.b}); };
+        const Vector3 up{0, 1, 0};
+        const float court = E({-4, 0.1f, 2}, up), sunny = E({4, 0.1f, 2}, up), walkway = E({-7.5f, 0.1f, 2}, up);
+        const Vector3 skyLin = {material::toLinear(env.ambientSky.r / 255.0f) * env.ambientIntensity, 0, 0};
+        std::printf("     irradiance: court %.3f, sunny court %.3f, walkway %.3f (plain ambient would give %.3f)\n", court, sunny, walkway,
+                    PI * lum({material::toLinear(env.ambientSky.r / 255.0f), material::toLinear(env.ambientSky.g / 255.0f),
+                              material::toLinear(env.ambientSky.b / 255.0f)}) * env.ambientIntensity);
+        (void)skyLin;
+        check(court > 0.1f && sunny > court && walkway < 0.5f * court && walkway > 0.0f,
+              "open court gets sky light, the covered walkway much less (but not none)");
+        int valid = 0, total = 0;
+        for (const auto& level : grid.clipmap.levels)
+            for (const auto& p : level.probes) valid += p.valid ? 1 : 0, ++total;
+        std::printf("     probes valid %d / %d\n", valid, total);
+    }
+    GlobalIllumination::setDefaultJobs(nullptr);
+}
+
 } // namespace
 
 int main() {
@@ -197,6 +252,7 @@ int main() {
         skyCapture(materials);
         nightAndMoon(materials);
         staticGeometry(assets, materials);
+        courtyardGI(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

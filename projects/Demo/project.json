@@ -1,5 +1,13 @@
 {
   "format": 1,
   "name": "Demo",
-  "startupScene": "scenes/main.scene.json"
+  "startupScene": "scenes/main.scene.json",
+  "settings": {
+    "lighting": {
+      "gi": {
+        "enabled": true,
+        "quality": "Medium"
+      }
+    }
+  }
 }

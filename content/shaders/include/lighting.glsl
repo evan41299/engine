@@ -1,5 +1,7 @@
-// One directional light (shadowed per the project's Illumination setting) + sky/ground ambient,
-// Cook-Torrance GGX. The renderer sets these. Add new illumination terms in shade().
+// One directional light (shadowed per the project's Illumination setting) + indirect light,
+// Cook-Torrance GGX. Indirect is sky/ground ambient, or with global illumination on, SwaGI's probes
+// (light bounced and blocked by the scene, glowing surfaces). The renderer sets these.
+// Add new illumination terms in shade().
 #include "color.glsl"
 #include "surface.glsl"
 
@@ -15,6 +17,10 @@ uniform int hdrOutput;   // 1: a post chain tonemaps, so output linear HDR
 uniform float time;
 
 #include "shadows.glsl"
+
+uniform int giEnabled;     // 1: indirect light from the GI probes (swaggi.glsl) instead of the flat ambient
+uniform float giIntensity; // the project's GI intensity
+#include "swaggi:swaggi.glsl"
 
 float distributionGgx(float NoH, float a) {
     float a2 = a * a;
@@ -65,8 +71,16 @@ vec3 shade(Surface s, SurfaceInput i) {
     float shadow = NoL > 0.0 ? shadowFactor(i.worldPos, i.normal) : 1.0; // no lookups where it's unlit anyway
     vec3 direct = (diffuseColor / PI * (vec3(1.0) - F) + specular) * lightColor * (NoL * shadow);
 
-    vec3 ambient = diffuseColor * hemisphere(n)
-                 + envBrdf(f0, rough, NoV) * hemisphere(reflect(-v, n));
+    // Indirect. Ambient radiance L lights a surface with irradiance pi * L; the probes give irradiance.
+    vec3 diffuseIndirect = hemisphere(n);
+    float skyVisible = 1.0; // how much of the open-sky ambient reaches here: dims sky reflections under cover
+    if (giEnabled != 0) {
+        vec3 E = sampleIrradiance(i.worldPos, n) * giIntensity;
+        diffuseIndirect = E * (1.0 / PI);
+        skyVisible = clamp(luminance(diffuseIndirect) / max(luminance(hemisphere(n)), 1e-4), 0.0, 1.0);
+    }
+    vec3 ambient = diffuseColor * diffuseIndirect
+                 + envBrdf(f0, rough, NoV) * hemisphere(reflect(-v, n)) * skyVisible;
     return direct + ambient * s.occlusion + s.emissive;
 }
 

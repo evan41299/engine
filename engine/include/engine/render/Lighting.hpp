@@ -4,6 +4,8 @@
 #include <optional>
 #include <string_view>
 
+#include <swaggi/settings.h>
+
 namespace eng {
 
 /// How the sun/moon light reaches surfaces. New techniques (GI, probes...) get a value here,
@@ -35,9 +37,22 @@ struct ShadowSettings {
     float blend = 0.1f;         // fraction of each cascade cross-faded into the next (and out at the end)
 };
 
+/// Diffuse global illumination (SwaGI): light bouncing off surfaces, sky light kept out of
+/// covered areas, glowing materials lighting what's around them. Probes around the camera are
+/// re-lit on the worker threads; Static meshes are what their rays hit. Works with any
+/// Illumination method (the sun's shadows stay the shadow maps' job).
+struct GlobalIlluminationSettings {
+    bool enabled = false;
+    float intensity = 1.0f;        // scales the bounced/sky light
+    bool dynamicEmitters = true;   // moving glowing MeshRenderers light their surroundings too
+    float emitterReach = 6.0f;     // meters: probes re-lit around an emitter that moved
+    SwagGI::GISettings probes = SwagGI::GISettings::preset(SwagGI::Quality::Medium); // grid, rays, quality
+};
+
 struct LightingSettings {
     Illumination method = Illumination::CascadedShadows;
     ShadowSettings shadows;
+    GlobalIlluminationSettings gi;
 };
 
 } // namespace eng

@@ -50,6 +50,7 @@ void PrefabEditor::setLighting(LightingSettings lighting) {
     lighting.shadows.resolution = std::min(lighting.shadows.resolution, 1024);
     lighting.shadows.cascades = std::min(lighting.shadows.cascades, 2);
     lighting.shadows.distance = std::min(lighting.shadows.distance, 30.0f);
+    lighting.gi.enabled = false; // a small preview: not worth a probe grid
     lighting_ = lighting;
     if (renderer_) renderer_->setLighting(lighting_);
 }

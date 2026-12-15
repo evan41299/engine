@@ -21,6 +21,7 @@ include(Dependencies)     # raylib, imgui+rlImGui+ImGuizmo, EnTT, json, box3d, m
 # Our own libraries, as git submodules:
 #   extern/swag   the Swag language core   https://github.com/evan41299/Swag
 #   extern/quilt  the job scheduler        https://github.com/evan41299/quilt
+#   extern/swaggi global illumination      https://github.com/evan41299/swagi
 # A pull that doesn't update submodules leaves them older than the engine expects (or missing):
 # check out the commit this engine expects, unless there are local edits we'd lose; then it's your
 # call. (`git config submodule.recurse true` makes every pull update them.) The check re-runs
@@ -55,6 +56,7 @@ function(engine_submodule path)
 endfunction()
 engine_submodule(extern/swag)
 engine_submodule(extern/quilt)
+engine_submodule(extern/swaggi)
 if(GIT_FOUND AND EXISTS ${PROJECT_SOURCE_DIR}/.git)
     execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --git-path HEAD WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
                     OUTPUT_VARIABLE _git_head OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
@@ -71,6 +73,7 @@ endif()
 set(SWAG_BUILD_TESTS ${ENGINE_BUILD_TESTS}) # its tests join ctest
 add_subdirectory(extern/swag)
 add_subdirectory(extern/quilt) # header-only: quilt::quilt
+add_subdirectory(extern/swaggi) # swaggi::swaggi (as a subproject: just the library) + SWAGGI_SHADER_DIR
 add_subdirectory(engine)
 add_subdirectory(editor)
 add_subdirectory(player)

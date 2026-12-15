@@ -30,6 +30,7 @@ std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha) {
 void SceneRenderer::setLighting(const LightingSettings& lighting) {
     lighting_ = lighting;
     if (lighting_.method != Illumination::CascadedShadows) shadows_.release(); // give the atlas back
+    gi_.configure(lighting_.gi);
 }
 
 void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& view, float aspect) {
@@ -51,6 +52,9 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
             draws_.push_back({&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha))});
     // Grouped by material so each instance's parameters are uploaded once per frame.
     std::ranges::sort(draws_, {}, [](const Draw& d) -> const std::string& { return d.renderer->material; });
+
+    // Global illumination: takes the probes re-lit during the last frame, starts the next round on the workers.
+    gi_.update(scene, env_, skyState_ ? &*skyState_ : nullptr, world.sky, view.position);
 
     shadowed_ = false;
     switch (lighting_.method) {
@@ -75,6 +79,7 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     materials_.beginFrame(view.position, Vector3Subtract(view.target, view.position), static_cast<float>(GetTime()));
     materials_.setHdrOutput(hdr_);
     if (shadowed_) materials_.setShadows(shadows_.frame());
+    if (gi_.frame().active()) materials_.setGI(gi_.frame());
 
     for (const Draw& d : draws_) {
         const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);

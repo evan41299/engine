@@ -130,7 +130,7 @@ void worldSettings(EditorContext& ctx, bool* open) {
                             st.moonPhase.fraction * 100.0f);
     }
     const bool skyLights = sky.enabled && sky.drivesLight;
-    if (skyLights) ImGui::TextDisabled("The sky sets the sun direction and colors below (turn off \"Sky lights the scene\" to set them by hand).");
+    if (skyLights) ImGui::TextDisabled("The sky sets the sun direction and the colors below, shown as they are now\n(turn off \"Sky lights the scene\" to set them by hand).");
 
     if (ImGui::CollapsingHeader("Sun", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::BeginDisabled(skyLights);
@@ -153,11 +153,21 @@ void worldSettings(EditorContext& ctx, bool* open) {
         done |= edit(changed, [&] { return ImGui::SliderFloat("Intensity##sun", &env.lightIntensity, 0.0f, 10.0f); });
     }
     if (ImGui::CollapsingHeader("Sky Light", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::BeginDisabled(skyLights);
-        done |= color("Sky", env.ambientSky, changed);
-        done |= color("Ground", env.ambientGround, changed);
-        done |= edit(changed, [&] { return ImGui::SliderFloat("Intensity##sky", &env.ambientIntensity, 0.0f, 3.0f); });
-        ImGui::EndDisabled();
+        if (skyLights) { // the sky picks the colors (shown live, read-only); the intensity still scales daylight
+            Environment live = skyEnvironment(env, evaluateSky(sky, scene.skyClock()), sky);
+            ImGui::BeginDisabled();
+            bool ignored = false;
+            color("Sky", live.ambientSky, ignored);
+            color("Ground", live.ambientGround, ignored);
+            ImGui::EndDisabled();
+            done |= edit(changed, [&] { return ImGui::SliderFloat("Day Intensity##sky", &env.ambientIntensity, 0.0f, 3.0f); });
+            ImGui::SetItemTooltip("How bright the sky light is by day. At night, Night Sky Brightness and Moon Brightness\n"
+                                  "(Sky & Time of Day) set it. Now: %.2f", live.ambientIntensity);
+        } else {
+            done |= color("Sky", env.ambientSky, changed);
+            done |= color("Ground", env.ambientGround, changed);
+            done |= edit(changed, [&] { return ImGui::SliderFloat("Intensity##sky", &env.ambientIntensity, 0.0f, 3.0f); });
+        }
     }
     if (ImGui::CollapsingHeader("Fog", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::BeginDisabled(skyLights);

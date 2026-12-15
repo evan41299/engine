@@ -48,6 +48,40 @@ void readPost(const json& j, PostSettings& p) {
     }
 }
 
+// Global illumination: our switches plus every SwaGI field by its reflected name ("gi.raysPerProbe").
+json writeGI(const GlobalIlluminationSettings& g) {
+    json j{{"enabled", g.enabled}, {"intensity", g.intensity}, {"dynamicEmitters", g.dynamicEmitters},
+           {"emitterReach", g.emitterReach}, {"quality", SwagGI::qualityName(g.probes.quality)}};
+    SwagGI::GISettings probes = g.probes;
+    json& out = j["probes"] = json::object();
+    for (const SwagGI::SettingField& f : probes.fields())
+        switch (f.kind) {
+        case SwagGI::SettingField::Kind::Int: out[f.name] = *static_cast<int*>(f.ptr); break;
+        case SwagGI::SettingField::Kind::Float: out[f.name] = *static_cast<float*>(f.ptr); break;
+        case SwagGI::SettingField::Kind::Bool: out[f.name] = *static_cast<bool*>(f.ptr); break;
+        }
+    return j;
+}
+
+void readGI(const json& j, GlobalIlluminationSettings& g) {
+    g.enabled = j.value("enabled", g.enabled);
+    g.intensity = std::clamp(j.value("intensity", g.intensity), 0.0f, 8.0f);
+    g.dynamicEmitters = j.value("dynamicEmitters", g.dynamicEmitters);
+    g.emitterReach = std::clamp(j.value("emitterReach", g.emitterReach), 1.0f, 50.0f);
+    const std::string quality = j.value("quality", std::string(SwagGI::qualityName(g.probes.quality)));
+    for (const SwagGI::Quality q : {SwagGI::Quality::Low, SwagGI::Quality::Medium, SwagGI::Quality::High, SwagGI::Quality::Ultra})
+        if (quality == SwagGI::qualityName(q)) g.probes.applyPreset(q);
+    if (const auto it = j.find("probes"); it != j.end() && it->is_object())
+        for (const SwagGI::SettingField& f : g.probes.fields())
+            if (const auto v = it->find(f.name); v != it->end() && v->is_primitive()) switch (f.kind) {
+                case SwagGI::SettingField::Kind::Int: *static_cast<int*>(f.ptr) = v->get<int>(); break;
+                case SwagGI::SettingField::Kind::Float: *static_cast<float*>(f.ptr) = v->get<float>(); break;
+                case SwagGI::SettingField::Kind::Bool: *static_cast<bool*>(f.ptr) = v->get<bool>(); break;
+                }
+    g.probes.sanitize();
+    g.probes.refreshQuality();
+}
+
 json writePost(const PostSettings& p) {
     json effects = json::array();
     for (const PostEffect& e : p.effects) effects.push_back(writeEffect(e));
@@ -115,6 +149,7 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
                     d.strength = std::clamp(sh->value("strength", d.strength), 0.0f, 1.0f);
                     d.blend = std::clamp(sh->value("blend", d.blend), 0.0f, 0.5f);
                 }
+                if (const auto gi = l->find("gi"); gi != l->end() && gi->is_object()) readGI(*gi, lt.gi);
             }
             if (const auto po = it->find("post"); po != it->end() && po->is_object()) readPost(*po, s.post);
         }
@@ -142,7 +177,8 @@ bool Project::save(std::string* error) const {
                      {"shadows",
                       {{"cascades", sh.cascades}, {"resolution", sh.resolution}, {"distance", sh.distance},
                        {"splitLambda", sh.splitLambda}, {"bias", sh.bias}, {"normalBias", sh.normalBias},
-                       {"softness", sh.softness}, {"strength", sh.strength}, {"blend", sh.blend}}}}},
+                       {"softness", sh.softness}, {"strength", sh.strength}, {"blend", sh.blend}}},
+                     {"gi", writeGI(s.lighting.gi)}}},
                    {"post", writePost(s.post)}}}};
     std::ofstream out(file(), std::ios::binary | std::ios::trunc);
     out << j.dump(2) << '\n';

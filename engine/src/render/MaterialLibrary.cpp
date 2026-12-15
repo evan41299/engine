@@ -23,16 +23,23 @@ namespace {
 // Material map slots raylib binds as 2D textures (7..9 are cubemap slots); 11 is the shadow map.
 constexpr std::array<int, 8> kTextureSlots{0, 1, 2, 3, 4, 5, 6, 10};
 constexpr int kShadowSlot = 11;
+// The GI probe atlas: a texture unit past raylib's material maps (0..11), so DrawMesh never touches it.
+constexpr int kGIUnit = 12;
 constexpr std::array<const char*, kGlobalCount> kGlobals{
     "viewPos",      "lightDir",     "lightColor",   "ambientSky",   "ambientGround", "fogColor",     "fogDensity",
     "exposure",     "time",         "viewForward",  "shadowCount",  "shadowAtlas",   "shadowSplits", "shadowTexels",
     "shadowParams", "shadowMap",    "shadowMatrix[0]", "shadowMatrix[1]", "shadowMatrix[2]", "shadowMatrix[3]",
-    "hdrOutput"};
+    "hdrOutput",
+    "giEnabled", "giIntensity", "swaggiAtlas", "swaggiLevelCount", "swaggiProbeDim", "swaggiLevelSpacing", "swaggiLevelBase",
+    "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin"};
 enum Global {
     ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
     ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
-    HdrOutput = ShadowMatrix0 + 4
+    HdrOutput = ShadowMatrix0 + 4,
+    GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
+    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, GlobalEnd
 };
+static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
 constexpr int kMaxMaps = 12; // raylib MAX_MATERIAL_MAPS (config.h, not public)
 
@@ -304,7 +311,13 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     viewForward_ = Vector3Normalize(viewForward);
     time_ = time;
     shadows_ = {};
+    gi_ = {};
     hdr_ = false;
+    ++frame_;
+}
+
+void MaterialLibrary::setGI(const GIFrame& frame) noexcept {
+    gi_ = frame;
     ++frame_;
 }
 
@@ -417,6 +430,23 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
             for (size_t c = 0; c < n; ++c) // one at a time: raylib's array upload transposes wrongly on WebGL
                 if (const int loc = p->globals[static_cast<size_t>(ShadowMatrix0) + c]; loc >= 0) SetShaderValueMatrix(p->shader, loc, shadows_.matrices[c]);
         }
+        const int gi = gi_.active() ? 1 : 0;
+        set(GIEnabled, &gi, SHADER_UNIFORM_INT);
+        if (gi) {
+            const GIFrame& g = gi_;
+            set(GIIntensity, &g.intensity, SHADER_UNIFORM_FLOAT);
+            set(SwaggiAtlas, &kGIUnit, SHADER_UNIFORM_INT);
+            set(SwaggiLevelCount, &g.levels.count, SHADER_UNIFORM_INT);
+            set(SwaggiProbeDim, g.levels.dim, SHADER_UNIFORM_IVEC3);
+            if (p->globals[SwaggiLevelSpacing] >= 0)
+                SetShaderValueV(p->shader, p->globals[SwaggiLevelSpacing], g.levels.spacing, SHADER_UNIFORM_FLOAT, SwagGI::MAX_GPU_LEVELS);
+            if (p->globals[SwaggiLevelBase] >= 0)
+                SetShaderValueV(p->shader, p->globals[SwaggiLevelBase], g.levels.base, SHADER_UNIFORM_IVEC3, SwagGI::MAX_GPU_LEVELS);
+            set(SwaggiLatticeOffset, &g.levels.offset, SHADER_UNIFORM_FLOAT);
+            set(SwaggiLevelFade, &g.levels.fade, SHADER_UNIFORM_FLOAT);
+            set(SwaggiNormalBias, &g.normalBias, SHADER_UNIFORM_FLOAT);
+            set(SwaggiVisMargin, &g.visMargin, SHADER_UNIFORM_FLOAT);
+        }
         p->boundFrame = frame_;
     }
     if (p->boundInstance != inst || p->boundRevision != inst->revision) {
@@ -426,6 +456,11 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
     }
     for (const auto& [slot, tex] : inst->textures) scratch_.maps[slot].texture = tex;
     if (shadows_.count > 0) scratch_.maps[kShadowSlot].texture = shadows_.map;
+    if (gi_.active()) { // raylib's DrawMesh binds units 0..11 only: put the atlas on its own unit
+        rlActiveTextureSlot(kGIUnit);
+        rlEnableTexture(gi_.texture);
+        rlActiveTextureSlot(0);
+    }
     return scratch_;
 }
 

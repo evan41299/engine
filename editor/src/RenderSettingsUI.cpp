@@ -82,15 +82,20 @@ bool RenderSettingsUI::resolution(ProjectSettings& s) {
 
 bool RenderSettingsUI::lighting(LightingSettings& l) {
     bool done = false;
-    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
     ImGui::SeparatorText("Lighting");
     int method = static_cast<int>(l.method);
     if (ImGui::Combo("Illumination", &method, kIlluminationLabels.data(), static_cast<int>(kIlluminationLabels.size())))
         l.method = static_cast<Illumination>(method), done = true;
-    ImGui::SetItemTooltip("How the sun/moon light is blocked and bounced. More methods (GI) slot in here.");
-    if (l.method != Illumination::CascadedShadows) return done;
+    ImGui::SetItemTooltip("How the sun/moon light is blocked (shadows). Bounced light is Global Illumination, below.");
+    if (l.method == Illumination::CascadedShadows) done |= shadows(l.shadows);
+    done |= globalIllumination(l.gi);
+    return done;
+}
 
-    ShadowSettings& s = l.shadows;
+bool RenderSettingsUI::shadows(ShadowSettings& s) {
+    bool done = false;
+    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
+
     ImGui::PushID("shadows");
     ImGui::SliderInt("Cascades", &s.cascades, 1, ShadowSettings::kMaxCascades);
     track();
@@ -124,6 +129,70 @@ bool RenderSettingsUI::lighting(LightingSettings& l) {
     ImGui::SliderFloat("Normal Bias", &s.normalBias, 0.0f, 5.0f, "%.2f texels");
     track();
     ImGui::SetItemTooltip("Pushes the lookup off the surface: fixes acne on slopes with less detaching than depth bias");
+    ImGui::PopID();
+    return done;
+}
+
+bool RenderSettingsUI::globalIllumination(GlobalIlluminationSettings& g) {
+    bool done = false;
+    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
+    ImGui::SeparatorText("Global Illumination");
+    ImGui::PushID("gi");
+    done |= ImGui::Checkbox("Enabled", &g.enabled);
+    ImGui::SetItemTooltip("Light bouncing off surfaces, sky light kept out from under roofs, glowing materials lighting\n"
+                          "their surroundings. Probes around the camera re-light on the worker threads.\n"
+                          "Rays hit Static meshes (MeshRenderer > Static); moving glowing meshes light things too.");
+    if (!g.enabled) {
+        ImGui::PopID();
+        return done;
+    }
+    SwagGI::GISettings& p = g.probes;
+    static constexpr SwagGI::Quality kQualities[] = {SwagGI::Quality::Low, SwagGI::Quality::Medium, SwagGI::Quality::High, SwagGI::Quality::Ultra};
+    if (ImGui::BeginCombo("Quality", SwagGI::qualityName(p.quality))) {
+        for (const SwagGI::Quality q : kQualities)
+            if (ImGui::Selectable(SwagGI::qualityName(q), q == p.quality)) p.applyPreset(q), done = true;
+        ImGui::EndCombo();
+    }
+    const SwagGI::SettingsCost cost = p.estimateCost();
+    ImGui::SetItemTooltip("%d probes, %d rays a frame (all probes re-lit every %d frames), %.1f MB atlas", cost.probes, cost.rayBudgetPerFrame,
+                          cost.fullRefreshFrames, cost.atlasMB);
+    ImGui::SliderFloat("Intensity", &g.intensity, 0.0f, 4.0f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("Scales the bounced and sky light (1 = physically matched to the plain ambient)");
+    done |= ImGui::Checkbox("Moving Emitters", &g.dynamicEmitters);
+    ImGui::SetItemTooltip("Moving MeshRenderers with a glowing material light their surroundings (as boxes in the ray scene)");
+    if (g.dynamicEmitters) {
+        ImGui::SliderFloat("Emitter Reach", &g.emitterReach, 1.0f, 30.0f, "%.1f m");
+        track();
+        ImGui::SetItemTooltip("Probes this close to an emitter that moved re-light first. Bigger = farther glow, more work");
+    }
+    ImGui::TextDisabled("%d probes | %d rays/frame | full refresh %d frames", cost.probes, cost.rayBudgetPerFrame, cost.fullRefreshFrames);
+    if (ImGui::TreeNode("Advanced")) {
+        // Generated from SwaGI's reflected settings table: new SwaGI options show up here by themselves.
+        bool edited = false;
+        for (const SwagGI::SettingField& f : p.fields()) {
+            if (f.name.starts_with("ao.") || f.name.find("variance") != std::string::npos) continue; // no AO pass yet; not wired in SwaGI
+            const char* label = f.name.c_str() + (f.name.starts_with("gi.") ? 3 : 0);
+            switch (f.kind) {
+            case SwagGI::SettingField::Kind::Int:
+                ImGui::SliderInt(label, static_cast<int*>(f.ptr), static_cast<int>(f.min), static_cast<int>(f.max));
+                edited |= ImGui::IsItemDeactivatedAfterEdit();
+                break;
+            case SwagGI::SettingField::Kind::Float:
+                ImGui::SliderFloat(label, static_cast<float*>(f.ptr), f.min, f.max, "%.3f");
+                edited |= ImGui::IsItemDeactivatedAfterEdit();
+                break;
+            case SwagGI::SettingField::Kind::Bool: edited |= ImGui::Checkbox(label, static_cast<bool*>(f.ptr)); break;
+            }
+            ImGui::SetItemTooltip("%s%s", f.help ? f.help : "", f.structural ? "\n(Rebuilds the probe grid)" : "");
+        }
+        if (edited) {
+            p.sanitize();
+            p.refreshQuality(); // "Custom" once it no longer matches a preset
+            done = true;
+        }
+        ImGui::TreePop();
+    }
     ImGui::PopID();
     return done;
 }

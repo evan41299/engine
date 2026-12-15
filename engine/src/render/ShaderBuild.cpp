@@ -118,7 +118,7 @@ struct Expander {
 } // namespace
 
 std::string resolveInclude(const std::string& fromKey, const std::string& include) {
-    if (include.starts_with(kEngine)) return include;
+    if (const size_t colon = include.find(':'); colon != std::string::npos && colon < include.find('/')) return include; // a key: "engine:...", "swaggi:..."
     const bool engine = fromKey.starts_with(kEngine);
     std::string dir = engine ? fromKey.substr(kEngine.size()) : fromKey;
     const size_t slash = dir.find_last_of('/');

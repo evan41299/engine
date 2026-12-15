@@ -173,7 +173,8 @@ bool editCollider(Collider& col) {
     return changed;
 }
 
-std::filesystem::path editRequest; // set by the Edit button, handled after the section (needs the context)
+std::string newScriptName;          // the New script popup
+std::filesystem::path editRequest; // set by the Edit and New buttons, handled after the section (needs the context)
 
 /// One widget for a script arg value; true when it changed.
 bool argWidget(const char* label, const ScriptArgInfo& a, ScriptValue& v) {
@@ -248,6 +249,28 @@ bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
                 changed = true;
             }
         ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("New")) {
+        ImGui::OpenPopup("New script");
+        newScriptName = "NewScript";
+    }
+    ImGui::SetItemTooltip("Make a new script in assets/scripts, use it here and open it in the code editor");
+    if (ImGui::BeginPopup("New script")) {
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        bool create = ImGui::InputText("Name", &newScriptName, ImGuiInputTextFlags_EnterReturnsTrue);
+        create |= ImGui::Button("Create");
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        if (create) {
+            if (const auto path = templates::newScript(scripts.scriptRoot(), newScriptName); !path.empty()) {
+                s.path = std::filesystem::relative(path, scripts.scriptRoot()).generic_string();
+                editRequest = path;
+                changed = true;
+            }
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
     // Script paths are relative to assets/scripts; the browser hands out paths relative to assets/.
     if (const std::string dropped = acceptAsset(AssetKind::Script); dropped.starts_with("scripts/")) {

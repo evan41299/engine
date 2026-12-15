@@ -6,6 +6,7 @@ namespace {
 
 constexpr std::string_view kBuiltin = "builtin:";
 constexpr std::string_view kEngine = "engine:";
+constexpr std::string_view kSwaggi = "swaggi:";
 
 /// `file` relative to `dir` with forward slashes, or "" if it's not inside.
 std::string inside(const std::filesystem::path& dir, const std::filesystem::path& file) {
@@ -35,14 +36,25 @@ std::filesystem::path engineContentDir() {
     return dir;
 }
 
+std::filesystem::path swaggiShaderDir() {
+    static const std::filesystem::path dir = [] {
+        std::error_code ec;
+        const std::filesystem::path shipped = engineContentDir() / "swaggi";
+        return std::filesystem::is_directory(shipped, ec) ? shipped : std::filesystem::path(ENGINE_SWAGGI_SHADERS);
+    }();
+    return dir;
+}
+
 std::filesystem::path AssetManager::path(std::string_view key) const {
     if (key.starts_with(kBuiltin) || key.empty()) return {};
     if (key.starts_with(kEngine)) return engineContentDir() / key.substr(kEngine.size());
+    if (key.starts_with(kSwaggi)) return swaggiShaderDir() / key.substr(kSwaggi.size());
     return root_ / key;
 }
 
 std::string AssetManager::keyOf(const std::filesystem::path& file) const {
     if (auto rel = inside(root_, file); !rel.empty()) return rel;
+    if (auto rel = inside(swaggiShaderDir(), file); !rel.empty()) return std::string(kSwaggi) + rel;
     if (auto rel = inside(engineContentDir(), file); !rel.empty()) return std::string(kEngine) + rel;
     return {};
 }

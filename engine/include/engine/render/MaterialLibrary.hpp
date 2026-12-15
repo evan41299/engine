@@ -12,13 +12,14 @@
 
 #include "engine/assets/AssetManager.hpp"
 #include "engine/render/Environment.hpp"
+#include "engine/render/GIFrame.hpp"
 #include "engine/render/MaterialParams.hpp"
 #include "engine/render/ShaderBuild.hpp"
 #include "engine/render/Shadows.hpp"
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 21; // engine uniforms every material may use (MaterialLibrary.cpp)
+inline constexpr size_t kGlobalCount = 32; // engine uniforms every material may use (MaterialLibrary.cpp)
 
 /// A compiled material ("master material"): the material's GLSL put into the lit template.
 struct MaterialProgram {
@@ -108,10 +109,12 @@ public:
     void setEnvironment(const Environment& env) noexcept;
     [[nodiscard]] const Environment& environment() const noexcept { return env_; }
     /// Call once per rendered view, before binding: camera position/forward and shader time.
-    /// Clears shadows: a view with shadows calls setShadows after this.
+    /// Clears shadows and GI: a view with them calls setShadows / setGI after this.
     void beginFrame(Vector3 viewPos, Vector3 viewForward, float time) noexcept;
     /// This view's shadow maps (copied; the texture must live until the view is drawn).
     void setShadows(const ShadowFrame& frame) noexcept;
+    /// This view's global illumination probes (the texture must live until the view is drawn).
+    void setGI(const GIFrame& frame) noexcept;
     /// Materials output linear HDR (a post chain tonemaps) instead of display colors. Cleared by beginFrame.
     void setHdrOutput(bool hdr) noexcept;
     /// A post effect (.post.glsl) with `inst`'s parameters uploaded; null while it has never compiled.
@@ -148,6 +151,7 @@ private:
     uint64_t frame_ = 1;
     Vector3 viewPos_{}, viewForward_{0, 0, -1};
     ShadowFrame shadows_;
+    GIFrame gi_;
     bool hdr_ = false;
     float time_ = 0.0f;
     double nextPoll_ = 0.0;

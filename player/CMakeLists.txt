@@ -21,6 +21,7 @@ add_custom_target(dist
     COMMAND ${CMAKE_COMMAND} -E copy ${ENGINE_PROJECT}/project.json ${DIST_DIR}/
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${ENGINE_PROJECT}/assets ${DIST_DIR}/assets
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/content ${DIST_DIR}/content
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${SWAGGI_SHADER_DIR} ${DIST_DIR}/content/swaggi
     COMMAND ${CMAKE_COMMAND} -E echo "Packaged ${GAME_NAME} in ${DIST_DIR}"
     DEPENDS player
     VERBATIM)

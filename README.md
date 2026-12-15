@@ -126,9 +126,37 @@ Unreal's material → material instance split, in GLSL:
   Settings sun (or the sky's sun/moon); casters are every visible MeshRenderer, culled per cascade.
   Code: `engine/render/Shadows.*` (fitting + depth pass), `content/shaders/shadow.vs/.fs` (depth),
   `content/shaders/include/shadows.glsl` (`shadowFactor()`, used by `shade()` in `lighting.glsl`).
-  To add a method (e.g. GI): add an `Illumination` value and settings in `engine/render/Lighting.hpp`,
+  To add a shadow method: add an `Illumination` value and settings in `engine/render/Lighting.hpp`,
   a case in `SceneRenderer::prepare` for its passes, and its term in `shade()`.
-- **Ready for GI:** the pieces a global illumination module reads are already in place.
+- **Global illumination** ([SwaGI](https://github.com/evan41299/swagi), the `extern/swaggi`
+  submodule). Turn it on under Project Settings > Lighting > Global Illumination; it works with any
+  shadow method. It gives light that bounces off surfaces, sky light kept out of covered areas, and
+  glowing materials lighting what's around them. A grid of probes (L2 spherical harmonics, a clipmap
+  that follows the camera) fires rays at the Static meshes. The sun or moon is a light, and rays that
+  escape see the sky (the `SkyCapture` cubemap, scaled so open ground matches the plain ambient, so
+  World Settings still set the overall level). Moving MeshRenderers with a glowing material light
+  their surroundings too; they're boxes in the ray scene. With GI on, `shade()` uses the probes'
+  light for diffuse instead of the flat ambient and dims sky reflections under cover by the same amount.
+  - **Settings:** Quality (Low/Medium/High/Ultra), Intensity, Moving Emitters, Emitter Reach. Under
+    *Advanced* is every SwaGI knob (probe counts and spacing, rays, budget, leak weighting,
+    temporal blend...), generated from SwaGI's settings table. Saved in project.json under
+    `lighting.gi`.
+  - **On the job system:** each frame the main thread takes the probes re-lit during the last frame
+    (one texture upload), hands over what changed, and starts the next round as a LOW priority quilt
+    job. Inside it, a nested `parallel_for` resolves the probes. The main thread pays about 0.15 ms.
+    The update only runs on a worker, so a main thread helping out while it waits for physics never
+    gets stuck with it. Results match a single-threaded update bit for bit. Light and sky changes
+    re-light every probe at most four times a second. A moving emitter re-lights only the probes
+    near it, and only once the grid has caught up, so probes that have never been lit go first. Cost
+    on 2 cores (Release, Medium, every probe kept dirty): 96 probes × 128 rays a frame, 2.2 ms on
+    the workers.
+  - **Profiler:** "Global Illumination" (main thread: GI Wait, Upload, Gather, Sky), plus counters
+    for probes re-lit, update ms on the workers, and threads used.
+  - Code: `engine/render/GIWorker.*` (the CPU side, no raylib: tested headless and under
+    ThreadSanitizer), `engine/render/GlobalIllumination.*` (scene to inputs, atlas upload, sky),
+    `lighting.glsl` (includes `swaggi:swaggi.glsl`). Not done yet: SwaGI's GTAO pass (needs a
+    depth+normal prepass), so creases and contact shadows come from the probes' 0.8 m spacing only.
+- **What GI reads:**
   - **GI colours:** each material has a bounce colour and glow, shown under *Global Illumination* in
     the Material panel. They're worked out from the parameters: base colour (mixed with second colour
     by its variation), emissive colour × strength, and less for an emissive mask. An instance can tick
@@ -264,7 +292,7 @@ The third-person body turns toward where it's moving without swinging the camera
 head bobs with your actual speed. The scripts are `scripts/thirdperson.swag` and
 `scripts/firstperson.swag`, and every tuning value is an arg you can change in the inspector.
 
-`scenes/Courtyard` is a GI test level in the spirit of Sponza, built from cubes. It has an open
+`scenes/Courtyard` is a GI test level in the spirit of Sponza, built from cubes. The Demo project has global illumination on, so this is where to see it. It has an open
 court with a fountain and planters, ringed by two storeys of arcades. The covered walkways and
 gallery are only reached by light bouncing in from the court. Coloured curtains hang in the upper
 arches to test colour bleed. Lanterns and glowing props sit in the dark spots: a crystal cluster
@@ -291,7 +319,9 @@ it lights. Both are scaled by how much of the moon is lit, so a new moon gives n
 
 **World Settings** (tabbed with the Inspector, also under Window) belong to the open level and save
 with its scene: sun heading/elevation, color and intensity; sky and ground light; fog color and
-density; exposure; background color; gravity. Changes are undoable and apply immediately, gravity
+density; exposure; background color; gravity. With "Sky lights the scene" on, the sky sets the sun
+direction and the sky and ground colors, which are shown greyed out with their current values. *Day
+Intensity* still scales the sky light by day; at night, Night Sky Brightness and Moon Brightness set it. Changes are undoable and apply immediately, gravity
 included, even in Play.
 
 ## Logs and crashes
@@ -304,7 +334,10 @@ picture, run under the debugger: Rider **Shift+F9** stops on the crash with the 
 
 ## Scripting (Swag)
 
-Add a **Script** component and pick a `.swag` file from `assets/scripts`. Saving the file in Rider
+Add a **Script** component and pick a `.swag` file from `assets/scripts`, or press **New** next to
+the file picker: it makes a new script from a template in `assets/scripts`, uses it on that entity
+and opens it in the code editor. The Content Browser's **+ Script** button (and right-click > New
+Script...) does the same without assigning it. Saving the file in Rider
 hot-reloads it (state resets, `on begin` runs again); errors show in the Console with file:line.
 
 Every entity is a device named after it (spaces etc. become `_`, duplicates get `_2`): a script can
@@ -399,6 +432,7 @@ player/       the shipped game executable (+ `dist` target)
 sandbox/      C++-only test app
 extern/swag/  Swag language core: git submodule of evan41299/Swag
 extern/quilt/ job scheduler (header-only): git submodule of evan41299/quilt
+extern/swaggi/ global illumination (SwaGI): git submodule of evan41299/swagi
 tests/        unit/smoke tests (ctest)
 projects/Demo/ the engine's demo project (demo scenes, sample scripts): see Projects below
 tools/        asset pipeline, codegen, scripts
@@ -409,7 +443,7 @@ backend never forces game code to recompile.
 
 ## Build
 
-Clone with the submodules (Swag and quilt). In an existing clone, configuring with CMake fetches a
+Clone with the submodules (Swag, quilt and SwaGI). In an existing clone, configuring with CMake fetches a
 missing or outdated submodule for you (or run `git submodule update --init`):
 
 ```bash

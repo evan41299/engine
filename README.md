@@ -21,7 +21,20 @@ scene_io ── JSON save/load (assets/scenes/*.scene.json)
 - **Physics:** entities with Transform + RigidBody + Collider get a Box3D body when the scene
   simulates. Only bodies Box3D reports as moved are synced back. `eng::physics` has no raylib
   dependency and is tested headless (`ctest`).
-- **Input:** bind actions, not keys: `input.bind("jump"_hs, KEY_SPACE); input.pressed("jump"_hs)`.
+- **Input:** actions, not keys. Bindings are data (`Project::input`, Project Settings > Input):
+  keys, mouse buttons and gamepad 0 (`pad_a`, sticks as half-axes `pad_lx-`/`pad_lx+`, triggers
+  `pad_lt`/`pad_rt`). Every query reads the fixed step's `InputFrame` (`input.beginStep()` at the
+  start of the tick that owns it), so a tap between steps is never missed, and a replay or network
+  layer can record or supply frames (`takeStep`/`setStep`).
+- **Simulation rule:** game state changes only in `onFixedUpdate`; `onUpdate`/`onRender` only
+  present it (see `core/Layer.hpp`). Scripts, physics, camera arms and the Play-time sky clock all
+  run in the fixed step.
+- **Entity ids:** every entity has an `EntityId` (64-bit, saved as 16 hex digits) that survives
+  save/load, undo and Play/Stop; `Scene::find(id)` gets it back. Instances, pastes and duplicates
+  get fresh ones. Refer to entities across saves by id, never by `entt::entity`.
+- **File formats:** scenes, prefabs and `project.json` carry a version and upgrade on load through
+  `core/Migration.hpp` (one step per version). Changing a format means adding a step and bumping
+  the version, never breaking old files.
 - **Audio:** off by default (`-DENGINE_AUDIO=ON` builds the miniaudio backend; same API).
 
 ## Projects
@@ -319,8 +332,9 @@ it is in the world. After that its Transform is relative to the parent and it mo
 with it. Dynamic physics bodies detach when Play starts (like Unreal: physics decides where they go).
 Static and kinematic bodies ride along. Right-click to create (cube, sphere, camera), or on an entity to
 copy, duplicate (stays under the same parent), save as a prefab or delete. Prefabs, copies and deletes
-include everything attached underneath. A tree prefab is `{"entities":[root, children...]}` with
-`"Parent"` indices. Single-entity prefabs keep the old format.
+include everything attached underneath. A prefab is `{"version":2,"entities":[root, children...]}`;
+each entity has an `"Id"` and children name their parent's id in `"Parent"`, like a scene. Older
+prefabs and scenes (index parents, bare single-entity prefabs) are upgraded when they load.
 
 **Prefab Editor:** double-click a prefab in the Content Browser (right-click > Place in Scene puts
 it in the level). The prefab opens in its own mini scene with an entity tree, a viewport with its own
@@ -413,8 +427,8 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 | Device | Functions (properties read `getX` as `me.x`, write `setX` as `me.x = 1`) |
 |---|---|
 | entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `rightX/Y/Z`, `upX/Y/Z` (world axes), `localX/Y/Z`, `moveLocal(x,y,z)` (relative to the parent), `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
-| `input` | `bind("jump", "space")` (several keys per action are fine), `down/pressed/released("jump")`, `axis("left", "right")` (-1/0/1), `key("w")` |
-| `world` | `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
+| `input` | `down/pressed/released("jump")`, `value("jump")` (0..1: analog for sticks and triggers), `axis("left", "right")` (-1..1), `key("w")`, `bind("jump", "space")` (adds a binding for this run; Project Settings > Input keeps them) |
+| `world` | `find(id)` (a device from `me.id`, which stays the same across saves and Play), `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
 | `audio` | `play("hit.wav")` (from `assets/audio`; build with `-DENGINE_AUDIO=ON`) |
 | `time` | `time.delta` (this tick's seconds, = `deltaTime`), `time.now` (game seconds since Play), `time.real` (real seconds), `time.ticks`, `time.scale` (1 normal, 0.25 slow motion, 0 frozen: slows physics and scripts together), `time.fps` |
 | physics | `me.push(x,y,z)` force in newtons and `me.accelerate(x,y,z)` in m/s², both held on every physics step until the script's next tick (push every tick you want it), so they behave the same at any frame/physics/script rate; `me.impulse` (instant, mass-aware), `me.addVelocity` (instant, any mass), `me.setVelocity`, `me.jumpTo(height)` (peaks at that many meters whatever the gravity, mass or rates), `me.mass` |

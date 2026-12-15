@@ -12,17 +12,16 @@
 namespace {
 
 using namespace eng;
-using namespace entt::literals;
-
 class GameLayer final : public Layer {
 public:
     void onAttach(Application& app) override {
         app_ = &app;
         scene_ = std::make_unique<Scene>(app.assets());
         renderer_ = std::make_unique<SceneRenderer>(app.materials());
-        app.input().bind("spawn"_hs, KEY_SPACE);
-        app.input().bind("spawn"_hs, MOUSE_BUTTON_LEFT);
-        app.input().bind("reset"_hs, KEY_R);
+        InputMap map; // a real game keeps these in project.json (Project::input)
+        for (const char* control : {"space", "mouse1", "pad_a"}) map.bind("spawn", *parseControl(control));
+        map.bind("reset", *parseControl("r"));
+        app.input().setMap(std::move(map));
         reset();
     }
 
@@ -31,13 +30,16 @@ public:
         renderer_.reset();
     }
 
-    void onFixedUpdate(float dt) override { scene_->fixedUpdate(dt); }
-
-    void onUpdate(float) override {
-        UpdateCamera(&camera_, CAMERA_ORBITAL);
-        if (app_->input().pressed("spawn"_hs)) spawn({0, 12, 0});
-        if (app_->input().pressed("reset"_hs)) reset();
+    // Gameplay reads input in the fixed step, from the step's InputFrame: whoever owns the tick calls beginStep().
+    void onFixedUpdate(float dt) override {
+        Input& input = app_->input();
+        input.beginStep();
+        if (input.pressed("spawn")) spawn({0, 12, 0});
+        if (input.pressed("reset")) reset();
+        scene_->fixedUpdate(dt);
     }
+
+    void onUpdate(float) override { UpdateCamera(&camera_, CAMERA_ORBITAL); }
 
     void onRender(float alpha) override {
         renderer_->prepare(*scene_, alpha, camera_, static_cast<float>(GetScreenWidth()) / static_cast<float>(GetScreenHeight()));

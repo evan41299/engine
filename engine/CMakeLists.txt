@@ -29,6 +29,8 @@ target_link_libraries(engine_shadertools PRIVATE eng::warnings)
 # --- eng::engine: core, assets, scene/ECS, rendering, UI, audio ---------------
 add_library(engine STATIC
     src/core/Application.cpp
+    src/core/Input.cpp
+    src/core/InputMap.cpp
     src/core/Log.cpp
     src/core/Platform.cpp
     src/core/FileNames.cpp
@@ -36,6 +38,7 @@ add_library(engine STATIC
     src/project/Project.cpp
     src/assets/AssetManager.cpp
     src/scene/CameraRig.cpp
+    src/scene/EntityId.cpp
     src/scene/Hierarchy.cpp
     src/scene/Scene.cpp
     src/scene/SceneSerializer.cpp

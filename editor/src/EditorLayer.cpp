@@ -1,4 +1,5 @@
 #include "EditorLayer.hpp"
+#include "InputBindingsUI.hpp"
 #include "NameCheck.hpp"
 #include <engine/core/Platform.hpp>
 
@@ -233,6 +234,7 @@ void EditorLayer::play() {
     skyClockAtPlay_ = scene_->skyClock();
     scriptClock_ = 0.0f;
     snapshot_ = scene_io::toJson(*scene_);
+    app_->input().setMap(project_.input); // each run starts from the project's bindings, not the last run's input.bind()s
     scripts_->clearMessages();
     paused_ = false;
     scene_->setSimulating(true);
@@ -245,8 +247,9 @@ void EditorLayer::stop() {
     scene_->setSkyClock(skyClockAtPlay_); // the sky goes back with the rest of the level
     scene_->setSimulating(false);
     paused_ = false;
-    scene_io::fromJson(*scene_, snapshot_); // entity ids change: drop selection
-    ctx_->selected = entt::null;
+    const EntityId selected = scene_->idOf(ctx_->selected); // handles change on reload, ids don't
+    scene_io::fromJson(*scene_, snapshot_);
+    ctx_->selected = scene_->find(selected);
     scripts_->validate(*scene_);
 }
 
@@ -378,8 +381,8 @@ void EditorLayer::onUpdate(float dt) {
     scripts_->pollHotReload(dt);
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
     if (!gameCamActive_) camera_.update(viewportHovered_, dt);
-    // Time of day moves while previewing, or in Play when the level says time passes.
-    if (scene_->skyPreview() || (playing() && !paused_ && scene_->world().sky.timeRunning)) scene_->advanceSky(dt);
+    // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
+    if (scene_->skyPreview() && !playing()) scene_->advanceSky(dt);
     shortcuts();
 
     if (const std::string title = windowTitle(); title != osTitle_) {
@@ -873,6 +876,7 @@ void EditorLayer::applyProjectSettings() {
     scene_->setSubSteps(s.physicsSubSteps);
     pipeline_->configure(s);
     prefab_->setLighting(s.lighting);
+    if (!playing() && app_->input().map() != project_.input) app_->input().setMap(project_.input);
 }
 
 // Project-wide settings, saved in project.json the moment an edit finishes.
@@ -919,6 +923,9 @@ void EditorLayer::drawProjectSettings() {
 
     done |= renderSettings_.lighting(s.lighting);
     done |= renderSettings_.post(s, *ctx_);
+
+    ImGui::SeparatorText("Input");
+    done |= editor::inputBindings(project_.input);
 
     ImGui::SeparatorText("Game Window");
     int size[2] = {s.windowWidth, s.windowHeight};

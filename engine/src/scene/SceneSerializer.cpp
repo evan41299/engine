@@ -2,11 +2,13 @@
 #include "engine/core/Platform.hpp"
 
 #include <fstream>
-#include <unordered_map>
 #include <sstream>
+#include <unordered_map>
+#include <unordered_set>
 
 #include <nlohmann/json.hpp>
 
+#include "engine/core/Migration.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
@@ -47,7 +49,27 @@ NLOHMANN_JSON_SERIALIZE_ENUM(ColliderShape, {{ColliderShape::Box, "box"}, {Colli
 namespace scene_io {
 namespace {
 
-constexpr int kVersion = 1;
+constexpr int kVersion = 2;
+
+// ---- Format history: each step upgrades a document one version; readers only see kVersion ----
+
+/// 1 -> 2: entities get EntityIds; "Parent" names the parent's id instead of its array index.
+/// Version-1 prefab and clipboard text could be one bare entity object: it becomes a one-entity list.
+void entityIds(json& doc) {
+    if (!doc.contains("entities") && !doc.contains("world")) doc = json{{"entities", json::array({doc})}};
+    json& list = doc["entities"];
+    if (!list.is_array()) list = json::array();
+    std::vector<std::string> ids;
+    for (json& e : list) e["Id"] = ids.emplace_back(EntityId::generate().str());
+    for (json& e : list) {
+        const auto it = e.find("Parent");
+        if (it == e.end()) continue;
+        if (it->is_number_unsigned() && it->get<size_t>() < ids.size()) *it = ids[it->get<size_t>()];
+        else e.erase(it);
+    }
+}
+
+constexpr Migration kSteps[] = {{1, &entityIds}};
 
 template <class... C>
 struct ComponentList {};
@@ -158,37 +180,60 @@ void readEntity(entt::registry& reg, entt::entity e, const json& j, const Codec&
     ([&] { if (const auto it = j.find(C::kName); it != j.end()) codec.read(*it, reg.get_or_emplace<C>(e)); }(), ...);
 }
 
-/// Entities as an array; "Parent" is the index of the parent within the array (parents outside it,
-/// e.g. above a prefab's root, aren't written).
+json parse(std::string_view text, const char* what) {
+    try {
+        return json::parse(text);
+    } catch (const json::parse_error& err) {
+        throw std::runtime_error(std::string(what) + " parse error: " + err.what());
+    }
+}
+
+/// Entities as an array, each with its "Id"; "Parent" is the parent's id when the parent is in the
+/// list too (parents outside it, e.g. above a prefab's root, aren't written).
 json writeEntities(const entt::registry& reg, const Codec& codec, const std::vector<entt::entity>& list) {
-    std::unordered_map<entt::entity, size_t> index;
-    for (size_t i = 0; i < list.size(); ++i) index.emplace(list[i], i);
+    const std::unordered_set<entt::entity> inList(list.begin(), list.end());
     json out = json::array();
     for (const entt::entity e : list) {
         json j = writeEntity(reg, e, codec, SerializedComponents{});
-        if (const auto it = index.find(hierarchy::parentOf(reg, e)); it != index.end()) j["Parent"] = it->second;
+        if (const auto* id = reg.try_get<EntityId>(e)) j[EntityId::kName] = id->str();
+        if (const entt::entity p = hierarchy::parentOf(reg, e); inList.contains(p))
+            if (const auto* pid = reg.try_get<EntityId>(p)) j["Parent"] = pid->str();
         out.push_back(std::move(j));
     }
     return out;
 }
 
-/// Creates every entity first, then links parents (indices may point forward).
-std::vector<entt::entity> readEntities(Scene& scene, const Codec& codec, const json& list) {
+/// Creates every entity first, then links parents (they may come later in the list). Keeps the
+/// file's ids, or gives every entity a fresh one (`freshIds`: prefab instances, pastes, duplicates);
+/// parents are found by the file's ids either way.
+std::vector<entt::entity> readEntities(Scene& scene, const Codec& codec, const json& list, bool freshIds) {
     std::vector<entt::entity> made;
+    std::unordered_map<std::string, entt::entity> byFileId;
     for (const json& je : list) {
-        made.push_back(scene.create());
-        readEntity(scene.registry(), made.back(), je, codec, SerializedComponents{});
+        const std::string fileId = je.value(EntityId::kName, std::string{});
+        const EntityId id = freshIds ? EntityId{} : EntityId::parse(fileId).value_or(EntityId{});
+        const entt::entity e = made.emplace_back(scene.create("Entity", id)); // a taken id gets a fresh one
+        readEntity(scene.registry(), e, je, codec, SerializedComponents{});
+        if (!fileId.empty() && !byFileId.try_emplace(fileId, e).second)
+            TraceLog(LOG_WARNING, "SCENE: two entities share the id %s; the second got a new one", fileId.c_str());
     }
     for (size_t i = 0; i < made.size(); ++i) {
-        const json& je = list[i];
-        const auto it = je.find("Parent");
-        if (it == je.end() || !it->is_number_unsigned()) continue;
-        const size_t p = it->get<size_t>();
+        const auto it = list[i].find("Parent");
+        if (it == list[i].end() || !it->is_string()) continue;
+        const auto parent = byFileId.find(it->get<std::string>());
         // The file stores local transforms already: link without hierarchy::attach's world fix-up.
-        if (p < made.size() && p != i && !hierarchy::isAncestor(scene.registry(), made[i], made[p]))
-            scene.registry().emplace_or_replace<Parent>(made[i], made[p]);
+        if (parent != byFileId.end() && parent->second != made[i] && !hierarchy::isAncestor(scene.registry(), made[i], parent->second))
+            scene.registry().emplace_or_replace<Parent>(made[i], parent->second);
     }
     return made;
+}
+
+/// Parses and upgrades a scene or prefab document to kVersion.
+json parseCurrent(std::string_view text, const char* what) {
+    json doc = parse(text, what);
+    if (!doc.is_object()) throw std::runtime_error(std::string(what) + " isn't a JSON object");
+    upgrade(doc, kSteps, kVersion, what);
+    return doc;
 }
 
 json writeSky(const SkySettings& s) {
@@ -240,13 +285,6 @@ void readWorld(const json& j, WorldSettings& w) {
     if (const auto it = j.find("sky"); it != j.end() && it->is_object()) readSky(*it, w.sky);
 }
 
-json parse(std::string_view text, const char* what) {
-    try {
-        return json::parse(text);
-    } catch (const json::parse_error& err) {
-        throw std::runtime_error(std::string(what) + " parse error: " + err.what());
-    }
-}
 
 } // namespace
 
@@ -263,35 +301,25 @@ std::string toJson(const Scene& scene) {
 }
 
 void fromJson(Scene& scene, std::string_view text) {
-    const json doc = parse(text, "scene");
-    if (doc.value("version", 0) > kVersion) throw std::runtime_error("scene file is from a newer engine version");
+    const json doc = parseCurrent(text, "scene");
 
     scene.clear();
     if (const auto it = doc.find("world"); it != doc.end() && it->is_object()) readWorld(*it, scene.world());
     scene.applyWorld();
-    readEntities(scene, Codec{scene.assets()}, doc.value("entities", json::array()));
+    readEntities(scene, Codec{scene.assets()}, doc.value("entities", json::array()), false);
 }
 
 std::string entityToJson(const Scene& scene, entt::entity e) {
     const auto& reg = scene.registry();
     const Codec codec{const_cast<AssetManager&>(scene.assets())};
-    const auto tree = hierarchy::subtree(reg, e);
-    if (tree.size() <= 1) return writeEntity(reg, e, codec, SerializedComponents{}).dump(2); // the simple, original format
-    return json{{"entities", writeEntities(reg, codec, tree)}}.dump(2);
+    return json{{"version", kVersion}, {"entities", writeEntities(reg, codec, hierarchy::subtree(reg, e))}}.dump(2);
 }
 
 entt::entity instantiate(Scene& scene, std::string_view text) {
-    const json j = parse(text, "prefab");
-    if (!j.is_object()) throw std::runtime_error("prefab isn't a JSON object");
-    const Codec codec{scene.assets()};
-    if (const auto it = j.find("entities"); it != j.end()) {
-        const auto made = readEntities(scene, codec, *it);
-        if (made.empty()) throw std::runtime_error("prefab has no entities");
-        return made.front();
-    }
-    const entt::entity e = scene.create();
-    readEntity(scene.registry(), e, j, codec, SerializedComponents{});
-    return e;
+    const json doc = parseCurrent(text, "prefab");
+    const auto made = readEntities(scene, Codec{scene.assets()}, doc.value("entities", json::array()), true);
+    if (made.empty()) throw std::runtime_error("prefab has no entities");
+    return made.front(); // the root: subtree() lists it first
 }
 
 bool savePrefab(const Scene& scene, entt::entity e, const std::filesystem::path& file) {

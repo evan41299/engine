@@ -11,6 +11,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "2f474da903d915f3",
       "MeshRenderer": {
         "material": "materials/Stone.mat.json",
         "model": "builtin:cube",
@@ -59,6 +60,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "df00f4bc4739504c",
       "MeshRenderer": {
         "material": "materials/Stone.mat.json",
         "model": "builtin:cube",
@@ -107,6 +109,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "ac701b18885bc3fc",
       "MeshRenderer": {
         "material": "materials/Stone.mat.json",
         "model": "builtin:cube",
@@ -155,6 +158,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "5ab9ee28eabb782f",
       "MeshRenderer": {
         "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
@@ -203,6 +207,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "f41b4ace9513ae7c",
       "MeshRenderer": {
         "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
@@ -251,6 +256,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "7da5abc88540dcbc",
       "MeshRenderer": {
         "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
@@ -299,6 +305,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "d6d123f390910dd6",
       "MeshRenderer": {
         "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
@@ -347,6 +354,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "793f3996222d4746",
       "MeshRenderer": {
         "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
@@ -395,6 +403,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "fea9ccfe8593169f",
       "MeshRenderer": {
         "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
@@ -443,6 +452,7 @@
         "shape": "capsule",
         "trigger": false
       },
+      "Id": "eb94d2fc77015d08",
       "RigidBody": {
         "density": 1.0,
         "friction": 0.0,
@@ -474,6 +484,7 @@
       }
     },
     {
+      "Id": "3b6beabb044c072c",
       "MeshRenderer": {
         "material": "materials/Player.mat.json",
         "model": "builtin:cube",
@@ -484,7 +495,7 @@
           255
         ]
       },
-      "Parent": 9,
+      "Parent": "eb94d2fc77015d08",
       "Tag": "Body",
       "Transform": {
         "position": [
@@ -506,6 +517,7 @@
       }
     },
     {
+      "Id": "f366e585849b58cd",
       "MeshRenderer": {
         "material": "materials/Gold.mat.json",
         "model": "builtin:cube",
@@ -516,7 +528,7 @@
           255
         ]
       },
-      "Parent": 9,
+      "Parent": "eb94d2fc77015d08",
       "Tag": "Nose",
       "Transform": {
         "position": [
@@ -556,7 +568,8 @@
         "probeRadius": 0.25,
         "yaw": 0.0
       },
-      "Parent": 9,
+      "Id": "b74c518360a26b03",
+      "Parent": "eb94d2fc77015d08",
       "Tag": "Camera",
       "Transform": {
         "position": [
@@ -578,7 +591,7 @@
       }
     }
   ],
-  "version": 1,
+  "version": 2,
   "world": {
     "sky": {
       "cloudCover": 0.4,

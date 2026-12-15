@@ -13,5 +13,43 @@
         "halfRes": true
       }
     }
+  },
+  "input": {
+    "back": [
+      "s",
+      "down",
+      "pad_ly+"
+    ],
+    "forward": [
+      "w",
+      "up",
+      "pad_ly-"
+    ],
+    "jump": [
+      "space",
+      "pad_a"
+    ],
+    "left": [
+      "a",
+      "left",
+      "pad_lx-"
+    ],
+    "right": [
+      "d",
+      "right",
+      "pad_lx+"
+    ],
+    "sprint": [
+      "shift",
+      "pad_ls"
+    ],
+    "turnleft": [
+      "q",
+      "pad_rx-"
+    ],
+    "turnright": [
+      "e",
+      "pad_rx+"
+    ]
   }
 }

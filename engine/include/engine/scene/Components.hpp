@@ -1,6 +1,9 @@
 #pragma once
+#include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
+#include <string_view>
 
 #include <entt/entity/entity.hpp>
 
@@ -14,6 +17,21 @@
 // Components are plain data. Serialized ones declare kName; to add one, define it here,
 // add it to SerializedComponents in SceneSerializer.cpp and give it a write/read overload.
 namespace eng {
+
+/// Who an entity is, for good: unique within its scene, saved with it, and kept across save/load,
+/// undo, Play and Stop (entt::entity handles are none of these). Prefab instances, pastes and
+/// duplicates get fresh ones. Saved as 16 hex digits: JSON numbers lose precision past 2^53.
+struct EntityId {
+    static constexpr const char* kName = "Id";
+    uint64_t value = 0; // 0 = none
+
+    [[nodiscard]] explicit operator bool() const noexcept { return value != 0; }
+    friend bool operator==(EntityId, EntityId) = default;
+
+    [[nodiscard]] static EntityId generate();                          // random, never 0
+    [[nodiscard]] std::string str() const;                             // "00f3a9c4e1b2d607"
+    [[nodiscard]] static std::optional<EntityId> parse(std::string_view hex); // inverse of str()
+};
 
 struct Tag {
     static constexpr const char* kName = "Tag";

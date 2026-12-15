@@ -9,6 +9,7 @@ add_executable(editor
     src/PrefabEditor.cpp
     src/ParamWidgets.cpp
     src/RenderSettingsUI.cpp
+    src/InputBindingsUI.cpp
     src/code/Languages.cpp
     src/panels/HierarchyPanel.cpp
     src/panels/InspectorPanel.cpp

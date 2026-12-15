@@ -11,6 +11,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "9d4c31c34724c659",
       "MeshRenderer": {
         "material": "materials/Stone.mat.json",
         "model": "builtin:cube",
@@ -59,6 +60,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "7b3412b21bf06f0d",
       "MeshRenderer": {
         "material": "materials/Player.mat.json",
         "model": "builtin:cube",
@@ -110,6 +112,7 @@
         "shape": "sphere",
         "trigger": true
       },
+      "Id": "cef10a4b3590da49",
       "MeshRenderer": {
         "material": "materials/Gold.mat.json",
         "model": "builtin:sphere",
@@ -161,6 +164,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "a70342cf74e57792",
       "MeshRenderer": {
         "material": "materials/Lava.mat.json",
         "model": "builtin:cube",
@@ -202,6 +206,7 @@
       }
     },
     {
+      "Id": "ead9ba66f7448caa",
       "Script": {
         "path": "spawner.swag"
       },
@@ -236,6 +241,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "b76dc8d55861a7f9",
       "MeshRenderer": {
         "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
@@ -284,6 +290,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "9754295e9533358c",
       "MeshRenderer": {
         "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
@@ -332,6 +339,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "49b5c1330ac94635",
       "MeshRenderer": {
         "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
@@ -380,6 +388,7 @@
         "shape": "box",
         "trigger": false
       },
+      "Id": "41c08ec0b4f2b560",
       "MeshRenderer": {
         "material": "materials/Wood.mat.json",
         "model": "builtin:cube",
@@ -422,7 +431,8 @@
         "fov": 60.0,
         "primary": true
       },
-      "Parent": 1,
+      "Id": "8caecbcbdb6bf4b8",
+      "Parent": "7b3412b21bf06f0d",
       "Tag": "Camera",
       "Transform": {
         "position": [
@@ -444,5 +454,5 @@
       }
     }
   ],
-  "version": 1
+  "version": 2
 }

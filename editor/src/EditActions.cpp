@@ -1,7 +1,5 @@
 #include "EditActions.hpp"
 
-#include <algorithm>
-
 #include <raylib.h>
 
 #include <engine/scene/Components.hpp>
@@ -14,17 +12,6 @@
 
 using namespace eng;
 
-namespace {
-
-/// Entities in id order: the order scene_io writes them, so the n-th entity survives a reload.
-std::vector<entt::entity> ordered(const entt::registry& reg) {
-    auto view = reg.view<const Tag>();
-    std::vector<entt::entity> out(view.begin(), view.end());
-    std::ranges::sort(out, {}, [](entt::entity e) { return entt::to_integral(e); });
-    return out;
-}
-
-} // namespace
 
 bool EditActions::editing() const { return !ctx_.scene.simulating(); }
 
@@ -68,15 +55,10 @@ void EditActions::redo() {
 }
 
 void EditActions::restore(const std::string& state) {
-    // Entity ids change on reload; keep the selection by position instead.
-    const auto before = ordered(ctx_.scene.registry());
-    const auto it = std::ranges::find(before, ctx_.selected);
-    const auto index = it == before.end() ? std::string::npos : static_cast<size_t>(it - before.begin());
-
+    // Handles change on reload, EntityIds don't: the selection follows its id.
+    const EntityId selected = ctx_.scene.idOf(ctx_.selected);
     scene_io::fromJson(ctx_.scene, state);
-
-    const auto after = ordered(ctx_.scene.registry());
-    ctx_.selected = index < after.size() ? after[index] : entt::null;
+    ctx_.selected = ctx_.scene.find(selected);
     ctx_.scripts.validate(ctx_.scene);
 }
 

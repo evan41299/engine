@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "engine/core/Migration.hpp"
 #include "engine/render/ParamJson.hpp"
 
 namespace eng {
@@ -15,6 +16,34 @@ namespace fs = std::filesystem;
 using json = nlohmann::json;
 
 namespace {
+
+/// project.json's format history (Migration.hpp): add a step here when a change can't be read with
+/// value() defaults alone, then bump Project::kFormat.
+constexpr std::span<const Migration> kSteps{};
+
+/// Unknown control names are kept out (they'd be dropped on the next save anyway): a newer
+/// engine's names, or typos.
+InputMap readInput(const json& j) {
+    InputMap map;
+    for (const auto& [action, controls] : j.items()) {
+        if (!controls.is_array()) continue;
+        if (!map.find(action)) map.actions.push_back({actionName(action), {}});
+        for (const json& name : controls)
+            if (name.is_string())
+                if (const auto c = parseControl(name.get<std::string>())) map.bind(action, *c);
+    }
+    std::ranges::sort(map.actions, {}, &InputAction::name); // lower-casing can reorder hand-written keys
+    return map;
+}
+
+json writeInput(const InputMap& map) {
+    json j = json::object();
+    for (const InputAction& a : map.actions) {
+        json& list = j[a.name] = json::array();
+        for (const Control c : a.controls) list.push_back(controlName(c));
+    }
+    return j;
+}
 
 PostEffect readEffect(const json& j, PostEffect e) {
     e.shader = j.value("shader", e.shader);
@@ -140,15 +169,13 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
         return std::nullopt;
     }
     try {
-        const json j = json::parse(in);
-        if (j.value("format", 0) > kFormat) {
-            fail(error, "This project was made by a newer engine version");
-            return std::nullopt;
-        }
+        json j = json::parse(in);
+        upgrade(j, kSteps, kFormat, "This project", "format"); // throws for a newer engine
         Project p;
         p.root = fs::absolute(file.parent_path(), ec).lexically_normal();
         p.name = j.value("name", p.root.filename().string());
         p.startupScene = j.value("startupScene", p.startupScene);
+        if (const auto it = j.find("input"); it != j.end() && it->is_object()) p.input = readInput(*it);
         if (const auto it = j.find("settings"); it != j.end() && it->is_object()) {
             ProjectSettings& s = p.settings;
             s.physicsRate = std::clamp(it->value("physicsRate", s.physicsRate), 10, 1000);
@@ -195,6 +222,9 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
     } catch (const json::exception& ex) {
         fail(error, std::string(kFileName) + ": " + ex.what());
         return std::nullopt;
+    } catch (const std::runtime_error& ex) {
+        fail(error, ex.what());
+        return std::nullopt;
     }
 }
 
@@ -204,6 +234,7 @@ bool Project::save(std::string* error) const {
     const json j{{"format", kFormat},
                  {"name", name},
                  {"startupScene", startupScene},
+                 {"input", writeInput(input)},
                  {"settings",
                   {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate}, {"workerThreads", s.workerThreads},
                    {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated},

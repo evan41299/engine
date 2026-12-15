@@ -1,9 +1,11 @@
 #pragma once
 #include <string>
+#include <unordered_map>
 
 #include <entt/entity/registry.hpp>
 
 #include "engine/physics/PhysicsWorld.hpp"
+#include "engine/scene/Components.hpp"
 #include "engine/scene/WorldSettings.hpp"
 
 namespace eng {
@@ -19,8 +21,13 @@ public:
     Scene(const Scene&) = delete;
     Scene& operator=(const Scene&) = delete;
 
-    /// New entity with Tag + TransformComponent.
-    entt::entity create(std::string name = "Entity");
+    /// New entity with Tag, TransformComponent and an EntityId: `id` if it's free, else a fresh one.
+    /// (Any EntityId added to the registry is made unique the same way.)
+    entt::entity create(std::string name = "Entity", EntityId id = {});
+    /// The entity with this id, or entt::null.
+    [[nodiscard]] entt::entity find(EntityId id) const;
+    /// The entity's id ({} for an invalid entity).
+    [[nodiscard]] EntityId idOf(entt::entity e) const;
     /// Destroys the entity and everything attached under it.
     void destroy(entt::entity e);
     /// Removes everything, resets World Settings and starts numbering entities from scratch
@@ -42,8 +49,8 @@ public:
     /// Physics steps taken since the scene started simulating (lets others notice new steps).
     [[nodiscard]] uint64_t physicsSteps() const noexcept { return physicsSteps_; }
 
-    /// Hours the sky has moved past WorldSettings::sky.timeOfDay (runtime, never saved): time
-    /// passing during Play or while previewing in the editor.
+    /// Hours the sky has moved past WorldSettings::sky.timeOfDay (runtime, never saved). While
+    /// simulating, fixedUpdate moves it (game state); the editor's preview moves it per frame.
     [[nodiscard]] double skyClock() const noexcept { return skyClock_; }
     void setSkyClock(double hours) noexcept { skyClock_ = hours; }
     void advanceSky(float realSeconds) noexcept { skyClock_ += static_cast<double>(realSeconds) * world_.sky.timeScale / 3600.0; }
@@ -73,11 +80,15 @@ private:
     void createPendingBodies();
     void updateCameraArms(float dt);
     void onBodyDestroyed(entt::registry& reg, entt::entity e);
+    void connectSignals();
+    void onIdAdded(entt::registry& reg, entt::entity e);
+    void onIdRemoved(entt::registry& reg, entt::entity e);
 
     AssetManager& assets_;
     PhysicsWorld physics_;    // declared before registry_: outlives it
     entt::registry registry_;
     WorldSettings world_;
+    std::unordered_map<uint64_t, entt::entity> byId_;
     double skyClock_ = 0.0;
     bool skyPreview_ = false;
     int subSteps_ = 4;

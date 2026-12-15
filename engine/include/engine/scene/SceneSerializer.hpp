@@ -9,9 +9,9 @@ namespace eng {
 
 class Scene;
 
-/// JSON scene files: {"version":1,"world":{...},"entities":[{"Tag":...,"Transform":{...},"Parent":0,...}]}.
-/// "Parent" is an index into "entities". Runtime-only components (PhysicsBody, PreviousPose) are
-/// never written.
+/// JSON scene files: {"version":2,"world":{...},"entities":[{"Id":"00f3...","Tag":...,"Transform":{...},"Parent":"9a1c..."}]}.
+/// Every entity has its EntityId; "Parent" is the parent's id. Older files are upgraded on load
+/// (Migration.hpp). Runtime-only components (PhysicsBody, PreviousPose) are never written.
 namespace scene_io {
 
 [[nodiscard]] std::string toJson(const Scene& scene);
@@ -21,8 +21,8 @@ void fromJson(Scene& scene, std::string_view text);
 bool save(const Scene& scene, const std::filesystem::path& file);
 
 // --- Prefabs: an entity and everything attached under it ------------------------------
-// One entity: a JSON object of components. A tree: {"entities":[root, children...]} with
-// "Parent" indices, like a scene. Copy/paste and duplicate use the same format.
+// {"version":2,"entities":[root, children...]}, like a scene without "world". Copy/paste and
+// duplicate use the same format. Instances get fresh EntityIds (the file's link the tree up).
 [[nodiscard]] std::string entityToJson(const Scene& scene, entt::entity e);
 /// Creates the entity (tree) from entityToJson output; returns the root, unattached.
 /// Throws std::runtime_error on malformed input.

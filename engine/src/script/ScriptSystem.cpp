@@ -143,39 +143,8 @@ std::string sanitize(std::string_view name) {
     return r;
 }
 
-struct KeyCode {
-    int code;
-    bool mouse;
-};
-
-std::optional<KeyCode> parseKey(std::string_view name) {
-    static constexpr std::array<std::pair<std::string_view, KeyCode>, 16> kNamed{{
-        {"space", {KEY_SPACE, false}}, {"enter", {KEY_ENTER, false}}, {"escape", {KEY_ESCAPE, false}},
-        {"tab", {KEY_TAB, false}}, {"shift", {KEY_LEFT_SHIFT, false}}, {"ctrl", {KEY_LEFT_CONTROL, false}},
-        {"alt", {KEY_LEFT_ALT, false}}, {"up", {KEY_UP, false}}, {"down", {KEY_DOWN, false}},
-        {"left", {KEY_LEFT, false}}, {"right", {KEY_RIGHT, false}}, {"backspace", {KEY_BACKSPACE, false}},
-        {"mouse1", {MOUSE_BUTTON_LEFT, true}}, {"mouse2", {MOUSE_BUTTON_RIGHT, true}},
-        {"mouse3", {MOUSE_BUTTON_MIDDLE, true}}, {"delete", {KEY_DELETE, false}},
-    }};
-    const std::string n = lower(name);
-    if (n.size() == 1 && n[0] >= 'a' && n[0] <= 'z') return KeyCode{KEY_A + (n[0] - 'a'), false};
-    if (n.size() == 1 && n[0] >= '0' && n[0] <= '9') return KeyCode{KEY_ZERO + (n[0] - '0'), false};
-    if (n.size() >= 2 && n.size() <= 3 && n[0] == 'f' && std::all_of(n.begin() + 1, n.end(), ::isdigit)) {
-        const int f = std::stoi(n.substr(1));
-        if (f >= 1 && f <= 12) return KeyCode{KEY_F1 + f - 1, false};
-    }
-    for (const auto& [key, code] : kNamed)
-        if (n == key) return code;
-    return std::nullopt;
-}
-
 /// FStringView from std::string is ambiguous in the shim (string_view vs FString); be explicit.
 FStringView view(const std::string& s) { return FStringView(std::string_view(s)); }
-
-Action actionId(std::string_view name) {
-    const std::string n = lower(name); // Swag is case-insensitive; so are action names
-    return entt::hashed_string::value(n.data(), n.size());
-}
 
 /// x = pitch, y = yaw, z = roll, in degrees. Yaw turns around +Y, pitch tilts the facing (-Z) up.
 Vector3 eulerDeg(const TransformComponent& t) { return Vector3Scale(QuaternionToEuler(t.rotation), RAD2DEG); }
@@ -527,7 +496,6 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     } lastRay;
     std::vector<entt::entity> lastOverlap;           // world.overlap results (world.overlapAt(i))
     entt::entity current = entt::null;               // entity whose script is running now (casts skip it)
-    Vector2 mouseStep{};                             // mouse movement since the last step (input.mouseDX/DY)
 
     /// The camera a shake on `e` means: e's own camera, else one attached under it, else the primary.
     entt::entity cameraFor(entt::entity e) const {
@@ -843,6 +811,8 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           });
 
     E.add("getName", {}, "text", "Device name", [](Call& c) { return c.retString(c.sys.nameOf.at(c.self)); });
+    E.add("getId", {}, "text", "Permanent id: the same after saving, reloading, Play and Stop. Keep it in save data, get the device back with world.find",
+          [](Call& c) { return c.retString(c.sys.scene->idOf(c.self).str()); });
     E.add("getLastHit", {}, "device", "What this last hit, entered or left (null if nothing yet)",
           [](Call& c) {
               const auto it = c.sys.lastHit.find(c.self);
@@ -942,27 +912,26 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
 
     // ---- input ----
     auto& I = inputClass;
-    I.add("down", {Param("action", S)}, "true/false", "Is a bound action held", [](Call& c) { return c.retBool(c.sys.input.down(actionId(c.str(0)))); });
-    // Pressed/released since the last tick: a tap between two physics steps is never missed.
-    I.add("pressed", {Param("action", S)}, "true/false", "Was it pressed since the last tick", [](Call& c) { return c.retBool(c.sys.input.pressedThisStep(actionId(c.str(0)))); });
-    I.add("released", {Param("action", S)}, "true/false", "Was it let go since the last tick", [](Call& c) { return c.retBool(c.sys.input.releasedThisStep(actionId(c.str(0)))); });
-    I.add("bind", {Param("action", S), Param("key", S)}, "", "Map a key: bind(\"jump\", \"space\")",
+    // Every query reads this tick's InputFrame: presses between two ticks are never missed or counted twice.
+    I.add("down", {Param("action", S)}, "true/false", "Is a bound action held", [](Call& c) { return c.retBool(c.sys.input.down(c.str(0))); });
+    I.add("pressed", {Param("action", S)}, "true/false", "Was it pressed since the last tick", [](Call& c) { return c.retBool(c.sys.input.pressed(c.str(0))); });
+    I.add("released", {Param("action", S)}, "true/false", "Was it let go since the last tick", [](Call& c) { return c.retBool(c.sys.input.released(c.str(0))); });
+    I.add("value", {Param("action", S)}, "float", "How hard an action is pushed, 0..1 (keys are 0 or 1; sticks and triggers in between)",
+          [](Call& c) { return c.retFloat(c.sys.input.value(c.str(0))); });
+    I.add("bind", {Param("action", S), Param("control", S)}, "", "Bind a control for this run: bind(\"jump\", \"space\"). Project Settings > Input keeps bindings for good",
           [](Call& c) {
-              const auto key = parseKey(c.str(1));
-              if (!key) return c.fail("Unknown key '" + c.str(1) + "' - try a letter, a digit, space, shift, up/down/left/right, f1-f12 or mouse1-3");
-              if (key->mouse) c.sys.input.bind(actionId(c.str(0)), static_cast<MouseButton>(key->code));
-              else c.sys.input.bind(actionId(c.str(0)), static_cast<KeyboardKey>(key->code));
+              const auto control = parseControl(c.str(1));
+              if (!control) return c.fail("Unknown control '" + c.str(1) + "' - try a letter, a digit, space, shift, up/down/left/right, f1-f12, mouse1-5, pad_a, pad_lx- ...");
+              c.sys.input.bind(c.str(0), *control);
               return c.ok();
           });
     I.add("axis", {Param("negative", S), Param("positive", S)}, "float",
-          "-1, 0 or 1 from two actions: input.axis(\"left\", \"right\")",
-          [](Call& c) {
-              return c.retFloat(static_cast<float>(c.sys.input.down(actionId(c.str(1)))) - static_cast<float>(c.sys.input.down(actionId(c.str(0)))));
-          });
+          "-1..1 from two actions: input.axis(\"left\", \"right\") (analog with a stick)",
+          [](Call& c) { return c.retFloat(c.sys.input.value(c.str(1)) - c.sys.input.value(c.str(0))); });
     I.add("getMouseDX", {}, "float", "Mouse movement right since the last tick, pixels",
-          [](Call& c) { return c.retFloat(c.sys.input.blocked() ? 0.0f : c.sys.mouseStep.x); });
+          [](Call& c) { return c.retFloat(c.sys.input.step().mouseDelta.x); });
     I.add("getMouseDY", {}, "float", "Mouse movement down since the last tick, pixels",
-          [](Call& c) { return c.retFloat(c.sys.input.blocked() ? 0.0f : c.sys.mouseStep.y); });
+          [](Call& c) { return c.retFloat(c.sys.input.step().mouseDelta.y); });
     I.add("lockMouse", {Param("on", EType::Bool)}, "", "Hide and capture the mouse for looking around (Esc in the editor frees it)",
           [](Call& c) {
               if (c.args[0].B) DisableCursor();
@@ -970,15 +939,20 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
               return c.ok();
           });
     I.add("getMouseLocked", {}, "true/false", "", [](Call& c) { return c.retBool(IsCursorHidden()); });
-    I.add("key", {Param("key", S)}, "true/false", "Is a key held (no binding needed)",
+    I.add("key", {Param("control", S)}, "true/false", "Is a key or button held (no binding needed)",
           [](Call& c) {
-              const auto key = parseKey(c.str(0));
-              if (!key) return c.fail("Unknown key '" + c.str(0) + "'");
-              return c.retBool(!c.sys.input.blocked() && (key->mouse ? IsMouseButtonDown(key->code) : IsKeyDown(key->code)));
+              const auto control = parseControl(c.str(0));
+              if (!control) return c.fail("Unknown control '" + c.str(0) + "'");
+              return c.retBool(c.sys.input.down(*control));
           });
 
     // ---- world ----
     auto& W = worldClass;
+    W.add("find", {Param("id", S)}, "device", "The device with this id (from getId), or null",
+          [](Call& c) {
+              const auto id = EntityId::parse(c.str(0));
+              return c.retDevice(id ? c.sys.scene->find(*id) : entt::null);
+          });
     W.add("spawn", {Param("prefab", S)}, "device", "Create an entity from prefabs/<name>.prefab.json",
           [](Call& c) {
               const entt::entity e = c.sys.spawn(c.str(0), c.err);
@@ -1262,8 +1236,7 @@ void ScriptSystem::fixedUpdate(float dt) {
     s.tickDt = dt;
     ++s.ticks;
     s.scene->registry().clear<HeldForce>(); // forces are re-asked each tick (scripts push every tick they want it)
-    s.mouseStep = s.input.takeMouseDelta();
-    s.input.beginStep();
+    s.input.beginStep(); // this tick's InputFrame: everything the scripts' input queries read
     const auto& reg = s.scene->registry();
     for (auto& [e, r] : s.runners) {
         if (r.vm->HasFailed() || reg.all_of<Inactive>(e)) continue; // switched off: paused

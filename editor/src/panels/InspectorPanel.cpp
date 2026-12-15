@@ -341,6 +341,12 @@ void inspectorContents(EditorContext& ctx) {
     }
 
     if (auto* tag = reg.try_get<Tag>(e)) ImGui::InputText("Name", &tag->name);
+    if (const auto* id = reg.try_get<EntityId>(e)) {
+        const std::string text = id->str();
+        ImGui::TextDisabled("Id %s", text.c_str());
+        if (ImGui::IsItemClicked()) ImGui::SetClipboardText(text.c_str());
+        ImGui::SetItemTooltip("Permanent: the same after saving, undo and Play. Scripts: me.id, world.find(id). Click to copy");
+    }
     if (const entt::entity parent = hierarchy::parentOf(reg, e); parent != entt::null) {
         const auto* ptag = reg.try_get<Tag>(parent);
         ImGui::TextDisabled("Attached to %s: Transform is relative to it", ptag ? ptag->name.c_str() : "?");

@@ -62,7 +62,8 @@ inline constexpr const char* kAssetPayload = "ENGINE_ASSET";
 /// Starting content for files created from the editor.
 namespace templates {
 
-/// A ground and a camera: enough to see something when you press Play.
+/// A ground and a camera: enough to see something when you press Play. Deliberately format 1 (no
+/// ids): loading upgrades it, which gives every new scene's entities fresh ids.
 inline constexpr std::string_view kScene = R"({
   "version": 1,
   "entities": [

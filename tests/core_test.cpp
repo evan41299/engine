@@ -135,12 +135,15 @@ void projectSettings() {
     retro.params["colorBits"] = material::ParamValue{{4.0f}, 1, false, {}};
     retro.params["palette"] = material::ParamValue{{}, 0, false, "textures/pal.png"};
     post.effects = {retro, PostEffect::of("engine:post/CRT.post.glsl")};
+    for (const char* c : {"space", "pad_a", "pad_rt"}) p->input.bind("Jump", *parseControl(c));
+    p->input.bind("forward", *parseControl("pad_ly-"));
     check(p->save(), "project saved");
 
     const auto q = Project::load(dir);
     check(q.has_value(), "project loaded");
     if (!q) return;
     const ProjectSettings& s = q->settings;
+    check(q->input == p->input, "input bindings round-trip");
     check(s.resolution.scale == 0.5f && s.resolution.height == 240 && s.resolution.pixelated, "resolution round-trips");
     check(s.antiAliasing == AntiAliasing::Msaa4x && ProjectSettings{}.antiAliasing == AntiAliasing::Off, "anti-aliasing round-trips, off by default");
     check(!s.post.hdr && s.post.bloom.intensity == 0.7f && s.post.tonemap.params.at("curve").v[0] == 1.0f, "tonemap and bloom round-trip");

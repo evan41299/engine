@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 
+#include "engine/core/InputMap.hpp"
 #include "engine/render/Lighting.hpp"
 #include "engine/render/PostSettings.hpp"
 
@@ -46,6 +47,8 @@ struct Project {
     std::string name = "Untitled";
     std::string startupScene = "scenes/main.scene.json"; // relative to assets/
     ProjectSettings settings;
+    /// The game's controls: {"input": {"jump": ["space", "pad_a"], "forward": ["w", "up", "pad_ly-"]}}.
+    InputMap input;
 
     [[nodiscard]] std::filesystem::path file() const { return root / kFileName; }
     [[nodiscard]] std::filesystem::path assets() const { return root / "assets"; }

@@ -16,9 +16,9 @@ add_test(NAME hierarchy_tests COMMAND hierarchy_tests)
 
 # Profiler (with a fake GPU timer) and project settings: no window, no GPU.
 add_executable(core_tests core_test.cpp ${PROJECT_SOURCE_DIR}/engine/src/core/Profiler.cpp ${PROJECT_SOURCE_DIR}/engine/src/project/Project.cpp
-    ${PROJECT_SOURCE_DIR}/engine/src/core/FileNames.cpp)
+    ${PROJECT_SOURCE_DIR}/engine/src/core/FileNames.cpp ${PROJECT_SOURCE_DIR}/engine/src/core/InputMap.cpp)
 target_include_directories(core_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
-target_link_libraries(core_tests PRIVATE eng::shadertools swaggi::swaggi nlohmann_json::nlohmann_json eng::warnings)
+target_link_libraries(core_tests PRIVATE raylib eng::shadertools swaggi::swaggi nlohmann_json::nlohmann_json eng::warnings) # raylib: key codes only
 add_test(NAME core_tests COMMAND core_tests)
 
 # Physics on the job system: matches single-threaded bit for bit, rebuilds, spreads over threads.
@@ -33,6 +33,11 @@ add_test(NAME gi_tests COMMAND gi_tests)
 
 # Needs a GL context (opens a small window): sky capture and static geometry for GI.
 option(ENGINE_RENDER_TESTS "Tests that open a window and render (sky capture, static geometry)" OFF)
+# Entity ids, scene/prefab round trips and format upgrades: links the engine but opens no window.
+add_executable(scene_tests scene_test.cpp)
+target_link_libraries(scene_tests PRIVATE eng::engine nlohmann_json::nlohmann_json eng::warnings)
+add_test(NAME scene_tests COMMAND scene_tests)
+
 if(ENGINE_RENDER_TESTS)
     add_executable(render_tests render_test.cpp)
     target_link_libraries(render_tests PRIVATE eng::engine eng::warnings)

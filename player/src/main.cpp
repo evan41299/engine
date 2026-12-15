@@ -65,8 +65,7 @@ public:
     void onUpdate(float dt) override {
         scripts_->pollHotReload(dt); // handy when run from the build folder against the source assets
         if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
-        app_->setTimeScale(scene_->timeScale()); // time.scale from scripts
-        if (scene_->world().sky.timeRunning) scene_->advanceSky(dt); // day/night cycle
+        app_->setTimeScale(scene_->timeScale()); // time.scale from scripts (the day/night cycle runs in the scene's fixed step)
     }
 
     void onRender(float alpha) override {
@@ -137,6 +136,7 @@ int main(int argc, char** argv) {
     eng::Application app({.title = project->name, .width = s.windowWidth, .height = s.windowHeight, .vsync = s.vsync,
                           .targetFps = s.maxFps, .msaa4x = s.antiAliasing == eng::AntiAliasing::Msaa4x, .fixedDt = 1.0f / static_cast<float>(s.physicsRate), .workerThreads = s.workerThreads,
                           .assetRoot = project->assets(), .exitAfterFrames = capture.exitAfterFrames, .screenshot = capture.screenshot});
+    app.input().setMap(project->input);
     app.push<PlayerLayer>(project->startupScenePath(), s);
     app.run();
 }

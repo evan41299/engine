@@ -15,16 +15,39 @@ Vec3f toPhys(Vector3 v) noexcept { return {v.x, v.y, v.z}; }
 Quatf toPhys(Quaternion q) noexcept { return {q.x, q.y, q.z, q.w}; }
 } // namespace
 
-Scene::Scene(AssetManager& assets) : assets_(assets) {
+Scene::Scene(AssetManager& assets) : assets_(assets) { connectSignals(); }
+
+void Scene::connectSignals() {
     registry_.on_destroy<PhysicsBody>().connect<&Scene::onBodyDestroyed>(*this);
+    registry_.on_construct<EntityId>().connect<&Scene::onIdAdded>(*this);
+    registry_.on_destroy<EntityId>().connect<&Scene::onIdRemoved>(*this);
+}
+
+void Scene::onIdAdded(entt::registry& reg, entt::entity e) {
+    EntityId& id = reg.get<EntityId>(e);
+    while (!id || byId_.contains(id.value)) id = EntityId::generate(); // none, or taken: a fresh one
+    byId_.emplace(id.value, e);
+}
+
+void Scene::onIdRemoved(entt::registry& reg, entt::entity e) { byId_.erase(reg.get<EntityId>(e).value); }
+
+entt::entity Scene::find(EntityId id) const {
+    const auto it = byId_.find(id.value);
+    return it == byId_.end() ? entt::null : it->second;
+}
+
+EntityId Scene::idOf(entt::entity e) const {
+    const auto* id = registry_.valid(e) ? registry_.try_get<EntityId>(e) : nullptr;
+    return id ? *id : EntityId{};
 }
 
 Scene::~Scene() = default; // registry_ dies before physics_ (member order), no signals fire
 
-entt::entity Scene::create(std::string name) {
+entt::entity Scene::create(std::string name, EntityId id) {
     const entt::entity e = registry_.create();
     registry_.emplace<Tag>(e, std::move(name));
     registry_.emplace<TransformComponent>(e);
+    registry_.emplace<EntityId>(e, id); // onIdAdded makes it unique
     return e;
 }
 
@@ -40,7 +63,8 @@ void Scene::clear() {
     // entities differently from the file and serialize in a different order (breaking undo and
     // dirty tracking, which compare JSON). Observers connected by others are dropped too.
     registry_ = entt::registry{};
-    registry_.on_destroy<PhysicsBody>().connect<&Scene::onBodyDestroyed>(*this);
+    byId_.clear();
+    connectSignals();
     world_ = {};
     skyClock_ = 0.0;
     applyWorld();
@@ -101,6 +125,8 @@ void Scene::createPendingBodies() {
 void Scene::fixedUpdate(float dt) {
     if (!simulating_) return;
     ENG_PROFILE("Scene Step");
+    // Game time, so scripts reading the time of day see the same value however frames fall.
+    if (world_.sky.timeRunning) advanceSky(dt);
     createPendingBodies();
 
     for (auto [e, prev, t] : registry_.view<PreviousPose, const TransformComponent>().each()) prev = {t.position, t.rotation};

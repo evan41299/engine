@@ -84,7 +84,6 @@ void Application::pollEvents() {
     events_.update();
 
     // ImGui's capture flags come from last frame; standard one-frame latency.
-    input_.addMouseDelta(GetMouseDelta());
     const ImGuiIO& io = ImGui::GetIO();
     input_.setBlocked(!passthrough_ && (io.WantCaptureKeyboard || io.WantCaptureMouse));
     input_.update();

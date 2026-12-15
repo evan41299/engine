@@ -8,6 +8,7 @@
 #include "engine/render/PostChain.hpp"
 #include "engine/render/PostSettings.hpp"
 #include "engine/render/SceneRenderer.hpp"
+#include "engine/render/ViewBuffers.hpp"
 
 namespace eng {
 
@@ -53,6 +54,7 @@ public:
 private:
     SceneRenderer renderer_;
     PostChain post_;
+    ViewBuffers buffers_;
     Resolution resolution_;
     RenderTexture2D plain_{}; // when post processing is off
     FrameStats stats_;

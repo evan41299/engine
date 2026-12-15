@@ -13,20 +13,23 @@ namespace {
 constexpr int kDepthFormat = 19; // what raylib reports for depth attachments
 constexpr int kHdrFormat = PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, kLdrFormat = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
 
-/// A color target, optionally with a depth renderbuffer: its own (depth == 0, withDepth) or shared.
-RenderTexture2D makeTarget(int w, int h, int format, bool withDepth, unsigned sharedDepth = 0) {
+} // namespace
+
+/// A color target, optionally with a depth texture: its own (sharedDepth == 0) or shared. Depth is a
+/// texture, not a renderbuffer, so the depth+normal prepass can share it and passes can read it.
+RenderTexture2D makeTarget(int w, int h, int format, bool withDepth, unsigned sharedDepth) {
     RenderTexture2D t{};
     t.id = rlLoadFramebuffer();
     if (!t.id) return t;
     t.texture = {rlLoadTexture(nullptr, w, h, format, 1), w, h, 1, format};
     rlFramebufferAttach(t.id, t.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
     if (withDepth) {
-        const unsigned depth = sharedDepth ? sharedDepth : rlLoadTextureDepth(w, h, true);
+        const unsigned depth = sharedDepth ? sharedDepth : rlLoadTextureDepth(w, h, false);
         t.depth = {depth, w, h, 1, kDepthFormat};
-        rlFramebufferAttach(t.id, depth, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_RENDERBUFFER, 0);
+        rlFramebufferAttach(t.id, depth, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
     }
     if (!t.texture.id || !rlFramebufferComplete(t.id)) {
-        if (sharedDepth) rlFramebufferAttach(t.id, 0, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_RENDERBUFFER, 0);
+        if (sharedDepth) rlFramebufferAttach(t.id, 0, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
         UnloadRenderTexture(t);
         return {};
     }
@@ -35,14 +38,15 @@ RenderTexture2D makeTarget(int w, int h, int format, bool withDepth, unsigned sh
     return t;
 }
 
-/// Frees a target. Shared depth is detached first so it survives (raylib deletes attached depth).
-void freeTarget(RenderTexture2D& t, bool sharedDepth = false) {
+void freeTarget(RenderTexture2D& t, bool sharedDepth) {
     if (!t.id) return;
-    if (sharedDepth) rlFramebufferAttach(t.id, 0, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_RENDERBUFFER, 0);
+    if (sharedDepth) rlFramebufferAttach(t.id, 0, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
     UnloadRenderTexture(t);
     rlDisableFramebuffer();
     t = {};
 }
+
+namespace {
 
 bool sized(const RenderTexture2D& t, int w, int h) { return t.id && t.texture.width == w && t.texture.height == h; }
 

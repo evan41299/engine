@@ -279,6 +279,39 @@ void flicker() {
     check(lightP99 < 0.25f * boxP99 && lightMax < 0.15f, "moving glow as point lights: GI steady from frame to frame (no flicker)");
 }
 
+/// The atlas the GPU gets, frame to frame, while glowing lights move: probes re-light in steps; with
+/// smoothing the values ease toward each step instead of jumping.
+void smoothing() {
+    const auto run = [&](float seconds) {
+        GIWorker w(config());
+        w.setSmoothing(seconds);
+        w.setStatic(courtyard());
+        w.setSky([](Vec3 d) { return d.y > 0 ? SwagGI::RGB{0.3f, 0.45f, 0.8f} : SwagGI::RGB{0.05f, 0.05f, 0.05f}; });
+        std::vector<float> prev;
+        float worst = 0;
+        for (int frame = 0; frame < 150; ++frame) {
+            std::vector<SwagGI::Light> lights;
+            for (int k = 0; k < 3; ++k) {
+                const float a = frame * 0.03f + k * 2.1f; // ~10 cm a frame: re-lights every ~5 frames
+                lights.push_back(glowLight({std::cos(a) * 3.5f, 1.5f, -3 + std::sin(a) * 2}));
+            }
+            w.setEmitterLights(lights, 6);
+            w.start(1.0f / 60.0f, {0, 1.5f, -2});
+            w.finish();
+            const auto& atlas = w.packed().atlas;
+            if (frame > 60 && prev.size() == atlas.size()) // settled: count only changes from re-lighting
+                for (size_t t = 0; t < atlas.size(); t += 13 * 4) // coefficient 0 of each probe (rgb), valid both frames
+                    if (atlas[t + 3] > 0.5f && prev[t + 3] > 0.5f)
+                        for (size_t c = 0; c < 3; ++c) worst = std::max(worst, std::abs(atlas[t + c] - prev[t + c]) / std::max(prev[t + c], 0.02f));
+            prev = atlas;
+        }
+        return worst;
+    };
+    const float raw = run(0.0f), smoothed = run(0.15f);
+    std::printf("     biggest frame-to-frame probe change on the GPU with moving lights: %.1f%% raw, %.1f%% smoothed (0.15 s)\n", raw * 100, smoothed * 100);
+    check(smoothed < 0.3f * raw, "smoothing turns probe re-light steps into fades (no flicker from moving glow)");
+}
+
 /// `gi_tests --bench`: Medium quality on a courtyard-sized box scene (~2k triangles), every
 /// probe kept dirty so each update spends its whole budget: the worst case per frame.
 void bench() {
@@ -340,6 +373,7 @@ int main(int argc, char** argv) {
     movingEmittersDontStarve();
     unlitProbesAreInvalid();
     flicker();
+    smoothing();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

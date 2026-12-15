@@ -25,28 +25,44 @@ uniform int pointLightCount;
 uniform vec4 pointLightPos[MAX_POINT_LIGHTS];   // xyz, radius of the glowing object
 uniform vec4 pointLightColor[MAX_POINT_LIGHTS]; // linear rgb x intensity, range
 
-uniform int giEnabled;     // 1: indirect light from the GI probes (swaggi.glsl) instead of the flat ambient
-uniform float giIntensity; // the project's GI intensity
-#include "swaggi:swaggi.glsl"
+uniform int giEnabled;     // 1: indirect light from the GI probes instead of the flat ambient
+#include "gi.glsl"
 
-// SwaGI's level blend (swaggiIndirectIrradiance), finest level first, stopping at the first level that
-// fully covers the point. Same result: level l contributes s_l * (1 - k), and the coarser levels the
-// remaining k = (1 - fade_l) * confidence_{l+1}; a level with fade 1 needs nothing coarser. Near the
-// camera that is one level of 8-probe lookups instead of all of them.
-vec3 giIrradiance(vec3 pos, vec3 n) {
-    vec4 s = swaggiSampleLevel(0, pos, n);
-    vec3 acc = vec3(0.0);
-    float carry = 1.0;
-    for (int l = 0; l < swaggiLevelCount; ++l) {
-        float w = l == swaggiLevelCount - 1 ? 1.0 : swaggiLevelWeight(l, pos);
-        if (w >= 0.9999) return acc + carry * s.rgb;
-        vec4 coarser = swaggiSampleLevel(l + 1, pos, n);
-        float k = (1.0 - w) * coarser.a;
-        acc += carry * (1.0 - k) * s.rgb;
-        carry *= k;
-        s = coarser;
+// Half-resolution GI (ViewBuffers), when the view has a depth+normal prepass: irradiance (+ its normal
+// gradient) computed once per 2x2 pixels, upsampled here by depth and normal and adjusted for the
+// bumped normal. Materials kept out of the prepass, and edges where no nearby sample matches, look the
+// probes up per pixel instead.
+uniform int giBufferEnabled;
+uniform sampler2D giBuffer0;  // half res: (a, by.r)
+uniform sampler2D giBuffer1;  //           (bx, by.g)
+uniform sampler2D giBuffer2;  //           (bz, by.b)
+uniform sampler2D giNormals;  // full res G-buffer: rgb 0.5 + 0.5 n, a view depth
+
+bool giFromBuffer(vec3 worldPos, vec3 geometric, vec3 n, out vec3 E) {
+    ivec2 size = textureSize(giBuffer0, 0);
+    vec2 h = (gl_FragCoord.xy - 0.5) * 0.5; // half-res texel i sits at the centre of full-res pixel 2i
+    ivec2 base = ivec2(floor(h));
+    vec2 f = h - vec2(base);
+    float z = dot(worldPos - viewPos, viewForward);
+    float tolerance = 0.03 * z + 0.05;
+    GIL1 sum = giL1Zero();
+    float wsum = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        ivec2 o = ivec2(k & 1, k >> 1);
+        ivec2 t = clamp(base + o, ivec2(0), size - 1);
+        vec4 g = texelFetch(giNormals, t * 2, 0); // the sample's own normal and depth
+        float bilinear = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 1e-3;
+        float depthMatch = max(1.0 - abs(g.a - z) / tolerance, 0.0);
+        float normalMatch = pow(max(dot(g.xyz * 2.0 - 1.0, geometric), 0.0), 8.0);
+        float w = bilinear * depthMatch * depthMatch * normalMatch;
+        if (w <= 0.0) continue;
+        vec4 t0 = texelFetch(giBuffer0, t, 0), t1 = texelFetch(giBuffer1, t, 0), t2 = texelFetch(giBuffer2, t, 0);
+        sum = giL1Add(sum, GIL1(t0.rgb, t1.rgb, vec3(t0.a, t1.a, t2.a), t2.rgb), w);
+        wsum += w;
     }
-    return acc + carry * s.rgb;
+    if (wsum <= 0.02) return false;
+    E = giSurfaceEval(giL1Scale(sum, 1.0 / wsum), n, geometric);
+    return true;
 }
 
 float distributionGgx(float NoH, float a) {
@@ -118,7 +134,9 @@ vec3 shade(Surface s, SurfaceInput i) {
     vec3 diffuseIndirect = hemisphere(n);
     float skyVisible = 1.0; // how much of the open-sky ambient reaches here: dims sky reflections under cover
     if (giEnabled != 0) {
-        vec3 E = giIrradiance(i.worldPos, n) * giIntensity;
+        vec3 E;
+        vec3 geometric = normalize(i.normal);
+        if (giBufferEnabled == 0 || !giFromBuffer(i.worldPos, geometric, n, E)) E = giIrradiance(i.worldPos, n, hemisphere(n) * PI);
         diffuseIndirect = E * (1.0 / PI);
         skyVisible = clamp(luminance(diffuseIndirect) / max(luminance(hemisphere(n)), 1e-4), 0.0, 1.0);
     }

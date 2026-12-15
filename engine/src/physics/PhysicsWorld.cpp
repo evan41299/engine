@@ -44,6 +44,9 @@ void withBody(BodyId id, F&& f) noexcept {
 
 struct PhysicsWorld::Impl {
     b3WorldId world{};
+    b3Vec3 gravity{};
+    PhysicsJobs* jobs = nullptr;
+    uint32_t threads = 1;
     std::vector<BodyMove> moves;
     std::vector<BodyPair> contacts, entered, exited;
     uint32_t bodies = 0;
@@ -66,11 +69,50 @@ void PhysicsWorld::setAssertHandler(AssertHandler handler) noexcept {
     b3SetAssertFcn(&onBox3DAssert);
 }
 
-PhysicsWorld::PhysicsWorld(Vec3f g) : impl_(std::make_unique<Impl>()) {
-    b3WorldDef def = b3DefaultWorldDef();
-    def.gravity = b3Vec3{g.x, g.y, g.z};
-    impl_->world = b3CreateWorld(&def);
+namespace {
+PhysicsJobs* g_defaultJobs = nullptr;
+
+void* enqueueTask(b3TaskCallback* task, void* taskContext, void* user, const char*) {
+    return static_cast<PhysicsJobs*>(user)->run(task, taskContext);
 }
+void finishTask(void* handle, void* user) { static_cast<PhysicsJobs*>(user)->wait(handle); }
+
+/// A world stepping on `jobs`: Box3D makes one task per worker and the stepping thread joins in.
+b3WorldId createWorld(b3Vec3 gravity, PhysicsJobs* jobs, uint32_t& threads) {
+    b3WorldDef def = b3DefaultWorldDef();
+    def.gravity = gravity;
+    threads = 1 + (jobs ? jobs->workers() : 0);
+    if (threads > 1) {
+        def.workerCount = std::min<uint32_t>(threads, B3_MAX_WORKERS);
+        def.enqueueTask = &enqueueTask;
+        def.finishTask = &finishTask;
+        def.userTaskContext = jobs;
+        threads = def.workerCount;
+    }
+    return b3CreateWorld(&def);
+}
+} // namespace
+
+void PhysicsWorld::setDefaultJobs(PhysicsJobs* jobs) noexcept { g_defaultJobs = jobs; }
+PhysicsJobs* PhysicsWorld::defaultJobs() noexcept { return g_defaultJobs; }
+
+PhysicsWorld::PhysicsWorld(Vec3f g, PhysicsJobs* jobs) : impl_(std::make_unique<Impl>()) {
+    impl_->gravity = b3Vec3{g.x, g.y, g.z};
+    impl_->jobs = jobs;
+    impl_->world = createWorld(impl_->gravity, jobs, impl_->threads);
+}
+
+bool PhysicsWorld::setJobs(PhysicsJobs* jobs) {
+    const uint32_t want = jobs && jobs->workers() > 0 ? std::min<uint32_t>(1 + jobs->workers(), B3_MAX_WORKERS) : 1;
+    if (jobs == impl_->jobs && want == impl_->threads) return true;
+    if (impl_->bodies > 0) return false;
+    b3DestroyWorld(impl_->world);
+    impl_->jobs = jobs;
+    impl_->world = createWorld(impl_->gravity, jobs, impl_->threads);
+    return true;
+}
+
+uint32_t PhysicsWorld::stepThreads() const noexcept { return impl_->threads; }
 
 float PhysicsWorld::mass(BodyId id) const noexcept {
     float m = 0.0f;
@@ -78,7 +120,10 @@ float PhysicsWorld::mass(BodyId id) const noexcept {
     return m;
 }
 
-void PhysicsWorld::setGravity(Vec3f g) noexcept { b3World_SetGravity(impl_->world, b3Vec3{g.x, g.y, g.z}); }
+void PhysicsWorld::setGravity(Vec3f g) noexcept {
+    impl_->gravity = b3Vec3{g.x, g.y, g.z};
+    b3World_SetGravity(impl_->world, impl_->gravity);
+}
 
 PhysicsWorld::~PhysicsWorld() { b3DestroyWorld(impl_->world); } // frees all bodies
 

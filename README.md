@@ -188,6 +188,15 @@ the game window, like the UI, since the 3D view renders to its own target); the 
 size and fullscreen.
 Saved in `project.json` as soon as an edit finishes. The editor's Play uses them right away.
 
+**Threads**: the engine runs a pool of worker threads (`eng::Jobs`, built on
+[quilt](https://github.com/evan41299/quilt), the `extern/quilt` submodule). The physics step is
+spread over them: Box3D splits each step into tasks and the main thread joins in while it waits.
+Results are bit-identical for any thread count (`jobs_tests` checks 1200 bodies over 240 steps).
+Project Settings > Simulation > Worker Threads: auto (CPU cores - 1, up to 8), a number, or off;
+physics picks a new count up at the next Play. Scripts, rendering and the scene itself stay on the
+main thread. Engine code can use `app.jobs().scheduler()` for `parallel_for` and task groups.
+The Profiler's Counters tab shows "Physics threads".
+
 **Profiler** (Window > Profiler, or Stats > Open Profiler): where the frame time goes. A graph of
 the last 300 frames splits CPU work from waiting (vsync / the FPS cap) with GPU time on top; click
 a frame to pause and inspect it. The flame chart shows that frame's CPU and GPU zones; the table
@@ -362,6 +371,7 @@ editor/       ImGui editor app (viewport, gizmos, panels, undo, layouts, title b
 player/       the shipped game executable (+ `dist` target)
 sandbox/      C++-only test app
 extern/swag/  Swag language core: git submodule of evan41299/Swag
+extern/quilt/ job scheduler (header-only): git submodule of evan41299/quilt
 tests/        unit/smoke tests (ctest)
 projects/Demo/ the engine's demo project (demo scenes, sample scripts): see Projects below
 tools/        asset pipeline, codegen, scripts
@@ -372,7 +382,8 @@ backend never forces game code to recompile.
 
 ## Build
 
-Clone with the Swag submodule (or run `git submodule update --init` in an existing clone):
+Clone with the submodules (Swag and quilt). In an existing clone, configuring with CMake fetches a
+missing or outdated submodule for you (or run `git submodule update --init`):
 
 ```bash
 git clone --recurse-submodules https://github.com/evan41299/engine.git

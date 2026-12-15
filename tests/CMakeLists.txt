@@ -19,3 +19,8 @@ add_executable(core_tests core_test.cpp ${PROJECT_SOURCE_DIR}/engine/src/core/Pr
 target_include_directories(core_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
 target_link_libraries(core_tests PRIVATE eng::shadertools nlohmann_json::nlohmann_json eng::warnings)
 add_test(NAME core_tests COMMAND core_tests)
+
+# Physics on the job system: matches single-threaded bit for bit, rebuilds, spreads over threads.
+add_executable(jobs_tests jobs_test.cpp)
+target_link_libraries(jobs_tests PRIVATE eng::jobs eng::physics eng::warnings)
+add_test(NAME jobs_tests COMMAND jobs_tests)

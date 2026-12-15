@@ -50,6 +50,7 @@ void Scene::setSimulating(bool on) {
     if (on == simulating_) return;
     simulating_ = on;
     if (!on) registry_.clear<PhysicsBody, PreviousPose, ArmState, CameraShake, HeldForce>(); // destroys every body
+    if (on) physics_.setJobs(PhysicsWorld::defaultJobs()); // match the current worker count (world is empty here)
     timeScale_ = 1.0f;
 }
 
@@ -119,6 +120,7 @@ void Scene::fixedUpdate(float dt) {
     }
     ++physicsSteps_;
     ENG_PROFILE_COUNT("Physics bodies", physics_.bodyCount());
+    ENG_PROFILE_COUNT("Physics threads", physics_.stepThreads());
 
     // Only bodies that actually moved are touched (Box3D move events, contiguous).
     for (const BodyMove& m : physics_.moves()) {

@@ -5,6 +5,13 @@ target_include_directories(engine_physics PUBLIC include)
 target_compile_features(engine_physics PUBLIC cxx_std_23)
 target_link_libraries(engine_physics PRIVATE box3d::box3d eng::warnings)
 
+# --- eng::jobs: worker threads (quilt) and the physics bridge, no raylib (unit-testable headless) ---
+add_library(engine_jobs STATIC src/core/Jobs.cpp)
+add_library(eng::jobs ALIAS engine_jobs)
+target_include_directories(engine_jobs PUBLIC include)
+target_compile_features(engine_jobs PUBLIC cxx_std_23)
+target_link_libraries(engine_jobs PUBLIC quilt::quilt eng::physics PRIVATE eng::warnings)
+
 # --- eng::shadertools: GLSL preprocessing, driver-log parsing, material parameters (text only) ---
 add_library(engine_shadertools STATIC src/render/ShaderBuild.cpp src/render/MaterialParams.cpp)
 add_library(eng::shadertools ALIAS engine_shadertools)
@@ -50,7 +57,7 @@ target_include_directories(engine PUBLIC include PRIVATE src)
 
 # PUBLIC = types that appear in include/ (raylib math, EnTT registry, ImGui for layers).
 target_link_libraries(engine
-    PUBLIC  eng::physics eng::shadertools raylib deps::imgui EnTT::EnTT
+    PUBLIC  eng::physics eng::jobs eng::shadertools raylib deps::imgui EnTT::EnTT
     PRIVATE nlohmann_json::nlohmann_json swag::core eng::warnings)
 
 # Development fallback when no project is given: the engine repo's own Demo project.

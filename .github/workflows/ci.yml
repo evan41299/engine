@@ -48,7 +48,7 @@ jobs:
         run: cmake --preset debug -DENGINE_WERROR=${{ matrix.werror }}
 
       - name: Build
-        run: cmake --build --preset debug
+        run: cmake --build --preset debug -- -k 0 # keep going: report every failing file at once
 
       - name: Test
         run: ctest --preset debug

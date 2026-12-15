@@ -179,16 +179,18 @@ void portableNames() {
     (void)fix.resolve(dir, "textures/props/wood.png", &onDisk);
     check(onDisk.empty(), "CaseFix reports a misspelling once");
 
-    std::ofstream(dir / "Textures" / std::string(220, 'n').append(".png")) << "x";
+    // Long, but short enough to create under Windows' temp folder: the audit's limit is lowered instead.
+    const std::string longName = std::string(60, 'n') + ".png";
+    std::ofstream(dir / "Textures" / longName) << "x";
 #ifndef _WIN32 // Windows can't create these: that's the point
     std::ofstream(dir / "Textures" / "props") << "x";
     std::ofstream(dir / "boss:phase2.png") << "x";
 #endif
-    const auto issues = files::audit(dir);
+    const auto issues = files::audit(dir, 64);
     const auto flagged = [&](std::string_view what) {
         return std::ranges::any_of(issues, [&](const files::Issue& i) { return i.path.find(what) != std::string::npos; });
     };
-    check(flagged(std::string(220, 'n')), "audit flags long paths");
+    check(flagged(longName), "audit flags long paths");
 #ifndef _WIN32
     check(flagged("boss:phase2.png"), "audit flags Windows-only bad names");
     check(issues.size() == 3 && flagged("Textures/"), "audit flags case-only clashes once");

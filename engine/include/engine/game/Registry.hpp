@@ -54,9 +54,11 @@ enum class Phase {
 /// What a system gets.
 struct Context {
     Scene& scene;
-    Input& input; ///< read this tick's input: input.pressed("jump")
+    Input& input; ///< this tick's input, per player: input.pressed("jump", ctx.ownerOf(e))
     float dt;     ///< seconds this phase covers (0 for Start/Stop)
     [[nodiscard]] entt::registry& registry() const;
+    /// The player controlling `e` (its Owner, or the nearest above it; else player one).
+    [[nodiscard]] PlayerId ownerOf(entt::entity e) const;
 };
 
 struct SystemType {

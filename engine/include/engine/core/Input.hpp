@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <bitset>
+#include <cstdint>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -9,12 +10,13 @@
 #include <raylib.h>
 
 #include "engine/core/InputMap.hpp"
+#include "engine/core/Players.hpp"
 
 namespace eng {
 
-/// One fixed step's input: everything the simulation may read, and nothing else. Steps never read
-/// devices directly, so a replay or a network layer can record these (Input::takeStep) and feed
-/// them back in (Input::setStep), and two machines given the same frames see the same game.
+/// One player's input for one fixed step: everything the simulation may read about that player,
+/// and nothing else. Steps never read devices directly, so a replay or a network layer can record
+/// these (Input::takeStep) and feed them back in (Input::setStep), e.g. a remote player's frames.
 struct InputFrame {
     static constexpr int kKeys = 512, kMouse = 8, kPadButtons = 32, kPadAxes = 6;
     static constexpr int kButtons = kKeys + kMouse + kPadButtons;
@@ -22,14 +24,33 @@ struct InputFrame {
     std::bitset<kButtons> down;     ///< held at the step
     std::bitset<kButtons> pressed;  ///< went down since the previous step (taps shorter than a step count)
     std::bitset<kButtons> released; ///< went up since the previous step
-    std::array<float, kPadAxes> axes{};     ///< gamepad 0, after the dead zone: sticks -1..1, triggers 0..1
+    std::array<float, kPadAxes> axes{};     ///< the player's gamepad(s), after the dead zone: sticks -1..1, triggers 0..1
     std::array<float, kPadAxes> prevAxes{}; ///< the same at the previous step: half-axes "press" when crossing 0.5
-    Vector2 mouseDelta{};                   ///< pixels moved since the previous step
+    Vector2 mouseDelta{};                   ///< pixels moved since the previous step (players with the mouse)
 };
 
-/// Action-mapped input. Bindings are data (InputMap, from project.json). The frame side samples the
-/// devices once per frame; the step side hands each fixed step one InputFrame, and every query reads
-/// that frame, so code at the fixed rate never misses or double-counts a tap.
+/// Which devices drive a player.
+struct PlayerDevices {
+    bool keyboardMouse = false;
+    uint8_t gamepads = 0; ///< bit i = gamepad i
+    friend bool operator==(PlayerDevices, PlayerDevices) = default;
+};
+
+/// Every device, sampled once per frame (Input::update). Pure data, so tests and tools can drive
+/// Input::process without hardware.
+struct DeviceState {
+    static constexpr int kGamepads = 4;
+    std::bitset<InputFrame::kKeys + InputFrame::kMouse> keysMouse;
+    Vector2 mouseDelta{};
+    uint8_t connected = 0; ///< bit i: gamepad i is plugged in
+    std::array<std::bitset<InputFrame::kPadButtons>, kGamepads> padButtons{};
+    std::array<std::array<float, InputFrame::kPadAxes>, kGamepads> padAxes{}; ///< after dead zone / trigger remap
+};
+
+/// Action-mapped input for up to kMaxPlayers local players. Bindings are data (InputMap, from
+/// project.json) shared by every player; each player has their own devices and their own InputFrame
+/// per step. Every query reads a step's frame, so code at the fixed rate never misses or
+/// double-counts a tap. Queries take the player (default: player one).
 class Input {
 public:
     using Action = entt::id_type; ///< hashed lower-case action name
@@ -41,35 +62,57 @@ public:
     /// Adds a binding for this run (scripts' input.bind); false if it was already there.
     bool bind(std::string_view action, Control c);
 
+    // ---- players and devices ----
+    /// How many local players (1..kMaxPlayers). Devices are then assigned automatically, and
+    /// reassigned as gamepads are plugged in or out (autoAssign), until setDevices takes over.
+    void setPlayers(int count);
+    [[nodiscard]] int players() const noexcept { return players_; }
+    /// Gives a player these devices, and stops automatic assignment (autoDevices() resumes it).
+    void setDevices(PlayerId player, PlayerDevices devices);
+    void autoDevices();
+    [[nodiscard]] PlayerDevices devices(PlayerId player) const { return player < kMaxPlayers ? devices_[player] : PlayerDevices{}; }
+    [[nodiscard]] int gamepadsConnected() const noexcept;
+
+    /// One player: keyboard, mouse and every gamepad. Several: player one has the keyboard and mouse;
+    /// with a gamepad for everyone, player n gets gamepad n (player one keeps the keyboard too),
+    /// otherwise players two and up get the gamepads in order.
+    [[nodiscard]] static std::array<PlayerDevices, kMaxPlayers> autoAssign(int players, uint8_t connected);
+    /// A player's held buttons and axes from the devices they own (several gamepads: any button, strongest axis).
+    static void merge(const DeviceState& state, PlayerDevices devices, std::bitset<InputFrame::kButtons>& down,
+                      std::array<float, InputFrame::kPadAxes>& axes);
+
     // ---- frame side (Application) ----
     /// While the UI has focus the game sees no input.
     void setBlocked(bool blocked) noexcept { blocked_ = blocked; }
     [[nodiscard]] bool blocked() const noexcept { return blocked_; }
-    /// Once per frame: samples keyboard, mouse and gamepad 0 and gathers presses, releases and mouse
-    /// movement for the next step.
+    /// Once per frame: samples every device and gathers each player's presses, releases and mouse
+    /// movement for the next step (= process(sample())).
     void update();
+    [[nodiscard]] static DeviceState sample();
+    void process(const DeviceState& state);
 
-    // ---- step side (whoever runs at the fixed rate) ----
-    /// What happened since the last step (resets the gathering). Record it to replay or send it.
-    [[nodiscard]] InputFrame takeStep();
-    /// The frame this step's queries read: takeStep()'s, a recorded one or one from the network.
-    void setStep(const InputFrame& frame) noexcept { step_ = frame; }
-    void beginStep() { setStep(takeStep()); }
-    [[nodiscard]] const InputFrame& step() const noexcept { return step_; }
+    // ---- step side (whoever runs the game tick) ----
+    /// A player's input since the last step (resets their gathering). Record it to replay or send it.
+    [[nodiscard]] InputFrame takeStep(PlayerId player = 0);
+    /// The frame this step's queries read for a player: takeStep()'s, a recorded one or a remote one.
+    void setStep(const InputFrame& frame, PlayerId player = 0);
+    /// Every player: setStep(takeStep(p), p).
+    void beginStep();
+    [[nodiscard]] const InputFrame& step(PlayerId player = 0) const;
 
-    // ---- queries: this step ----
+    // ---- queries: this step, one player ----
     /// 0..1: the strongest of the action's controls (a key is 0 or 1, a stick half-axis or trigger in between).
-    [[nodiscard]] float value(std::string_view action) const { return value(id(action)); }
-    [[nodiscard]] bool down(std::string_view action) const { return down(id(action)); }
-    [[nodiscard]] bool pressed(std::string_view action) const { return pressed(id(action)); }
-    [[nodiscard]] bool released(std::string_view action) const { return released(id(action)); }
-    [[nodiscard]] float value(Action a) const;
-    [[nodiscard]] bool down(Action a) const { return value(a) >= kThreshold; }
-    [[nodiscard]] bool pressed(Action a) const;
-    [[nodiscard]] bool released(Action a) const;
+    [[nodiscard]] float value(std::string_view action, PlayerId p = 0) const { return value(id(action), p); }
+    [[nodiscard]] bool down(std::string_view action, PlayerId p = 0) const { return down(id(action), p); }
+    [[nodiscard]] bool pressed(std::string_view action, PlayerId p = 0) const { return pressed(id(action), p); }
+    [[nodiscard]] bool released(std::string_view action, PlayerId p = 0) const { return released(id(action), p); }
+    [[nodiscard]] float value(Action a, PlayerId p = 0) const;
+    [[nodiscard]] bool down(Action a, PlayerId p = 0) const { return value(a, p) >= kThreshold; }
+    [[nodiscard]] bool pressed(Action a, PlayerId p = 0) const;
+    [[nodiscard]] bool released(Action a, PlayerId p = 0) const;
     /// One control, no binding needed (scripts' input.key).
-    [[nodiscard]] float value(Control c) const;
-    [[nodiscard]] bool down(Control c) const { return value(c) >= kThreshold; }
+    [[nodiscard]] float value(Control c, PlayerId p = 0) const;
+    [[nodiscard]] bool down(Control c, PlayerId p = 0) const { return value(c, p) >= kThreshold; }
 
     [[nodiscard]] static Action id(std::string_view action);
     static constexpr float kThreshold = 0.5f; ///< an analog control counts as held from half way
@@ -82,9 +125,13 @@ private:
     InputMap map_;
     std::unordered_map<Action, std::vector<Control>> byId_;
     bool blocked_ = false;
-    std::bitset<InputFrame::kButtons> prevDown_; // last frame's raw state: pressed/released are its edges
-    InputFrame gathering_;                       // since the last step
-    InputFrame step_;                            // what this step sees
+    int players_ = 1;
+    bool autoDevices_ = true;
+    uint8_t connected_ = 0;
+    std::array<PlayerDevices, kMaxPlayers> devices_ = autoAssign(1, 0);
+    std::array<std::bitset<InputFrame::kButtons>, kMaxPlayers> prevDown_{}; // last frame: pressed/released are its edges
+    std::array<InputFrame, kMaxPlayers> gathering_{};                       // since each player's last step
+    std::array<InputFrame, kMaxPlayers> step_{};                            // what each player's step sees
 };
 
 } // namespace eng

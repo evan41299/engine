@@ -6,6 +6,7 @@
 #include <tuple>
 #include <unordered_set>
 
+#include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
 
 namespace eng::game {
@@ -13,7 +14,7 @@ namespace eng::game {
 namespace {
 
 /// The engine's own components: SceneSerializer writes these itself (keep in step with its list).
-constexpr std::array<std::string_view, 10> kReserved{"Id", "Parent", "Tag", "Transform", "MeshRenderer", "RigidBody", "Collider", "Script", "Camera", "CameraArm"};
+constexpr std::array<std::string_view, 11> kReserved{"Id", "Parent", "Tag", "Transform", "MeshRenderer", "RigidBody", "Collider", "Script", "Camera", "CameraArm", "Owner"};
 
 /// Systems switched off after throwing (until the next Start).
 std::unordered_set<std::string>& broken() {
@@ -24,6 +25,7 @@ std::unordered_set<std::string>& broken() {
 } // namespace
 
 entt::registry& Context::registry() const { return scene.registry(); }
+PlayerId Context::ownerOf(entt::entity e) const { return hierarchy::ownerOf(scene.registry(), e); }
 
 Registry& registry() {
     static Registry r;

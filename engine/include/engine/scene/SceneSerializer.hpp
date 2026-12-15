@@ -28,6 +28,9 @@ bool save(const Scene& scene, const std::filesystem::path& file);
 /// Throws std::runtime_error on malformed input.
 entt::entity instantiate(Scene& scene, std::string_view text);
 bool savePrefab(const Scene& scene, entt::entity e, const std::filesystem::path& file);
+/// A new instance of assets/prefabs/<name>.prefab.json (the file is read once, and again after it
+/// changes): the root, or entt::null (logged) when there's no such prefab or it doesn't parse.
+entt::entity spawn(Scene& scene, std::string_view prefab);
 bool load(Scene& scene, const std::filesystem::path& file);
 
 } // namespace scene_io

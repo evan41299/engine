@@ -75,7 +75,7 @@ constexpr Migration kSteps[] = {{1, &entityIds}};
 
 template <class... C>
 struct ComponentList {};
-using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm>;
+using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner>;
 
 /// Per-component encode/decode. Reads use value() defaults so older files stay loadable.
 struct Codec {
@@ -164,6 +164,9 @@ struct Codec {
     }
 
     json write(const CameraComponent& c) const { return {{"fov", c.fov}, {"primary", c.primary}}; }
+
+    json write(const Owner& c) const { return {{"player", c.player + 1}}; } // people count players from 1
+    void read(const json& j, Owner& c) const { c.player = static_cast<PlayerId>(std::clamp(j.value("player", 1), 1, kMaxPlayers) - 1); }
     void read(const json& j, CameraComponent& c) const {
         c.fov = j.value("fov", c.fov);
         c.primary = j.value("primary", c.primary);
@@ -428,6 +431,34 @@ entt::entity instantiate(Scene& scene, std::string_view text) {
     const auto made = readEntities(scene, Codec{scene.assets()}, doc.value("entities", json::array()), true);
     if (made.empty()) throw std::runtime_error("prefab has no entities");
     return made.front(); // the root: subtree() lists it first
+}
+
+entt::entity spawn(Scene& scene, std::string_view prefab) {
+    struct Cached {
+        std::filesystem::file_time_type stamp;
+        std::string text;
+    };
+    static std::unordered_map<std::string, Cached> cache; // by file: edits are picked up, not re-read every spawn
+    const std::filesystem::path file = scene.assets().path("prefabs/" + std::string(prefab) + ".prefab.json");
+    std::error_code ec;
+    const auto stamp = std::filesystem::last_write_time(file, ec);
+    if (ec) {
+        TraceLog(LOG_WARNING, "SCENE: no prefab called '%.*s' (prefabs/%.*s.prefab.json)", int(prefab.size()), prefab.data(), int(prefab.size()), prefab.data());
+        return entt::null;
+    }
+    Cached& c = cache[eng::utf8(file)];
+    if (c.text.empty() || c.stamp != stamp) {
+        std::ifstream in(file, std::ios::binary);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        c = {stamp, ss.str()};
+    }
+    try {
+        return instantiate(scene, c.text);
+    } catch (const std::exception& err) {
+        TraceLog(LOG_ERROR, "SCENE: prefab '%.*s': %s", int(prefab.size()), prefab.data(), err.what());
+        return entt::null;
+    }
 }
 
 bool savePrefab(const Scene& scene, entt::entity e, const std::filesystem::path& file) {

@@ -705,6 +705,8 @@ struct ScriptSystem::Impl::Call {
         return sys.classOf(lower(args[i].GetName().S), &e) == &sys.entityClass ? e : entt::entity{entt::null};
     }
     [[nodiscard]] CameraArm* arm() const { return reg().try_get<CameraArm>(self); }
+    /// The player whose input this script reads: its entity's owner (Owner, inherited down the tree).
+    [[nodiscard]] PlayerId player() const { return hierarchy::ownerOf(reg(), self); }
     /// After a cast: remember the hit for world.hitX/Y/Z, hitNormalX/Y/Z, hitDistance; return the device.
     bool retHit(const std::optional<RayHit>& hit, float length) const {
         sys.lastRay.hit = hit.has_value();
@@ -876,6 +878,16 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           });
 
     E.add("getName", {}, "text", "Device name", [](Call& c) { return c.retString(c.sys.nameOf.at(c.self)); });
+    E.add("getPlayer", {}, "int", "Which player controls this (1..4): its own Owner or the nearest above it",
+          [](Call& c) { return c.retInt(c.player() + 1); });
+    E.add("setPlayer", {Param("player", F)}, "", "Hand this (and what's attached under it) to player 1..4",
+          [](Call& c) {
+              const int p = static_cast<int>(c.num(0));
+              if (p < 1 || p > kMaxPlayers) return c.fail("Players are numbered 1 to " + std::to_string(kMaxPlayers));
+              c.reg().emplace_or_replace<Owner>(c.self, static_cast<PlayerId>(p - 1));
+              return c.ok();
+          });
+
     // ---- C++ game components (game/Registry.hpp) ----
     const auto AnyValue = EType::Null;
     E.add("hasComponent", {Param("component", S)}, "true/false", "Does it have this C++ component",
@@ -1020,12 +1032,13 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
 
     // ---- input ----
     auto& I = inputClass;
-    // Every query reads this tick's InputFrame: presses between two ticks are never missed or counted twice.
-    I.add("down", {Param("action", S)}, "true/false", "Is a bound action held", [](Call& c) { return c.retBool(c.sys.input.down(c.str(0))); });
-    I.add("pressed", {Param("action", S)}, "true/false", "Was it pressed since the last tick", [](Call& c) { return c.retBool(c.sys.input.pressed(c.str(0))); });
-    I.add("released", {Param("action", S)}, "true/false", "Was it let go since the last tick", [](Call& c) { return c.retBool(c.sys.input.released(c.str(0))); });
+    // Every query reads this tick's InputFrame of the player who owns the entity (me.player), so the same
+    // script drives player one's character and player two's. Presses between ticks are never missed.
+    I.add("down", {Param("action", S)}, "true/false", "Is a bound action held", [](Call& c) { return c.retBool(c.sys.input.down(c.str(0), c.player())); });
+    I.add("pressed", {Param("action", S)}, "true/false", "Was it pressed since the last tick", [](Call& c) { return c.retBool(c.sys.input.pressed(c.str(0), c.player())); });
+    I.add("released", {Param("action", S)}, "true/false", "Was it let go since the last tick", [](Call& c) { return c.retBool(c.sys.input.released(c.str(0), c.player())); });
     I.add("value", {Param("action", S)}, "float", "How hard an action is pushed, 0..1 (keys are 0 or 1; sticks and triggers in between)",
-          [](Call& c) { return c.retFloat(c.sys.input.value(c.str(0))); });
+          [](Call& c) { return c.retFloat(c.sys.input.value(c.str(0), c.player())); });
     I.add("bind", {Param("action", S), Param("control", S)}, "", "Bind a control for this run: bind(\"jump\", \"space\"). Project Settings > Input keeps bindings for good",
           [](Call& c) {
               const auto control = parseControl(c.str(1));
@@ -1035,11 +1048,18 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           });
     I.add("axis", {Param("negative", S), Param("positive", S)}, "float",
           "-1..1 from two actions: input.axis(\"left\", \"right\") (analog with a stick)",
-          [](Call& c) { return c.retFloat(c.sys.input.value(c.str(1)) - c.sys.input.value(c.str(0))); });
+          [](Call& c) { return c.retFloat(c.sys.input.value(c.str(1), c.player()) - c.sys.input.value(c.str(0), c.player())); });
     I.add("getMouseDX", {}, "float", "Mouse movement right since the last tick, pixels",
-          [](Call& c) { return c.retFloat(c.sys.input.step().mouseDelta.x); });
+          [](Call& c) { return c.retFloat(c.sys.input.step(c.player()).mouseDelta.x); });
     I.add("getMouseDY", {}, "float", "Mouse movement down since the last tick, pixels",
-          [](Call& c) { return c.retFloat(c.sys.input.step().mouseDelta.y); });
+          [](Call& c) { return c.retFloat(c.sys.input.step(c.player()).mouseDelta.y); });
+    I.add("getPlayers", {}, "int", "How many local players (split screen): 1..4", [](Call& c) { return c.retInt(c.sys.input.players()); });
+    I.add("setPlayers", {Param("count", F)}, "", "Set the number of local players; gamepads are handed out automatically",
+          [](Call& c) {
+              c.sys.input.setPlayers(static_cast<int>(c.num(0)));
+              return c.ok();
+          });
+    I.add("getGamepads", {}, "int", "Gamepads plugged in", [](Call& c) { return c.retInt(c.sys.input.gamepadsConnected()); });
     I.add("lockMouse", {Param("on", EType::Bool)}, "", "Hide and capture the mouse for looking around (Esc in the editor frees it)",
           [](Call& c) {
               if (c.args[0].B) DisableCursor();
@@ -1051,7 +1071,7 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           [](Call& c) {
               const auto control = parseControl(c.str(0));
               if (!control) return c.fail("Unknown control '" + c.str(0) + "'");
-              return c.retBool(c.sys.input.down(*control));
+              return c.retBool(c.sys.input.down(*control, c.player()));
           });
 
     // ---- world ----

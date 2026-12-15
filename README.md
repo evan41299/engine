@@ -22,11 +22,12 @@ scene_io ── JSON save/load (assets/scenes/*.scene.json)
 - **Physics:** entities with Transform + RigidBody + Collider get a Box3D body when the scene
   simulates. Only bodies Box3D reports as moved are synced back. `eng::physics` has no raylib
   dependency and is tested headless (`ctest`).
-- **Input:** actions, not keys. Bindings are data (`Project::input`, Project Settings > Input):
-  keys, mouse buttons and gamepad 0 (`pad_a`, sticks as half-axes `pad_lx-`/`pad_lx+`, triggers
-  `pad_lt`/`pad_rt`). Every query reads the fixed step's `InputFrame` (`input.beginStep()` at the
-  start of the tick that owns it), so a tap between steps is never missed, and a replay or network
-  layer can record or supply frames (`takeStep`/`setStep`).
+- **Input:** actions, not keys, for up to 4 local players. Bindings are data (`Project::input`,
+  Project Settings > Input): keys, mouse buttons and gamepads (`pad_a`, sticks as half-axes
+  `pad_lx-`/`pad_lx+`, triggers `pad_lt`/`pad_rt`), shared by every player. Each player owns devices
+  (handed out automatically) and gets one `InputFrame` per tick; queries take the player
+  (`input.pressed("jump", player)`), and an entity's player is its `Owner` (inherited down the
+  tree). `takeStep`/`setStep` let a replay or network layer record or supply a player's frames.
 - **Simulation rule:** game state changes only in `onFixedUpdate`; `onUpdate`/`onRender` only
   present it (see `core/Layer.hpp`). Scripts, physics, camera arms and the Play-time sky clock all
   run in the fixed step.
@@ -428,7 +429,8 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 | Device | Functions (properties read `getX` as `me.x`, write `setX` as `me.x = 1`) |
 |---|---|
 | entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `rightX/Y/Z`, `upX/Y/Z` (world axes), `localX/Y/Z`, `moveLocal(x,y,z)` (relative to the parent), `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
-| `input` | `down/pressed/released("jump")`, `value("jump")` (0..1: analog for sticks and triggers), `axis("left", "right")` (-1..1), `key("w")`, `bind("jump", "space")` (adds a binding for this run; Project Settings > Input keeps them) |
+| `input` | `down/pressed/released("jump")`, `value("jump")` (0..1: analog for sticks and triggers), `axis("left", "right")` (-1..1), `key("w")`, `bind("jump", "space")` (adds a binding for this run; Project Settings > Input keeps them), `players` (local players, settable), `gamepads`. All of it reads the input of the player who owns the entity (`me.player`) |
+| players | `me.player` (1..4: who controls this and what's attached under it; set it to hand an entity to another player). Project Settings > Input > Local Players sets how many there are |
 | `world` | `find(id)` (a device from `me.id`, which stays the same across saves and Play), `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
 | `audio` | `play("hit.wav")` (from `assets/audio`; build with `-DENGINE_AUDIO=ON`) |
 | `time` | `time.delta` (this tick's seconds, = `deltaTime`), `time.now` (game seconds since Play), `time.real` (real seconds), `time.ticks`, `time.scale` (1 normal, 0.25 slow motion, 0 frozen: slows physics and scripts together), `time.fps` |
@@ -477,50 +479,160 @@ The language lives in its own repo, [evan41299/Swag](https://github.com/evan4129
 here as the `extern/swag` submodule. Language changes go there (with a test), then the engine moves its
 submodule pointer to the new commit.
 
-## C++ game code
+## How to write game C++
 
-Every `.cpp` in a project's `code/` folder is compiled into that build's editor and player
-(`cmake/GameModule.cmake`; `-DENGINE_PROJECT=<folder>` picks the project, default `projects/Demo`).
-A component is a struct with a name and a `fields()` list; that one list is how it's saved, drawn in
-the Inspector (Add Component > Game (C++)) and reached from Swag. A system is a function run in a
-phase. `projects/Demo/code/Gameplay.cpp` has two small examples (Spin, Follow).
+Swag is the quick layer (hot reload, no compiler). C++ is for the heavy or structural parts of a
+game: systems that touch many entities, data that many scripts share, anything that needs a library.
+Both run in the same tick and see the same entities, and scripts can read and write your C++ data.
+
+### 1. Where the code goes
+
+Every `.cpp` under your project's `code/` folder is compiled into the editor and the player:
+
+```
+MyGame/
+  project.json
+  assets/
+  code/                 <- your C++: any .cpp here, in any subfolders
+    Gameplay.cpp
+    CMakeLists.txt      <- optional: extra libraries (target_link_libraries(game_module PRIVATE ...))
+```
+
+A build carries one project's code. Pick it when you configure:
+`cmake --preset debug -DENGINE_PROJECT=/path/to/MyGame` (default: `projects/Demo`). New files are
+found on the next build (Rider: build as usual). C++ changes need a rebuild and an editor restart;
+scripts keep hot-reloading. If you open a project whose `code/` isn't the one built in, the editor
+says so and keeps that project's C++ components untouched.
+
+### 2. A component
+
+A component is plain data: a struct with a name and a list of its fields.
 
 ```cpp
 #include <engine/game/Registry.hpp>
-#include <engine/scene/Scene.hpp>
 
 struct Health {
-    static constexpr const char* kName = "Health";
-    float hp = 100;
-    eng::EntityRef lastAttacker;            // another entity, by its permanent id
+    static constexpr const char* kName = "Health"; // its name in scene files, the Inspector and scripts
+    float hp = 100;                                 // defaults are what Add Component gives you
+    float regenPerSecond = 2;
+
     void fields(eng::Fields& f) {
         f("hp", hp, {.min = 0, .max = 100, .tip = "Dies at 0"});
-        f("lastAttacker", lastAttacker);
+        f("regenPerSecond", regenPerSecond);
     }
 };
 ENGINE_COMPONENT(Health);
+```
 
-void regenerate(eng::game::Context& ctx) {  // ctx.scene, ctx.input (this tick's), ctx.dt
-    for (auto [e, h] : ctx.registry().view<Health>().each()) h.hp = std::min(100.0f, h.hp + 2 * ctx.dt);
+Build, then in the editor: select an entity > Add Component > **Game (C++)** > Health. The fields
+appear in the Inspector (`regenPerSecond` shows as "Regen Per Second"), save with the level, undo,
+copy and paste like everything else. The one `fields()` list drives all of that.
+
+Field types: `bool`, `int32_t`, `float`, `std::string`, `Vector2`, `Vector3`, `Color`,
+`eng::EntityRef` and enums. `FieldInfo` options: `.min/.max` (a slider), `.speed` (drag speed),
+`.tip` (tooltip), `.names` (enum value names: saved by name, shown as a dropdown). A struct with no
+fields is a tag (`struct Enemy { kName; void fields(eng::Fields&) {} }`).
+
+### 3. A system
+
+A system is a function the engine calls during Play, in a phase:
+
+```cpp
+void regenerate(eng::game::Context& ctx) {
+    for (auto [e, h] : ctx.registry().view<Health>().each())
+        h.hp = std::min(100.0f, h.hp + h.regenPerSecond * ctx.dt);
 }
 ENGINE_SYSTEM("Regenerate", Tick, regenerate);
 ```
 
-- **Field types:** bool, int32, float, std::string, Vector2, Vector3, Color, `EntityRef`, and enums
-  (`{.names = kNames}` saves them by name). A struct with no fields is a tag.
-- **Phases:** `Start` and `Stop` (Play begins/ends), `Tick` (each game tick at Script Rate, before
-  scripts, with the same input frame), `PhysicsStep` (after each physics step), `Frame` (per frame,
-  presentation only). Order within a phase: `ENGINE_SYSTEM_ORDERED(name, phase, order, fn)`, then name.
-  A system that throws is logged and switched off until the next Play.
-- **From Swag:** `me.hasComponent("Health")`, `me.addComponent("Health")`, `me.removeComponent`,
-  `me.readField("Health", "hp")`, `me.writeField("Health", "hp", 50)` (references read and write as devices).
-- **Safety:** fields missing from a file, or of the wrong type, keep their defaults, so adding,
-  renaming or retyping a field never breaks a level. A component this build has no C++ for (another
-  project's code, an older build) is kept unchanged and shown as "not built in"; the editor warns on
-  open when a project's `code/` isn't the one compiled in.
-- **Libraries:** an optional `code/CMakeLists.txt` runs with the game module, e.g.
-  `target_link_libraries(game_module PRIVATE fmt::fmt)`.
-- Rebuild (and restart the editor) to pick up C++ changes; Swag scripts still hot-reload.
+| Phase | When | Use it for |
+|---|---|---|
+| `Start` | Play starts (scene loaded, before scripts start) | setting up, spawning, resetting your own state |
+| `Tick` | every game tick (Script Rate), before scripts | gameplay: input, movement, rules. Same input frame as scripts |
+| `PhysicsStep` | after each physics step (Physics Rate) | reacting to physics every step; no input here |
+| `Frame` | once per rendered frame | presentation only: camera smoothing, effects |
+| `Stop` | Play stops | cleanup |
+
+`ctx` has `scene`, `registry()`, `input`, `dt` (seconds this call covers) and `ownerOf(e)`. Systems in
+a phase run by `ENGINE_SYSTEM_ORDERED(name, phase, order, fn)` (lower first), then by name. A system
+that throws is logged and switched off until the next Play, so a bug can't take the editor down (a
+crash still can: use the Debug build and Rider's debugger).
+
+### 4. Input, per player
+
+Bind actions in Project Settings > Input (keys, mouse, gamepads), then ask for them by name, for the
+player who controls the entity:
+
+```cpp
+void jump(eng::game::Context& ctx) {
+    for (auto [e, j] : ctx.registry().view<Jumper>().each())
+        if (ctx.input.pressed("jump", ctx.ownerOf(e))) j.wantsJump = true;
+    // input.value("forward", p) is 0..1 (analog on sticks); input.down / released too
+}
+```
+
+Every entity belongs to a player: its own **Owner** component (Add Component > Owner, "Player 1-4"),
+or the nearest one above it in the hierarchy, else player one. Project Settings > Input > **Local
+Players** sets how many play on one machine; gamepads are handed out automatically (and again when one
+is plugged in or out): one player gets everything, several get a gamepad each, with the keyboard and
+mouse on player one. `Input::setDevices` hands out devices yourself. Never call raylib's
+`IsKeyDown` in game code: the engine's input is per tick and per player, so taps aren't missed and,
+later, a network layer can feed in remote players' input.
+
+### 5. Pointing at other entities
+
+Store an `eng::EntityRef`, never an `entt::entity`: refs survive saving, undo and Play/Stop, and in a
+prefab copy they point at the copy's own entities. Pick the target in the Inspector or drag it in
+from the Hierarchy.
+
+```cpp
+struct Follow {
+    static constexpr const char* kName = "Follow";
+    eng::EntityRef target;
+    float speed = 3;
+    void fields(eng::Fields& f) { f("target", target); f("speed", speed); }
+};
+
+const entt::entity t = ctx.scene.find(follow.target.id); // entt::null if it's gone: always check
+```
+
+### 6. Moving, spawning, destroying
+
+- **Moving:** change `TransformComponent` (local to the parent) or use
+  `eng::hierarchy::setWorldPosition(reg, e, p)` / `hierarchy::worldPose(reg, e)`. An entity with a
+  static or kinematic body: call `ctx.scene.syncBodyToTransform(e)` after moving it. Dynamic bodies
+  belong to physics: push them with `ctx.scene.physics()` instead of setting their position.
+- **Spawning:** `eng::scene_io::spawn(ctx.scene, "Ball")` instantiates `prefabs/Ball.prefab.json`
+  (fresh ids), or `ctx.scene.create("Name")` for an empty entity.
+- **Destroying:** `ctx.scene.destroy(e)` (takes everything attached under it). Not while iterating a
+  view of something it has: collect first, destroy after the loop.
+- **Interpolation:** change things in `Tick`/`PhysicsStep` and they're drawn smoothly between ticks.
+
+### 7. Talking to Swag
+
+Scripts see your components by name:
+
+```swag
+if me.hasComponent("Health") then
+    me.writeField("Health", "hp", me.readField("Health", "hp") - 10)
+me.addComponent("Health")          // defaults
+target is me.readField("Follow", "target")   // EntityRef fields read and write as devices
+```
+
+A common split: C++ owns the data and the heavy systems, scripts do the one-off behaviour of a level.
+
+### 8. Rules that keep it working
+
+- **Game state changes only in `Tick`, `PhysicsStep`, `Start` and `Stop`.** `Frame` only presents.
+  That's what makes the game behave the same at any frame rate, and what replays and networking need.
+- **No hidden global state.** Play/Stop puts the scene back, not your `static` variables: keep state
+  in components (or reset it in a `Start` system).
+- **Names are your save format.** Renaming a component's `kName` turns old saved data into an unknown
+  component (kept, not loaded); renaming a field drops its saved value back to the default. Adding
+  fields is always safe: old levels just get the default.
+- **Entities can vanish.** Check `ctx.registry().valid(e)` / `scene.find(...)` before using one you
+  didn't just get from a view.
+- `projects/Demo/code/Gameplay.cpp` is a complete small example (Spin, Follow).
 
 ## Shipping
 

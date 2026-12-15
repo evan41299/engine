@@ -4,6 +4,7 @@
 #include <string>
 
 #include "engine/core/InputMap.hpp"
+#include "engine/core/Players.hpp"
 #include "engine/render/Lighting.hpp"
 #include "engine/render/PostSettings.hpp"
 
@@ -24,6 +25,7 @@ struct ProjectSettings {
     int physicsSubSteps = 4; // solver sub-steps per physics step (more = stiffer stacks, slower)
     int scriptRate = 60;     // script ticks per second (`when tick`, deltaTime)
     int workerThreads = -1;  // job threads physics steps on: -1 = auto (cores - 1, up to 8), 0 = main thread only
+    int localPlayers = 1;    // players on this machine at the start (split screen); gamepads are handed out automatically
     // Rendering
     Resolution resolution;                    // what the 3D view (and post effects) render at, and the upscale filter
     AntiAliasing antiAliasing = AntiAliasing::Off;

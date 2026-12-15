@@ -182,6 +182,7 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             s.physicsSubSteps = std::clamp(it->value("physicsSubSteps", s.physicsSubSteps), 1, 16);
             s.scriptRate = std::clamp(it->value("scriptRate", s.scriptRate), 1, 1000);
             s.workerThreads = std::clamp(it->value("workerThreads", s.workerThreads), -1, 64);
+            s.localPlayers = std::clamp(it->value("localPlayers", s.localPlayers), 1, kMaxPlayers);
             s.resolution.scale = std::clamp(it->value("renderScale", s.resolution.scale), 0.1f, 2.0f);
             s.resolution.height = std::clamp(it->value("renderHeight", s.resolution.height), 0, 4320);
             s.resolution.pixelated = it->value("pixelated", s.resolution.pixelated);
@@ -236,7 +237,7 @@ bool Project::save(std::string* error) const {
                  {"startupScene", startupScene},
                  {"input", writeInput(input)},
                  {"settings",
-                  {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate}, {"workerThreads", s.workerThreads},
+                  {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate}, {"workerThreads", s.workerThreads}, {"localPlayers", s.localPlayers},
                    {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated},
                    {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
                    {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen},

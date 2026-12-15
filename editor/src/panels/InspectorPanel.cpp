@@ -314,6 +314,14 @@ bool editArm(CameraArm& a) {
     return changed;
 }
 
+bool editOwner(Owner& o) {
+    int player = o.player + 1;
+    const bool changed = ImGui::SliderInt("Player", &player, 1, kMaxPlayers);
+    ImGui::SetItemTooltip("Who controls this and everything attached under it: its scripts read this player's input");
+    o.player = static_cast<PlayerId>(player - 1);
+    return changed;
+}
+
 bool editCamera(CameraComponent& c) {
     bool changed = ImGui::SliderFloat("FOV", &c.fov, 10.0f, 120.0f);
     changed |= ImGui::Checkbox("Primary", &c.primary);
@@ -404,6 +412,7 @@ void inspectorContents(EditorContext& ctx) {
         if (!ctx.scripts.running()) ctx.scripts.validate(scene); // report errors as soon as a script is picked
     section<CameraComponent>(reg, e, true, editCamera, removed);
     section<CameraArm>(reg, e, true, editArm, removed);
+    section<Owner>(reg, e, true, editOwner, removed);
     gameComponents(scene, e);
     if (!editRequest.empty()) ctx.openCode(std::exchange(editRequest, {}), 0);
 
@@ -419,6 +428,7 @@ void inspectorContents(EditorContext& ctx) {
         addItem<Script>(reg, e, [] { return Script{}; });
         addItem<CameraComponent>(reg, e, [] { return CameraComponent{}; });
         addItem<CameraArm>(reg, e, [] { return CameraArm{}; });
+        addItem<Owner>(reg, e, [] { return Owner{}; });
         bool first = true;
         for (const game::ComponentType& type : game::registry().components()) {
             if (type.get(reg, e)) continue;

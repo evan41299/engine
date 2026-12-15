@@ -11,6 +11,7 @@
 #include <raymath.h>
 
 #include "engine/assets/AssetManager.hpp"
+#include "engine/core/Players.hpp"
 #include "engine/physics/PhysicsWorld.hpp"
 #include "engine/script/ScriptValue.hpp"
 
@@ -82,6 +83,14 @@ struct Script {
     std::string path; // relative to assets/scripts, e.g. "player.swag"
     /// Values for the script's `arg`s set in the inspector (only the ones changed from the default).
     std::map<std::string, ScriptValue> args;
+};
+
+/// Which local player controls this entity and everything attached under it: its scripts' `input`
+/// reads that player's controls, and (with split screen) its camera is that player's view. Without
+/// an Owner anywhere above it, an entity belongs to player one. Saved as "player": 1..kMaxPlayers.
+struct Owner {
+    static constexpr const char* kName = "Owner";
+    PlayerId player = 0;
 };
 
 /// Play renders through the primary camera (looking down the entity's local -Z).

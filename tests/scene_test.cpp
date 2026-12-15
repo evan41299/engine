@@ -208,6 +208,72 @@ void inputs() {
     check(input.value("nothing") == 0.0f && !input.pressed("nothing"), "unbound actions are simply off");
 }
 
+void players() {
+    using D = PlayerDevices;
+    const auto one = Input::autoAssign(1, 0b0011);
+    check(one[0] == D{true, 0b0011}, "one player gets the keyboard, mouse and every gamepad");
+    const auto twoOnePad = Input::autoAssign(2, 0b0001);
+    check(twoOnePad[0] == D{true, 0} && twoOnePad[1] == D{false, 0b0001}, "two players, one pad: keyboard for one, the pad for two");
+    const auto twoTwoPads = Input::autoAssign(2, 0b0011);
+    check(twoTwoPads[0] == D{true, 0b0001} && twoTwoPads[1] == D{false, 0b0010}, "a pad each: player one keeps the keyboard too");
+    const auto gaps = Input::autoAssign(3, 0b0101);
+    check(gaps[1] == D{false, 0b0001} && gaps[2] == D{false, 0b0100}, "pads go out in order, skipping empty ports");
+    const auto waiting = Input::autoAssign(4, 0);
+    check(waiting[1] == D{} && waiting[3] == D{}, "players without a device wait for one");
+
+    InputMap map;
+    for (const char* c : {"space", "pad_a"}) map.bind("jump", *parseControl(c));
+    Input input;
+    input.setMap(map);
+    input.setPlayers(2);
+    DeviceState s;
+    s.connected = 0b0001;
+    s.keysMouse.set(KEY_SPACE);
+    s.mouseDelta = {5, 0};
+    input.process(s);
+    input.beginStep();
+    check(input.devices(1) == D{false, 0b0001}, "plugging a pad in hands it out");
+    check(input.pressed("jump", 0) && !input.pressed("jump", 1), "the keyboard only drives its player");
+    check(input.step(0).mouseDelta.x == 5 && input.step(1).mouseDelta.x == 0, "mouse movement goes to the keyboard player");
+    s.keysMouse.reset();
+    s.padButtons[0].set(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+    input.process(s);
+    input.beginStep();
+    check(input.pressed("jump", 1) && !input.down("jump", 0), "the pad drives player two, with the same bindings");
+    check(!input.down("jump", 3) && input.step(7).down.none(), "players past the count (or out of range) are silent");
+
+    input.setBlocked(true);
+    s.padButtons[0].reset();
+    input.process(s);
+    s.padButtons[0].set(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+    input.process(s);
+    input.beginStep();
+    check(!input.down("jump", 1) && !input.pressed("jump", 1), "while the UI has focus, no player gets input");
+    input.setBlocked(false);
+
+    input.setDevices(1, {});
+    s.connected = 0b0011;
+    input.process(s);
+    check(input.devices(1) == D{}, "hand-picked devices aren't reassigned on hot-plug");
+    input.autoDevices();
+    check(input.devices(1) == D{false, 0b0010}, "...until automatic assignment is back on");
+
+    AssetManager assets{{}};
+    Scene scene(assets);
+    const entt::entity root = scene.create("P2");
+    const entt::entity child = scene.create("Camera");
+    const entt::entity loose = scene.create("Prop");
+    scene.registry().emplace<Parent>(child, root);
+    scene.registry().emplace<Owner>(root, PlayerId{1});
+    check(hierarchy::ownerOf(scene.registry(), child) == 1 && hierarchy::ownerOf(scene.registry(), loose) == 0,
+          "ownership is inherited down the tree; unowned means player one");
+    const std::string text = scene_io::toJson(scene);
+    const EntityId cameraId = scene.idOf(child); // handles don't survive a reload; ids do
+    check(json::parse(text)["entities"][0]["Owner"]["player"] == 2, "files count players from 1");
+    scene_io::fromJson(scene, text);
+    check(hierarchy::ownerOf(scene.registry(), scene.find(cameraId)) == 1, "ownership round-trips (and is still inherited)");
+}
+
 void gameCode() {
     auto& registry = game::registry();
     check(registry.component("Probe") != nullptr, "ENGINE_COMPONENT registers the type");
@@ -272,6 +338,7 @@ int main() {
     roundTrip();
     upgrades();
     inputs();
+    players();
     gameCode();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;

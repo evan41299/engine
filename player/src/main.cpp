@@ -150,6 +150,7 @@ int main(int argc, char** argv) {
                           .targetFps = s.maxFps, .msaa4x = s.antiAliasing == eng::AntiAliasing::Msaa4x, .fixedDt = 1.0f / static_cast<float>(s.physicsRate), .workerThreads = s.workerThreads,
                           .assetRoot = project->assets(), .exitAfterFrames = capture.exitAfterFrames, .screenshot = capture.screenshot});
     app.input().setMap(project->input);
+    app.input().setPlayers(s.localPlayers);
     app.push<PlayerLayer>(project->startupScenePath(), s);
     app.run();
 }

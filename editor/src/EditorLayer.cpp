@@ -254,6 +254,8 @@ void EditorLayer::play() {
     scriptClock_ = 0.0f;
     snapshot_ = scene_io::toJson(*scene_);
     app_->input().setMap(project_.input); // each run starts from the project's bindings, not the last run's input.bind()s
+    app_->input().setPlayers(project_.settings.localPlayers);
+    app_->input().autoDevices();
     scripts_->clearMessages();
     paused_ = false;
     scene_->setSimulating(true);
@@ -963,6 +965,21 @@ void EditorLayer::drawProjectSettings() {
     ImGui::SetItemTooltip("Every .cpp in <project>/code is compiled into the editor and the player (ENGINE_COMPONENT, ENGINE_SYSTEM)");
 
     ImGui::SeparatorText("Input");
+    if (ImGui::SliderInt("Local Players", &s.localPlayers, 1, kMaxPlayers)) done = true;
+    ImGui::SetItemTooltip("Players on one machine when the game starts (split screen). Scripts: input.players");
+    if (s.localPlayers > 1) {
+        const auto devices = Input::autoAssign(s.localPlayers, [&] {
+            uint8_t mask = 0;
+            for (int g = 0; g < DeviceState::kGamepads; ++g) mask |= IsGamepadAvailable(g) ? static_cast<uint8_t>(1u << g) : 0;
+            return mask;
+        }());
+        for (int p = 0; p < s.localPlayers; ++p) {
+            std::string what = devices[static_cast<size_t>(p)].keyboardMouse ? "keyboard & mouse" : "";
+            for (int g = 0; g < DeviceState::kGamepads; ++g)
+                if (devices[static_cast<size_t>(p)].gamepads & (1u << g)) what += (what.empty() ? "" : " + ") + std::string("gamepad ") + std::to_string(g + 1);
+            ImGui::TextDisabled("  Player %d: %s", p + 1, what.empty() ? "waiting for a gamepad" : what.c_str());
+        }
+    }
     done |= editor::inputBindings(project_.input);
 
     ImGui::SeparatorText("Game Window");

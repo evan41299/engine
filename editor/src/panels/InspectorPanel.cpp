@@ -20,6 +20,7 @@
 #include <engine/scene/Scene.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
+#include "AssetPicker.hpp"
 #include "Assets.hpp"
 
 namespace panels {
@@ -27,20 +28,6 @@ namespace panels {
 namespace {
 
 using namespace eng;
-
-/// Accepts an asset dragged from the Content Browser onto the last item, if it's of `kind`.
-/// Returns its path relative to assets/, or empty.
-std::string acceptAsset(std::initializer_list<AssetKind> kinds) {
-    std::string result;
-    if (!ImGui::BeginDragDropTarget()) return result;
-    if (const ImGuiPayload* p = ImGui::GetDragDropPayload(); p && p->IsDataType(kAssetPayload)) {
-        const std::string path = static_cast<const char*>(p->Data);
-        if (std::ranges::find(kinds, kindOf(path, false)) != kinds.end())
-            if (ImGui::AcceptDragDropPayload(kAssetPayload)) result = path;
-    }
-    ImGui::EndDragDropTarget();
-    return result;
-}
 
 constexpr std::array kBodyTypes{"Static", "Kinematic", "Dynamic"};
 constexpr std::array kShapes{"Box", "Sphere", "Capsule"};
@@ -86,26 +73,15 @@ bool editTransform(TransformComponent& t) {
     return changed;
 }
 
-std::string acceptAsset(AssetKind kind) { return acceptAsset({kind}); }
-
 using eng::material::prettyName; // "jumpHeight" -> "Jump Height"
 
 /// Material slot: name, drop target, Edit (Material panel) and Clear.
-bool editMaterial(EditorContext& ctx, MeshRenderer& mr) {
+bool editMaterial(EditorContext& ctx, AssetManager& assets, MeshRenderer& mr) {
     bool changed = false;
-    const std::string shown = mr.material.empty() ? "MasterLit (defaults)" : mr.material;
+    static constexpr AssetKind kMaterials[]{AssetKind::MaterialInstance, AssetKind::MasterMaterial};
     const float buttons = ImGui::CalcTextSize("EditX").x + ImGui::GetStyle().FramePadding.x * 4 + ImGui::GetStyle().ItemSpacing.x * 2;
     ImGui::SetNextItemWidth(ImGui::CalcItemWidth() - buttons);
-    ImGui::BeginDisabled();
-    std::string text = shown;
-    ImGui::InputText("##material", &text, ImGuiInputTextFlags_ReadOnly);
-    ImGui::EndDisabled();
-    if (const std::string dropped = acceptAsset({AssetKind::MaterialInstance, AssetKind::MasterMaterial}); !dropped.empty()) {
-        mr.material = dropped;
-        changed = true;
-    }
-    ImGui::SetItemTooltip("Drop a material instance (.mat.json) or material from the Content Browser here.\n"
-                          "You can also drop one onto the object in the viewport.");
+    changed |= editor::assetField("##material", mr.material, {.kinds = kMaterials, .none = "MasterLit (defaults)"}, assets);
     ImGui::SameLine();
     if (ImGui::SmallButton("Edit")) ctx.editMaterial(mr.material.empty() ? std::string(material::kDefaultMaterial) : mr.material);
     ImGui::SameLine();
@@ -123,28 +99,18 @@ bool editMaterial(EditorContext& ctx, MeshRenderer& mr) {
 
 bool editMesh(EditorContext& ctx, AssetManager& assets, MeshRenderer& mr) {
     bool changed = false;
-    const std::string current{assets.key(mr.model)};
-    if (ImGui::BeginCombo("Model", current.c_str())) {
-        for (std::string_view key : AssetManager::kBuiltinModels)
-            if (ImGui::Selectable(key.data(), key == current)) { mr.model = assets.model(key); changed = true; }
-        for (const std::string& key : assets.modelKeys())
-            if (!key.starts_with("builtin:") && ImGui::Selectable(key.c_str(), key == current)) {
-                mr.model = assets.model(key);
-                changed = true;
-            }
-        ImGui::EndCombo();
-    }
-    if (const std::string dropped = acceptAsset(AssetKind::Model3D); !dropped.empty()) {
-        mr.model = assets.model(dropped);
+    static constexpr AssetKind kModels[]{AssetKind::Model3D};
+    std::string current{assets.key(mr.model)};
+    if (editor::assetField("Model", current, {.kinds = kModels, .extras = AssetManager::kBuiltinModels}, assets)) {
+        mr.model = assets.model(current.empty() ? std::string_view("builtin:cube") : std::string_view(current));
         changed = true;
     }
-    ImGui::SetItemTooltip("Drop a model from the Content Browser here");
     float c[4] = {mr.tint.r / 255.0f, mr.tint.g / 255.0f, mr.tint.b / 255.0f, mr.tint.a / 255.0f};
     if (ImGui::ColorEdit4("Tint", c)) {
         mr.tint = ColorFromNormalized({c[0], c[1], c[2], c[3]});
         changed = true;
     }
-    changed |= editMaterial(ctx, mr);
+    changed |= editMaterial(ctx, assets, mr);
     changed |= ImGui::Checkbox("Static", &mr.isStatic);
     ImGui::SetItemTooltip("It never moves at runtime: walls, floors, props that stay put.\n"
                           "Static meshes are what global illumination bounces light off.");
@@ -251,15 +217,17 @@ bool editArgs(ScriptSystem& scripts, entt::entity e, Script& s) {
     return changed;
 }
 
-bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
+bool editScript(ScriptSystem& scripts, AssetManager& assets, entt::entity e, Script& s) {
     bool changed = false;
-    if (ImGui::BeginCombo("File", s.path.empty() ? "(none)" : s.path.c_str())) {
-        for (const std::string& file : scripts.listScripts())
-            if (ImGui::Selectable(file.c_str(), file == s.path)) {
-                s.path = file;
-                changed = true;
-            }
-        ImGui::EndCombo();
+    // Script paths are relative to assets/scripts; asset keys are relative to assets/.
+    static constexpr AssetKind kScripts[]{AssetKind::Script};
+    constexpr std::string_view kDir = "scripts/";
+    std::string key = s.path.empty() ? std::string() : std::string(kDir) + s.path;
+    const float newWidth = ImGui::CalcTextSize("New").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetNextItemWidth(ImGui::CalcItemWidth() - newWidth);
+    if (editor::assetField("##file", key, {.kinds = kScripts, .engineContent = false, .none = "(none)", .under = kDir}, assets, s.path)) {
+        s.path = key.empty() ? std::string() : key.substr(kDir.size());
+        changed = true;
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("New")) {
@@ -287,12 +255,6 @@ bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
         }
         ImGui::EndPopup();
     }
-    // Script paths are relative to assets/scripts; the browser hands out paths relative to assets/.
-    if (const std::string dropped = acceptAsset(AssetKind::Script); dropped.starts_with("scripts/")) {
-        s.path = dropped.substr(std::string_view("scripts/").size());
-        changed = true;
-    }
-    ImGui::SetItemTooltip("Drop a .swag from the Content Browser here (scripts live in assets/scripts)");
     if (!s.path.empty()) {
         ImGui::SameLine();
         if (ImGui::SmallButton("Edit")) editRequest = scripts.scriptRoot() / s.path;
@@ -434,7 +396,7 @@ void inspectorContents(EditorContext& ctx) {
     section<MeshRenderer>(reg, e, true, [&](MeshRenderer& mr) { return editMesh(ctx, scene.assets(), mr); }, removed);
     physicsDirty |= section<RigidBody>(reg, e, true, editBody, removed);
     physicsDirty |= section<Collider>(reg, e, true, editCollider, removed);
-    if (section<Script>(reg, e, true, [&](Script& sc) { return editScript(ctx.scripts, e, sc); }, removed) || removed)
+    if (section<Script>(reg, e, true, [&](Script& sc) { return editScript(ctx.scripts, scene.assets(), e, sc); }, removed) || removed)
         if (!ctx.scripts.running()) ctx.scripts.validate(scene); // report errors as soon as a script is picked
     section<CameraComponent>(reg, e, true, editCamera, removed);
     section<CameraArm>(reg, e, true, editArm, removed);

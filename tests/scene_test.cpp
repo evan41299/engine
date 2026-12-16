@@ -28,6 +28,8 @@
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 
+#include "AssetCatalog.hpp"
+
 using namespace eng;
 using json = nlohmann::json;
 
@@ -504,8 +506,45 @@ void gameCode() {
 
 } // namespace
 
+/// The asset pickers' catalog: what's listed, how it's keyed and ordered, search and slot filters.
+void assetCatalog() {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "asset_catalog_test";
+    fs::remove_all(root);
+    const fs::path project = root / "assets", engine = root / "content";
+    for (const char* f : {"textures/Rock_Normal.png", "textures/rock_albedo.jpg", "models/tree.glb", "scripts/door.swag", "scripts/ai/guard.swag",
+                          ".cache/thumb.png", "materials/Stone.mat.json", "readme.txt"}) {
+        fs::create_directories((project / f).parent_path());
+        std::ofstream(project / f) << "x";
+    }
+    for (const char* f : {"textures/white.png", "materials/MasterLit.material.glsl"}) {
+        fs::create_directories((engine / f).parent_path());
+        std::ofstream(engine / f) << "x";
+    }
+    const auto all = editor::scanAssets(project, engine);
+    std::vector<std::string> keys;
+    for (const auto& e : all) keys.push_back(e.key);
+    const auto has = [&](std::string_view k) { return std::ranges::find(keys, k) != keys.end(); };
+    check(all.size() == 8, "every asset is listed; hidden folders and unknown files aren't");
+    check(has("textures/Rock_Normal.png") && has("scripts/ai/guard.swag") && has("engine:textures/white.png") && !has(".cache/thumb.png"),
+          "keys are paths under assets/ (forward slashes) or engine:...");
+    check(!all.front().engine && all.back().engine, "project assets come before engine content");
+
+    check(editor::searchMatches("textures/Rock_Normal.png", "rock norm"), "search: every word must appear, any case");
+    check(!editor::searchMatches("textures/Rock_Normal.png", "rock alb") && editor::searchMatches("anything", ""), "...and a missing word rules it out");
+
+    static constexpr AssetKind kPictures[]{AssetKind::Picture}, kScripts[]{AssetKind::Script};
+    const auto count = [&](std::span<const AssetKind> kinds, std::string_view under, bool engineToo) {
+        return std::ranges::count_if(all, [&](const editor::AssetEntry& e) { return editor::fitsSlot(e, kinds, under, engineToo); });
+    };
+    check(count(kPictures, "", false) == 2 && count(kPictures, "", true) == 3, "image slots list images; engine ones only with the toggle");
+    check(count(kScripts, "scripts/ai/", false) == 1, "a slot can be limited to a folder");
+    fs::remove_all(root);
+}
+
 int main() {
     ids();
+    assetCatalog();
     roundTrip();
     upgrades();
     inputs();

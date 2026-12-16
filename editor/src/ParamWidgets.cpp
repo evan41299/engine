@@ -8,6 +8,7 @@
 
 #include <engine/assets/AssetManager.hpp>
 
+#include "AssetPicker.hpp"
 #include "Assets.hpp"
 
 using eng::material::ParamDesc;
@@ -55,23 +56,28 @@ int paramWidget(const ParamDesc& d, ParamValue& v, eng::AssetManager& assets) {
                           : (d.hasRange() ? ImGui::SliderFloat4(label, v.v.data(), d.min, d.max) : ImGui::DragFloat4(label, v.v.data(), 0.01f));
         break;
     case ParamType::Texture: {
-        // Thumbnail (or the default's name), drop target, clear.
+        // Thumbnail (or the default's name): click to search for an image, or drop one on it.
+        static constexpr AssetKind kPictures[]{AssetKind::Picture};
+        const std::string none = "Default (" + d.textureDefault + ")";
+        const editor::AssetQuery query{.kinds = kPictures, .none = none.c_str()};
         const float thumb = ImGui::GetFrameHeight() * 2.0f;
         const eng::TextureHandle h = v.texture.empty() ? eng::TextureHandle{} : assets.texture(v.texture);
-        if (const Texture2D* t = assets.get(h); t && t->id) rlImGuiImageSize(t, static_cast<int>(thumb), static_cast<int>(thumb));
-        else ImGui::Button(d.textureDefault.c_str(), {thumb, thumb});
-        int result = 0;
-        if (ImGui::BeginDragDropTarget()) {
-            if (const ImGuiPayload* p = ImGui::GetDragDropPayload(); p && p->IsDataType(kAssetPayload)) {
-                const std::string key = static_cast<const char*>(p->Data);
-                if (kindOf(key, false) == AssetKind::Picture && ImGui::AcceptDragDropPayload(kAssetPayload)) {
-                    v.texture = key;
-                    result = 2;
-                }
-            }
-            ImGui::EndDragDropTarget();
+        ImGui::PushID(label);
+        bool open = false;
+        if (const Texture2D* t = assets.get(h); t && t->id) {
+            open = rlImGuiImageButtonSize("##thumb", t, {thumb, thumb});
+        } else {
+            open = ImGui::Button(d.textureDefault.c_str(), {thumb, thumb});
         }
-        ImGui::SetItemTooltip("Drop an image from the Content Browser here");
+        if (open) ImGui::OpenPopup("##textures");
+        int result = 0;
+        if (std::string dropped = editor::acceptAssetDrop(query); !dropped.empty()) {
+            v.texture = std::move(dropped);
+            result = 2;
+        }
+        ImGui::SetItemTooltip("Click to search for an image, or drop one from the Content Browser");
+        if (editor::assetPickerPopup("##textures", v.texture, query, assets)) result = 2;
+        ImGui::PopID();
         ImGui::SameLine();
         ImGui::BeginGroup();
         ImGui::TextUnformatted(label);

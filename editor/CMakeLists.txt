@@ -7,6 +7,8 @@ add_executable(editor
     src/EditorStyle.cpp
     src/ViewportTools.cpp
     src/PrefabEditor.cpp
+    src/AssetCatalog.cpp
+    src/AssetPicker.cpp
     src/ParamWidgets.cpp
     src/RenderSettingsUI.cpp
     src/InputBindingsUI.cpp

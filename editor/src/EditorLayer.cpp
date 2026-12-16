@@ -1,3 +1,4 @@
+#include "AssetPicker.hpp"
 #include "EditorLayer.hpp"
 #include <engine/game/Registry.hpp>
 
@@ -54,6 +55,7 @@ bool toggleButton(const char* label, bool active) {
 void EditorLayer::onAttach(Application& app) {
     app_ = &app;
     workspace_ = std::make_unique<Workspace>(); // before the first ImGui frame: loads the saved layout
+    editor::bindEngineContentToggle(&workspace_->prefs().pickerEngineContent);
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
@@ -915,11 +917,10 @@ void EditorLayer::drawProjectSettings() {
     ImGui::SeparatorText("Project");
     if (ImGui::InputText("Name", &project_.name)) {}
     track();
-    if (ImGui::BeginCombo("Startup Scene", project_.startupScene.c_str())) {
-        for (const std::string& rel : sceneFiles(project_.assets()))
-            if (ImGui::Selectable(rel.c_str(), rel == project_.startupScene)) project_.startupScene = rel, done = true;
-        ImGui::EndCombo();
-    }
+    static constexpr AssetKind kScenes[]{AssetKind::Scene};
+    if (editor::assetField("Startup Scene", project_.startupScene, {.kinds = kScenes, .engineContent = false}, app_->assets()) &&
+        !project_.startupScene.empty())
+        done = true;
     ImGui::SetItemTooltip("The scene the shipped game opens with");
 
     ImGui::SeparatorText("Simulation");

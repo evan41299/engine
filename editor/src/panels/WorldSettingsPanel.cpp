@@ -1,3 +1,4 @@
+#include "AssetPicker.hpp"
 #include "panels/Panels.hpp"
 
 #include <algorithm>
@@ -182,16 +183,17 @@ void worldSettings(EditorContext& ctx, bool* open) {
         done |= color("Background", w.background, changed);
     }
     if (ImGui::CollapsingHeader("Players", ImGuiTreeNodeFlags_DefaultOpen)) {
-        if (ImGui::BeginCombo("Player Prefab", w.playerPrefab.empty() ? "(none: the level has its own)" : w.playerPrefab.c_str())) {
-            if (ImGui::Selectable("(none)", w.playerPrefab.empty())) w.playerPrefab.clear(), changed = done = true;
-            std::error_code ec;
-            for (const auto& entry : std::filesystem::directory_iterator(ctx.prefabDir, ec)) {
-                const std::string file = eng::utf8(entry.path().filename());
-                if (!file.ends_with(".prefab.json")) continue;
-                const std::string name = file.substr(0, file.size() - std::string_view(".prefab.json").size());
-                if (ImGui::Selectable(name.c_str(), name == w.playerPrefab)) w.playerPrefab = name, changed = done = true;
-            }
-            ImGui::EndCombo();
+        // The setting is the prefab's name; asset keys are paths under assets/ (prefabs/<name>.prefab.json).
+        static constexpr AssetKind kPrefabs[]{AssetKind::Prefab};
+        constexpr std::string_view kExt = ".prefab.json";
+        eng::AssetManager& assets = ctx.scene.assets();
+        std::error_code ec;
+        const std::string dir = eng::utf8Generic(std::filesystem::relative(ctx.prefabDir, assets.root(), ec)) + "/";
+        std::string key = w.playerPrefab.empty() ? std::string() : dir + w.playerPrefab + std::string(kExt);
+        if (editor::assetField("Player Prefab", key, {.kinds = kPrefabs, .engineContent = false, .none = "(none: the level has its own)", .under = dir},
+                               assets, w.playerPrefab)) {
+            w.playerPrefab = key.empty() ? std::string() : key.substr(dir.size(), key.size() - dir.size() - kExt.size());
+            changed = done = true;
         }
         ImGui::SetItemTooltip("Spawned for every player as they join (the starting ones too), at a Player Start,\n"
                               "owned by them. Scripts hear it: when world.playerJoined");

@@ -78,6 +78,7 @@ const PrefField kPrefFields[] = {
     {"CodeWhitespace", &P::codeWhitespace},
     {"CodeMiniMap", &P::codeMiniMap},
     {"CodeLight", &P::codeLight},
+    {"PickerEngineContent", &P::pickerEngineContent},
 };
 
 } // namespace

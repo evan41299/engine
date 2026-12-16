@@ -1,3 +1,4 @@
+#include "AssetPicker.hpp"
 #include "panels/MaterialPanel.hpp"
 
 #include <algorithm>
@@ -36,20 +37,6 @@ void MaterialPanel::open(std::string key) {
     focus_ = true;
 }
 
-const std::vector<std::string>& MaterialPanel::materials(EditorContext& ctx) {
-    if (ImGui::GetTime() - listedAt_ < 2.0) return materialList_;
-    listedAt_ = ImGui::GetTime();
-    materialList_.clear();
-    auto& assets = ctx.materials->assets();
-    std::error_code ec;
-    for (const fs::path& dir : {eng::engineContentDir(), assets.root()})
-        for (const auto& e : fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec))
-            if (e.is_regular_file() && eng::material::isMaterial(e.path().filename().string()))
-                if (auto key = assets.keyOf(e.path()); !key.empty()) materialList_.push_back(std::move(key));
-    std::ranges::sort(materialList_);
-    return materialList_;
-}
-
 void MaterialPanel::drawHeader(EditorContext& ctx, eng::MaterialInstance& inst, const eng::MaterialProgram& prog) {
     auto& lib = *ctx.materials;
     const bool isInstance = eng::material::isInstance(inst.key);
@@ -61,15 +48,12 @@ void MaterialPanel::drawHeader(EditorContext& ctx, eng::MaterialInstance& inst, 
 
     // The master material this instance is of.
     ImGui::BeginDisabled(!isInstance);
-    if (ImGui::BeginCombo("Material", inst.material.c_str())) {
-        for (const auto& m : materials(ctx))
-            if (ImGui::Selectable(m.c_str(), m == inst.material) && m != inst.material) {
-                inst.material = m;
-                inst.dirty = true;
-                ++inst.revision;
-                lib.save(inst);
-            }
-        ImGui::EndCombo();
+    static constexpr AssetKind kMasters[]{AssetKind::MasterMaterial};
+    if (std::string master = inst.material; editor::assetField("Material", master, {.kinds = kMasters, .engineAlways = true}, lib.assets()) && !master.empty()) {
+        inst.material = master;
+        inst.dirty = true;
+        ++inst.revision;
+        lib.save(inst);
     }
     ImGui::EndDisabled();
 

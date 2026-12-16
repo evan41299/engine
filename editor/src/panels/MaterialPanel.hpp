@@ -31,13 +31,10 @@ private:
     void drawPreview(EditorContext& ctx);
     void drawParams(EditorContext& ctx, eng::MaterialInstance& inst, const eng::MaterialProgram& prog);
     void drawGI(EditorContext& ctx, eng::MaterialInstance& inst);
-    const std::vector<std::string>& materials(EditorContext& ctx);
 
     std::string key_;
     bool focus_ = false;
     RenderTexture2D preview_{};
     int previewShape_ = 0; // sphere, cube, plane
     float yaw_ = 0.6f, pitch_ = 0.35f;
-    std::vector<std::string> materialList_;
-    double listedAt_ = -10.0;
 };

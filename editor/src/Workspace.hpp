@@ -32,6 +32,7 @@ public:
         bool codeWhitespace = false;
         bool codeMiniMap = true;
         bool codeLight = false;
+        bool pickerEngineContent = false; // asset pickers also list the engine's own content
         bool operator==(const Prefs&) const = default;
     };
 

@@ -67,7 +67,14 @@ default editor, so set Rider as the handler for `.swag`). Drag a tile:
 
 - into the **viewport**: prefabs/models are placed where the mouse meets the ground; a `.swag`
   dropped on an entity becomes its script; a scene opens;
-- onto the inspector's **Script file** or **Model** field.
+- onto any asset field (a mesh's Model or Material, a Script's file, a material's texture...).
+
+**Asset pickers.** Click any asset field (Model, Material, Script file, a material's textures, the
+master material, Player Prefab, Startup Scene) to search every asset of the right kind: type to
+filter (several words narrow it down: `rock norm`), arrows + Enter to pick, Esc to close; images
+show thumbnails (hover for a bigger one). Project assets are listed first; tick **Engine content**
+to also list the engine's own (`engine:` textures, materials...), remembered between sessions.
+Code: `editor/src/AssetPicker.*` (UI), `editor/src/AssetCatalog.*` (scan, search, filters).
 
 Right-click for New Folder/Script/Scene, Rename, Delete (moves to `.engine/trash`), Copy Path, Show
 in File Manager. Drop files from your file manager onto the editor window to import them into the

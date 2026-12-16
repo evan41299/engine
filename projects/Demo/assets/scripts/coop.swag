@@ -27,5 +27,5 @@ when tick
         hud.player = messageFor          // the following hud calls go to that player's view...
         hud.text(message, hud.width / 2 - 110, 20, 28, white)
         hud.player = 0                   // ...and these back across the whole screen
-    if world.players == 1
+    if world.playerCount == 1
         hud.text("Project Settings > Input > Local Players for split screen", 20, hud.height - 36, 20, rgb(200, 200, 200))

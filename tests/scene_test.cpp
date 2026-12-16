@@ -374,7 +374,17 @@ void splitScreen() {
     std::filesystem::create_directories(dir / "scripts");
     std::ofstream(dir / "prefabs" / "Hero.prefab.json")
         << R"({"version":2,"entities":[{"Id":"0000000000000001","Tag":"Hero","Script":{"path":"tag.swag"}},{"Id":"0000000000000002","Tag":"Eyes","Parent":"0000000000000001","Camera":{"fov":70,"primary":true}}]})";
-    std::ofstream(dir / "scripts" / "tag.swag") << "when tick\n    hud.text(\"me\", 0, 0, 10, white)\n    hud.player = 0\n    hud.text(\"all\", 0, 0, 10, white)\n";
+    std::ofstream(dir / "scripts" / "tag.swag") << R"(when tick
+    hud.text("me", 0, 0, 10, white)
+    numbers = [:]
+    foreach p in world.players
+        numbers[p.player] = p.name
+    save.set("inv", ["gold": me.player, "tags": [1, 2], "tint": red])
+    got = save.get("inv", null)
+    hud.text("players {numbers} saved {got}", 0, 0, 10, white)
+    hud.player = 0
+    hud.text("all", 0, 0, 10, white)
+)";
     AssetManager assets{dir};
     Scene scene(assets);
     const entt::entity sharedCam = scene.create("Overview");
@@ -407,12 +417,25 @@ void splitScreen() {
           "...at their own PlayerStart, else one for anyone");
     check(joinedInCpp == std::vector<PlayerId>{0, 1}, "C++ Join systems hear each player, one per tick");
     std::set<int> mine, all;
-    for (const HudCommand& c : scripts.hud()) (c.text == "me" ? mine : all).insert(c.player);
+    std::set<std::string> reports;
+    for (const HudCommand& c : scripts.hud())
+        if (c.text.starts_with("players ")) reports.insert(c.text);
+        else (c.text == "me" ? mine : all).insert(c.player);
+    check(reports == std::set<std::string>{"players [1: Hero, 2: Hero_2] saved [\"gold\": 1, \"tags\": [1, 2], \"tint\": red]",
+                                           "players [1: Hero, 2: Hero_2] saved [\"gold\": 2, \"tags\": [1, 2], \"tint\": red]"},
+          "world.players is an array of characters; save keeps maps, arrays and colors (through JSON)");
     check(mine == std::set<int>{0, 1}, "a script's hud (and input) belongs to its entity's player, not to everyone");
     check(all == std::set<int>{kAnyPlayer}, "hud.player = 0 sends the next hud calls across the whole screen (and each tick starts over)");
     const auto cam1 = playerCamera(scene, 1, 1.0f), shared = playerCamera(scene, kAnyPlayer, 1.0f);
     check(cam1 && cam1->fovy == 70 && shared && shared->fovy == 40, "each player looks through their own camera; a shared view through the shared one");
     session.stop();
+    const auto savePath = dir.parent_path() / ".engine" / "save.json"; // written when the game stops
+    std::ifstream saveFile(savePath);
+    const json saved = json::parse(saveFile, nullptr, false);
+    check(!saved.is_discarded() && saved["inv"]["map"][1] == json::parse(R"(["tags", [1, 2]])") && saved["inv"]["map"][2][1].contains("color"),
+          "a saved map keeps its order and key types on disk: {\"map\": [[key, value], ...]}");
+    saveFile.close();
+    std::filesystem::remove(savePath);
     std::filesystem::remove_all(dir);
 }
 

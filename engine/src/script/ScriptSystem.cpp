@@ -90,16 +90,79 @@ std::optional<FSwagValue> toSwag(const ScriptValue& v, FSwagValue::EType type) {
     return std::nullopt;
 }
 
-/// Any stored value as Swag sees it (save.get).
-FSwagValue toSwagAny(const ScriptValue& v) {
-    return std::visit([](const auto& x) -> FSwagValue {
-        using T = std::decay_t<decltype(x)>;
-        if constexpr (std::is_same_v<T, bool>) return FSwagValue::MakeBool(x);
-        else if constexpr (std::is_same_v<T, int64_t>) return FSwagValue::MakeInt(x);
-        else if constexpr (std::is_same_v<T, double>) return FSwagValue::MakeFloat(x);
-        else if constexpr (std::is_same_v<T, std::string>) return FSwagValue::MakeString(FString(x));
-        else return FSwagValue::MakeColor(x.r, x.g, x.b, x.a);
-    }, v);
+// ---- save values <-> JSON ----
+// Plain values are plain JSON; a color is {"color": [r, g, b, a]}; an array is a JSON array; a map is
+// {"map": [[key, value], ...]} so it keeps its order and its key types (1 and "1" are different keys).
+constexpr int kSaveDepth = 32; // deeper than any real save; stops an array that contains itself
+
+/// A script value as save JSON, or nullopt (err says why) for what can't outlive the game: devices, structs, enums.
+std::optional<nlohmann::json> toSaveJson(const FSwagValue& v, std::string& err, int depth = 0) {
+    using T = FSwagValue::EType;
+    if (depth > kSaveDepth) { err = "save.set: too deeply nested (does an array contain itself?)"; return std::nullopt; }
+    switch (v.Type) {
+    case T::Bool: return v.B;
+    case T::Int: return static_cast<int64_t>(v.I);
+    case T::Float: return v.F;
+    case T::String: return v.GetString().S;
+    case T::Color: {
+        const Color c = std::get<Color>(fromSwag(v));
+        return nlohmann::json{{"color", {c.r, c.g, c.b, c.a}}};
+    }
+    case T::Array: {
+        nlohmann::json out = nlohmann::json::array();
+        for (const FSwagValue& item : v.Array->Items) {
+            auto j = toSaveJson(item, err, depth + 1);
+            if (!j) return std::nullopt;
+            out.push_back(std::move(*j));
+        }
+        return out;
+    }
+    case T::Map: {
+        nlohmann::json pairs = nlohmann::json::array();
+        for (int32 i = 0; i < SwagMap::Num(*v.Array); ++i) {
+            const FSwagValue& key = SwagMap::KeyAt(*v.Array, i);
+            if (key.Type != T::String && key.Type != T::Int && key.Type != T::Bool) {
+                err = "save.set: map keys must be text, whole numbers or true/false to be saved";
+                return std::nullopt;
+            }
+            auto k = toSaveJson(key, err, depth + 1), val = toSaveJson(SwagMap::ValueAt(*v.Array, i), err, depth + 1);
+            if (!k || !val) return std::nullopt;
+            pairs.push_back({std::move(*k), std::move(*val)});
+        }
+        return nlohmann::json{{"map", std::move(pairs)}};
+    }
+    default:
+        err = "save.set can keep true/false, numbers, text, colors, and arrays and maps of those - not " + v.Described().S;
+        return std::nullopt;
+    }
+}
+
+/// Save JSON back as a script value (save.get). Arrays and maps go on the calling script's heap (SwagHeap).
+FSwagValue fromSaveJson(const nlohmann::json& j, int depth = 0) {
+    if (depth > kSaveDepth) return {};
+    if (j.is_boolean()) return FSwagValue::MakeBool(j.get<bool>());
+    if (j.is_number_integer()) return FSwagValue::MakeInt(j.get<int64_t>());
+    if (j.is_number()) return FSwagValue::MakeFloat(j.get<double>());
+    if (j.is_string()) return FSwagValue::MakeString(FString(j.get<std::string>()));
+    if (j.is_array()) {
+        TArray<FSwagValue> items;
+        for (const auto& item : j) items.Add(fromSaveJson(item, depth + 1));
+        return SwagHeap::NewArray(std::move(items));
+    }
+    if (j.is_object() && j.contains("color")) {
+        const auto& c = j["color"];
+        if (c.is_array() && c.size() == 4) return FSwagValue::MakeColor(c[0].get<uint8_t>(), c[1].get<uint8_t>(), c[2].get<uint8_t>(), c[3].get<uint8_t>());
+    }
+    if (j.is_object() && j.contains("map") && j["map"].is_array()) {
+        TArray<FSwagValue> pairs;
+        for (const auto& kv : j["map"])
+            if (kv.is_array() && kv.size() == 2) {
+                pairs.Add(fromSaveJson(kv[0], depth + 1));
+                pairs.Add(fromSaveJson(kv[1], depth + 1));
+            }
+        return SwagHeap::NewMap(std::move(pairs));
+    }
+    return {};
 }
 
 // ---- Game components' fields, for me.readField / me.writeField ----
@@ -344,6 +407,19 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     }
 
     void markDirty(entt::registry&, entt::entity) { devicesDirty = true; }
+
+    /// Player p's character: the top-most entity they own (lowest id on a tie), or null.
+    [[nodiscard]] entt::entity characterOf(PlayerId player) {
+        entt::registry& reg = scene->registry();
+        entt::entity best = entt::null;
+        for (auto [e, o] : reg.view<const Owner>().each()) {
+            if (o.player != player) continue;
+            const entt::entity p = hierarchy::parentOf(reg, e);
+            if (p != entt::null && hierarchy::ownerOf(reg, p) == o.player) continue; // inside another of theirs
+            if (best == entt::null || entt::to_integral(e) < entt::to_integral(best)) best = e;
+        }
+        return best;
+    }
 
     [[nodiscard]] FSwagValue deviceValue(entt::entity e) {
         syncDevices();
@@ -591,7 +667,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     noise::Pcg32 rng;
 
     // save: a small key-value store, kept in a JSON file.
-    std::map<std::string, ScriptValue> saveData;
+    std::map<std::string, nlohmann::json> saveData; // values as toSaveJson writes them
     fs::path savePath;
     bool saveLoaded = false, saveDirty = false;
 
@@ -602,27 +678,14 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         if (!in) return;
         const auto j = nlohmann::json::parse(in, nullptr, false);
         if (!j.is_object()) return;
-        for (const auto& [key, v] : j.items()) {
-            if (v.is_boolean()) saveData[key] = v.get<bool>();
-            else if (v.is_number_integer()) saveData[key] = v.get<int64_t>();
-            else if (v.is_number()) saveData[key] = v.get<double>();
-            else if (v.is_string()) saveData[key] = v.get<std::string>();
-            else if (v.is_object() && v.contains("color")) {
-                const auto c = v["color"];
-                if (c.is_array() && c.size() == 4) saveData[key] = Color{c[0].get<unsigned char>(), c[1].get<unsigned char>(), c[2].get<unsigned char>(), c[3].get<unsigned char>()};
-            }
-        }
+        for (const auto& [key, v] : j.items())
+            if (!v.is_null()) saveData[key] = v;
     }
 
     bool writeSave() {
         loadSave();
         nlohmann::json j = nlohmann::json::object();
-        for (const auto& [key, v] : saveData)
-            std::visit([&](const auto& x) {
-                using T = std::decay_t<decltype(x)>;
-                if constexpr (std::is_same_v<T, Color>) j[key] = {{"color", {x.r, x.g, x.b, x.a}}};
-                else j[key] = x;
-            }, v);
+        for (const auto& [key, v] : saveData) j[key] = v;
         std::error_code ec;
         fs::create_directories(savePath.parent_path(), ec);
         const fs::path tmp = savePath.string() + ".tmp";
@@ -1099,26 +1162,25 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     // ---- world ----
     auto& W = worldClass;
     // ---- players: who's playing (world) -- their controls are `input`, read by each entity's owner ----
-    W.add("getPlayers", {}, "int", "How many local players are playing: 1..4", [](Call& c) { return c.retInt(c.sys.input.players()); });
-    W.add("setPlayers", {Param("count", F)}, "", "Set the number of local players; gamepads are handed out automatically",
+    W.add("getPlayerCount", {}, "int", "How many local players are playing: 1..4", [](Call& c) { return c.retInt(c.sys.input.players()); });
+    W.add("setPlayerCount", {Param("count", F)}, "", "Set the number of local players; gamepads are handed out automatically",
           [](Call& c) {
               c.sys.input.setPlayers(static_cast<int>(c.num(0)));
               return c.ok();
+          });
+    W.add("getPlayers", {}, "any", "Every playing player's character, in player order (foreach p in world.players; p.player is its number)",
+          [](Call& c) {
+              TArray<FSwagValue> characters;
+              for (int n = 1; n <= c.sys.input.players(); ++n)
+                  if (const entt::entity e = c.sys.characterOf(static_cast<PlayerId>(n - 1)); e != entt::null) characters.Add(c.sys.deviceValue(e));
+              return c.retValue(SwagHeap::NewArray(std::move(characters)));
           });
     W.add("getJoined", {}, "int", "The player who just joined (in `when world.playerJoined`): 1..4",
           [](Call& c) { return c.retInt(c.sys.joined == kAnyPlayer ? 0 : c.sys.joined + 1); });
     W.add("player", {Param("number", F)}, "device", "Player n's character (1..4): the top-most entity they own, or null",
           [](Call& c) {
               const int n = static_cast<int>(c.num(0));
-              if (n < 1 || n > kMaxPlayers) return c.retDevice(entt::null);
-              entt::entity best = entt::null;
-              for (auto [e, o] : c.reg().view<const Owner>().each()) {
-                  if (o.player != n - 1) continue;
-                  const entt::entity p = hierarchy::parentOf(c.reg(), e);
-                  if (p != entt::null && hierarchy::ownerOf(c.reg(), p) == o.player) continue; // inside another of theirs
-                  if (best == entt::null || entt::to_integral(e) < entt::to_integral(best)) best = e;
-              }
-              return c.retDevice(best);
+              return c.retDevice(n < 1 || n > kMaxPlayers ? entt::null : c.sys.characterOf(static_cast<PlayerId>(n - 1)));
           });
     W.add("find", {Param("id", S)}, "device", "The device with this id (from getId), or null",
           [](Call& c) {
@@ -1253,12 +1315,13 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     // ---- save: values that outlive the game (high score, unlocked levels, settings) ----
     const auto Any = EType::Null;
     auto& V = saveClass;
-    V.add("set", {Param("key", S), Param("value", Any)}, "", "Remember a bool, number, text or color under a name",
+    V.add("set", {Param("key", S), Param("value", Any)}, "", "Remember a bool, number, text, color, or an array or map of those, under a name",
           [](Call& c) {
-              if (c.args[1].Type == EType::Null || c.args[1].Type == EType::Device || c.args[1].Type == EType::Array || c.args[1].Type == EType::Struct)
-                  return c.fail("save.set can keep true/false, numbers, text and colors");
+              std::string err;
+              auto j = toSaveJson(c.args[1], err);
+              if (!j) return c.fail(err);
               c.sys.loadSave();
-              c.sys.saveData[c.str(0)] = fromSwag(c.args[1]);
+              c.sys.saveData[c.str(0)] = std::move(*j);
               c.sys.saveDirty = true;
               return c.ok();
           });
@@ -1266,7 +1329,7 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           [](Call& c) {
               c.sys.loadSave();
               const auto it = c.sys.saveData.find(c.str(0));
-              return c.retValue(it == c.sys.saveData.end() ? c.args[1] : toSwagAny(it->second));
+              return c.retValue(it == c.sys.saveData.end() ? c.args[1] : fromSaveJson(it->second));
           });
     V.add("has", {Param("key", S)}, "true/false", "", [](Call& c) { c.sys.loadSave(); return c.retBool(c.sys.saveData.contains(c.str(0))); });
     V.add("remove", {Param("key", S)}, "", "", [](Call& c) { c.sys.loadSave(); c.sys.saveDirty |= c.sys.saveData.erase(c.str(0)) > 0; return c.ok(); });

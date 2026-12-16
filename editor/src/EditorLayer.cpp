@@ -958,7 +958,7 @@ void EditorLayer::drawProjectSettings() {
 
     ImGui::SeparatorText("Input");
     if (ImGui::SliderInt("Local Players", &s.localPlayers, 1, kMaxPlayers)) s.maxPlayers = std::max(s.maxPlayers, s.localPlayers), done = true;
-    ImGui::SetItemTooltip("Players on one machine when the game starts. Scripts: world.players");
+    ImGui::SetItemTooltip("Players on one machine when the game starts. Scripts: world.playerCount");
     if (ImGui::SliderInt("Can Join Up To", &s.maxPlayers, s.localPlayers, kMaxPlayers)) done = true;
     ImGui::SetItemTooltip("During Play, Start on a free gamepad (or Enter on a free keyboard) adds a player, up to this many.\n"
                           "Bind an action called \"join\" to choose other buttons.");

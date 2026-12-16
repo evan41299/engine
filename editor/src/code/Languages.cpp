@@ -21,12 +21,12 @@ constexpr std::array<std::string_view, 35> kSwagKeywords{
     "or", "repeat", "return", "struct", "then", "this", "true", "until", "when", "while", "tick"};
 
 // Type names (SwagCompiler.cpp)
-constexpr std::array<std::string_view, 9> kSwagTypes{"int", "float", "bool", "string", "text", "color", "void", "auto", "device"};
+constexpr std::array<std::string_view, 10> kSwagTypes{"int", "float", "bool", "string", "text", "color", "void", "auto", "device", "map"};
 
 // SwagCompiler.cpp builtin table, `begin` (on begin), and the engine's global devices
-constexpr std::array<std::string_view, 26> kSwagBuiltins{
+constexpr std::array<std::string_view, 29> kSwagBuiltins{
     "print", "wait", "assert", "find", "isValid", "add", "remove", "count", "deltaTime", "abs", "min", "max",
-    "clamp", "round", "floor", "ceil", "sqrt", "pow", "lerp", "copy", "rgb", "hsv", "begin", "input", "world", "audio"};
+    "clamp", "round", "floor", "ceil", "sqrt", "pow", "lerp", "copy", "rgb", "hsv", "has", "keys", "values", "begin", "input", "world", "audio"};
 
 bool digit(It i, It end) { return i < end && *i >= '0' && *i <= '9'; }
 

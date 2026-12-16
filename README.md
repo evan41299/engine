@@ -415,6 +415,27 @@ hot-reloads it (state resets, `on begin` runs again); errors show in the Console
 Every entity is a device named after it (spaces etc. become `_`, duplicates get `_2`): a script can
 say `Door.moveTo(0, 3, 0)`. Inside a script, `me` (or `this`, same thing) is its own entity.
 
+**Arrays and maps.** `[1, 2, 3]` is an array; `["gold": 10, "wood": 3]` is a map (`[:]` an empty one).
+A map's keys are text, whole numbers, true/false, enum values or entities; a missing key reads as
+null, so `stock["iron"] ?? 0` gives a default, and setting a key to null removes it. `foreach` visits
+the keys in the order they were added, the same on every machine:
+
+```swag
+map<string, int> stock = ["gold": 10]      // typed (checked), or just: stock = ["gold": 10]
+stock["wood"] = 3
+stock["gold"] += 5
+foreach item, count in stock               // or: foreach item in stock (keys only)
+    print "{item}: {count}"
+if stock.has("iron") then ...
+stock.remove("wood")                       // also: count(stock), keys(stock), values(stock), copy(stock)
+
+map<int, int> lives = [:]                  // keyed by player number
+lives[me.player] = 3
+```
+
+`foreach i, x in xs` gives arrays an index too. Engine functions hand back arrays where it fits:
+`foreach p in world.players`.
+
 **Script args in the inspector:** every `arg` in a script shows up under the Script component as
 an editable value (checkbox, number, text or color). An optional comment makes it a slider, renames
 it and adds a tooltip:
@@ -429,8 +450,8 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 | Device | Functions (properties read `getX` as `me.x`, write `setX` as `me.x = 1`) |
 |---|---|
 | entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `rightX/Y/Z`, `upX/Y/Z` (world axes), `localX/Y/Z`, `moveLocal(x,y,z)` (relative to the parent), `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
-| `input` | `down/pressed/released("jump")`, `value("jump")` (0..1: analog for sticks and triggers), `axis("left", "right")` (-1..1), `key("w")`, `bind("jump", "space")` (adds a binding for this run; Project Settings > Input keeps them), `players` (local players, settable), `gamepads`. All of it reads the input of the player who owns the entity (`me.player`) |
-| players | `me.player` (1..4: who controls this and what's attached under it, 0 = shared; set it to hand an entity to another player), `me.visibleTo` ("everyone", "owner", "others"), `world.players` (how many; settable), `world.player(n)` (their character), `world.joined` + `when world.playerJoined`. See "Local multiplayer" |
+| `input` | `down/pressed/released("jump")`, `value("jump")` (0..1: analog for sticks and triggers), `axis("left", "right")` (-1..1), `key("w")`, `bind("jump", "space")` (adds a binding for this run; Project Settings > Input keeps them), `gamepads`. All of it reads the input of the player who owns the entity (`me.player`) |
+| players | `me.player` (1..4: who controls this and what's attached under it, 0 = shared; set it to hand an entity to another player), `me.visibleTo` ("everyone", "owner", "others"), `world.players` (every character, an array), `world.playerCount` (how many; settable), `world.player(n)` (their character), `world.joined` + `when world.playerJoined`. See "Local multiplayer" |
 | `world` | `find(id)` (a device from `me.id`, which stays the same across saves and Play), `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
 | `audio` | `play("hit.wav")` (from `assets/audio`, the same for everyone), `playAt("hit.wav", x, y, z)` (heard from there by the nearest view). Build with `-DENGINE_AUDIO=ON` |
 | `time` | `time.delta` (this tick's seconds, = `deltaTime`), `time.now` (game seconds since Play), `time.real` (real seconds), `time.ticks`, `time.scale` (1 normal, 0.25 slow motion, 0 frozen: slows physics and scripts together), `time.fps` |
@@ -439,7 +460,7 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 | camera | `cam.armYaw`, `cam.armPitch`, `cam.armLength` (CameraArm), `me.shake(amount)` (0.1 bump .. 1 explosion; shakes its own camera, one attached under it, or the main one), `input.mouseDX/DY`, `input.lockMouse(on)`, `input.mouseLocked` |
 | `math` | `sin cos tan asin acos atan2(y, x)` (radians), `rad(deg)`, `deg(rad)`, `sign(x)`, `pi`, `seed(n)` + `rand(min, max)` / `randInt(min, max)` (repeatable), `noise(x, y)` / `noise3(x, y, z)` (smooth, -1 to 1) |
 | `hud` | `text("Score {score}", x, y, size, color)`, `rect(x, y, w, h, color)`, `bar(x, y, w, h, fraction, color)`, `width`, `height`, `player` (whose view the next calls draw in this tick: 1-4, 0 = whole screen). Pixels from the top-left of the script's player's view (split screen), or of the screen for shared scripts. Immediate mode: draw every tick what should show. |
-| `save` | `set(key, value)`, `get(key, default)`, `has`, `remove`, `clear`, `write()`. Keeps bools, numbers, text and colors. Written when the game stops. Editor Play uses `<project>/.engine/save.json`, a shipped game uses `~/.local/share/<game>/save.json`. |
+| `save` | `set(key, value)`, `get(key, default)`, `has`, `remove`, `clear`, `write()`. Keeps bools, numbers, text, colors, and arrays and maps of those (`save.set("inventory", stock)`). Written when the game stops. Editor Play uses `<project>/.engine/save.json`, a shipped game uses `~/.local/share/<game>/save.json`. |
 
 More entity and world functions:
 - **Physics queries:** `me.grounded`, `me.cast(dx, dy, dz)` (a ray that skips itself),
@@ -517,7 +538,7 @@ when world.playerJoined               // every player, starting ones included, o
     body.color = rgb(255, 110, 90)
 ```
 
-More: `world.players` (how many; settable), `input.gamepads`, `me.player = 2` hands an entity (and
+More: `world.playerCount` (how many; settable), `input.gamepads`, `me.player = 2` hands an entity (and
 what's under it) to player 2, `audio.playAt("hit.wav", x, y, z)` is heard by the nearest player's
 view. With Split Screen off (top-down co-op), there's one view through a shared camera and every
 HUD covers the screen: offset player HUDs by `me.player` yourself. C++: a `Join` phase (`ctx.player`),
@@ -529,14 +550,15 @@ HUD covers the screen: offset player HUDs by `me.player` yourself. C++: a `Join`
 // Their character: the top-most entity they own (null if they haven't joined)
 hero is world.player(2)
 
-// Every player, e.g. for a scoreboard
-n is 1
-while n <= world.players
-    p is world.player(n)
-    if p != null
-        points is p.readField("Score", "points")     // a C++ component, or any value you keep
-        hud.text("P{n}: {points}", 20, 20 + n * 30, 24, white)
-    n += 1
+// Every player's character, e.g. for a scoreboard (players who haven't spawned yet are left out)
+foreach p in world.players
+    points is p.readField("Score", "points")         // a C++ component, or any value you keep
+    hud.text("P{p.player}: {points}", 20, 20 + p.player * 30, 24, white)
+
+// Per-player bookkeeping: a map keyed by player number
+map<int, int> deaths = [:]
+when world.playerJoined
+    deaths[world.joined] = 0
 
 // Whose is it? (0 means shared)
 if me.lastHit != null and me.lastHit.player == me.player then ...

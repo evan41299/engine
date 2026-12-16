@@ -581,6 +581,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
 
     std::vector<HudCommand> hudBuild, hudShown;      // drawn this step / last complete step
     PlayerId joined = kAnyPlayer;                    // the last player to join (input.joined)
+    std::optional<PlayerId> hudTarget;               // hud.player: set by the running script, cleared at its next tick
     int screenW = 1280, screenH = 720;                             // the whole picture (shared HUD)
     std::array<std::array<int, 2>, kMaxPlayers> viewSize{};         // each player's view; 0 = the whole picture
     [[nodiscard]] std::array<int, 2> hudSize(PlayerId p) const {
@@ -714,6 +715,8 @@ struct ScriptSystem::Impl::Call {
     /// Whose input `input.*` reads and whose view `hud.*` draws in. (Not `self`: calls on global
     /// devices like input and hud have no entity of their own.)
     [[nodiscard]] PlayerId player() const { return hierarchy::ownerOf(reg(), sys.current); }
+    /// Where this script's hud calls draw: hud.player if it set one this tick, else its own player.
+    [[nodiscard]] PlayerId hudPlayer() const { return sys.hudTarget.value_or(player()); }
     /// After a cast: remember the hit for world.hitX/Y/Z, hitNormalX/Y/Z, hitDistance; return the device.
     bool retHit(const std::optional<RayHit>& hit, float length) const {
         sys.lastRay.hit = hit.has_value();
@@ -885,6 +888,21 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           });
 
     E.add("getName", {}, "text", "Device name", [](Call& c) { return c.retString(c.sys.nameOf.at(c.self)); });
+    E.add("getVisibleTo", {}, "text", "Which players' views draw its mesh: \"everyone\", \"owner\" (only its player) or \"others\" (all but its player)",
+          [](Call& c) {
+              const auto* mr = c.reg().try_get<MeshRenderer>(c.self);
+              if (!mr) return c.fail("This entity has no MeshRenderer");
+              return c.retString(mr->visibleTo == Visibility::Owner ? "owner" : mr->visibleTo == Visibility::Others ? "others" : "everyone");
+          });
+    E.add("setVisibleTo", {Param("who", S)}, "", "",
+          [](Call& c) {
+              auto* mr = c.reg().try_get<MeshRenderer>(c.self);
+              if (!mr) return c.fail("This entity has no MeshRenderer");
+              const std::string& w = c.str(0);
+              if (w != "everyone" && w != "owner" && w != "others") return c.fail("visibleTo is \"everyone\", \"owner\" or \"others\"");
+              mr->visibleTo = w == "owner" ? Visibility::Owner : w == "others" ? Visibility::Others : Visibility::Everyone;
+              return c.ok();
+          });
     E.add("getPlayer", {}, "int", "Which player controls this (1..4): its own Owner or the nearest above it. 0: shared (everyone)",
           [](Call& c) {
               const PlayerId p = hierarchy::ownerOf(c.reg(), c.self); // this entity's (me.player, other.player)
@@ -1201,23 +1219,35 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     auto& H = hudClass;
     H.add("text", {Param("text", S), Param("x", F), Param("y", F), Param("size", F), Param("color", C)}, "", "Text on screen this tick",
           [](Call& c) {
-              c.sys.hudBuild.push_back({HudCommand::Kind::Text, c.num(1), c.num(2), 0, 0, c.num(3), 0, c.color(4), c.str(0), c.player()});
+              c.sys.hudBuild.push_back({HudCommand::Kind::Text, c.num(1), c.num(2), 0, 0, c.num(3), 0, c.color(4), c.str(0), c.hudPlayer()});
               return c.ok();
           });
     H.add("rect", {Param("x", F), Param("y", F), Param("w", F), Param("h", F), Param("color", C)}, "", "Filled box on screen this tick",
           [](Call& c) {
-              c.sys.hudBuild.push_back({HudCommand::Kind::Rect, c.num(0), c.num(1), c.num(2), c.num(3), 0, 0, c.color(4), {}, c.player()});
+              c.sys.hudBuild.push_back({HudCommand::Kind::Rect, c.num(0), c.num(1), c.num(2), c.num(3), 0, 0, c.color(4), {}, c.hudPlayer()});
               return c.ok();
           });
     H.add("bar", {Param("x", F), Param("y", F), Param("w", F), Param("h", F), Param("fraction", F), Param("color", C)}, "",
           "Health/progress bar, fraction 0 to 1",
           [](Call& c) {
-              c.sys.hudBuild.push_back({HudCommand::Kind::Bar, c.num(0), c.num(1), c.num(2), c.num(3), 0, c.num(4), c.color(5), {}, c.player()});
+              c.sys.hudBuild.push_back({HudCommand::Kind::Bar, c.num(0), c.num(1), c.num(2), c.num(3), 0, c.num(4), c.color(5), {}, c.hudPlayer()});
               return c.ok();
           });
     H.add("getWidth", {}, "float", "Width of where this script's HUD goes: its player's view (split screen), else the screen",
-          [](Call& c) { return c.retFloat(static_cast<float>(c.sys.hudSize(c.player())[0])); });
-    H.add("getHeight", {}, "float", "Height of the same", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.hudSize(c.player())[1])); });
+          [](Call& c) { return c.retFloat(static_cast<float>(c.sys.hudSize(c.hudPlayer())[0])); });
+    H.add("getHeight", {}, "float", "Height of the same", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.hudSize(c.hudPlayer())[1])); });
+    H.add("getPlayer", {}, "int", "Whose view hud calls draw in: 1..4, or 0 for the whole screen", [](Call& c) {
+        const PlayerId p = c.hudPlayer();
+        return c.retInt(p == kAnyPlayer ? 0 : p + 1);
+    });
+    H.add("setPlayer", {Param("player", F)}, "",
+          "Draw the following hud calls (this tick) in player 1..4's view, or 0: across the whole screen. Each tick starts in the script's own",
+          [](Call& c) {
+              const int p = static_cast<int>(c.num(0));
+              if (p < 0 || p > kMaxPlayers) return c.fail("hud.player is 0 (the whole screen) or 1 to " + std::to_string(kMaxPlayers));
+              c.sys.hudTarget = p == 0 ? kAnyPlayer : static_cast<PlayerId>(p - 1);
+              return c.ok();
+          });
 
     // ---- save: values that outlive the game (high score, unlocked levels, settings) ----
     const auto Any = EType::Null;
@@ -1412,6 +1442,7 @@ void ScriptSystem::fixedUpdate(float dt) { // the caller has called Input::begin
         if (r.vm->HasFailed() || reg.all_of<Inactive>(e)) continue; // switched off: paused
         s.currentFile = &r.path;
         s.current = e;
+        s.hudTarget.reset(); // hud.player lasts for one script's tick
         ENG_PROFILE_DYNAMIC(r.path); // per script file, summed over its entities
         r.vm->Tick(dt, kBudgetPerStep, s);
         s.instructions += static_cast<uint32_t>(r.vm->InstructionsLastTick());

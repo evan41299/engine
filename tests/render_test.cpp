@@ -18,6 +18,8 @@
 #include <engine/core/Application.hpp>
 #include <engine/core/Jobs.hpp>
 #include <engine/render/GlobalIllumination.hpp>
+#include <engine/project/Project.hpp>
+#include <engine/render/GameView.hpp>
 #include <engine/render/MaterialLibrary.hpp>
 #include <engine/render/PostChain.hpp>
 #include <engine/render/SceneRenderer.hpp>
@@ -461,6 +463,107 @@ void contactShadows(AssetManager& assets, MaterialLibrary& materials) {
 
 } // namespace
 
+/// Split screen with shared GI: one GI, centred between the players, drawn by every view.
+void sharedGI(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    if (!scene_io::load(scene, assets.path("scenes/Courtyard.scene.json"))) return;
+    const auto camera = [&](Vector3 at, PlayerId owner) {
+        const entt::entity e = scene.create("Cam");
+        scene.registry().get<TransformComponent>(e).position = at;
+        scene.registry().emplace<CameraComponent>(e, CameraComponent{60, true});
+        scene.registry().emplace<Owner>(e, owner);
+    };
+    camera({-4, 1.7f, 4}, 0);
+    camera({4, 1.7f, 2}, 1);
+    Jobs jobs;
+    jobs.start(2);
+    GlobalIllumination::setDefaultJobs(&jobs);
+    {
+        ProjectSettings settings;
+        settings.lighting.gi.enabled = true;
+        settings.resolution.scale = 0.5f;
+        GameView shared(materials), plain(materials);
+        shared.configure(settings);
+        settings.splitScreenGI = false;
+        plain.configure(settings);
+        constexpr int kW = 256, kH = 128;
+        double giMs = 0;
+        for (int frame = 0; frame < 90; ++frame) {
+            const double t0 = GetTime();
+            shared.render(scene, 1.0f, kW, kH, 2);
+            if (frame >= 60) giMs += (GetTime() - t0) * 1000.0;
+            std::this_thread::sleep_for(std::chrono::milliseconds(4)); // the workers' window
+        }
+        const GlobalIllumination* gi = shared.sharedGI();
+        check(gi && gi->frame().active(), "split views share one GI, and it has probes on the GPU");
+        if (gi) {
+            const auto f = gi->frame().focus;
+            std::printf("     shared GI centred at (%.2f, %.2f, %.2f); players at x = -4 and 4\n", f[0], f[1], f[2]);
+            check(std::abs(f[0]) < 0.6f && std::abs(f[2] - 3.0f) < 0.6f, "shared GI is centred between the players");
+        }
+        // Per pixel: GI brightens some places and darkens others, so whole-view averages can cancel out.
+        // Both images are stored upside down; side by side, view two spans the full height, so its
+        // rectangle covers the same pixels either way. Against a noise floor: two renders without GI.
+        const Rectangle second = shared.views()[1].rect;
+        const auto viewDiff = [&](const Texture2D& ta, const Texture2D& tb) {
+            Image a = LoadImageFromTexture(ta);
+            Image b = LoadImageFromTexture(tb);
+            const auto* pa = static_cast<const unsigned char*>(a.data);
+            const auto* pb = static_cast<const unsigned char*>(b.data);
+            double diff = 0;
+            for (int y = static_cast<int>(second.y); y < static_cast<int>(second.y + second.height); ++y)
+                for (int x = static_cast<int>(second.x); x < static_cast<int>(second.x + second.width); ++x)
+                    for (int c = 0; c < 3; ++c) diff += std::abs(pa[(y * kW + x) * 4 + c] - pb[(y * kW + x) * 4 + c]);
+            UnloadImage(a);
+            UnloadImage(b);
+            return diff / (second.width * second.height * 3);
+        };
+        GameView plain2(materials);
+        plain2.configure(settings);
+        const double gi2 = viewDiff(shared.render(scene, 1.0f, kW, kH, 2), plain.render(scene, 1.0f, kW, kH, 2));
+        const double noise = viewDiff(plain2.render(scene, 1.0f, kW, kH, 2), plain.render(scene, 1.0f, kW, kH, 2));
+        std::printf("     player two's view: %.2f levels per channel different with shared GI (two renders without: %.2f)\n", gi2, noise);
+        check(gi2 > 4.0 * noise + 1.0, "player two's view draws with the GI player one's view updates");
+        shared.render(scene, 1.0f, kW, kH, 1);
+        check(shared.sharedGI() == nullptr, "one view: its own GI, following its own camera (the single-player path)");
+        std::printf("     two views with shared GI: %.1f ms a frame on the main thread\n", giMs / 30);
+    }
+    GlobalIllumination::setDefaultJobs(nullptr);
+}
+
+/// Split screen: MeshRenderer::visibleTo shows a mesh to its owner only, or to everyone else.
+void perPlayerVisibility(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    for (const PlayerId p : {PlayerId{0}, PlayerId{1}}) { // both players look at the same spot
+        const entt::entity cam = scene.create("Cam");
+        scene.registry().get<TransformComponent>(cam).position = {0, 0, 4};
+        scene.registry().emplace<CameraComponent>(cam, CameraComponent{60, true});
+        scene.registry().emplace<Owner>(cam, p);
+    }
+    const entt::entity marker = scene.create("Marker");
+    auto& mr = scene.registry().emplace<MeshRenderer>(marker, MeshRenderer{assets.model("builtin:cube"), RED, {}, false, Visibility::Owner});
+    scene.registry().emplace<Owner>(marker, PlayerId{1});
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    GameView view(materials);
+    view.configure(settings);
+    constexpr int kW = 128, kH = 64;
+    const auto centreRed = [&](size_t v) {
+        Image img = LoadImageFromTexture(view.render(scene, 1.0f, kW, kH, 2));
+        const Rectangle r = view.views()[v].rect;
+        const int x = static_cast<int>(r.x + r.width / 2), y = static_cast<int>(r.y + r.height / 2);
+        const auto* px = static_cast<const unsigned char*>(img.data) + (y * kW + x) * 4;
+        const bool red = px[0] > 60 && px[0] > px[1] + 30;
+        UnloadImage(img);
+        return red;
+    };
+    check(centreRed(1) && !centreRed(0), "Owner only: player two sees their marker, player one doesn't");
+    mr.visibleTo = Visibility::Others;
+    check(centreRed(0) && !centreRed(1), "Others only: everyone but its owner sees it (your own first-person body)");
+    mr.visibleTo = Visibility::Everyone;
+    check(centreRed(0) && centreRed(1), "Everyone: both views");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -474,6 +577,8 @@ int main() {
         courtyardGI(assets, materials);
         giLevelBlend(assets, materials);
         contactShadows(assets, materials);
+        sharedGI(assets, materials);
+        perPlayerVisibility(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

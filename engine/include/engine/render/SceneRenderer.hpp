@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include <entt/entity/entity.hpp>
 #include <raylib.h>
 #include <raymath.h>
 
@@ -77,14 +78,26 @@ public:
     [[nodiscard]] const Environment& environment() const noexcept { return env_; }
     [[nodiscard]] MaterialLibrary& materials() noexcept { return materials_; }
     [[nodiscard]] const ShadowRenderer& shadows() const noexcept { return shadows_; }
-    [[nodiscard]] const GlobalIllumination& gi() const noexcept { return gi_; }
+    /// The GI this view draws with: its own, or the one it borrows.
+    [[nodiscard]] const GlobalIllumination& gi() const noexcept { return borrowedGI_ ? *borrowedGI_ : gi_; }
+
+    // ---- split screen: several views sharing one GI (GameView) ----
+    /// Draw with another view's GI instead of updating one of our own (nullptr: our own again).
+    /// That view must prepare() first each frame: it updates the GI the others read.
+    void borrowGI(const GlobalIllumination* gi) noexcept { borrowedGI_ = gi; }
+    /// Centre our GI's probe windows here instead of on our camera (the players' midpoint).
+    void setGIFocus(std::optional<Vector3> focus) noexcept { giFocus_ = focus; }
+    /// Whose view this is: MeshRenderer::visibleTo hides meshes from it. kAnyPlayer (default: the
+    /// editor, a shared screen) draws everything.
+    void setViewer(PlayerId player) noexcept { viewer_ = player; }
 
 private:
     struct Draw {
         const MeshRenderer* renderer;
         const Model* model;
         Matrix transform;
-        bool visible = true; // inside the view frustum (shadow casters use every draw)
+        bool visible = true; // in the view frustum and shown to this viewer (shadow casters use every draw)
+        entt::entity entity = entt::null;
     };
     void depthOnlyPrepass();
     void drawDepth();
@@ -92,6 +105,9 @@ private:
     SkyRenderer sky_;
     ShadowRenderer shadows_;
     GlobalIllumination gi_;
+    const GlobalIllumination* borrowedGI_ = nullptr;
+    std::optional<Vector3> giFocus_;
+    PlayerId viewer_ = kAnyPlayer;
     EmitterLights emitters_;
     std::vector<PointLight> pointLights_; // this view's, at most kMaxPointLights
     LightingSettings lighting_;

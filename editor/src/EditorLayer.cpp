@@ -964,13 +964,16 @@ void EditorLayer::drawProjectSettings() {
     if (std::max(s.localPlayers, s.maxPlayers) > 1) {
         done |= ImGui::Checkbox("Split Screen", &s.splitScreen);
         ImGui::SetItemTooltip("A view per player, through a camera they own. Off: everyone shares one view\n"
-                              "(a camera nobody owns), like top-down co-op. Split views don't use GI.");
+                              "(a camera nobody owns), like top-down co-op.");
         if (s.splitScreen) {
             int layout = static_cast<int>(s.splitLayout);
             ImGui::SameLine();
             ImGui::SetNextItemWidth(150);
             if (ImGui::Combo("##layout", &layout, "Side by side\0Stacked\0")) s.splitLayout = static_cast<SplitLayout>(layout), done = true;
             ImGui::SetItemTooltip("Two or three players. Four always get a 2x2 grid");
+            done |= ImGui::Checkbox("Shared GI", &s.splitScreenGI);
+            ImGui::SetItemTooltip("Split views share one GI, centred between the players: about the cost of one player's GI.\n"
+                                  "Players far apart get its coarser levels. Off: split views use only the sun and sky light");
         }
     }
     if (s.localPlayers > 1) {

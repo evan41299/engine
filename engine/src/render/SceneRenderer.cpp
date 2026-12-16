@@ -108,7 +108,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     draws_.clear();
     for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each())
         if (const Model* src = assets.get(mr.model))
-            draws_.push_back({&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha))});
+            draws_.push_back({&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha)), true, e});
     // Frustum culling: a mesh whose world box is outside any plane of the view isn't drawn (or prepassed).
     {
         const Matrix vp = MatrixMultiply(MatrixLookAt(view.position, view.target, view.up),
@@ -141,13 +141,21 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
                 }
         }
     }
+    // Per-player visibility (split screen): hidden like culled meshes, so they still cast shadows.
+    if (viewer_ != kAnyPlayer)
+        for (Draw& d : draws_) {
+            if (!d.visible || d.renderer->visibleTo == Visibility::Everyone) continue;
+            const bool mine = hierarchy::ownerOf(reg, d.entity) == viewer_;
+            d.visible = d.renderer->visibleTo == Visibility::Owner ? mine : !mine;
+        }
     // Grouped by material so each instance's parameters are uploaded once per frame.
     std::ranges::sort(draws_, {}, [](const Draw& d) -> const std::string& { return d.renderer->material; });
 
     // Global illumination: takes the probes re-lit during the last frame, starts the next round on the workers.
     static const std::vector<PointLight> kNone;
     const std::vector<PointLight>& glow = lighting_.emitters.enabled ? emitters_.collect(scene, lighting_.emitters.range) : kNone;
-    gi_.update(scene, env_, skyState_ ? &*skyState_ : nullptr, world.sky, view.position, glow, lighting_.emitters.range);
+    if (!borrowedGI_) // a view borrowing another's GI reads what that view updated this frame
+        gi_.update(scene, env_, skyState_ ? &*skyState_ : nullptr, world.sky, giFocus_.value_or(view.position), glow, lighting_.emitters.range);
     pickPointLights(glow, view.position, pointLights_);
 
     shadowed_ = false;
@@ -173,9 +181,9 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     materials_.beginFrame(view.position, Vector3Subtract(view.target, view.position), static_cast<float>(GetTime()));
     materials_.setHdrOutput(hdr_);
     if (shadowed_) materials_.setShadows(shadows_.frame());
-    if (gi_.frame().active()) materials_.setGI(gi_.frame());
+    if (gi().frame().active()) materials_.setGI(gi().frame());
     materials_.setPointLights(pointLights_);
-    if (giBuffer_.active() && gi_.frame().active()) materials_.setGIBuffer(giBuffer_);
+    if (giBuffer_.active() && gi().frame().active()) materials_.setGIBuffer(giBuffer_);
     giBuffer_ = {};
     if (ao_.active()) materials_.setContactShadows(ao_);
     ao_ = {};

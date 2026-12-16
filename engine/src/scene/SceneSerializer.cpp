@@ -97,6 +97,7 @@ struct Codec {
         json j{{"model", assets.key(c.model)}, {"tint", c.tint}};
         if (!c.material.empty()) j["material"] = c.material;
         if (c.isStatic) j["static"] = true;
+        if (c.visibleTo != Visibility::Everyone) j["visibleTo"] = c.visibleTo == Visibility::Owner ? "owner" : "others";
         return j;
     }
     void read(const json& j, MeshRenderer& c) const {
@@ -104,6 +105,8 @@ struct Codec {
         c.tint = j.value("tint", c.tint);
         c.material = j.value("material", std::string{});
         c.isStatic = j.value("static", false);
+        const std::string vis = j.value("visibleTo", std::string{});
+        c.visibleTo = vis == "owner" ? Visibility::Owner : vis == "others" ? Visibility::Others : Visibility::Everyone;
     }
 
     json write(const RigidBody& c) const {

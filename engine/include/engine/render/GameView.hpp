@@ -28,8 +28,10 @@ struct GameViewport {
 };
 
 /// The game's picture: with several local players and split screen on, a view per player (each
-/// through its own camera and RenderPipeline, GI off to keep four views affordable); otherwise one
-/// view. Each player's HUD is drawn inside their view, the shared HUD over everything.
+/// through its own camera and RenderPipeline); otherwise one view. Split views share one GI: player
+/// one's view updates it once a frame, centred between the players, and the others read it, so GI
+/// costs about what it does for one player (players far apart get the coarser levels). Each
+/// player's HUD is drawn inside their view, the shared HUD over everything.
 class GameView {
 public:
     /// A HUD pass: draw the commands of `only` (nullopt: all of them) in a width x height area whose
@@ -52,6 +54,8 @@ public:
                             const std::function<void()>& world = {});
 
     [[nodiscard]] std::span<const GameViewport> views() const noexcept { return {views_.data(), count_}; }
+    /// The GI the split views shared in the last render (stats, tests); nullptr with one view or none shared.
+    [[nodiscard]] const GlobalIllumination* sharedGI() const noexcept { return shared_; }
 
 private:
     RenderPipeline& pipeline(size_t view, bool split);
@@ -63,6 +67,7 @@ private:
     std::vector<int> ownedMode_; // how each owned pipeline is configured: 0 not yet, 1 full, 2 split (no GI)
     std::array<GameViewport, kMaxPlayers> views_{};
     size_t count_ = 0;
+    const GlobalIllumination* shared_ = nullptr;
     RenderTexture2D composite_{};
 };
 

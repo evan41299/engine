@@ -4,6 +4,7 @@
 // Try it: Project Settings > Input > Local Players 2-4, or Can Join Up To 4 and press Start on a gamepad.
 
 message is ""
+messageFor is 0          // whose view the message shows in (0: everyone's)
 messageTime is 0.0
 
 when input.playerJoined
@@ -16,12 +17,15 @@ when input.playerJoined
         if who == 3 then tint = rgb(110, 220, 120)
         if who == 4 then tint = rgb(240, 200, 70)
         if body != null then body.color = tint
-    message = "Player {who} joined"
+    message = "Welcome, player {who}!"
+    messageFor = who         // only the player who joined sees it
     messageTime = 2.5
 
 when tick
     messageTime = max(0.0, messageTime - deltaTime)
     if messageTime > 0
-        hud.text(message, hud.width / 2 - 90, 20, 28, white)
+        hud.player = messageFor          // the following hud calls go to that player's view...
+        hud.text(message, hud.width / 2 - 110, 20, 28, white)
+        hud.player = 0                   // ...and these back across the whole screen
     if input.players == 1
         hud.text("Project Settings > Input > Local Players for split screen", 20, hud.height - 36, 20, rgb(200, 200, 200))

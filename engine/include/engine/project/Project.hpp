@@ -29,6 +29,7 @@ struct ProjectSettings {
     int maxPlayers = 1;      // more can join during Play (Start on a free gamepad, Enter on a free keyboard) up to this
     bool splitScreen = true; // several players: a view each (else they share one view: a shared camera, e.g. top-down co-op)
     SplitLayout splitLayout = SplitLayout::SideBySide;
+    bool splitScreenGI = true; // split views share one GI (player one's view drives it, centred between the players)
     // Rendering
     Resolution resolution;                    // what the 3D view (and post effects) render at, and the upscale filter
     AntiAliasing antiAliasing = AntiAliasing::Off;

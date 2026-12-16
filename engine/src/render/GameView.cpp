@@ -1,5 +1,6 @@
 #include "engine/render/GameView.hpp"
 
+#include <raymath.h>
 #include <rlgl.h>
 
 #include "engine/core/Profiler.hpp"
@@ -44,15 +45,18 @@ void GameView::configure(const ProjectSettings& settings) {
 }
 
 RenderPipeline& GameView::pipeline(size_t view, bool split) {
-    if (!split && single_) return *single_;
+    // View 0 is the full pipeline (with GI) unless split views go without GI; the rest never run GI
+    // of their own: with shared GI they borrow view 0's, so GI costs what it does for one player.
+    const bool full = view == 0 && (!split || settings_.splitScreenGI);
+    if (full && single_) return *single_;
     while (owned_.size() <= view) {
         owned_.push_back(std::make_unique<RenderPipeline>(materials_));
         ownedMode_.push_back(0);
     }
-    const int mode = split ? 2 : 1;
+    const int mode = full ? 1 : 2;
     if (ownedMode_[view] != mode) {
         ProjectSettings s = settings_;
-        if (split) s.lighting.gi.enabled = false; // four GI volumes is too much for now: split views use the sky/sun ambient
+        if (!full) s.lighting.gi.enabled = false;
         owned_[view]->configure(s);
         ownedMode_[view] = mode;
     }
@@ -68,16 +72,31 @@ const Texture2D& GameView::render(const Scene& scene, float alpha, int w, int h,
     const auto rects = splitViews(static_cast<int>(count_), w, h, settings_.splitLayout);
     static constexpr Camera3D kFallback{{0, 8, 14}, {0, 0, 0}, {0, 1, 0}, 60.0f, CAMERA_PERSPECTIVE};
 
-    std::array<const Texture2D*, kMaxPlayers> images{};
+    Vector3 middle{};
     for (size_t i = 0; i < count_; ++i) {
         GameViewport& v = views_[i];
         v.player = split ? static_cast<PlayerId>(i) : players > 1 ? kAnyPlayer : PlayerId{0};
         v.rect = rects[i];
         v.camera = playerCamera(scene, v.player, alpha).value_or(kFallback);
+        middle = Vector3Add(middle, Vector3Scale(v.camera.position, 1.0f / static_cast<float>(count_)));
+    }
+    // Shared GI: view 0 updates it once, centred between the players; the other views read it.
+    const bool share = split && settings_.splitScreenGI;
+    SceneRenderer& driver = pipeline(0, split).scene();
+    driver.setGIFocus(share ? std::optional<Vector3>(middle) : std::nullopt);
+    shared_ = share && driver.gi().enabled() ? &driver.gi() : nullptr;
+    std::array<const Texture2D*, kMaxPlayers> images{};
+    for (size_t i = 0; i < count_; ++i) {
+        const GameViewport& v = views_[i];
+        RenderPipeline& p = pipeline(i, split);
+        if (i > 0) p.scene().borrowGI(share ? &driver.gi() : nullptr);
+        p.scene().setViewer(v.player);
         RenderPipeline::Overlays overlays;
         if (!split) overlays.world = world;
-        images[i] = &pipeline(i, split).render(scene, alpha, v.camera, static_cast<int>(v.rect.width), static_cast<int>(v.rect.height), overlays);
+        images[i] = &p.render(scene, alpha, v.camera, static_cast<int>(v.rect.width), static_cast<int>(v.rect.height), overlays);
     }
+    driver.setGIFocus(std::nullopt); // the editor's own view uses this pipeline too: back to following its camera,
+    driver.setViewer(kAnyPlayer);    // and to showing everything
 
     if (composite_.texture.width != w || composite_.texture.height != h) {
         freeTarget(composite_);

@@ -51,12 +51,20 @@ struct TransformComponent {
     }
 };
 
+/// Which players' views draw a mesh (split screen). Hidden meshes still cast shadows.
+enum class Visibility : uint8_t {
+    Everyone,
+    Owner,  ///< only its owner's view: a waypoint or marker for one player
+    Others, ///< everyone but its owner: your own first-person body, seen by the other players
+};
+
 struct MeshRenderer {
     static constexpr const char* kName = "MeshRenderer";
     ModelHandle model;
     Color tint = WHITE;
     std::string material; // .mat.json / .material.glsl key; "" = MasterLit defaults
     bool isStatic = false; // never moves: part of the static geometry GI rays hit (StaticGeometry.hpp)
+    Visibility visibleTo = Visibility::Everyone; // by owner (Owner, inherited); shared views draw everything
 };
 
 struct RigidBody {

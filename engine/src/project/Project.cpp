@@ -185,6 +185,7 @@ ProjectSettings safeSettings(ProjectSettings s) {
     s.lighting.contactShadows.enabled = false;
     s.lighting.reflections.enabled = false;
     s.depthPrepass = false;
+    s.post.enabled = false; // no HDR target, bloom or tonemap pass: the plain 8-bit path
     s.lighting.shadows.resolution = std::min(s.lighting.shadows.resolution, 1024);
     s.lighting.shadows.cascades = std::min(s.lighting.shadows.cascades, 2);
     s.antiAliasing = AntiAliasing::Off;

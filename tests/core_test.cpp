@@ -164,7 +164,7 @@ void projectSettings() {
     const ReflectionSettings& r = s.lighting.reflections;
     check(r.enabled && r.quality == ReflectionSettings::Quality::Custom && r.maxPlanes == 5 && r.resolution == 0.75f && r.fullDistance == 15.0f,
           "planar reflection settings round-trip (a preset with edits on top)");
-    check(!ProjectSettings{}.lighting.reflections.enabled && !safeSettings(s).lighting.reflections.enabled && !safeSettings(s).depthPrepass,
+    check(!ProjectSettings{}.lighting.reflections.enabled && !safeSettings(s).lighting.reflections.enabled && !safeSettings(s).depthPrepass && !safeSettings(s).post.enabled,
           "reflections: off by default; safe mode also skips them and the depth prepass");
     check(Resolution{1.0f, 240, false}.size(1920, 1080) == std::array<int, 2>{427, 240}, "fixed height keeps the aspect");
     check(Resolution{0.5f, 0, false}.size(1280, 720) == std::array<int, 2>{640, 360}, "scale");

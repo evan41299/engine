@@ -1,8 +1,10 @@
 #include "engine/core/Log.hpp"
 #include "engine/core/Platform.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <csignal>
+#include <cstdint>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -14,8 +16,25 @@
 #if defined(_WIN32)
 #include <io.h>
 #include <sys/stat.h>
-// <windows.h> clashes with raylib (CloseWindow, Rectangle...): just the one function the crash handler needs.
+// <windows.h> clashes with raylib (CloseWindow, Rectangle...): just the functions and structs the crash
+// handler needs, declared as kernel32 has them (layouts of EXCEPTION_RECORD / EXCEPTION_POINTERS).
 extern "C" __declspec(dllimport) unsigned short __stdcall RtlCaptureStackBackTrace(unsigned long, unsigned long, void**, unsigned long*);
+extern "C" __declspec(dllimport) int __stdcall GetModuleHandleExA(unsigned long flags, const char* address, void** module);
+extern "C" __declspec(dllimport) unsigned long __stdcall GetModuleFileNameA(void* module, char* path, unsigned long size);
+struct WinExceptionRecord {
+    unsigned long code;
+    unsigned long flags;
+    WinExceptionRecord* next;
+    void* address;
+    unsigned long parameterCount;
+    uintptr_t parameters[15];
+};
+struct WinExceptionPointers {
+    WinExceptionRecord* record;
+    void* context;
+};
+using WinExceptionFilter = long(__stdcall*)(WinExceptionPointers*);
+extern "C" __declspec(dllimport) WinExceptionFilter __stdcall SetUnhandledExceptionFilter(WinExceptionFilter filter);
 #else
 #include <execinfo.h>
 #include <unistd.h>
@@ -23,6 +42,7 @@ extern "C" __declspec(dllimport) unsigned short __stdcall RtlCaptureStackBackTra
 
 #include <raylib.h>
 
+#include "engine/core/Profiler.hpp"
 #include "engine/physics/PhysicsWorld.hpp"
 
 namespace eng::log {
@@ -82,13 +102,32 @@ void writeAll(int fd, const char* data, size_t n) {
     }
 }
 
-/// Frames as text: symbols where the platform can (glibc), else raw addresses (Windows: use the debugger).
+#if defined(_WIN32)
+/// "ig9icd64.dll+0x1a2b3": the module an address is in (a graphics driver, the engine...) and where.
+void moduleOf(const void* address, char* out, size_t size) {
+    void* module = nullptr;
+    char path[260];
+    constexpr unsigned long kFromAddress = 0x4, kKeepRefCount = 0x2;
+    if (GetModuleHandleExA(kFromAddress | kKeepRefCount, static_cast<const char*>(address), &module) && module &&
+        GetModuleFileNameA(module, path, sizeof path)) {
+        const char* name = path;
+        for (const char* c = path; *c; ++c)
+            if (*c == '\\' || *c == '/') name = c + 1;
+        std::snprintf(out, size, "%s+0x%llx", name, static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(address) - reinterpret_cast<uintptr_t>(module)));
+    } else {
+        std::snprintf(out, size, "%p", address);
+    }
+}
+#endif
+
+/// Frames as text: symbols where the platform can (glibc), else module+offset (Windows).
 void writeStack(int fd, void* const* frames, int count) {
 #if defined(_WIN32)
     for (int i = 0; i < count; ++i) {
-        char line[40];
-        const int n = std::snprintf(line, sizeof line, "  #%-2d %p\n", i, frames[i]);
-        writeAll(fd, line, static_cast<size_t>(n));
+        char where[320], line[360];
+        moduleOf(frames[i], where, sizeof where);
+        const int n = std::snprintf(line, sizeof line, "  #%-2d %s\n", i, where);
+        writeAll(fd, line, static_cast<size_t>(std::max(n, 0)));
     }
 #else
     backtrace_symbols_fd(frames, count, fd);
@@ -131,8 +170,10 @@ void onCrash(int sig) {
                        : sig == SIGBUS  ? "bus error"
 #endif
                                         : "fatal signal";
-    char head[256];
-    const int n = std::snprintf(head, sizeof head, "\n*** CRASH: %s ***\nStack (newest first):\n", name);
+    char zones[512];
+    Profiler::get().liveStackRaw(zones, sizeof zones);
+    char head[900];
+    const int n = std::snprintf(head, sizeof head, "\n*** CRASH: %s ***\nMain thread in: %s\nStack (newest first):\n", name, zones);
     void* frames[64];
     const int count = stack(frames, 64);
     for (const int fd : {kStderr, g_fd}) {
@@ -147,6 +188,35 @@ void onCrash(int sig) {
     std::signal(sig, SIG_DFL); // let the OS finish (core dump, debugger, exit code)
     std::raise(sig);
 }
+
+#if defined(_WIN32)
+/// Windows: a crash on any thread (a graphics driver's own threads included, which signal() never
+/// sees), with the exception code and the module it happened in.
+long __stdcall onWindowsCrash(WinExceptionPointers* info) {
+    static std::atomic<bool> once{false};
+    if (once.exchange(true) || !info || !info->record) return 0;
+    const WinExceptionRecord& r = *info->record;
+    const char* what = r.code == 0xC0000005 ? "access violation" : r.code == 0xC00000FD ? "stack overflow" : r.code == 0xE06D7363 ? "uncaught C++ exception"
+                       : r.code == 0xC0000409 ? "fast fail (stack buffer overrun or abort)" : r.code == 0x80000003 ? "breakpoint" : "exception";
+    char where[320], zones[512], head[1400];
+    moduleOf(r.address, where, sizeof where);
+    Profiler::get().liveStackRaw(zones, sizeof zones);
+    const char* access = r.code == 0xC0000005 && r.parameterCount >= 2 ? (r.parameters[0] == 1 ? "writing" : r.parameters[0] == 8 ? "executing" : "reading") : nullptr;
+    int n = std::snprintf(head, sizeof head, "\n*** CRASH: %s (0x%08lX) in %s ***\n", what, r.code, where);
+    if (access) n += std::snprintf(head + n, sizeof head - static_cast<size_t>(n), "While %s address 0x%llx\n", access, static_cast<unsigned long long>(r.parameters[1]));
+    n += std::snprintf(head + n, sizeof head - static_cast<size_t>(n),
+                       "Main thread in: %s\n(A graphics driver's DLL above - ig*icd*.dll Intel, nvoglv*.dll NVIDIA, atio*.dll AMD - means the crash is in the driver.)\nStack (newest first):\n",
+                       zones);
+    void* frames[64];
+    const int count = stack(frames, 64);
+    for (const int fd : {kStderr, g_fd}) {
+        if (fd < 0) continue;
+        writeAll(fd, head, static_cast<size_t>(std::max(n, 0)));
+        writeStack(fd, frames, count);
+    }
+    return 0; // EXCEPTION_CONTINUE_SEARCH: Windows ends the process as usual (exit code, error reporting)
+}
+#endif
 
 } // namespace
 
@@ -185,6 +255,9 @@ void init(const std::filesystem::path& path) {
 #endif
          })
         std::signal(sig, onCrash);
+#if defined(_WIN32)
+    SetUnhandledExceptionFilter(onWindowsCrash);
+#endif
     void* warm[1];
     stack(warm, 1); // load libgcc now: the first backtrace() may allocate, unsafe inside a signal
 

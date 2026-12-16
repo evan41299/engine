@@ -43,6 +43,23 @@ std::string Profiler::liveStack() const {
     return out.empty() ? std::string("(between zones)") : out;
 }
 
+void Profiler::liveStackRaw(char* out, size_t size) const noexcept {
+    if (!size) return;
+    size_t at = 0;
+    const auto put = [&](const char* s, size_t n) {
+        for (size_t i = 0; i < n && at + 1 < size; ++i) out[at++] = s[i];
+    };
+    const int depth = std::min(liveDepth_.load(std::memory_order_acquire), kLive);
+    for (int i = 0; i < depth; ++i) {
+        const Id id = live_[static_cast<size_t>(i)].load(std::memory_order_relaxed);
+        if (i) put(" > ", 3);
+        if (id < names_.size()) put(names_[id].data(), names_[id].size());
+        else put("?", 1);
+    }
+    if (depth == 0) put("(between zones)", 15);
+    out[at] = '\0';
+}
+
 void Profiler::beginFrame() {
     liveDepth_.store(0, std::memory_order_release);
     heartbeat_.fetch_add(1, std::memory_order_relaxed);

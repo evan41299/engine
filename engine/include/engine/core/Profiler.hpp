@@ -68,6 +68,9 @@ public:
     /// The zones the main thread is inside right now, "Viewport > Render View > Scene": for a watchdog
     /// on another thread (core/Watchdog.hpp). Safe from any thread.
     [[nodiscard]] std::string liveStack() const;
+    /// liveStack() into `out` (always terminated) without locking or allocating, for a crash handler:
+    /// racy if a new zone name is being added at that very moment, which is fine for a last word.
+    void liveStackRaw(char* out, size_t size) const noexcept;
     /// Frames begun so far; readable from any thread (a watchdog's sign of life).
     [[nodiscard]] uint64_t heartbeat() const noexcept { return heartbeat_.load(std::memory_order_relaxed); }
     [[nodiscard]] std::string_view name(Id id) const noexcept { return id < names_.size() ? std::string_view(names_[id]) : "?"; }

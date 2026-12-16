@@ -463,7 +463,8 @@ void contactShadows(AssetManager& assets, MaterialLibrary& materials) {
 
 } // namespace
 
-/// Split screen with shared GI: one GI, centred between the players, drawn by every view.
+/// Split-screen GI: players close together share one GI centred between them; apart, one each,
+/// centred on each; back together, one again.
 void sharedGI(AssetManager& assets, MaterialLibrary& materials) {
     Scene scene(assets);
     if (!scene_io::load(scene, assets.path("scenes/Courtyard.scene.json"))) return;
@@ -472,9 +473,10 @@ void sharedGI(AssetManager& assets, MaterialLibrary& materials) {
         scene.registry().get<TransformComponent>(e).position = at;
         scene.registry().emplace<CameraComponent>(e, CameraComponent{60, true});
         scene.registry().emplace<Owner>(e, owner);
+        return e;
     };
-    camera({-4, 1.7f, 4}, 0);
-    camera({4, 1.7f, 2}, 1);
+    camera({-2, 1.7f, 4}, 0);
+    const entt::entity walker = camera({2, 1.7f, 2}, 1);
     Jobs jobs;
     jobs.start(2);
     GlobalIllumination::setDefaultJobs(&jobs);
@@ -494,11 +496,12 @@ void sharedGI(AssetManager& assets, MaterialLibrary& materials) {
             if (frame >= 60) giMs += (GetTime() - t0) * 1000.0;
             std::this_thread::sleep_for(std::chrono::milliseconds(4)); // the workers' window
         }
-        const GlobalIllumination* gi = shared.sharedGI();
-        check(gi && gi->frame().active(), "split views share one GI, and it has probes on the GPU");
+        const GlobalIllumination* gi = shared.viewGI(0);
+        check(gi && gi == shared.viewGI(1) && shared.giGroupCount() == 1 && gi->frame().active(),
+              "players close together share one GI, and it has probes on the GPU");
         if (gi) {
             const auto f = gi->frame().focus;
-            std::printf("     shared GI centred at (%.2f, %.2f, %.2f); players at x = -4 and 4\n", f[0], f[1], f[2]);
+            std::printf("     shared GI centred at (%.2f, %.2f, %.2f); players at x = -2 and 2\n", f[0], f[1], f[2]);
             check(std::abs(f[0]) < 0.6f && std::abs(f[2] - 3.0f) < 0.6f, "shared GI is centred between the players");
         }
         // Per pixel: GI brightens some places and darkens others, so whole-view averages can cancel out.
@@ -524,8 +527,25 @@ void sharedGI(AssetManager& assets, MaterialLibrary& materials) {
         const double noise = viewDiff(plain2.render(scene, 1.0f, kW, kH, 2), plain.render(scene, 1.0f, kW, kH, 2));
         std::printf("     player two's view: %.2f levels per channel different with shared GI (two renders without: %.2f)\n", gi2, noise);
         check(gi2 > 4.0 * noise + 1.0, "player two's view draws with the GI player one's view updates");
+        // Player two walks off to the far side of the courtyard: a GI each, centred on each.
+        scene.registry().get<TransformComponent>(walker).position = {16, 1.7f, 2};
+        for (int frame = 0; frame < 90; ++frame) {
+            shared.render(scene, 1.0f, kW, kH, 2);
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        }
+        const GlobalIllumination *g1 = shared.viewGI(0), *g2 = shared.viewGI(1);
+        check(shared.giGroupCount() == 2 && g1 && g2 && g1 != g2 && g2->frame().active(), "players far apart get a GI each");
+        if (g1 && g2) {
+            const auto f1 = g1->frame().focus, f2 = g2->frame().focus;
+            std::printf("     apart: GIs centred at x = %.2f and %.2f (players at -2 and 16)\n", f1[0], f2[0]);
+            check(std::abs(f1[0] + 2) < 0.6f && std::abs(f2[0] - 16) < 0.6f, "...each centred on its own player");
+        }
+        scene.registry().get<TransformComponent>(walker).position = {0, 1.7f, 3};
+        shared.render(scene, 1.0f, kW, kH, 2);
+        check(shared.giGroupCount() == 1 && shared.viewGI(0) == shared.viewGI(1), "back together: one GI again");
+
         shared.render(scene, 1.0f, kW, kH, 1);
-        check(shared.sharedGI() == nullptr, "one view: its own GI, following its own camera (the single-player path)");
+        check(shared.viewGI(0) == nullptr && shared.giGroupCount() == 0, "one view: its own GI, following its own camera (the single-player path)");
         std::printf("     two views with shared GI: %.1f ms a frame on the main thread\n", giMs / 30);
     }
     GlobalIllumination::setDefaultJobs(nullptr);

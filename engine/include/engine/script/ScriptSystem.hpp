@@ -63,7 +63,7 @@ public:
     /// Call after every physics step when scripts tick at a different rate than physics, so no
     /// collision or trigger event between two script ticks is lost. (At equal rates it's automatic.)
     void collectPhysicsEvents();
-    /// A player joined (GameSession): `when input.playerJoined` runs; input.joined is their number.
+    /// A player joined (GameSession): `when world.playerJoined` runs; world.joined is their number.
     void playerJoined(PlayerId player);
 
     /// Compile without running: reports errors for the scene's scripts (editor edit mode).

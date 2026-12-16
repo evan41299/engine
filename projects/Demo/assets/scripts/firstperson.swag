@@ -51,7 +51,7 @@ when tick
     cam.pitch = pitch
 
     // Split screen: a tag in the corner of this player's own view (hud.width/height are the view's)
-    if input.players > 1
+    if world.players > 1
         who is me.player
         hud.text("P{who}", 14, hud.height - 34, 24, white)
 

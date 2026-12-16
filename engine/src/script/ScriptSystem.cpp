@@ -580,7 +580,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     std::vector<entt::entity> toRecycle;
 
     std::vector<HudCommand> hudBuild, hudShown;      // drawn this step / last complete step
-    PlayerId joined = kAnyPlayer;                    // the last player to join (input.joined)
+    PlayerId joined = kAnyPlayer;                    // the last player to join (world.joined)
     std::optional<PlayerId> hudTarget;               // hud.player: set by the running script, cleared at its next tick
     int screenW = 1280, screenH = 720;                             // the whole picture (shared HUD)
     std::array<std::array<int, 2>, kMaxPlayers> viewSize{};         // each player's view; 0 = the whole picture
@@ -1081,15 +1081,7 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           [](Call& c) { return c.retFloat(c.sys.input.step(c.player()).mouseDelta.x); });
     I.add("getMouseDY", {}, "float", "Mouse movement down since the last tick, pixels",
           [](Call& c) { return c.retFloat(c.sys.input.step(c.player()).mouseDelta.y); });
-    I.add("getPlayers", {}, "int", "How many local players (split screen): 1..4", [](Call& c) { return c.retInt(c.sys.input.players()); });
-    I.add("setPlayers", {Param("count", F)}, "", "Set the number of local players; gamepads are handed out automatically",
-          [](Call& c) {
-              c.sys.input.setPlayers(static_cast<int>(c.num(0)));
-              return c.ok();
-          });
     I.add("getGamepads", {}, "int", "Gamepads plugged in", [](Call& c) { return c.retInt(c.sys.input.gamepadsConnected()); });
-    I.add("getJoined", {}, "int", "The player who just joined (in `when input.playerJoined`): 1..4",
-          [](Call& c) { return c.retInt(c.sys.joined == kAnyPlayer ? 0 : c.sys.joined + 1); });
     I.add("lockMouse", {Param("on", EType::Bool)}, "", "Hide and capture the mouse for looking around (Esc in the editor frees it)",
           [](Call& c) {
               if (c.args[0].B) DisableCursor();
@@ -1106,6 +1098,15 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
 
     // ---- world ----
     auto& W = worldClass;
+    // ---- players: who's playing (world) -- their controls are `input`, read by each entity's owner ----
+    W.add("getPlayers", {}, "int", "How many local players are playing: 1..4", [](Call& c) { return c.retInt(c.sys.input.players()); });
+    W.add("setPlayers", {Param("count", F)}, "", "Set the number of local players; gamepads are handed out automatically",
+          [](Call& c) {
+              c.sys.input.setPlayers(static_cast<int>(c.num(0)));
+              return c.ok();
+          });
+    W.add("getJoined", {}, "int", "The player who just joined (in `when world.playerJoined`): 1..4",
+          [](Call& c) { return c.retInt(c.sys.joined == kAnyPlayer ? 0 : c.sys.joined + 1); });
     W.add("player", {Param("number", F)}, "device", "Player n's character (1..4): the top-most entity they own, or null",
           [](Call& c) {
               const int n = static_cast<int>(c.num(0));
@@ -1384,7 +1385,7 @@ void ScriptSystem::playerJoined(PlayerId player) {
     if (!s.running) return;
     s.syncRunners(); // the joining player's character (just spawned) hears it too
     s.joined = player;
-    const FName device("input"), event("playerJoined");
+    const FName device("world"), event("playerJoined");
     for (auto& [_, r] : s.runners) r.vm->Emit(device, event);
 }
 

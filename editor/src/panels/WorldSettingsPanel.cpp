@@ -194,7 +194,7 @@ void worldSettings(EditorContext& ctx, bool* open) {
             ImGui::EndCombo();
         }
         ImGui::SetItemTooltip("Spawned for every player as they join (the starting ones too), at a Player Start,\n"
-                              "owned by them. Scripts hear it: when input.playerJoined");
+                              "owned by them. Scripts hear it: when world.playerJoined");
     }
     if (ImGui::CollapsingHeader("Physics", ImGuiTreeNodeFlags_DefaultOpen)) {
         if (edit(changed, [&] { return ImGui::DragFloat3("Gravity", &w.gravity.x, 0.05f, -100.0f, 100.0f, "%.2f"); })) done = true;

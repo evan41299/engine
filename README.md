@@ -430,7 +430,7 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 |---|---|
 | entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `rightX/Y/Z`, `upX/Y/Z` (world axes), `localX/Y/Z`, `moveLocal(x,y,z)` (relative to the parent), `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
 | `input` | `down/pressed/released("jump")`, `value("jump")` (0..1: analog for sticks and triggers), `axis("left", "right")` (-1..1), `key("w")`, `bind("jump", "space")` (adds a binding for this run; Project Settings > Input keeps them), `players` (local players, settable), `gamepads`. All of it reads the input of the player who owns the entity (`me.player`) |
-| players | `me.player` (1..4: who controls this and what's attached under it, 0 = shared; set it to hand an entity to another player), `me.visibleTo` ("everyone", "owner", "others"), `input.players`, `input.joined` + `when input.playerJoined`, `world.player(n)`. See "Local multiplayer" |
+| players | `me.player` (1..4: who controls this and what's attached under it, 0 = shared; set it to hand an entity to another player), `me.visibleTo` ("everyone", "owner", "others"), `world.players` (how many; settable), `world.player(n)` (their character), `world.joined` + `when world.playerJoined`. See "Local multiplayer" |
 | `world` | `find(id)` (a device from `me.id`, which stays the same across saves and Play), `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
 | `audio` | `play("hit.wav")` (from `assets/audio`, the same for everyone), `playAt("hit.wav", x, y, z)` (heard from there by the nearest view). Build with `-DENGINE_AUDIO=ON` |
 | `time` | `time.delta` (this tick's seconds, = `deltaTime`), `time.now` (game seconds since Play), `time.real` (real seconds), `time.ticks`, `time.scale` (1 normal, 0.25 slow motion, 0 frozen: slows physics and scripts together), `time.fps` |
@@ -510,14 +510,14 @@ So `firstperson.swag` doesn't know about split screen at all: each copy reads it
 stick. The rules live on an ordinary entity with no Owner (the Coop scene's "Game", `coop.swag`):
 
 ```swag
-when input.playerJoined               // every player, starting ones included, one per tick
-    who is input.joined               // 1..4
+when world.playerJoined               // every player, starting ones included, one per tick
+    who is world.joined               // 1..4
     hero is world.player(who)         // their character (spawned from the Player Prefab)
     body is hero.findChild("Body")
     body.color = rgb(255, 110, 90)
 ```
 
-More: `input.players` (how many; settable), `input.gamepads`, `me.player = 2` hands an entity (and
+More: `world.players` (how many; settable), `input.gamepads`, `me.player = 2` hands an entity (and
 what's under it) to player 2, `audio.playAt("hit.wav", x, y, z)` is heard by the nearest player's
 view. With Split Screen off (top-down co-op), there's one view through a shared camera and every
 HUD covers the screen: offset player HUDs by `me.player` yourself. C++: a `Join` phase (`ctx.player`),
@@ -531,7 +531,7 @@ hero is world.player(2)
 
 // Every player, e.g. for a scoreboard
 n is 1
-while n <= input.players
+while n <= world.players
     p is world.player(n)
     if p != null
         points is p.readField("Score", "points")     // a C++ component, or any value you keep
@@ -560,10 +560,15 @@ friends do (hidden meshes still cast shadows).
 
 **Cost.** Each view renders the scene, shadows and post processing again: two players cost about
 twice the GPU time of one. GI is shared (Project Settings > Input > Shared GI, on by default):
-player one's view updates one GI a frame, centred between the players, and every view reads it, so
-GI costs about what it does for one player (measured on the CPU renderer here: one view's GI 26 ms,
-two views 39 ms, four 46 ms, against four separate GIs at about 4x). Players far apart get its coarser
-levels. A single player renders exactly as before. Contact shadows stay on.
+players close together (within about a third of GI's finest window: ~3 m from their middle at
+Medium) share one GI centred between them; players apart get one each, centred on them, so the
+detail is where each player is however they spread out. A group's first view updates its GI and
+the rest of the group reads it; the groups split the probe budget, so GI costs about what it does
+for one player either way (CPU renderer here: one view's GI 26 ms; two views together 39 ms; four
+46 ms; two far apart no more than together). Players drift apart past a larger distance than they
+come together at, so standing near the line doesn't flip GIs every frame; a player who walks off
+gets a fresh GI that fills in over a second or so. A single player renders exactly as before.
+Contact shadows stay on.
 
 ## How to write game C++
 

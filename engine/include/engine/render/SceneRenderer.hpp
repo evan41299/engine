@@ -87,6 +87,8 @@ public:
     void borrowGI(const GlobalIllumination* gi) noexcept { borrowedGI_ = gi; }
     /// Centre our GI's probe windows here instead of on our camera (the players' midpoint).
     void setGIFocus(std::optional<Vector3> focus) noexcept { giFocus_ = focus; }
+    /// Our GI's share of the probe budget (GlobalIllumination::setBudgetShare).
+    void setGIBudgetShare(int ways) noexcept { gi_.setBudgetShare(ways); }
     /// Whose view this is: MeshRenderer::visibleTo hides meshes from it. kAnyPlayer (default: the
     /// editor, a shared screen) draws everything.
     void setViewer(PlayerId player) noexcept { viewer_ = player; }

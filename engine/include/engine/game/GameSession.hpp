@@ -27,7 +27,7 @@ struct ProjectSettings;
 ///
 /// Every player joins, the starting ones on the first ticks: the level's player prefab (World
 /// Settings) spawns at a PlayerStart, owned by them; Join systems run (ctx.player); scripts get
-/// `when input.playerJoined` (input.joined says who). One join per tick, so that's never ambiguous.
+/// `when world.playerJoined` (world.joined says who). One join per tick, so that's never ambiguous.
 class GameSession {
 public:
     GameSession(Scene& scene, ScriptSystem& scripts, Input& input);

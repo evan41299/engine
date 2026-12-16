@@ -351,6 +351,22 @@ void splitScreen() {
     const auto side = splitViews(2, 100, 50, SplitLayout::SideBySide), stacked = splitViews(2, 100, 50, SplitLayout::Stacked);
     check(side[1].x == 50 && side[1].height == 50 && stacked[1].y == 25 && stacked[1].width == 100, "side by side / stacked");
 
+    // ---- split-screen GI groups (join 3 m, leave 4.5 m from the group's middle) ----
+    const auto groups = [](std::initializer_list<Vector3> at, std::array<int, kMaxPlayers> previous) {
+        const std::vector<Vector3> v(at);
+        return giGroups(v, previous, 3.0f, 4.5f);
+    };
+    constexpr std::array<int, kMaxPlayers> none{-1, -1, -1, -1};
+    const auto together = groups({{0, 0, 0}, {5, 0, 0}}, none);
+    check(together[0] == 0 && together[1] == 0, "players 5 m apart share a GI");
+    check(groups({{0, 0, 0}, {8, 0, 0}}, together)[1] == 0, "...and still do at 8 m (they only part past the leave distance)");
+    const auto apart = groups({{0, 0, 0}, {10, 0, 0}}, together);
+    check(apart[0] == 0 && apart[1] == 1, "at 10 m they get one each");
+    check(groups({{0, 0, 0}, {8, 0, 0}}, apart)[1] == 1, "...and don't merge again at 8 m");
+    check(groups({{0, 0, 0}, {5, 0, 0}}, apart)[1] == 0, "...but do once they're close again");
+    const auto pairs = groups({{0, 0, 0}, {30, 0, 0}, {1, 0, 1}, {31, 0, 0}}, none);
+    check(pairs == std::array<int, kMaxPlayers>{0, 1, 0, 1}, "four players in two pairs: two GIs, numbered by first view");
+
     // ---- cameras and a session ----
     const auto dir = std::filesystem::temp_directory_path() / "eng_split_test";
     std::filesystem::remove_all(dir);

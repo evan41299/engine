@@ -7,8 +7,8 @@ message is ""
 messageFor is 0          // whose view the message shows in (0: everyone's)
 messageTime is 0.0
 
-when input.playerJoined
-    who is input.joined
+when world.playerJoined
+    who is world.joined
     hero is world.player(who)                 // their character: owned by them, so it reads their controls
     if hero != null
         body is hero.findChild("Body")
@@ -27,5 +27,5 @@ when tick
         hud.player = messageFor          // the following hud calls go to that player's view...
         hud.text(message, hud.width / 2 - 110, 20, 28, white)
         hud.player = 0                   // ...and these back across the whole screen
-    if input.players == 1
+    if world.players == 1
         hud.text("Project Settings > Input > Local Players for split screen", 20, hud.height - 36, 20, rgb(200, 200, 200))

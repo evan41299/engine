@@ -1,5 +1,7 @@
 #include "engine/render/GameView.hpp"
 
+#include <vector>
+
 #include <raymath.h>
 #include <rlgl.h>
 
@@ -35,6 +37,56 @@ std::array<Rectangle, kMaxPlayers> splitViews(int views, int w, int h, SplitLayo
     return r;
 }
 
+std::array<int, kMaxPlayers> giGroups(std::span<const Vector3> positions, const std::array<int, kMaxPlayers>& previous, float join,
+                                      float leave) {
+    const size_t n = std::min<size_t>(positions.size(), kMaxPlayers);
+    std::array<int, kMaxPlayers> g{-1, -1, -1, -1};
+    const auto middle = [&](int group, int extra = -1) {
+        Vector3 sum{};
+        int count = 0;
+        for (size_t i = 0; i < n; ++i)
+            if (g[i] == group || static_cast<int>(i) == extra) sum = Vector3Add(sum, positions[i]), ++count;
+        return Vector3Scale(sum, 1.0f / static_cast<float>(std::max(count, 1)));
+    };
+    const auto fits = [&](int group, int extra, float limit) { // every member (and `extra`) within limit of the middle
+        const Vector3 m = middle(group, extra);
+        for (size_t i = 0; i < n; ++i)
+            if ((g[i] == group || static_cast<int>(i) == extra) && Vector3Distance(positions[i], m) > limit) return false;
+        return true;
+    };
+    for (size_t i = 0; i < n; ++i) g[i] = previous[i] >= 0 ? previous[i] + 1000 : -1; // last frame's, kept apart from new numbers
+    for (size_t i = 0; i < n; ++i) // leave: a player who wandered too far from their group
+        if (g[i] >= 0 && Vector3Distance(positions[i], middle(g[i])) > leave) g[i] = -1;
+    int next = 0;
+    for (size_t i = 0; i < n; ++i) { // the rest: join the first group they fit in, else start one
+        if (g[i] >= 0) continue;
+        for (size_t j = 0; j < n && g[i] < 0; ++j)
+            if (j != i && g[j] >= 0 && fits(g[j], static_cast<int>(i), join)) g[i] = g[j];
+        if (g[i] < 0) g[i] = next++;
+    }
+    for (bool merged = true; merged;) { // groups that came together
+        merged = false;
+        for (size_t a = 0; a < n && !merged; ++a)
+            for (size_t b = a + 1; b < n && !merged; ++b) {
+                if (g[a] == g[b]) continue;
+                const int from = g[b], to = g[a];
+                std::array<int, kMaxPlayers> trial = g;
+                for (size_t i = 0; i < n; ++i)
+                    if (trial[i] == from) trial[i] = to;
+                std::swap(g, trial);
+                if (fits(to, -1, join)) merged = true;
+                else std::swap(g, trial);
+            }
+    }
+    std::array<int, kMaxPlayers> out{-1, -1, -1, -1}; // renumber in order of first view
+    std::vector<int> seen;
+    for (size_t i = 0; i < n; ++i) {
+        if (!std::ranges::contains(seen, g[i])) seen.push_back(g[i]);
+        out[i] = static_cast<int>(std::ranges::find(seen, g[i]) - seen.begin());
+    }
+    return out;
+}
+
 GameView::GameView(MaterialLibrary& materials, RenderPipeline* single) : materials_(materials), single_(single) {}
 
 GameView::~GameView() { freeTarget(composite_); }
@@ -45,10 +97,10 @@ void GameView::configure(const ProjectSettings& settings) {
 }
 
 RenderPipeline& GameView::pipeline(size_t view, bool split) {
-    // View 0 is the full pipeline (with GI) unless split views go without GI; the rest never run GI
-    // of their own: with shared GI they borrow view 0's, so GI costs what it does for one player.
-    const bool full = view == 0 && (!split || settings_.splitScreenGI);
-    if (full && single_) return *single_;
+    // Full pipelines (GI on) unless split views go without GI. A view that only borrows another's GI
+    // never starts a GI worker of its own (they start on the first update), so that costs nothing.
+    const bool full = !split || settings_.splitScreenGI;
+    if (full && view == 0 && single_) return *single_;
     while (owned_.size() <= view) {
         owned_.push_back(std::make_unique<RenderPipeline>(materials_));
         ownedMode_.push_back(0);
@@ -72,31 +124,63 @@ const Texture2D& GameView::render(const Scene& scene, float alpha, int w, int h,
     const auto rects = splitViews(static_cast<int>(count_), w, h, settings_.splitLayout);
     static constexpr Camera3D kFallback{{0, 8, 14}, {0, 0, 0}, {0, 1, 0}, 60.0f, CAMERA_PERSPECTIVE};
 
-    Vector3 middle{};
     for (size_t i = 0; i < count_; ++i) {
         GameViewport& v = views_[i];
         v.player = split ? static_cast<PlayerId>(i) : players > 1 ? kAnyPlayer : PlayerId{0};
         v.rect = rects[i];
         v.camera = playerCamera(scene, v.player, alpha).value_or(kFallback);
-        middle = Vector3Add(middle, Vector3Scale(v.camera.position, 1.0f / static_cast<float>(count_)));
     }
-    // Shared GI: view 0 updates it once, centred between the players; the other views read it.
+    // Split-screen GI: players close together share one GI centred between them, players apart get
+    // one each. A group's first view updates it (views render in order, so before the rest of its
+    // group reads it); the groups split the probe budget.
     const bool share = split && settings_.splitScreenGI;
-    SceneRenderer& driver = pipeline(0, split).scene();
-    driver.setGIFocus(share ? std::optional<Vector3>(middle) : std::nullopt);
-    shared_ = share && driver.gi().enabled() ? &driver.gi() : nullptr;
+    viewGI_ = {};
+    groupCount_ = 0;
+    std::array<size_t, kMaxPlayers> driverOf{};
+    std::array<Vector3, kMaxPlayers> groupMiddle{};
+    if (share) {
+        const SwagGI::GIConfig& cfg = settings_.lighting.gi.probes.gi;
+        const float fine = static_cast<float>(std::min(cfg.probeCountX, cfg.probeCountZ)) * cfg.probeSpacing; // the finest window's width
+        std::array<Vector3, kMaxPlayers> at{};
+        for (size_t i = 0; i < count_; ++i) at[i] = views_[i].camera.position;
+        groups_ = giGroups({at.data(), count_}, groups_, 0.3f * fine, 0.45f * fine);
+        std::array<int, kMaxPlayers> members{};
+        for (size_t i = 0; i < count_; ++i) {
+            const auto g = static_cast<size_t>(groups_[i]);
+            if (members[g]++ == 0) driverOf[g] = i;
+            groupMiddle[g] = Vector3Add(groupMiddle[g], at[i]);
+            groupCount_ = std::max(groupCount_, groups_[i] + 1);
+        }
+        for (size_t g = 0; g < static_cast<size_t>(groupCount_); ++g) groupMiddle[g] = Vector3Scale(groupMiddle[g], 1.0f / static_cast<float>(members[g]));
+    } else {
+        groups_ = {-1, -1, -1, -1};
+    }
     std::array<const Texture2D*, kMaxPlayers> images{};
     for (size_t i = 0; i < count_; ++i) {
         const GameViewport& v = views_[i];
         RenderPipeline& p = pipeline(i, split);
-        if (i > 0) p.scene().borrowGI(share ? &driver.gi() : nullptr);
+        if (share) {
+            const auto g = static_cast<size_t>(groups_[i]);
+            const bool drives = driverOf[g] == i;
+            SceneRenderer& r = p.scene();
+            r.borrowGI(drives ? nullptr : &pipeline(driverOf[g], split).scene().gi());
+            r.setGIFocus(drives ? std::optional<Vector3>(groupMiddle[g]) : std::nullopt);
+            if (drives) r.setGIBudgetShare(groupCount_);
+            viewGI_[i] = r.gi().enabled() ? &r.gi() : nullptr;
+        } else if (i > 0) {
+            p.scene().borrowGI(nullptr);
+        }
         p.scene().setViewer(v.player);
         RenderPipeline::Overlays overlays;
         if (!split) overlays.world = world;
         images[i] = &p.render(scene, alpha, v.camera, static_cast<int>(v.rect.width), static_cast<int>(v.rect.height), overlays);
     }
-    driver.setGIFocus(std::nullopt); // the editor's own view uses this pipeline too: back to following its camera,
-    driver.setViewer(kAnyPlayer);    // and to showing everything
+    // The editor's own view uses view 0's pipeline too: back to following its camera, with the full
+    // GI budget, showing everything.
+    SceneRenderer& first = pipeline(0, split).scene();
+    first.setGIFocus(std::nullopt);
+    first.setGIBudgetShare(1);
+    first.setViewer(kAnyPlayer);
 
     if (composite_.texture.width != w || composite_.texture.height != h) {
         freeTarget(composite_);

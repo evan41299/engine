@@ -20,6 +20,13 @@ class Scene;
 /// screen; 2 and 3 follow `layout`; 4 = a 2x2 grid. Odd pixels go to the first views.
 [[nodiscard]] std::array<Rectangle, kMaxPlayers> splitViews(int views, int w, int h, SplitLayout layout);
 
+/// Split-screen GI groups: which views' players are close enough to share one GI. A view joins a
+/// group when every member stays within `join` of the group's middle, and leaves it once it's
+/// farther than `leave` (> join, so players near the line don't flip every frame). `previous` is
+/// last frame's answer (-1: none). Groups are numbered 0.. in the order of their first view.
+[[nodiscard]] std::array<int, kMaxPlayers> giGroups(std::span<const Vector3> positions, const std::array<int, kMaxPlayers>& previous,
+                                                    float join, float leave);
+
 /// One view of the game: whose it is, where it is on screen, and the camera it was drawn with.
 struct GameViewport {
     PlayerId player = 0; ///< kAnyPlayer: a view everyone shares
@@ -28,9 +35,10 @@ struct GameViewport {
 };
 
 /// The game's picture: with several local players and split screen on, a view per player (each
-/// through its own camera and RenderPipeline); otherwise one view. Split views share one GI: player
-/// one's view updates it once a frame, centred between the players, and the others read it, so GI
-/// costs about what it does for one player (players far apart get the coarser levels). Each
+/// through its own camera and RenderPipeline); otherwise one view, exactly as for one player.
+/// Split-screen GI: players close together share one GI centred between them; players apart get one
+/// each (giGroups). A group's first view updates its GI, the others read it, and the groups split
+/// the probe budget, so GI costs about what it does for one player however they spread out. Each
 /// player's HUD is drawn inside their view, the shared HUD over everything.
 class GameView {
 public:
@@ -54,8 +62,10 @@ public:
                             const std::function<void()>& world = {});
 
     [[nodiscard]] std::span<const GameViewport> views() const noexcept { return {views_.data(), count_}; }
-    /// The GI the split views shared in the last render (stats, tests); nullptr with one view or none shared.
-    [[nodiscard]] const GlobalIllumination* sharedGI() const noexcept { return shared_; }
+    /// The GI view `i` drew with in the last split render (stats, tests); nullptr with one view or GI off.
+    [[nodiscard]] const GlobalIllumination* viewGI(size_t i) const noexcept { return i < count_ ? viewGI_[i] : nullptr; }
+    /// How many GIs the split views used in the last render (players close together share one).
+    [[nodiscard]] int giGroupCount() const noexcept { return groupCount_; }
 
 private:
     RenderPipeline& pipeline(size_t view, bool split);
@@ -67,7 +77,9 @@ private:
     std::vector<int> ownedMode_; // how each owned pipeline is configured: 0 not yet, 1 full, 2 split (no GI)
     std::array<GameViewport, kMaxPlayers> views_{};
     size_t count_ = 0;
-    const GlobalIllumination* shared_ = nullptr;
+    std::array<const GlobalIllumination*, kMaxPlayers> viewGI_{};
+    std::array<int, kMaxPlayers> groups_{-1, -1, -1, -1};
+    int groupCount_ = 0;
     RenderTexture2D composite_{};
 };
 

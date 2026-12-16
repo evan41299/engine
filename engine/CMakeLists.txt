@@ -49,6 +49,7 @@ add_library(engine STATIC
     src/render/Astronomy.cpp
     src/render/GameView.cpp
     src/render/Hud.cpp
+    src/render/GlExt.cpp
     src/render/Reflections.cpp
     src/render/Sky.cpp
     src/render/SceneRenderer.cpp

@@ -26,6 +26,7 @@
 #include <engine/render/ViewBuffers.hpp>
 #include <engine/render/ShaderBuild.hpp>
 #include <engine/render/PointLights.hpp>
+#include <engine/core/Log.hpp>
 #include <engine/render/Reflections.hpp>
 #include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/SceneSerializer.hpp>
@@ -639,7 +640,17 @@ void planarReflections(AssetManager& assets, MaterialLibrary& materials) {
             UnloadImage(img);
             return c;
         };
-        const Color off = pixel(false), on = pixel(true);
+        const Color off = pixel(false);
+        (void)pixel(true); // targets made (their creation logs)
+        Color on;
+        {
+            const log::Capture quiet;
+            SetTraceLogLevel(LOG_INFO); // what the editor logs at (the tests run at WARNING)
+            on = pixel(true);
+            SetTraceLogLevel(LOG_WARNING);
+            check(std::ranges::none_of(quiet.messages(), [](const std::string& msg) { return msg.find("ipmaps") != std::string::npos; }),
+                  "regenerating reflection mips every frame doesn't log every frame");
+        }
         const auto& stats = pipeline.stats().scene;
         std::printf("     floor under the ball's mirror image: off %d,%d,%d  on %d,%d,%d (%u reflection, %u draws)\n", off.r, off.g, off.b, on.r,
                     on.g, on.b, stats.reflections, stats.reflectionDrawCalls);

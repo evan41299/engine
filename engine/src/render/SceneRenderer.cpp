@@ -10,6 +10,7 @@
 
 #include "engine/assets/AssetManager.hpp"
 #include "engine/core/Profiler.hpp"
+#include "engine/render/GlExt.hpp"
 #include "engine/render/MaterialLibrary.hpp"
 #include "engine/render/PostChain.hpp"
 #include "engine/scene/Components.hpp"
@@ -266,8 +267,7 @@ void SceneRenderer::renderReflections(const Scene& scene, const Camera3D& view, 
             rlTextureParameters(t.texture.id, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_MIP_LINEAR); // blur = a higher mip
         }
         drawReflection(scene, view, i, t);
-        int mips = 1;
-        rlGenTextureMipmaps(t.texture.id, tw, th, t.texture.format, &mips);
+        const int mips = gl::generateMipmaps(t.texture.id, tw, th, t.texture.format); // every frame: quietly
         t.texture.mipmaps = mips;
         r.frame.texture = t.texture.id;
         r.frame.maxLod = static_cast<float>(std::max(mips - 1, 0));

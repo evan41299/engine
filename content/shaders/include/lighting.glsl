@@ -17,6 +17,7 @@ uniform int hdrOutput;   // 1: a post chain tonemaps, so output linear HDR
 uniform float time;
 
 #include "shadows.glsl"
+#include "blobs.glsl"
 
 // Moving glowing objects (PointLights.hpp): light from their centres, no shadows. Falloff matches
 // SwaGI's point lights (so the bounce agrees): inverse square, fading to 0 at the range.
@@ -150,7 +151,8 @@ vec3 shade(Surface s, SurfaceInput i) {
 
     vec3 F = fresnelSchlick(f0, VoH);
     vec3 specular = distributionGgx(NoH, a) * visibilitySmithGgx(NoV, NoL, a) * F;
-    float shadow = NoL > 0.0 ? shadowFactor(i.worldPos, i.normal) : 1.0; // no lookups where it's unlit anyway
+    float blob = blobCount > 0 ? blobShade(i.worldPos) : 0.0;
+    float shadow = NoL > 0.0 ? shadowFactor(i.worldPos, i.normal) * (1.0 - blob) : 1.0; // no lookups where it's unlit anyway
     vec3 direct = (diffuseColor / PI * (vec3(1.0) - F) + specular) * lightColor * (NoL * shadow);
 
     for (int k = 0; k < pointLightCount; ++k) {
@@ -179,7 +181,7 @@ vec3 shade(Surface s, SurfaceInput i) {
         diffuseIndirect = E * (1.0 / PI);
         skyVisible = clamp(luminance(diffuseIndirect) / max(luminance(hemisphere(n)), 1e-4), 0.0, 1.0);
     }
-    float ao = contactShadow();
+    float ao = contactShadow() * (1.0 - blob * blobParams.z); // blobs ground things in the shade too
     vec3 aoDiffuse = aoMultiBounce != 0 ? swaggiMultiBounceAO(ao, diffuseColor) : vec3(ao);
     vec3 reflected = hemisphere(reflect(-v, n)) * skyVisible;
     if (reflectionEnabled != 0) reflected = planarReflection(i.worldPos, n, rough, reflected);

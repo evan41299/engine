@@ -27,7 +27,9 @@
 #include <engine/render/ShaderBuild.hpp>
 #include <engine/render/PointLights.hpp>
 #include <engine/core/Log.hpp>
+#include <engine/render/BlobShadows.hpp>
 #include <engine/render/Reflections.hpp>
+#include <engine/scene/Hierarchy.hpp>
 #include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/render/SkyCapture.hpp>
@@ -709,6 +711,63 @@ void planarReflections(AssetManager& assets, MaterialLibrary& materials) {
     }
 }
 
+/// Blob shadows: one soft shadow per moving object, leaning a little away from the sun; nothing on the
+/// object itself; Static, oversized and extra child meshes add none.
+void blobShadows(AssetManager& assets, MaterialLibrary& materials) {
+    const Vector3 overhead{-0.2f, -1.0f, -0.1f}, low{1.0f, -0.1f, 0.0f};
+    check(Vector3Equals(blobDirection({0, -1, 0}, 0.35f), Vector3{0, 1, 0}), "with the sun overhead, blobs fall straight down");
+    const Vector3 lean = blobDirection(low, 0.35f);
+    check(lean.x < -0.2f && lean.y > 0.8f, "at sunset they lean a little away from the sun (not all the way)");
+    check(blobSunFade({0, 0.2f, 1}) == 0.0f && blobSunFade(overhead) == 1.0f, "...and fade out once the sun is down");
+
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().environment.lightDir = overhead;
+    auto& reg = scene.registry();
+    const auto box = [&](const char* name, Vector3 at, Vector3 size, bool isStatic) {
+        const entt::entity e = scene.create(name);
+        reg.get<TransformComponent>(e).position = at;
+        reg.get<TransformComponent>(e).scale = size;
+        reg.emplace<MeshRenderer>(e, MeshRenderer{assets.model("builtin:cube"), WHITE, "", isStatic});
+        return e;
+    };
+    reg.get<MeshRenderer>(box("Floor", {0, -0.05f, 0}, {40, 0.1f, 40}, true)).tint = GRAY; // not clipped at white: the shadow is measurable
+    const entt::entity hero = box("Hero", {0, 0.9f, 0}, {0.6f, 1.8f, 0.6f}, false);
+    const entt::entity hat = box("Hat", {0, 1.9f, 0}, {0.4f, 0.2f, 0.4f}, false);
+    (void)hierarchy::attach(reg, hat, hero);
+    box("Pillar", {4, 1.5f, -3}, {0.5f, 3, 0.5f}, true);     // Static: level geometry
+    box("Barge", {-12, 3, -12}, {12, 1, 8}, false);           // moving, but wider than Max Object Size
+
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    settings.lighting.blobs.size = 2.0f;
+    RenderPipeline pipeline(materials);
+    constexpr int kW = 320, kH = 180;
+    const Camera3D cam{{0, 2.5f, 4.5f}, {0, 0.6f, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    const auto read = [&](Illumination mode, std::initializer_list<Vector3> points) {
+        settings.lighting.method = mode;
+        pipeline.configure(settings);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        std::vector<int> out;
+        for (const Vector3 p : points) {
+            const Vector2 s = GetWorldToScreenEx(p, cam, kW, kH);
+            const auto* px = static_cast<const unsigned char*>(img.data) + ((kH - 1 - static_cast<int>(s.y)) * kW + static_cast<int>(s.x)) * 4;
+            out.push_back(px[0] + px[1] + px[2]);
+        }
+        UnloadImage(img);
+        return out;
+    };
+    const std::initializer_list<Vector3> points{{0, 0, 0.5f}, {0, 1.2f, 0.31f}, {2.5f, 0, 1.0f}}; // floor at its feet, its chest, open floor
+    const auto none = read(Illumination::None, points), blob = read(Illumination::BlobShadows, points);
+    std::printf("     floor by its feet %d -> %d, its chest %d -> %d, open floor %d -> %d (%u blob)\n", none[0], blob[0], none[1], blob[1], none[2],
+                blob[2], pipeline.stats().scene.blobs);
+    check(pipeline.stats().scene.blobs == 1, "one blob: the hero and its hat make one; Static and oversized objects cast none");
+    check(blob[0] < none[0] * 0.8, "the floor at its feet is in its shadow");
+    check(std::abs(blob[1] - none[1]) < 6 && std::abs(blob[2] - none[2]) < 6, "its own body and open floor are untouched");
+    (void)read(Illumination::CascadedShadows, points);
+    check(pipeline.stats().scene.blobs == 0, "cascades replace them");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -725,6 +784,7 @@ int main() {
         sharedGI(assets, materials);
         perPlayerVisibility(assets, materials);
         planarReflections(assets, materials);
+        blobShadows(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

@@ -189,8 +189,12 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     pickPointLights(glow, view.position, pointLights_);
 
     shadowed_ = false;
+    blobs_.count = 0;
     switch (lighting_.method) {
     case Illumination::None: break;
+    case Illumination::BlobShadows:
+        if (env_.lightIntensity > 0.0f) gatherBlobs(scene, view);
+        break;
     case Illumination::CascadedShadows: {
         if (env_.lightIntensity <= 0.0f) break; // nothing to block
         ENG_PROFILE_GPU("Shadow Maps");
@@ -201,6 +205,54 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         break;
     }
     }
+}
+
+void SceneRenderer::gatherBlobs(const Scene& scene, const Camera3D& view) {
+    const BlobShadowSettings& bs = lighting_.blobs;
+    const float fade = blobSunFade(env_.lightDir);
+    if (fade <= 0.0f || bs.opacity <= 0.0f) return;
+    const auto& reg = scene.registry();
+    // One blob per moving object: its meshes, grouped under their top-most parent (a character's
+    // body, head and held items make one shadow, not a pile of overlapping ones).
+    struct Group {
+        BoundingBox box;
+    };
+    std::vector<Group> groups;
+    std::unordered_map<entt::entity, size_t> groupOf; // root -> groups index
+    std::unordered_map<entt::entity, entt::entity> rootOf;
+    const auto root = [&](entt::entity e) {
+        if (const auto it = rootOf.find(e); it != rootOf.end()) return it->second;
+        entt::entity r = e;
+        for (entt::entity p = hierarchy::parentOf(reg, r); p != entt::null; p = hierarchy::parentOf(reg, r)) r = p;
+        return rootOf[e] = r;
+    };
+    for (const Draw& d : draws_) {
+        if (d.renderer->isStatic) continue; // level geometry: GI and contact shadows cover it
+        const entt::entity r = root(d.entity);
+        const BoundingBox box{Vector3Subtract(d.center, d.extent), Vector3Add(d.center, d.extent)};
+        const auto [it, fresh] = groupOf.try_emplace(r, groups.size());
+        if (fresh) groups.push_back({box});
+        else groups[it->second].box = {Vector3Min(groups[it->second].box.min, box.min), Vector3Max(groups[it->second].box.max, box.max)};
+    }
+    std::vector<std::pair<float, const Group*>> near;
+    for (const Group& g : groups) {
+        const Vector3 size = Vector3Subtract(g.box.max, g.box.min);
+        if (std::max(size.x, size.z) > bs.maxSize || size.y <= 0.0f) continue;
+        const float dist = Vector3Distance(view.position, Vector3Clamp(view.position, g.box.min, g.box.max));
+        if (dist <= bs.distance) near.emplace_back(dist, &g);
+    }
+    std::ranges::sort(near, {}, &std::pair<float, const Group*>::first);
+    const int n = std::min({static_cast<int>(near.size()), std::max(bs.maxCasters, 0), kMaxBlobs});
+    for (int i = 0; i < n; ++i) {
+        const BoundingBox& b = near[static_cast<size_t>(i)].second->box;
+        const Vector3 c = Vector3Scale(Vector3Add(b.min, b.max), 0.5f), half = Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f);
+        const float footprint = std::max(bs.size, 0.1f);
+        blobs_.centers[static_cast<size_t>(i)] = {c.x, c.y, c.z, 0.0f};
+        blobs_.sizes[static_cast<size_t>(i)] = {std::max(half.x * footprint, 0.05f), std::max(half.y, 0.05f), std::max(half.z * footprint, 0.05f), b.min.y};
+    }
+    blobs_.count = n;
+    blobs_.params = {Clamp(bs.opacity, 0.0f, 1.0f) * fade, Clamp(bs.softness, 0.01f, 1.0f), Clamp(bs.ambient, 0.0f, 1.0f), 0.0f};
+    blobs_.dir = blobDirection(env_.lightDir, Clamp(bs.direction, 0.0f, 0.95f));
 }
 
 void SceneRenderer::collectReflectors(const Scene& scene, const Camera3D& view) {
@@ -309,6 +361,7 @@ void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, siz
     materials_.beginFrame(mirror.position, Vector3Subtract(mirror.target, mirror.position), now);
     materials_.setHdrOutput(true); // linear: the lit shader adds it to its light
     if (shadowed_ && lighting_.reflections.shadows) materials_.setShadows(shadows_.frame());
+    if (blobs_.count > 0) materials_.setBlobShadows(blobs_);
     if (gi().frame().active()) materials_.setGI(gi().frame()); // per pixel: there's no prepass here
     materials_.setPointLights(pointLights_);
     for (const Draw& d : draws_) {
@@ -343,6 +396,7 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     materials_.beginFrame(view.position, Vector3Subtract(view.target, view.position), static_cast<float>(GetTime()));
     materials_.setHdrOutput(hdr_);
     if (shadowed_) materials_.setShadows(shadows_.frame());
+    if (blobs_.count > 0) materials_.setBlobShadows(blobs_);
     if (gi().frame().active()) materials_.setGI(gi().frame());
     materials_.setPointLights(pointLights_);
     if (giBuffer_.active() && gi().frame().active()) materials_.setGIBuffer(giBuffer_);
@@ -365,6 +419,7 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     stats.shadowDrawCalls = shadowed_ ? shadows_.drawCalls() : 0;
     stats.culled = culled_;
     stats.reflections = reflectionCount_;
+    stats.blobs = static_cast<uint32_t>(blobs_.count);
     stats.reflectionDrawCalls = reflectionDraws_;
     return stats;
 }

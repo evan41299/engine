@@ -40,14 +40,16 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin", "pointLightCount", "pointLightPos", "pointLightColor",
     "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus",
     "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce",
-    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane"};
+    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane",
+    "blobCount", "blobCenter", "blobSize", "blobParams", "blobDir"};
 enum Global {
     ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
     ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
     HdrOutput = ShadowMatrix0 + 4,
     GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
     SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, AOEnabled, AOBuffer, AOScale, AOMultiBounce,
-    ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane, GlobalEnd
+    ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
+    BlobCount, BlobCenter, BlobSize, BlobParams, BlobDir, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -325,6 +327,11 @@ void MaterialLibrary::setEnvironment(const Environment& env) noexcept {
     ++frame_; // re-upload globals
 }
 
+void MaterialLibrary::setBlobShadows(const BlobFrame& blobs) noexcept {
+    blobs_ = blobs;
+    ++frame_; // per-frame globals: programs re-upload
+}
+
 void MaterialLibrary::setReflection(const ReflectionFrame* reflection) noexcept {
     const unsigned texture = reflection ? reflection->texture : 0;
     if (!texture && !reflection_.texture) return; // none before, none now: the usual case, nothing to re-upload
@@ -344,6 +351,7 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     giBuffer_ = {};
     ao_ = {};
     reflection_ = {};
+    blobs_.count = 0;
     ++reflectionSerial_;
     pointCount_ = 0;
     hdr_ = false;
@@ -480,6 +488,13 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
         set(Time, &time_, SHADER_UNIFORM_FLOAT);
         set(ViewForward, &viewForward_, SHADER_UNIFORM_VEC3);
         set(ShadowCount, &shadows_.count, SHADER_UNIFORM_INT);
+        set(BlobCount, &blobs_.count, SHADER_UNIFORM_INT);
+        if (blobs_.count > 0) {
+            if (p->globals[BlobCenter] >= 0) SetShaderValueV(p->shader, p->globals[BlobCenter], blobs_.centers.data(), SHADER_UNIFORM_VEC4, blobs_.count);
+            if (p->globals[BlobSize] >= 0) SetShaderValueV(p->shader, p->globals[BlobSize], blobs_.sizes.data(), SHADER_UNIFORM_VEC4, blobs_.count);
+            set(BlobParams, &blobs_.params, SHADER_UNIFORM_VEC4);
+            set(BlobDir, &blobs_.dir, SHADER_UNIFORM_VEC3);
+        }
         const int hdr = hdr_ ? 1 : 0;
         set(HdrOutput, &hdr, SHADER_UNIFORM_INT);
         if (shadows_.count > 0) {

@@ -112,6 +112,22 @@ void readGI(const json& j, GlobalIlluminationSettings& g) {
 }
 
 // Contact shadows: SwaGI's AO fields by their reflected names without the "ao." prefix ("radius").
+json writeBlobs(const BlobShadowSettings& b) {
+    return {{"opacity", b.opacity}, {"direction", b.direction}, {"softness", b.softness}, {"size", b.size},
+            {"ambient", b.ambient}, {"distance", b.distance}, {"maxSize", b.maxSize}, {"maxCasters", b.maxCasters}};
+}
+
+void readBlobs(const json& j, BlobShadowSettings& b) {
+    b.opacity = std::clamp(j.value("opacity", b.opacity), 0.0f, 1.0f);
+    b.direction = std::clamp(j.value("direction", b.direction), 0.0f, 0.95f);
+    b.softness = std::clamp(j.value("softness", b.softness), 0.01f, 1.0f);
+    b.size = std::clamp(j.value("size", b.size), 0.1f, 5.0f);
+    b.ambient = std::clamp(j.value("ambient", b.ambient), 0.0f, 1.0f);
+    b.distance = std::clamp(j.value("distance", b.distance), 1.0f, 1000.0f);
+    b.maxSize = std::clamp(j.value("maxSize", b.maxSize), 0.1f, 100.0f);
+    b.maxCasters = std::clamp(j.value("maxCasters", b.maxCasters), 0, kMaxBlobs);
+}
+
 json writeReflections(const ReflectionSettings& r) {
     return {{"enabled", r.enabled},       {"quality", kReflectionQualityNames[static_cast<size_t>(r.quality)]},
             {"resolution", r.resolution}, {"fullDistance", r.fullDistance},
@@ -248,6 +264,7 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
                     d.blend = std::clamp(sh->value("blend", d.blend), 0.0f, 0.5f);
                 }
                 if (const auto gi = l->find("gi"); gi != l->end() && gi->is_object()) readGI(*gi, lt.gi);
+                if (const auto bl = l->find("blobs"); bl != l->end() && bl->is_object()) readBlobs(*bl, lt.blobs);
                 if (const auto cs = l->find("contactShadows"); cs != l->end() && cs->is_object()) readContactShadows(*cs, lt.contactShadows);
                 if (const auto rf = l->find("reflections"); rf != l->end() && rf->is_object()) readReflections(*rf, lt.reflections);
                 if (const auto em = l->find("emitters"); em != l->end() && em->is_object()) {
@@ -287,6 +304,7 @@ bool Project::save(std::string* error) const {
                       {{"cascades", sh.cascades}, {"resolution", sh.resolution}, {"distance", sh.distance},
                        {"splitLambda", sh.splitLambda}, {"bias", sh.bias}, {"normalBias", sh.normalBias},
                        {"softness", sh.softness}, {"strength", sh.strength}, {"blend", sh.blend}}},
+                     {"blobs", writeBlobs(s.lighting.blobs)},
                      {"gi", writeGI(s.lighting.gi)},
                      {"emitters", {{"enabled", s.lighting.emitters.enabled}, {"range", s.lighting.emitters.range}}},
                      {"contactShadows", writeContactShadows(s.lighting.contactShadows)},

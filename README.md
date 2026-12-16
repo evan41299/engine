@@ -137,7 +137,13 @@ Unreal's material → material instance split, in GLSL:
   Each slice is fitted with a bounding sphere and snapped to whole texels, so shadows don't shimmer as
   the camera moves. Lookups use smooth PCF and cross-fade between cascades. Settings: cascades,
   resolution, distance, split distribution, softness, strength, cascade blend, depth and normal bias
-  (in texels, so they hold across cascades). *None* turns shadows off. The light is the World
+  (in texels, so they hold across cascades). *Blob Shadows* renders no shadow maps: each moving
+  object (its meshes grouped under their top-most parent) is a soft ellipsoid that shades the
+  sunlight on whatever is under it, so blobs follow stairs and ledges. They lean a little away from
+  the sun (*Sun Direction*: 0 straight down, ~0.9 long sunset shadows) and fade as it sets. Static
+  meshes and objects wider than *Max Object Size* cast none; the nearest *Max Casters* (up to 32)
+  do. Cheap: no extra pass, a short loop per pixel. Code: `engine/render/BlobShadows.hpp`,
+  `SceneRenderer::gatherBlobs`, `content/shaders/include/blobs.glsl`. *None* turns shadows off. The light is the World
   Settings sun (or the sky's sun/moon); casters are every visible MeshRenderer, culled per cascade.
   Code: `engine/render/Shadows.*` (fitting + depth pass), `content/shaders/shadow.vs/.fs` (depth),
   `content/shaders/include/shadows.glsl` (`shadowFactor()`, used by `shade()` in `lighting.glsl`).

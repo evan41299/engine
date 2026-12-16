@@ -13,6 +13,7 @@
 #include "engine/assets/AssetManager.hpp"
 #include "engine/render/Environment.hpp"
 #include "engine/render/GIFrame.hpp"
+#include "engine/render/BlobShadows.hpp"
 #include "engine/render/PointLights.hpp"
 #include "engine/render/Reflections.hpp"
 #include "engine/render/MaterialParams.hpp"
@@ -21,7 +22,7 @@
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 50;
+inline constexpr size_t kGlobalCount = 55;
 
 /// Unbinds the texture units materials keep their engine textures on (7..9, 12..15: GI, AO,
 /// reflections). Call before rendering into a target one of them may be: sampling a texture while
@@ -129,6 +130,8 @@ public:
     void setGIBuffer(const GIBuffer& buffer) noexcept;
     /// This view's point lights (the first kMaxPointLights).
     void setPointLights(const std::vector<PointLight>& lights) noexcept;
+    /// Blob shadows for this frame (Illumination::BlobShadows). Cleared by beginFrame.
+    void setBlobShadows(const BlobFrame& blobs) noexcept;
     /// The planar reflection the next binds draw with (null: none, the sky reflection). Per draw: set it
     /// before bind() for each mesh. Cleared by beginFrame.
     void setReflection(const ReflectionFrame* reflection) noexcept;
@@ -174,6 +177,7 @@ private:
     GIBuffer giBuffer_;
     AOFrame ao_;
     ReflectionFrame reflection_;
+    BlobFrame blobs_;
     uint64_t reflectionSerial_ = 1; // bumps whenever reflection_ changes: programs re-upload it
     int pointCount_ = 0;
     std::array<Vector4, kMaxPointLights> pointPos_{}, pointColor_{}; // xyz + radius, rgb + range

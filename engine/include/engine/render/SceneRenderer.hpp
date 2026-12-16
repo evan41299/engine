@@ -28,6 +28,7 @@ struct RenderStats {
     uint32_t shadowDrawCalls = 0;
     uint32_t culled = 0; // meshes outside the view (still cast shadows)
     uint32_t reflections = 0; // planar reflections rendered
+    uint32_t blobs = 0;       // blob shadows cast
     uint32_t reflectionDrawCalls = 0;
 };
 
@@ -130,6 +131,7 @@ private:
         ReflectionFrame frame;      // empty when not rendered this frame
     };
     void collectReflectors(const Scene& scene, const Camera3D& view);
+    void gatherBlobs(const Scene& scene, const Camera3D& view);
     void drawReflection(const Scene& scene, const Camera3D& view, size_t index, RenderTexture2D& target);
     void depthOnlyPrepass();
     void drawDepth();
@@ -156,6 +158,7 @@ private:
     std::unordered_map<const Model*, BoundingBox> bounds_; // model space, for culling
     uint32_t culled_ = 0;
     std::vector<ShadowRenderer::Caster> casters_;  // ditto
+    BlobFrame blobs_;                              // Illumination::BlobShadows, this frame
     std::vector<Reflection> reflections_;          // this frame's planes
     std::vector<RenderTexture2D> reflectionTargets_; // one per rendered reflection, reused
     std::unordered_map<int64_t, int> reflectionLevels_; // plane -> size level last frame (hysteresis)

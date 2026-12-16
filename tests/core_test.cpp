@@ -147,6 +147,9 @@ void projectSettings() {
     refl.apply(ReflectionSettings::Quality::High);
     refl.maxPlanes = 5;
     refl.quality = ReflectionSettings::Quality::Custom;
+    p->settings.lighting.method = Illumination::BlobShadows;
+    p->settings.lighting.blobs.direction = 0.6f;
+    p->settings.lighting.blobs.maxCasters = 12;
     check(p->save(), "project saved");
 
     const auto q = Project::load(dir);
@@ -161,6 +164,8 @@ void projectSettings() {
               s.post.effects[0].params.at("colorBits").v[0] == 4.0f && s.post.effects[0].params.at("palette").texture == "textures/pal.png" &&
               s.post.effects[1].enabled,
           "effect chain round-trips in order with its parameters");
+    check(s.lighting.method == Illumination::BlobShadows && s.lighting.blobs.direction == 0.6f && s.lighting.blobs.maxCasters == 12,
+          "blob shadow mode and settings round-trip");
     const ReflectionSettings& r = s.lighting.reflections;
     check(r.enabled && r.quality == ReflectionSettings::Quality::Custom && r.maxPlanes == 5 && r.resolution == 0.75f && r.fullDistance == 15.0f,
           "planar reflection settings round-trip (a preset with edits on top)");

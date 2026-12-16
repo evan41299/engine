@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/render/BlobShadows.hpp"
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -10,10 +11,10 @@ namespace eng {
 
 /// How the sun/moon light reaches surfaces. New techniques (GI, probes...) get a value here,
 /// a case in SceneRenderer::prepare and their own settings struct below.
-enum class Illumination : uint8_t { None, CascadedShadows };
+enum class Illumination : uint8_t { None, BlobShadows, CascadedShadows };
 
-inline constexpr std::array<std::string_view, 2> kIlluminationNames{"none", "cascadedShadows"};
-inline constexpr std::array<const char*, 2> kIlluminationLabels{"None (unshadowed)", "Cascaded Shadow Maps"};
+inline constexpr std::array<std::string_view, 3> kIlluminationNames{"none", "blobShadows", "cascadedShadows"};
+inline constexpr std::array<const char*, 3> kIlluminationLabels{"None (unshadowed)", "Blob Shadows (cheap, moving objects)", "Cascaded Shadow Maps"};
 
 [[nodiscard]] constexpr std::string_view toString(Illumination m) noexcept { return kIlluminationNames[static_cast<size_t>(m)]; }
 [[nodiscard]] constexpr std::optional<Illumination> illuminationFrom(std::string_view s) noexcept {
@@ -101,6 +102,7 @@ inline constexpr std::array<const char*, 5> kReflectionQualityLabels{"Low", "Med
 struct LightingSettings {
     Illumination method = Illumination::CascadedShadows;
     ShadowSettings shadows;
+    BlobShadowSettings blobs;
     GlobalIlluminationSettings gi;
     EmitterLightSettings emitters;
     SwagGI::AOSettings contactShadows = defaultContactShadows();

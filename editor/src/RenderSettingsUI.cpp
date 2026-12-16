@@ -93,6 +93,7 @@ bool RenderSettingsUI::lighting(LightingSettings& l) {
         l.method = static_cast<Illumination>(method), done = true;
     ImGui::SetItemTooltip("How the sun/moon light is blocked (shadows). Bounced light is Global Illumination, below.");
     if (l.method == Illumination::CascadedShadows) done |= shadows(l.shadows);
+    if (l.method == Illumination::BlobShadows) done |= blobs(l.blobs);
     ImGui::SeparatorText("Glowing Objects");
     done |= ImGui::Checkbox("Moving Glow Casts Light", &l.emitters.enabled);
     ImGui::SetItemTooltip("Moving (not Static) meshes with a glowing material light their surroundings: point lights at\n"
@@ -106,6 +107,36 @@ bool RenderSettingsUI::lighting(LightingSettings& l) {
     done |= contactShadows(l.contactShadows);
     done |= reflections(l.reflections);
     done |= globalIllumination(l.gi);
+    return done;
+}
+
+bool RenderSettingsUI::blobs(BlobShadowSettings& b) {
+    bool done = false;
+    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
+    ImGui::PushID("blobs");
+    ImGui::TextDisabled("Soft shadows under moving objects only (Static meshes and wide ones cast none).");
+    ImGui::SliderFloat("Opacity", &b.opacity, 0.0f, 1.0f, "%.2f");
+    track();
+    ImGui::SliderFloat("Sun Direction", &b.direction, 0.0f, 0.95f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("0: straight down. Higher leans and stretches them away from the sun (long shadows at sunset at 0.9)");
+    ImGui::SliderFloat("Softness", &b.softness, 0.01f, 1.0f, "%.2f");
+    track();
+    ImGui::SliderFloat("Size", &b.size, 0.5f, 3.0f, "%.2fx");
+    track();
+    ImGui::SetItemTooltip("Footprint compared with the object's width");
+    ImGui::SliderFloat("Ambient Darkening", &b.ambient, 0.0f, 1.0f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("How much they also darken indirect light, so objects look grounded in the shade too");
+    ImGui::SliderFloat("Distance", &b.distance, 5.0f, 300.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
+    track();
+    ImGui::SliderFloat("Max Object Size", &b.maxSize, 0.5f, 30.0f, "%.1f m");
+    track();
+    ImGui::SetItemTooltip("Moving objects wider than this cast no blob (a ship's blob would look like a puddle of ink)");
+    ImGui::SliderInt("Max Casters", &b.maxCasters, 1, kMaxBlobs);
+    track();
+    ImGui::SetItemTooltip("Nearest to the camera first; each adds a little per-pixel work");
+    ImGui::PopID();
     return done;
 }
 

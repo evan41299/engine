@@ -19,6 +19,7 @@ private:
     bool globalIllumination(eng::GlobalIlluminationSettings& g);
     bool contactShadows(SwagGI::AOSettings& a);
     bool reflections(eng::ReflectionSettings& r);
+    bool blobs(eng::BlobShadowSettings& b);
     bool effect(eng::PostEffect& e, EditorContext& ctx, bool& up, bool& down, bool& remove);
     const std::vector<std::string>& effectFiles(EditorContext& ctx);
 

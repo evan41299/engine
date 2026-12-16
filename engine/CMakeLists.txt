@@ -34,6 +34,7 @@ add_library(engine STATIC
     src/game/Registry.cpp
     src/core/InputMap.cpp
     src/core/Log.cpp
+    src/core/Watchdog.cpp
     src/core/Platform.cpp
     src/core/FileNames.cpp
     src/core/Profiler.cpp

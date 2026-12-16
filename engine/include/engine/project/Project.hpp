@@ -45,6 +45,10 @@ struct ProjectSettings {
     PostSettings post;
 };
 
+/// What rendering runs with in safe mode (--safe): the heavy and driver-sensitive parts off, so a
+/// project opens on any GPU. Applied to a copy: the project's own settings aren't changed.
+[[nodiscard]] ProjectSettings safeSettings(ProjectSettings s);
+
 struct Project {
     static constexpr const char* kFileName = "project.json";
     static constexpr int kFormat = 1;

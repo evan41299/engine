@@ -37,7 +37,7 @@ public:
         scripts_->setSavePath(saveFile()); // the player's saves live with the user, not the game files
         session_ = std::make_unique<GameSession>(*scene_, *scripts_, app.input());
         view_ = std::make_unique<GameView>(app.materials());
-        view_->configure(settings_);
+        view_->configure(app.safeMode() ? safeSettings(settings_) : settings_);
         app.setFixedDt(1.0f / static_cast<float>(settings_.physicsRate));
         scene_->setSubSteps(settings_.physicsSubSteps);
         if (settings_.fullscreen) ToggleFullscreen();
@@ -131,7 +131,8 @@ int main(int argc, char** argv) {
     const eng::ProjectSettings& s = project->settings;
     eng::Application app({.title = project->name, .width = s.windowWidth, .height = s.windowHeight, .vsync = s.vsync,
                           .targetFps = s.maxFps, .msaa4x = s.antiAliasing == eng::AntiAliasing::Msaa4x, .fixedDt = 1.0f / static_cast<float>(s.physicsRate), .workerThreads = s.workerThreads,
-                          .assetRoot = project->assets(), .exitAfterFrames = capture.exitAfterFrames, .screenshot = capture.screenshot});
+                          .assetRoot = project->assets(), .exitAfterFrames = capture.exitAfterFrames, .screenshot = capture.screenshot,
+                          .safeMode = capture.safeMode});
     app.input().setMap(project->input);
     app.input().setPlayers(s.localPlayers);
     app.push<PlayerLayer>(project->startupScenePath(), s);

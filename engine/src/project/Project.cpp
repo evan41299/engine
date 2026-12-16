@@ -160,6 +160,16 @@ bool fail(std::string* error, std::string message) {
 
 } // namespace
 
+ProjectSettings safeSettings(ProjectSettings s) {
+    s.lighting.gi.enabled = false;
+    s.lighting.contactShadows.enabled = false;
+    s.lighting.shadows.resolution = std::min(s.lighting.shadows.resolution, 1024);
+    s.lighting.shadows.cascades = std::min(s.lighting.shadows.cascades, 2);
+    s.antiAliasing = AntiAliasing::Off;
+    s.splitScreenGI = false;
+    return s;
+}
+
 std::optional<Project> Project::load(const fs::path& path, std::string* error) {
     std::error_code ec;
     const fs::path file = fs::is_directory(path, ec) ? path / kFileName : path;

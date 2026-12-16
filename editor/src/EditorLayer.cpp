@@ -896,9 +896,10 @@ void EditorLayer::applyProjectSettings() {
     app_->setFixedDt(1.0f / static_cast<float>(s.physicsRate));
     app_->setWorkerThreads(s.workerThreads); // physics picks it up at the next Play
     scene_->setSubSteps(s.physicsSubSteps);
-    pipeline_->configure(s);
-    gameView_->configure(s);
-    prefab_->setLighting(s.lighting);
+    const ProjectSettings render = app_->safeMode() ? safeSettings(s) : s; // --safe: never written back to project.json
+    pipeline_->configure(render);
+    gameView_->configure(render);
+    prefab_->setLighting(render.lighting);
     if (!playing() && app_->input().map() != project_.input) app_->input().setMap(project_.input);
 }
 

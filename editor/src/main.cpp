@@ -5,7 +5,8 @@
 
 #include "EditorLayer.hpp"
 
-// editor [project] [--frames N --screenshot file.png]
+// editor [project] [--safe] [--frames N --screenshot file.png]
+// --safe (or ENGINE_SAFE=1): GI, contact shadows and GPU timers off, for a GPU or driver that struggles.
 // project = a project folder or its project.json; default: the last one opened.
 int main(int argc, char** argv) {
     eng::log::init(eng::log::defaultFile("engine-editor"));

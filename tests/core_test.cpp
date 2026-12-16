@@ -3,13 +3,18 @@
 #include <cmath>
 #include <algorithm>
 #include <cstdio>
+#include <string>
+#include <cstdarg>
 #include <filesystem>
 #include <fstream>
 #include <thread>
 #include <unordered_map>
 
+#include <raylib.h>
+
 #include <engine/core/FileNames.hpp>
 #include <engine/core/Profiler.hpp>
+#include <engine/core/Watchdog.hpp>
 #include <engine/project/Project.hpp>
 
 using namespace eng;
@@ -156,6 +161,38 @@ void projectSettings() {
     fs::remove_all(dir);
 }
 
+std::string g_logged; // what the watchdog wrote (raylib's TraceLog callback)
+void captureLog(int, const char* fmt, va_list args) {
+    char line[512];
+    std::vsnprintf(line, sizeof line, fmt, args);
+    g_logged += line;
+    g_logged += '\n';
+}
+
+void watchdog() {
+    Profiler& p = Profiler::get();
+    p.beginFrame();
+    const auto outer = p.intern("Render View"), inner = p.intern("GI Wait");
+    p.push(outer);
+    p.push(inner);
+    check(p.liveStack() == "Render View > GI Wait", "the profiler knows which zones the main thread is in");
+    {
+        SetTraceLogCallback(captureLog);
+        Watchdog dog(0.3); // a "frame" that never ends: we sit inside the zones
+        std::this_thread::sleep_for(std::chrono::milliseconds(800));
+        check(g_logged.find("main thread in: Render View > GI Wait") != std::string::npos, "the watchdog logs where a stuck main thread is");
+        p.pop();
+        p.pop();
+        p.endFrame();
+        p.beginFrame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        check(g_logged.find("frames resumed") != std::string::npos, "...and when frames resume");
+    }
+    SetTraceLogCallback(nullptr);
+    p.endFrame();
+    check(p.liveStack() == "(between zones)", "no open zones between frames");
+}
+
 void portableNames() {
     namespace fs = std::filesystem;
     using files::nameProblem;
@@ -207,6 +244,7 @@ int main() {
     profiler();
     projectSettings();
     portableNames();
+    watchdog();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

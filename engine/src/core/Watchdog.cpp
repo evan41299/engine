@@ -39,6 +39,8 @@ void Watchdog::watch(std::stop_token stop) const {
         }
         if (stuck < nextReport) continue;
         TraceLog(LOG_WARNING, "SLOW: no frame for %.1f s; main thread in: %s", stuck, profiler.liveStack().c_str());
+        if (nextReport >= 10 && nextReport < 30) // once, while it's still stuck
+            TraceLog(LOG_WARNING, "SLOW: if it never recovers, start with --safe (GI, prepass, reflections off) and report the line above");
         reported = true;
         nextReport = nextReport < 10 ? 10 : nextReport < 30 ? 30 : nextReport + (nextReport < 60 ? 30 : 60);
     }

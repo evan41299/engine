@@ -184,6 +184,7 @@ ProjectSettings safeSettings(ProjectSettings s) {
     s.lighting.gi.enabled = false;
     s.lighting.contactShadows.enabled = false;
     s.lighting.reflections.enabled = false;
+    s.depthPrepass = false;
     s.lighting.shadows.resolution = std::min(s.lighting.shadows.resolution, 1024);
     s.lighting.shadows.cascades = std::min(s.lighting.shadows.cascades, 2);
     s.antiAliasing = AntiAliasing::Off;

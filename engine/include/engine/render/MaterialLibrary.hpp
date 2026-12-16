@@ -21,7 +21,12 @@
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 50; // engine uniforms every material may use (MaterialLibrary.cpp)
+inline constexpr size_t kGlobalCount = 50;
+
+/// Unbinds the texture units materials keep their engine textures on (7..9, 12..15: GI, AO,
+/// reflections). Call before rendering into a target one of them may be: sampling a texture while
+/// drawing into it is a feedback loop, which some drivers (Intel on Windows) don't forgive.
+void releaseEngineTextureUnits(); // engine uniforms every material may use (MaterialLibrary.cpp)
 
 /// A compiled material ("master material"): the material's GLSL put into the lit template.
 struct MaterialProgram {

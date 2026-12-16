@@ -82,6 +82,7 @@ SceneRenderer::~SceneRenderer() {
 
 void SceneRenderer::drawDepth() {
     if (!depthTried_) {
+        ENG_PROFILE("Depth Shader Compile");
         depthTried_ = true;
         const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
         const auto vs = materials_.read("engine:shaders/depth.vs");
@@ -94,6 +95,7 @@ void SceneRenderer::drawDepth() {
         depthMaterial_ = LoadMaterialDefault();
     }
     if (!depthShader_.id) return;
+    ENG_PROFILE("Depth Draws"); // the first draw is where a driver really compiles the shader
     depthMaterial_.shader = depthShader_;
     const std::string* last = nullptr;
     bool opaque = true;
@@ -292,6 +294,7 @@ void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, siz
     const Matrix oblique = obliqueProjection(p, planeInView({r.plane.n, r.plane.d + 0.02f}, v));
     const Frustum planes = frustumOf(MatrixMultiply(v, p));
 
+    releaseEngineTextureUnits();
     BeginTextureMode(target);
     const Color bg = scene.world().background; // linear, like the HDR scene target's clear
     const auto lin = [](unsigned char c) { return static_cast<unsigned char>(material::toLinear(c / 255.0f) * 255.0f + 0.5f); };

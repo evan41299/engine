@@ -65,6 +65,14 @@ Vector3 linear(Color c, float k) {
 
 } // namespace
 
+void releaseEngineTextureUnits() {
+    for (const int unit : {kGIBufferUnits[0], kGIBufferUnits[1], kGIBufferUnits[2], kGIUnit, kGINormalUnit, kAOUnit, kReflectionUnit}) {
+        rlActiveTextureSlot(unit);
+        rlDisableTexture();
+    }
+    rlActiveTextureSlot(0);
+}
+
 MaterialLibrary::MaterialLibrary(AssetManager& assets) : assets_(assets), generation_(assets.generation()) {}
 
 MaterialLibrary::~MaterialLibrary() {

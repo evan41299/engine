@@ -11,6 +11,10 @@
       "contactShadows": {
         "enabled": true,
         "halfRes": true
+      },
+      "reflections": {
+        "enabled": true,
+        "quality": "medium"
       }
     }
   },

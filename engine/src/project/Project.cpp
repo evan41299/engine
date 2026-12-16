@@ -112,6 +112,26 @@ void readGI(const json& j, GlobalIlluminationSettings& g) {
 }
 
 // Contact shadows: SwaGI's AO fields by their reflected names without the "ao." prefix ("radius").
+json writeReflections(const ReflectionSettings& r) {
+    return {{"enabled", r.enabled},       {"quality", kReflectionQualityNames[static_cast<size_t>(r.quality)]},
+            {"resolution", r.resolution}, {"fullDistance", r.fullDistance},
+            {"distance", r.distance},     {"maxPlanes", r.maxPlanes},
+            {"shadows", r.shadows},       {"blur", r.blur}};
+}
+
+void readReflections(const json& j, ReflectionSettings& r) {
+    const std::string q = j.value("quality", std::string(kReflectionQualityNames[static_cast<size_t>(r.quality)]));
+    for (size_t i = 0; i < kReflectionQualityNames.size(); ++i)
+        if (kReflectionQualityNames[i] == q) r.apply(static_cast<ReflectionSettings::Quality>(i)); // then any saved values on top
+    r.enabled = j.value("enabled", r.enabled);
+    r.resolution = std::clamp(j.value("resolution", r.resolution), 0.05f, 2.0f);
+    r.fullDistance = std::clamp(j.value("fullDistance", r.fullDistance), 0.5f, 500.0f);
+    r.distance = std::clamp(j.value("distance", r.distance), 1.0f, 2000.0f);
+    r.maxPlanes = std::clamp(j.value("maxPlanes", r.maxPlanes), 0, 8);
+    r.shadows = j.value("shadows", r.shadows);
+    r.blur = std::clamp(j.value("blur", r.blur), 0.0f, 4.0f);
+}
+
 json writeContactShadows(const SwagGI::AOSettings& a) {
     SwagGI::GISettings holder;
     holder.ao = a;
@@ -163,6 +183,7 @@ bool fail(std::string* error, std::string message) {
 ProjectSettings safeSettings(ProjectSettings s) {
     s.lighting.gi.enabled = false;
     s.lighting.contactShadows.enabled = false;
+    s.lighting.reflections.enabled = false;
     s.lighting.shadows.resolution = std::min(s.lighting.shadows.resolution, 1024);
     s.lighting.shadows.cascades = std::min(s.lighting.shadows.cascades, 2);
     s.antiAliasing = AntiAliasing::Off;
@@ -226,6 +247,7 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
                 }
                 if (const auto gi = l->find("gi"); gi != l->end() && gi->is_object()) readGI(*gi, lt.gi);
                 if (const auto cs = l->find("contactShadows"); cs != l->end() && cs->is_object()) readContactShadows(*cs, lt.contactShadows);
+                if (const auto rf = l->find("reflections"); rf != l->end() && rf->is_object()) readReflections(*rf, lt.reflections);
                 if (const auto em = l->find("emitters"); em != l->end() && em->is_object()) {
                     lt.emitters.enabled = em->value("enabled", lt.emitters.enabled);
                     lt.emitters.range = std::clamp(em->value("range", lt.emitters.range), 0.5f, 100.0f);
@@ -265,7 +287,8 @@ bool Project::save(std::string* error) const {
                        {"softness", sh.softness}, {"strength", sh.strength}, {"blend", sh.blend}}},
                      {"gi", writeGI(s.lighting.gi)},
                      {"emitters", {{"enabled", s.lighting.emitters.enabled}, {"range", s.lighting.emitters.range}}},
-                     {"contactShadows", writeContactShadows(s.lighting.contactShadows)}}},
+                     {"contactShadows", writeContactShadows(s.lighting.contactShadows)},
+                     {"reflections", writeReflections(s.lighting.reflections)}}},
                    {"post", writePost(s.post)}}}};
     std::ofstream out(file(), std::ios::binary | std::ios::trunc);
     out << j.dump(2) << '\n';

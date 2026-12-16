@@ -14,13 +14,14 @@
 #include "engine/render/Environment.hpp"
 #include "engine/render/GIFrame.hpp"
 #include "engine/render/PointLights.hpp"
+#include "engine/render/Reflections.hpp"
 #include "engine/render/MaterialParams.hpp"
 #include "engine/render/ShaderBuild.hpp"
 #include "engine/render/Shadows.hpp"
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 45; // engine uniforms every material may use (MaterialLibrary.cpp)
+inline constexpr size_t kGlobalCount = 50; // engine uniforms every material may use (MaterialLibrary.cpp)
 
 /// A compiled material ("master material"): the material's GLSL put into the lit template.
 struct MaterialProgram {
@@ -40,7 +41,7 @@ struct MaterialProgram {
     std::vector<std::filesystem::file_time_type> stamps;
     std::array<int, kGlobalCount> globals{};
     const void* boundInstance = nullptr;
-    uint64_t boundRevision = 0, boundFrame = 0;
+    uint64_t boundRevision = 0, boundFrame = 0, boundReflection = 0;
 };
 
 /// Parameter overrides of a material (a .mat.json, or an implicit one for a bare material).
@@ -123,6 +124,9 @@ public:
     void setGIBuffer(const GIBuffer& buffer) noexcept;
     /// This view's point lights (the first kMaxPointLights).
     void setPointLights(const std::vector<PointLight>& lights) noexcept;
+    /// The planar reflection the next binds draw with (null: none, the sky reflection). Per draw: set it
+    /// before bind() for each mesh. Cleared by beginFrame.
+    void setReflection(const ReflectionFrame* reflection) noexcept;
     /// Materials output linear HDR (a post chain tonemaps) instead of display colors. Cleared by beginFrame.
     void setHdrOutput(bool hdr) noexcept;
     /// A post effect (.post.glsl) with `inst`'s parameters uploaded; null while it has never compiled.
@@ -164,6 +168,8 @@ private:
     GIFrame gi_;
     GIBuffer giBuffer_;
     AOFrame ao_;
+    ReflectionFrame reflection_;
+    uint64_t reflectionSerial_ = 1; // bumps whenever reflection_ changes: programs re-upload it
     int pointCount_ = 0;
     std::array<Vector4, kMaxPointLights> pointPos_{}, pointColor_{}; // xyz + radius, rgb + range
     bool hdr_ = false;

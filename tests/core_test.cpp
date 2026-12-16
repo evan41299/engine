@@ -142,6 +142,11 @@ void projectSettings() {
     post.effects = {retro, PostEffect::of("engine:post/CRT.post.glsl")};
     for (const char* c : {"space", "pad_a", "pad_rt"}) p->input.bind("Jump", *parseControl(c));
     p->input.bind("forward", *parseControl("pad_ly-"));
+    ReflectionSettings& refl = p->settings.lighting.reflections;
+    refl.enabled = true;
+    refl.apply(ReflectionSettings::Quality::High);
+    refl.maxPlanes = 5;
+    refl.quality = ReflectionSettings::Quality::Custom;
     check(p->save(), "project saved");
 
     const auto q = Project::load(dir);
@@ -156,6 +161,10 @@ void projectSettings() {
               s.post.effects[0].params.at("colorBits").v[0] == 4.0f && s.post.effects[0].params.at("palette").texture == "textures/pal.png" &&
               s.post.effects[1].enabled,
           "effect chain round-trips in order with its parameters");
+    const ReflectionSettings& r = s.lighting.reflections;
+    check(r.enabled && r.quality == ReflectionSettings::Quality::Custom && r.maxPlanes == 5 && r.resolution == 0.75f && r.fullDistance == 15.0f,
+          "planar reflection settings round-trip (a preset with edits on top)");
+    check(!ProjectSettings{}.lighting.reflections.enabled && !safeSettings(s).lighting.reflections.enabled, "reflections: off by default and in safe mode");
     check(Resolution{1.0f, 240, false}.size(1920, 1080) == std::array<int, 2>{427, 240}, "fixed height keeps the aspect");
     check(Resolution{0.5f, 0, false}.size(1280, 720) == std::array<int, 2>{640, 360}, "scale");
     fs::remove_all(dir);

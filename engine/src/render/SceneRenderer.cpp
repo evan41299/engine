@@ -4,12 +4,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numeric>
 
 #include <rlgl.h>
 
 #include "engine/assets/AssetManager.hpp"
 #include "engine/core/Profiler.hpp"
 #include "engine/render/MaterialLibrary.hpp"
+#include "engine/render/PostChain.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/CameraRig.hpp"
 #include "engine/scene/Hierarchy.hpp"
@@ -38,7 +40,42 @@ std::optional<Camera3D> playerCamera(const Scene& scene, PlayerId player, float 
 
 std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha) { return playerCamera(scene, 0, alpha); }
 
+namespace {
+
+using Frustum = std::array<std::array<float, 4>, 6>;
+
+/// The six planes of a view-projection (clip = vp * p: inside when -w <= x, y, z <= w).
+Frustum frustumOf(const Matrix& vp) {
+    const std::array<float, 4> r0{vp.m0, vp.m4, vp.m8, vp.m12}, r1{vp.m1, vp.m5, vp.m9, vp.m13}, r2{vp.m2, vp.m6, vp.m10, vp.m14},
+        r3{vp.m3, vp.m7, vp.m11, vp.m15};
+    Frustum planes{};
+    for (size_t i = 0; i < 4; ++i) {
+        planes[0][i] = r3[i] + r0[i], planes[1][i] = r3[i] - r0[i];
+        planes[2][i] = r3[i] + r1[i], planes[3][i] = r3[i] - r1[i];
+        planes[4][i] = r3[i] + r2[i], planes[5][i] = r3[i] - r2[i];
+    }
+    return planes;
+}
+
+/// Is the box (centre, half extent) at least partly inside?
+bool inside(const Frustum& planes, Vector3 c, Vector3 e) {
+    for (const auto& p : planes)
+        if (p[0] * c.x + p[1] * c.y + p[2] * c.z + p[3] + std::abs(p[0]) * e.x + std::abs(p[1]) * e.y + std::abs(p[2]) * e.z < 0) return false;
+    return true;
+}
+
+/// Planes within a few cm and a fraction of a degree are one reflection.
+int64_t planeKey(const Plane& p) {
+    const auto q = [](float v, float k) { return static_cast<int64_t>(std::lround(v * k)) & 0xFFFF; };
+    return q(p.n.x, 500) | q(p.n.y, 500) << 16 | q(p.n.z, 500) << 32 | q(p.d, 20) << 48;
+}
+
+constexpr int kReflectionHdr = PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, kReflectionLdr = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+
+} // namespace
+
 SceneRenderer::~SceneRenderer() {
+    for (RenderTexture2D& t : reflectionTargets_) freeTarget(t);
     if (depthShader_.id && depthShader_.id != rlGetShaderIdDefault()) UnloadShader(depthShader_);
     if (depthMaterial_.maps) MemFree(depthMaterial_.maps);
 }
@@ -111,45 +148,35 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
             draws_.push_back({&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha)), true, e});
     // Frustum culling: a mesh whose world box is outside any plane of the view isn't drawn (or prepassed).
     {
-        const Matrix vp = MatrixMultiply(MatrixLookAt(view.position, view.target, view.up),
-                                         MatrixPerspective(view.fovy * DEG2RAD, aspect, RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR));
-        const std::array<float, 4> r0{vp.m0, vp.m4, vp.m8, vp.m12}, r1{vp.m1, vp.m5, vp.m9, vp.m13}, r2{vp.m2, vp.m6, vp.m10, vp.m14},
-            r3{vp.m3, vp.m7, vp.m11, vp.m15};
-        std::array<std::array<float, 4>, 6> planes{}; // clip = vp * p: inside when -w <= x, y, z <= w
-        for (size_t i = 0; i < 4; ++i) {
-            planes[0][i] = r3[i] + r0[i], planes[1][i] = r3[i] - r0[i];
-            planes[2][i] = r3[i] + r1[i], planes[3][i] = r3[i] - r1[i];
-            planes[4][i] = r3[i] + r2[i], planes[5][i] = r3[i] - r2[i];
-        }
+        const Frustum planes = frustumOf(MatrixMultiply(MatrixLookAt(view.position, view.target, view.up),
+                                                        MatrixPerspective(view.fovy * DEG2RAD, aspect, RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR)));
         culled_ = 0;
         for (Draw& d : draws_) {
             auto [it, fresh] = bounds_.try_emplace(d.model);
             if (fresh) it->second = GetModelBoundingBox(*d.model);
             const BoundingBox& b = it->second;
             const Vector3 c = Vector3Scale(Vector3Add(b.min, b.max), 0.5f), e = Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f);
-            const Vector3 wc = Vector3Transform(c, d.transform); // world box: centre + |matrix| * extent
-            const Matrix& m = d.transform;
-            const Vector3 we{std::abs(m.m0) * e.x + std::abs(m.m4) * e.y + std::abs(m.m8) * e.z,
-                             std::abs(m.m1) * e.x + std::abs(m.m5) * e.y + std::abs(m.m9) * e.z,
-                             std::abs(m.m2) * e.x + std::abs(m.m6) * e.y + std::abs(m.m10) * e.z};
-            d.visible = true;
-            for (const auto& p : planes)
-                if (p[0] * wc.x + p[1] * wc.y + p[2] * wc.z + p[3] + std::abs(p[0]) * we.x + std::abs(p[1]) * we.y + std::abs(p[2]) * we.z < 0) {
-                    d.visible = false;
-                    ++culled_;
-                    break;
-                }
+            const Matrix& m = d.transform; // world box: centre + |matrix| * extent
+            d.center = Vector3Transform(c, m);
+            d.extent = {std::abs(m.m0) * e.x + std::abs(m.m4) * e.y + std::abs(m.m8) * e.z,
+                        std::abs(m.m1) * e.x + std::abs(m.m5) * e.y + std::abs(m.m9) * e.z,
+                        std::abs(m.m2) * e.x + std::abs(m.m6) * e.y + std::abs(m.m10) * e.z};
+            d.visible = inside(planes, d.center, d.extent);
+            culled_ += d.visible ? 0 : 1;
         }
     }
     // Per-player visibility (split screen): hidden like culled meshes, so they still cast shadows.
+    // Mirrors show the viewer's world: their own "others only" body too, nobody else's "owner only" things.
     if (viewer_ != kAnyPlayer)
         for (Draw& d : draws_) {
-            if (!d.visible || d.renderer->visibleTo == Visibility::Everyone) continue;
+            if (d.renderer->visibleTo == Visibility::Everyone) continue;
             const bool mine = hierarchy::ownerOf(reg, d.entity) == viewer_;
-            d.visible = d.renderer->visibleTo == Visibility::Owner ? mine : !mine;
+            d.inMirrors = d.renderer->visibleTo == Visibility::Others || mine;
+            if (d.visible) d.visible = d.renderer->visibleTo == Visibility::Owner ? mine : !mine;
         }
     // Grouped by material so each instance's parameters are uploaded once per frame.
     std::ranges::sort(draws_, {}, [](const Draw& d) -> const std::string& { return d.renderer->material; });
+    collectReflectors(scene, view);
 
     // Global illumination: takes the probes re-lit during the last frame, starts the next round on the workers.
     static const std::vector<PointLight> kNone;
@@ -173,6 +200,138 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     }
 }
 
+void SceneRenderer::collectReflectors(const Scene& scene, const Camera3D& view) {
+    reflections_.clear();
+    if (!lighting_.reflections.enabled) return;
+    const auto& reg = scene.registry();
+    for (Draw& d : draws_) {
+        const auto* pr = reg.try_get<PlanarReflection>(d.entity);
+        if (!pr) continue;
+        // The mesh's top (local +Y at the top of its bounds), and +Y through the world matrix: y = z x x.
+        const BoundingBox& b = bounds_[d.model];
+        const Matrix& m = d.transform;
+        const Vector3 top = Vector3Transform({(b.min.x + b.max.x) * 0.5f, b.max.y, (b.min.z + b.max.z) * 0.5f}, m);
+        const Vector3 n = Vector3Normalize(Vector3CrossProduct({m.m8, m.m9, m.m10}, {m.m0, m.m1, m.m2}));
+        const Plane plane{n, -Vector3DotProduct(n, top)};
+        const BoundingBox box{Vector3Subtract(d.center, d.extent), Vector3Add(d.center, d.extent)};
+        auto it = std::ranges::find_if(reflections_, [&](const Reflection& r) { return r.plane.same(plane); });
+        if (it == reflections_.end()) {
+            Reflection& r = reflections_.emplace_back();
+            r.plane = plane, r.box = box, r.strength = pr->strength, r.distortion = pr->distortion;
+            it = reflections_.end() - 1;
+        } else {
+            it->box = {Vector3Min(it->box.min, box.min), Vector3Max(it->box.max, box.max)};
+        }
+        it->onScreen |= d.visible;
+        d.reflector = static_cast<int>(it - reflections_.begin());
+    }
+    for (Reflection& r : reflections_)
+        r.distance = Vector3Distance(view.position, Vector3Clamp(view.position, r.box.min, r.box.max));
+}
+
+void SceneRenderer::renderReflections(const Scene& scene, const Camera3D& view, int w, int h) {
+    reflectionDraws_ = reflectionCount_ = 0;
+    const ReflectionSettings& rs = lighting_.reflections;
+    if (!rs.enabled || reflections_.empty()) {
+        if (!rs.enabled)
+            for (RenderTexture2D& t : reflectionTargets_) freeTarget(t);
+        if (!rs.enabled) reflectionTargets_.clear(), reflectionLevels_.clear();
+        return;
+    }
+    ENG_PROFILE_GPU("Planar Reflections");
+    std::vector<size_t> order(reflections_.size()); // nearest first
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::ranges::sort(order, {}, [&](size_t i) { return reflections_[i].distance; });
+    std::unordered_map<int64_t, int> levels;
+    size_t used = 0;
+    for (const size_t i : order) {
+        Reflection& r = reflections_[i];
+        if (used >= static_cast<size_t>(std::max(rs.maxPlanes, 0))) break;
+        if (r.distance > rs.distance || !r.onScreen || r.plane.distance(view.position) < 0.01f) continue; // far, unseen, or we're under it
+        const int64_t key = planeKey(r.plane);
+        const auto prev = reflectionLevels_.find(key);
+        const int level = reflectionLevel(r.distance, rs.fullDistance, prev == reflectionLevels_.end() ? -1 : prev->second);
+        levels[key] = level;
+        const float scale = std::clamp(rs.resolution, 0.05f, 2.0f) / static_cast<float>(1 << level);
+        const int tw = std::max(16, static_cast<int>(static_cast<float>(w) * scale)), th = std::max(16, static_cast<int>(static_cast<float>(h) * scale));
+        if (reflectionTargets_.size() <= used) reflectionTargets_.emplace_back();
+        RenderTexture2D& t = reflectionTargets_[used];
+        if (t.texture.width != tw || t.texture.height != th) {
+            freeTarget(t);
+            t = makeTarget(tw, th, kReflectionHdr, true);
+            if (!t.id) t = makeTarget(tw, th, kReflectionLdr, true); // no float targets: clamped, but still a reflection
+            if (!t.id) break;
+            rlTextureParameters(t.texture.id, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_MIP_LINEAR); // blur = a higher mip
+        }
+        drawReflection(scene, view, i, t);
+        int mips = 1;
+        rlGenTextureMipmaps(t.texture.id, tw, th, t.texture.format, &mips);
+        t.texture.mipmaps = mips;
+        r.frame.texture = t.texture.id;
+        r.frame.maxLod = static_cast<float>(std::max(mips - 1, 0));
+        r.frame.blurDistance = rs.blur > 0.0f ? rs.fullDistance / rs.blur : 0.0f;
+        r.frame.fadeEnd = rs.distance;
+        r.width = tw, r.height = th;
+        ++used;
+        ++reflectionCount_;
+    }
+    reflectionLevels_ = std::move(levels);
+    while (reflectionTargets_.size() > static_cast<size_t>(std::max(rs.maxPlanes, 0))) { // the budget went down
+        freeTarget(reflectionTargets_.back());
+        reflectionTargets_.pop_back();
+    }
+}
+
+void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, size_t index, RenderTexture2D& target) {
+    Reflection& r = reflections_[index];
+    const Camera3D mirror = mirrorCamera(view, r.plane);
+    const float aspect = static_cast<float>(target.texture.width) / static_cast<float>(target.texture.height);
+    const Matrix v = MatrixLookAt(mirror.position, mirror.target, mirror.up);
+    const Matrix p = MatrixPerspective(view.fovy * DEG2RAD, aspect, RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR);
+    // Cut everything under the surface (a hair below it, so what stands on it keeps its feet).
+    const Matrix oblique = obliqueProjection(p, planeInView({r.plane.n, r.plane.d + 0.02f}, v));
+    const Frustum planes = frustumOf(MatrixMultiply(v, p));
+
+    BeginTextureMode(target);
+    const Color bg = scene.world().background; // linear, like the HDR scene target's clear
+    const auto lin = [](unsigned char c) { return static_cast<unsigned char>(material::toLinear(c / 255.0f) * 255.0f + 0.5f); };
+    ClearBackground({lin(bg.r), lin(bg.g), lin(bg.b), 255});
+    BeginMode3D(mirror);
+    const float now = static_cast<float>(GetTime());
+    if (skyState_) sky_.draw(mirror, scene.world().sky, *skyState_, env_.exposure, now, true);
+    rlDrawRenderBatchActive();
+    rlSetMatrixProjection(oblique);
+
+    materials_.setEnvironment(env_);
+    materials_.beginFrame(mirror.position, Vector3Subtract(mirror.target, mirror.position), now);
+    materials_.setHdrOutput(true); // linear: the lit shader adds it to its light
+    if (shadowed_ && lighting_.reflections.shadows) materials_.setShadows(shadows_.frame());
+    if (gi().frame().active()) materials_.setGI(gi().frame()); // per pixel: there's no prepass here
+    materials_.setPointLights(pointLights_);
+    for (const Draw& d : draws_) {
+        if (d.reflector == static_cast<int>(index) || !d.inMirrors || !inside(planes, d.center, d.extent)) continue;
+        if (r.plane.distance(d.center) + std::max({d.extent.x, d.extent.y, d.extent.z}) * 1.8f < 0.0f) continue; // wholly under it
+        const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
+        for (int i = 0; i < d.model->meshCount; ++i) DrawMesh(d.model->meshes[i], material, d.transform);
+        reflectionDraws_ += static_cast<uint32_t>(d.model->meshCount);
+    }
+    rlDrawRenderBatchActive();
+    EndMode3D();
+    EndTextureMode();
+    r.frame = {};
+    r.frame.viewProjection = MatrixMultiply(v, p); // x, y and w match the oblique one: where things land is the same
+    r.frame.normal = r.plane.n;
+    r.frame.strength = r.strength;
+    r.frame.distortion = r.distortion;
+}
+
+std::vector<ReflectionInfo> SceneRenderer::reflections() const {
+    std::vector<ReflectionInfo> out;
+    for (const Reflection& r : reflections_) out.push_back({r.plane, r.distance, r.frame.active() ? r.width : 0, r.frame.active() ? r.height : 0});
+    std::ranges::sort(out, {}, &ReflectionInfo::distance);
+    return out;
+}
+
 RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     ENG_PROFILE("Draw Scene");
     RenderStats stats;
@@ -192,12 +351,18 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
 
     for (const Draw& d : draws_) {
         if (!d.visible) continue;
+        const ReflectionFrame* mirror = d.reflector >= 0 && reflections_[static_cast<size_t>(d.reflector)].frame.active()
+                                            ? &reflections_[static_cast<size_t>(d.reflector)].frame
+                                            : nullptr;
+        materials_.setReflection(mirror);
         const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
         for (int i = 0; i < d.model->meshCount; ++i) DrawMesh(d.model->meshes[i], material, d.transform);
         stats.drawCalls += static_cast<uint32_t>(d.model->meshCount);
     }
     stats.shadowDrawCalls = shadowed_ ? shadows_.drawCalls() : 0;
     stats.culled = culled_;
+    stats.reflections = reflectionCount_;
+    stats.reflectionDrawCalls = reflectionDraws_;
     return stats;
 }
 

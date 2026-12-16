@@ -75,7 +75,7 @@ constexpr Migration kSteps[] = {{1, &entityIds}};
 
 template <class... C>
 struct ComponentList {};
-using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart>;
+using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection>;
 
 /// Per-component encode/decode. Reads use value() defaults so older files stay loadable.
 struct Codec {
@@ -170,6 +170,12 @@ struct Codec {
 
     json write(const Owner& c) const { return {{"player", c.player + 1}}; } // people count players from 1
     void read(const json& j, Owner& c) const { c.player = static_cast<PlayerId>(std::clamp(j.value("player", 1), 1, kMaxPlayers) - 1); }
+
+    json write(const PlanarReflection& c) const { return {{"strength", c.strength}, {"distortion", c.distortion}}; }
+    void read(const json& j, PlanarReflection& c) const {
+        c.strength = std::clamp(j.value("strength", c.strength), 0.0f, 1.0f);
+        c.distortion = std::clamp(j.value("distortion", c.distortion), 0.0f, 0.5f);
+    }
 
     json write(const PlayerStart& c) const { return {{"player", c.player == kAnyPlayer ? 0 : c.player + 1}}; } // 0 = anyone
     void read(const json& j, PlayerStart& c) const {

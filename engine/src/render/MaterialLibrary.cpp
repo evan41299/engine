@@ -30,6 +30,7 @@ constexpr int kGIUnit = 12;
 constexpr std::array<int, 3> kGIBufferUnits{7, 8, 9};
 constexpr int kGINormalUnit = 13;
 constexpr int kAOUnit = 14; // contact shadows
+constexpr int kReflectionUnit = 15; // planar reflection
 constexpr std::array<const char*, kGlobalCount> kGlobals{
     "viewPos",      "lightDir",     "lightColor",   "ambientSky",   "ambientGround", "fogColor",     "fogDensity",
     "exposure",     "time",         "viewForward",  "shadowCount",  "shadowAtlas",   "shadowSplits", "shadowTexels",
@@ -38,13 +39,15 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "giEnabled", "giIntensity", "swaggiAtlas", "swaggiLevelCount", "swaggiProbeDim", "swaggiLevelSpacing", "swaggiLevelBase",
     "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin", "pointLightCount", "pointLightPos", "pointLightColor",
     "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus",
-    "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce"};
+    "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce",
+    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane"};
 enum Global {
     ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
     ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
     HdrOutput = ShadowMatrix0 + 4,
     GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
-    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, AOEnabled, AOBuffer, AOScale, AOMultiBounce, GlobalEnd
+    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, AOEnabled, AOBuffer, AOScale, AOMultiBounce,
+    ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -314,6 +317,16 @@ void MaterialLibrary::setEnvironment(const Environment& env) noexcept {
     ++frame_; // re-upload globals
 }
 
+void MaterialLibrary::setReflection(const ReflectionFrame* reflection) noexcept {
+    const unsigned texture = reflection ? reflection->texture : 0;
+    if (!texture && !reflection_.texture) return; // none before, none now: the usual case, nothing to re-upload
+    if (reflection && texture == reflection_.texture && reflection->normal.x == reflection_.normal.x &&
+        reflection->normal.y == reflection_.normal.y && reflection->normal.z == reflection_.normal.z && reflection->strength == reflection_.strength)
+        return; // same plane (draws are sorted by material, so runs of one floor's meshes stay bound)
+    reflection_ = reflection ? *reflection : ReflectionFrame{};
+    ++reflectionSerial_;
+}
+
 void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float time) noexcept {
     viewPos_ = viewPos;
     viewForward_ = Vector3Normalize(viewForward);
@@ -322,6 +335,8 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     gi_ = {};
     giBuffer_ = {};
     ao_ = {};
+    reflection_ = {};
+    ++reflectionSerial_;
     pointCount_ = 0;
     hdr_ = false;
     ++frame_;
@@ -509,6 +524,19 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
         }
         p->boundFrame = frame_;
     }
+    if (p->boundReflection != reflectionSerial_) {
+        const int on = reflection_.active() ? 1 : 0;
+        if (p->globals[ReflectionEnabled] >= 0) SetShaderValue(p->shader, p->globals[ReflectionEnabled], &on, SHADER_UNIFORM_INT);
+        if (on) {
+            const ReflectionFrame& r = reflection_;
+            const Vector4 params{r.strength, r.maxLod, r.blurDistance, r.fadeEnd}, plane{r.normal.x, r.normal.y, r.normal.z, r.distortion};
+            if (p->globals[ReflectionMap] >= 0) SetShaderValue(p->shader, p->globals[ReflectionMap], &kReflectionUnit, SHADER_UNIFORM_INT);
+            if (p->globals[ReflectionVP] >= 0) SetShaderValueMatrix(p->shader, p->globals[ReflectionVP], r.viewProjection);
+            if (p->globals[ReflectionParams] >= 0) SetShaderValue(p->shader, p->globals[ReflectionParams], &params, SHADER_UNIFORM_VEC4);
+            if (p->globals[ReflectionPlane] >= 0) SetShaderValue(p->shader, p->globals[ReflectionPlane], &plane, SHADER_UNIFORM_VEC4);
+        }
+        p->boundReflection = reflectionSerial_;
+    }
     if (p->boundInstance != inst || p->boundRevision != inst->revision) {
         upload(*p, *inst);
         p->boundInstance = inst;
@@ -516,6 +544,11 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
     }
     for (const auto& [slot, tex] : inst->textures) scratch_.maps[slot].texture = tex;
     if (shadows_.count > 0) scratch_.maps[kShadowSlot].texture = shadows_.map;
+    if (reflection_.active()) {
+        rlActiveTextureSlot(kReflectionUnit);
+        rlEnableTexture(reflection_.texture);
+        rlActiveTextureSlot(0);
+    }
     if (ao_.active()) {
         rlActiveTextureSlot(kAOUnit);
         rlEnableTexture(ao_.texture);

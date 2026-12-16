@@ -26,6 +26,8 @@
 #include <engine/render/ViewBuffers.hpp>
 #include <engine/render/ShaderBuild.hpp>
 #include <engine/render/PointLights.hpp>
+#include <engine/render/Reflections.hpp>
+#include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/render/SkyCapture.hpp>
 #include <engine/render/StaticGeometry.hpp>
@@ -584,6 +586,118 @@ void perPlayerVisibility(AssetManager& assets, MaterialLibrary& materials) {
     check(centreRed(0) && centreRed(1), "Everyone: both views");
 }
 
+/// Planar reflections: the clipping math, a glowing ball showing up mirrored in a polished floor,
+/// smaller reflections for farther planes, and the distance and plane budget.
+void planarReflections(AssetManager& assets, MaterialLibrary& materials) {
+    // ---- math ----
+    const Plane ground{{0, 1, 0}, 0};
+    const Camera3D eye{{0, 2, 5}, {0, 0, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE};
+    const Camera3D m = mirrorCamera(eye, ground);
+    check(Vector3Equals(m.position, Vector3{0, -2, 5}) && Vector3Equals(m.up, Vector3{0, -1, 0}), "the mirrored camera sits under the plane");
+    const Matrix v = MatrixLookAt(m.position, m.target, m.up), p = MatrixPerspective(60 * DEG2RAD, 1.6, 0.01, 1000);
+    const Matrix po = obliqueProjection(p, planeInView(ground, v));
+    const auto clip = [](const Matrix& mat, Vector3 x) {
+        const Vector4 h{x.x, x.y, x.z, 1};
+        return Vector4{mat.m0 * h.x + mat.m4 * h.y + mat.m8 * h.z + mat.m12, mat.m1 * h.x + mat.m5 * h.y + mat.m9 * h.z + mat.m13,
+                       mat.m2 * h.x + mat.m6 * h.y + mat.m10 * h.z + mat.m14, mat.m3 * h.x + mat.m7 * h.y + mat.m11 * h.z + mat.m15};
+    };
+    const Vector4 above = clip(MatrixMultiply(v, po), {0.3f, 1, -1}), under = clip(MatrixMultiply(v, po), {0, -1, 2.5f});
+    const Vector4 plain = clip(MatrixMultiply(v, p), {0.3f, 1, -1});
+    check(above.z >= -above.w && above.z <= above.w && under.z < -under.w, "the oblique near plane keeps what's above the mirror and cuts what's under it");
+    check(std::abs(above.x - plain.x) < 1e-4f && std::abs(above.y - plain.y) < 1e-4f && std::abs(above.w - plain.w) < 1e-4f,
+          "...without moving anything on screen");
+    check(reflectionLevel(3, 8) == 0 && reflectionLevel(20, 8) == 1 && reflectionLevel(40, 8) == 2 && reflectionLevel(500, 8) == 2,
+          "reflections halve with each doubling of distance, down to a quarter");
+    check(reflectionLevel(15.5f, 8, 0) == 0 && reflectionLevel(15.5f, 8, -1) == 0 && reflectionLevel(17.5f, 8, 0) == 1 && reflectionLevel(15.0f, 8, 1) == 1,
+          "...with a margin, so a plane at the boundary doesn't flip size every frame");
+
+    // ---- a glowing ball over a polished floor ----
+    {
+        Scene scene(assets);
+        const entt::entity floor = scene.create("Floor");
+        scene.registry().get<TransformComponent>(floor).position = {0, -0.05f, 0};
+        scene.registry().get<TransformComponent>(floor).scale = {40, 0.1f, 40};
+        scene.registry().emplace<MeshRenderer>(floor, MeshRenderer{assets.model("builtin:cube"), WHITE, "materials/PolishedTiles.mat.json", false});
+        scene.registry().emplace<PlanarReflection>(floor);
+        const entt::entity ball = scene.create("Ball");
+        scene.registry().get<TransformComponent>(ball).position = {0, 1.5f, 0};
+        scene.registry().emplace<MeshRenderer>(ball, MeshRenderer{assets.model("builtin:sphere"), WHITE, "materials/GlowAmber.mat.json", false});
+        ProjectSettings settings;
+        settings.post.enabled = false;
+        settings.lighting.reflections.enabled = true;
+        RenderPipeline pipeline(materials);
+        constexpr int kW = 320, kH = 180;
+        const Camera3D cam{{0, 1, 6}, {0, 0, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE};
+        const Vector2 at = GetWorldToScreenEx({0, -1.5f, 0}, cam, kW, kH); // where the ball's mirror image shows on the floor
+        const auto pixel = [&](bool on) {
+            settings.lighting.reflections.enabled = on;
+            pipeline.configure(settings);
+            Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+            const int x = static_cast<int>(at.x), y = kH - 1 - static_cast<int>(at.y); // texture rows count from the bottom
+            const auto* px = static_cast<const unsigned char*>(img.data) + (y * kW + x) * 4;
+            const Color c{px[0], px[1], px[2], 255};
+            UnloadImage(img);
+            return c;
+        };
+        const Color off = pixel(false), on = pixel(true);
+        const auto& stats = pipeline.stats().scene;
+        std::printf("     floor under the ball's mirror image: off %d,%d,%d  on %d,%d,%d (%u reflection, %u draws)\n", off.r, off.g, off.b, on.r,
+                    on.g, on.b, stats.reflections, stats.reflectionDrawCalls);
+        check(stats.reflections == 1 && stats.reflectionDrawCalls >= 1, "the floor gets a reflection, and the floor itself isn't drawn into it");
+        check(on.r > off.r + 25 && on.r > on.b + 20, "the glowing ball shows up mirrored in the floor");
+        // Under the floor, right in the mirrored camera's line of sight to that spot: clipped out.
+        scene.registry().get<TransformComponent>(ball).position = {0, -0.5f, 4.8f};
+        scene.registry().get<TransformComponent>(ball).scale = {0.6f, 0.6f, 0.6f};
+        const Color hiddenOff = pixel(false), hiddenOn = pixel(true);
+        std::printf("     ball under the floor: off %d,%d,%d  on %d,%d,%d\n", hiddenOff.r, hiddenOff.g, hiddenOff.b, hiddenOn.r, hiddenOn.g, hiddenOn.b);
+        check(std::abs(hiddenOn.r - hiddenOff.r) < 15, "what's under the floor isn't reflected (the oblique near plane cuts it)");
+        settings.lighting.reflections.enabled = false;
+        pipeline.configure(settings);
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        check(pipeline.stats().scene.reflections == 0, "the toggle turns them off");
+    }
+
+    // ---- lower resolution far away, distance and plane budget ----
+    {
+        Scene scene(assets);
+        const auto plane = [&](float y, float z) {
+            const entt::entity e = scene.create("Plane");
+            scene.registry().get<TransformComponent>(e).position = {0, y - 0.05f, z};
+            scene.registry().get<TransformComponent>(e).scale = {6, 0.1f, 6};
+            scene.registry().emplace<MeshRenderer>(e, MeshRenderer{assets.model("builtin:cube"), WHITE, "materials/PolishedTiles.mat.json", false});
+            scene.registry().emplace<PlanarReflection>(e);
+        };
+        plane(0, 0);    // ~11 m: full
+        plane(2, -14);  // ~22 m: half
+        plane(4, -32);  // ~39 m: quarter
+        plane(6, -90);  // ~100 m: past Max Distance
+        SceneRenderer renderer(materials);
+        LightingSettings lighting;
+        lighting.reflections.enabled = true;
+        lighting.reflections.resolution = 0.5f;
+        lighting.reflections.fullDistance = 6.0f;
+        lighting.reflections.distance = 60.0f;
+        lighting.reflections.maxPlanes = 4;
+        constexpr int kW = 320, kH = 180;
+        const Camera3D cam{{0, 8, 10}, {0, 0, -20}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE}; // sees all four
+        const auto run = [&] {
+            renderer.setLighting(lighting);
+            renderer.prepare(scene, 1.0f, cam, static_cast<float>(kW) / kH);
+            renderer.renderReflections(scene, cam, kW, kH);
+            return renderer.reflections();
+        };
+        auto r = run();
+        std::printf("     reflection widths by distance:");
+        for (const ReflectionInfo& i : r) std::printf(" %.0fm=%d", i.distance, i.width);
+        std::printf("\n");
+        check(r.size() == 4 && r[0].width == 160 && r[1].width == 80 && r[2].width == 40, "near planes get full resolution, farther ones half, then a quarter");
+        check(r[3].width == 0, "planes past Max Distance get none (they show the sky reflection)");
+        lighting.reflections.maxPlanes = 1;
+        r = run();
+        check(r[0].width == 160 && r[1].width == 0 && r[2].width == 0, "Max Planes keeps the nearest");
+    }
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -599,6 +713,7 @@ int main() {
         contactShadows(assets, materials);
         sharedGI(assets, materials);
         perPlayerVisibility(assets, materials);
+        planarReflections(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

@@ -67,12 +67,44 @@ inline SwagGI::AOSettings defaultContactShadows() {
     return a;
 }
 
+/// Planar reflections: meshes with a PlanarReflection component (floors, water, mirrors) show the scene
+/// mirrored in them, re-rendered from a mirrored camera. Only the planes nearest the camera get one,
+/// smaller the farther away they are; within a plane the image blurs with distance; past `distance`
+/// surfaces fall back to the sky reflection every material already has. Sharpness follows each
+/// material's roughness, so a mirror wants a low one.
+struct ReflectionSettings {
+    enum class Quality : uint8_t { Low, Medium, High, Ultra, Custom };
+    bool enabled = false;          // each reflection is another scene render: opt in
+    Quality quality = Quality::Medium;
+    float resolution = 0.5f;       // of the view's size, for the nearest planes
+    float fullDistance = 8.0f;     // meters: planes this close get full `resolution`; each doubling halves it (to a quarter)
+    float distance = 40.0f;        // meters: planes farther than this get none (they fade out towards it)
+    int maxPlanes = 2;             // reflections rendered per view, nearest first
+    bool shadows = true;           // shadow maps in the reflected scene (else it's lit unshadowed)
+    float blur = 1.0f;             // how fast reflections blur with distance (0 = sharp all the way)
+
+    /// The preset's values (Custom keeps the current ones).
+    void apply(Quality q) noexcept {
+        quality = q;
+        switch (q) {
+        case Quality::Low: resolution = 0.25f, fullDistance = 4.0f, distance = 20.0f, maxPlanes = 1, shadows = false, blur = 1.5f; break;
+        case Quality::Medium: resolution = 0.5f, fullDistance = 8.0f, distance = 40.0f, maxPlanes = 2, shadows = true, blur = 1.0f; break;
+        case Quality::High: resolution = 0.75f, fullDistance = 15.0f, distance = 70.0f, maxPlanes = 3, shadows = true, blur = 0.75f; break;
+        case Quality::Ultra: resolution = 1.0f, fullDistance = 30.0f, distance = 120.0f, maxPlanes = 4, shadows = true, blur = 0.5f; break;
+        case Quality::Custom: break;
+        }
+    }
+};
+inline constexpr std::array<std::string_view, 5> kReflectionQualityNames{"low", "medium", "high", "ultra", "custom"};
+inline constexpr std::array<const char*, 5> kReflectionQualityLabels{"Low", "Medium", "High", "Ultra", "Custom"};
+
 struct LightingSettings {
     Illumination method = Illumination::CascadedShadows;
     ShadowSettings shadows;
     GlobalIlluminationSettings gi;
     EmitterLightSettings emitters;
     SwagGI::AOSettings contactShadows = defaultContactShadows();
+    ReflectionSettings reflections;
 };
 
 } // namespace eng

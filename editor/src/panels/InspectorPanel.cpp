@@ -335,6 +335,16 @@ bool editPlayerStart(PlayerStart& s) {
     return changed;
 }
 
+bool editReflection(PlanarReflection& r) {
+    bool changed = ImGui::SliderFloat("Strength", &r.strength, 0.0f, 1.0f, "%.2f");
+    ImGui::SetItemTooltip("How much of the plain sky reflection the mirrored scene replaces");
+    changed |= ImGui::SliderFloat("Distortion", &r.distortion, 0.0f, 0.2f, "%.3f");
+    ImGui::SetItemTooltip("How much bumpy materials (Bump Strength) ripple the reflection: water");
+    ImGui::TextDisabled("Mirrors on its top side (local +Y). Sharpness = the material's roughness.");
+    ImGui::TextDisabled("Project Settings > Lighting > Planar Reflections turns them on.");
+    return changed;
+}
+
 bool editCamera(CameraComponent& c) {
     bool changed = ImGui::SliderFloat("FOV", &c.fov, 10.0f, 120.0f);
     changed |= ImGui::Checkbox("Primary", &c.primary);
@@ -427,6 +437,7 @@ void inspectorContents(EditorContext& ctx) {
     section<CameraArm>(reg, e, true, editArm, removed);
     section<Owner>(reg, e, true, editOwner, removed);
     section<PlayerStart>(reg, e, true, editPlayerStart, removed);
+    section<PlanarReflection>(reg, e, true, editReflection, removed);
     gameComponents(scene, e);
     if (!editRequest.empty()) ctx.openCode(std::exchange(editRequest, {}), 0);
 
@@ -444,6 +455,7 @@ void inspectorContents(EditorContext& ctx) {
         addItem<CameraArm>(reg, e, [] { return CameraArm{}; });
         addItem<Owner>(reg, e, [] { return Owner{}; });
         addItem<PlayerStart>(reg, e, [] { return PlayerStart{}; });
+        addItem<PlanarReflection>(reg, e, [] { return PlanarReflection{}; });
         bool first = true;
         for (const game::ComponentType& type : game::registry().components()) {
             if (type.get(reg, e)) continue;

@@ -225,6 +225,22 @@ Unreal's material → material instance split, in GLSL:
   depth decode (ours is a float). Radius, Strength and Half Resolution are up front (half by default,
   about a third of the cost); the rest of SwaGI's AO settings are under *Advanced*, generated from
   its settings table. Saved under `lighting.contactShadows`.
+- **Planar reflections** (Project Settings > Lighting > Planar Reflections; off by default, on in the
+  Demo, whose courtyard tiles are polished): add a **PlanarReflection** component to a flat mesh
+  (floor, water, a mirror stood up) and it mirrors the scene on its top side (local +Y, at the top of
+  its bounds). Each reflective plane is the scene drawn again from a camera mirrored in it, with an
+  oblique near plane so nothing under the surface shows. Meshes on one plane share a reflection.
+  - **Around the player, cheaper far away:** only the nearest *Max Planes* get one. Within
+    *Full-Res Distance* a plane renders at *Resolution* (of the view); each doubling of distance halves
+    it, down to a quarter. Past *Max Distance* there's none: surfaces fade back to the sky reflection
+    every material already has. Within a plane the image also blurs with distance from you (a
+    higher mip; *Distance Blur*) and with the material's roughness, so mirrors want a low one.
+  - **Quality** presets: Low (one quarter-res reflection, no shadows in it), Medium, High, Ultra (four,
+    full res out to 30 m); moving a slider makes it Custom. Saved under `lighting.reflections`.
+  - **Cost:** about one more scene draw per reflection at its size. Courtyard at 960x540 on the CPU
+    renderer: 85 ms without, 99 Low, 103 Medium, 122 High, 135 Ultra. A GPU does the same in a
+    fraction of that. Off in `--safe`.
+  - In split screen each view gets its own. A player's own "Others only" body shows in their mirrors.
 - **Frustum culling:** meshes whose world bounding box is outside the view aren't prepassed or drawn.
   They still cast shadows (cascades cull separately). The profiler counts them under "Culled meshes".
 - **What GI reads:**

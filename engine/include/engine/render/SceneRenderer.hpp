@@ -13,6 +13,7 @@
 #include "engine/render/GlobalIllumination.hpp"
 #include "engine/render/Lighting.hpp"
 #include "engine/render/PointLights.hpp"
+#include "engine/render/Reflections.hpp"
 #include "engine/render/Shadows.hpp"
 #include "engine/render/Sky.hpp"
 
@@ -26,6 +27,15 @@ struct RenderStats {
     uint32_t drawCalls = 0;
     uint32_t shadowDrawCalls = 0;
     uint32_t culled = 0; // meshes outside the view (still cast shadows)
+    uint32_t reflections = 0; // planar reflections rendered
+    uint32_t reflectionDrawCalls = 0;
+};
+
+/// One planar reflection this frame (SceneRenderer::reflections): for stats and tests.
+struct ReflectionInfo {
+    Plane plane;
+    float distance = 0.0f; // camera to the nearest point of its meshes
+    int width = 0, height = 0; // 0: not rendered (too far, off screen, over the plane budget, camera behind it)
 };
 
 /// Player one's camera (playerCamera(scene, 0)) as a raylib camera, interpolated like rendering;
@@ -55,6 +65,12 @@ public:
     /// Collects what to draw and runs the illumination method's passes (shadow maps...). Binds
     /// its own framebuffers, so call it before BeginTextureMode. `aspect` = target width / height.
     void prepare(const Scene& scene, float alpha, const Camera3D& view, float aspect);
+    /// Planar reflections (LightingSettings::reflections) for what prepare collected: the nearest
+    /// PlanarReflection planes are re-rendered from mirrored cameras. After prepare, outside any render
+    /// target; `w` x `h` is the view's render size.
+    void renderReflections(const Scene& scene, const Camera3D& view, int w, int h);
+    /// This frame's reflective planes, nearest first (after renderReflections).
+    [[nodiscard]] std::vector<ReflectionInfo> reflections() const;
     /// Draws what prepare collected from `view` (the same camera). Call inside BeginMode3D.
     RenderStats draw(const Scene& scene, const Camera3D& view);
 
@@ -100,7 +116,21 @@ private:
         Matrix transform;
         bool visible = true; // in the view frustum and shown to this viewer (shadow casters use every draw)
         entt::entity entity = entt::null;
+        Vector3 center{}, extent{}; // world bounding box
+        bool inMirrors = true;      // shown in this viewer's reflections (their own "others only" body is)
+        int reflector = -1;         // index into reflections_ when it's a PlanarReflection mesh
     };
+    struct Reflection {
+        Plane plane;
+        BoundingBox box{};          // world bounds of its meshes
+        float distance = 0.0f;
+        float strength = 1.0f, distortion = 0.0f;
+        bool onScreen = false;      // any of its meshes visible
+        int width = 0, height = 0;
+        ReflectionFrame frame;      // empty when not rendered this frame
+    };
+    void collectReflectors(const Scene& scene, const Camera3D& view);
+    void drawReflection(const Scene& scene, const Camera3D& view, size_t index, RenderTexture2D& target);
     void depthOnlyPrepass();
     void drawDepth();
     MaterialLibrary& materials_;
@@ -126,6 +156,10 @@ private:
     std::unordered_map<const Model*, BoundingBox> bounds_; // model space, for culling
     uint32_t culled_ = 0;
     std::vector<ShadowRenderer::Caster> casters_;  // ditto
+    std::vector<Reflection> reflections_;          // this frame's planes
+    std::vector<RenderTexture2D> reflectionTargets_; // one per rendered reflection, reused
+    std::unordered_map<int64_t, int> reflectionLevels_; // plane -> size level last frame (hysteresis)
+    uint32_t reflectionDraws_ = 0, reflectionCount_ = 0;
 };
 
 } // namespace eng

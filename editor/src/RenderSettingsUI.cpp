@@ -104,7 +104,53 @@ bool RenderSettingsUI::lighting(LightingSettings& l) {
         ImGui::SetItemTooltip("Where their light has faded out. With GI on, probes this close to one that moved re-light first");
     }
     done |= contactShadows(l.contactShadows);
+    done |= reflections(l.reflections);
     done |= globalIllumination(l.gi);
+    return done;
+}
+
+bool RenderSettingsUI::reflections(ReflectionSettings& r) {
+    bool done = false;
+    bool custom = false; // a slider moved: the values no longer match a preset
+    const auto track = [&] {
+        done |= ImGui::IsItemDeactivatedAfterEdit();
+        custom |= ImGui::IsItemEdited();
+    };
+    ImGui::SeparatorText("Planar Reflections");
+    ImGui::PushID("reflections");
+    done |= ImGui::Checkbox("Enabled", &r.enabled);
+    ImGui::SetItemTooltip("Meshes with a PlanarReflection component (floors, water, mirrors) show the scene mirrored in them.\n"
+                          "Each reflection re-renders the scene from a mirrored camera, so only the nearest planes get one,\n"
+                          "smaller the farther away they are. Sharpness follows the material's roughness.");
+    if (r.enabled) {
+        int q = static_cast<int>(r.quality);
+        if (ImGui::Combo("Quality", &q, kReflectionQualityLabels.data(), static_cast<int>(kReflectionQualityLabels.size()))) {
+            r.apply(static_cast<ReflectionSettings::Quality>(q));
+            done = true;
+        }
+        ImGui::SetItemTooltip("Low: one quarter-res reflection near you, no shadows in it. Ultra: up to four, full res out to 30 m.\n"
+                              "Changing a value below makes it Custom.");
+        ImGui::SliderFloat("Resolution", &r.resolution, 0.1f, 1.0f, "%.2fx");
+        track();
+        ImGui::SetItemTooltip("Of the view's size, for planes close to you");
+        ImGui::SliderFloat("Full-Res Distance", &r.fullDistance, 1.0f, 60.0f, "%.0f m");
+        track();
+        ImGui::SetItemTooltip("Planes this close get the full resolution. Each doubling of the distance halves it (down to a quarter),\n"
+                              "and reflections blur with distance at the same rate.");
+        ImGui::SliderFloat("Max Distance", &r.distance, 5.0f, 300.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
+        track();
+        ImGui::SetItemTooltip("Planes farther than this get no reflection: surfaces fade to the plain sky reflection towards it");
+        ImGui::SliderInt("Max Planes", &r.maxPlanes, 1, 8);
+        track();
+        ImGui::SetItemTooltip("Reflections per view, nearest first. Each costs about one more scene draw at its resolution.\n"
+                              "Meshes on the same plane (floor tiles at one height) share one.");
+        if (ImGui::Checkbox("Shadows In Reflections", &r.shadows)) custom = done = true;
+        ImGui::SliderFloat("Distance Blur", &r.blur, 0.0f, 3.0f, "%.2f");
+        track();
+        ImGui::SetItemTooltip("How quickly reflections soften with distance from you (0: sharp all the way)");
+        if (custom) r.quality = ReflectionSettings::Quality::Custom;
+    }
+    ImGui::PopID();
     return done;
 }
 

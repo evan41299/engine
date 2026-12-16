@@ -274,6 +274,7 @@ void players() {
     const entt::entity loose = scene.create("Prop");
     scene.registry().emplace<Parent>(child, root);
     scene.registry().emplace<Owner>(root, PlayerId{1});
+    scene.registry().emplace<PlanarReflection>(loose, PlanarReflection{0.6f, 0.05f});
     check(hierarchy::ownerOf(scene.registry(), child) == 1 && hierarchy::ownerOf(scene.registry(), loose) == kAnyPlayer,
           "ownership is inherited down the tree; unowned means shared");
     const std::string text = scene_io::toJson(scene);
@@ -281,6 +282,10 @@ void players() {
     check(json::parse(text)["entities"][0]["Owner"]["player"] == 2, "files count players from 1");
     scene_io::fromJson(scene, text);
     check(hierarchy::ownerOf(scene.registry(), scene.find(cameraId)) == 1, "ownership round-trips (and is still inherited)");
+    const auto mirrors = scene.registry().view<const PlanarReflection>();
+    check(mirrors.size() == 1 && mirrors.get<const PlanarReflection>(mirrors.front()).strength == 0.6f &&
+              mirrors.get<const PlanarReflection>(mirrors.front()).distortion == 0.05f,
+          "PlanarReflection round-trips");
 }
 
 void splitScreen() {

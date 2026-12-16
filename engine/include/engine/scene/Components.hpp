@@ -109,6 +109,15 @@ struct PlayerStart {
     PlayerId player = kAnyPlayer;
 };
 
+/// This flat mesh mirrors the scene on its top side (local +Y, at the top of the mesh's bounds):
+/// floors, water, mirrors (stand one up). Needs Project Settings > Lighting > Planar Reflections on;
+/// how sharp it is follows the material's roughness. Meshes on the same plane share one reflection.
+struct PlanarReflection {
+    static constexpr const char* kName = "PlanarReflection";
+    float strength = 1.0f;     // 0..1: how much of the sky reflection it replaces
+    float distortion = 0.02f;  // how much bumpy materials (bump strength) ripple it
+};
+
 /// Play renders through the primary camera (looking down the entity's local -Z).
 struct CameraComponent {
     static constexpr const char* kName = "Camera";

@@ -48,7 +48,7 @@ Window::~Window() { CloseWindow(); }
 
 Application::Application(AppConfig cfg)
     : cfg_(std::move(cfg)), window_(cfg_), assets_(cfg_.assetRoot), materials_(assets_) {
-    if (cfg_.safeMode) TraceLog(LOG_WARNING, "SAFE MODE: GI, contact shadows and GPU timers off, 1024 shadow map (--safe)");
+    if (cfg_.safeMode) TraceLog(LOG_WARNING, "SAFE MODE: GI, contact shadows, reflections and GPU timers off, 1024 shadow map (--safe)");
     else Profiler::get().setGpuBackend(glGpuTimers()); // GPU zones where the GL has timestamp queries
     setWorkerThreads(cfg_.workerThreads);
     PhysicsWorld::setDefaultJobs(&jobs_);

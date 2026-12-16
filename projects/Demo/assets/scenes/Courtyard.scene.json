@@ -92,7 +92,7 @@
     ]
    },
    "MeshRenderer": {
-    "material": "materials/Tiles.mat.json",
+    "material": "materials/PolishedTiles.mat.json",
     "model": "builtin:cube",
     "tint": [
      255,
@@ -101,6 +101,10 @@
      255
     ],
     "static": true
+   },
+   "PlanarReflection": {
+    "strength": 1.0,
+    "distortion": 0.02
    },
    "Collider": {
     "halfExtents": [

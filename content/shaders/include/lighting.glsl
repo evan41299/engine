@@ -77,6 +77,33 @@ bool giFromBuffer(vec3 worldPos, vec3 geometric, vec3 n, out vec3 E) {
     return true;
 }
 
+// Planar reflection (PlanarReflection component): the scene re-rendered from a camera mirrored in this
+// surface's plane, looked up where this pixel lands in that camera. Blurrier with roughness and with
+// distance from the viewer (the far end of a floor is a few pixels anyway), fading into `fallback` (the
+// sky reflection) at the screen's edges and towards the reflection distance.
+uniform int reflectionEnabled;
+uniform sampler2D reflectionMap;  // linear HDR, mipmapped
+uniform mat4 reflectionVP;        // world -> the mirrored camera's clip space
+uniform vec4 reflectionParams;    // strength, last mip, meters per extra mip of blur (0: none), fade-out distance
+uniform vec4 reflectionPlane;     // normal, distortion
+
+vec3 planarReflection(vec3 worldPos, vec3 n, float rough, vec3 fallback) {
+    vec4 clip = reflectionVP * vec4(worldPos, 1.0);
+    if (clip.w <= 1e-4) return fallback;
+    vec4 bent = reflectionVP * vec4(n - reflectionPlane.xyz, 0.0); // bumps ripple it
+    vec2 uv = (clip.xy + bent.xy * reflectionPlane.w * clip.w * 8.0) / clip.w * 0.5 + 0.5;
+    float dist = length(viewPos - worldPos);
+    float lod = rough * reflectionParams.y * 1.2;
+    if (reflectionParams.z > 0.0) lod += log2(1.0 + dist / reflectionParams.z);
+    vec3 mirrored = textureLod(reflectionMap, uv, min(lod, reflectionParams.y)).rgb;
+    vec2 edge = min(uv, 1.0 - uv);
+    float fade = smoothstep(0.0, 0.04, min(edge.x, edge.y))           // off-screen in the mirror: nothing to show
+               * (1.0 - smoothstep(reflectionParams.w * 0.75, reflectionParams.w, dist))
+               * (1.0 - smoothstep(0.6, 0.95, rough))                 // chalk doesn't mirror
+               * reflectionParams.x;
+    return mix(fallback, mirrored, fade);
+}
+
 float distributionGgx(float NoH, float a) {
     float a2 = a * a;
     float f = (NoH * a2 - NoH) * NoH + 1.0;
@@ -154,8 +181,10 @@ vec3 shade(Surface s, SurfaceInput i) {
     }
     float ao = contactShadow();
     vec3 aoDiffuse = aoMultiBounce != 0 ? swaggiMultiBounceAO(ao, diffuseColor) : vec3(ao);
+    vec3 reflected = hemisphere(reflect(-v, n)) * skyVisible;
+    if (reflectionEnabled != 0) reflected = planarReflection(i.worldPos, n, rough, reflected);
     vec3 ambient = diffuseColor * diffuseIndirect * aoDiffuse
-                 + envBrdf(f0, rough, NoV) * hemisphere(reflect(-v, n)) * skyVisible * ao;
+                 + envBrdf(f0, rough, NoV) * reflected * ao;
     return direct + ambient * s.occlusion + s.emissive;
 }
 

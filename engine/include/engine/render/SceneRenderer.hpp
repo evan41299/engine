@@ -29,6 +29,7 @@ struct RenderStats {
     uint32_t culled = 0; // meshes outside the view (still cast shadows)
     uint32_t reflections = 0; // planar reflections rendered
     uint32_t blobs = 0;       // blob shadows cast
+    uint32_t farShadowRedraws = 0; // times the cached far shadow map has been redrawn (ever)
     uint32_t reflectionDrawCalls = 0;
 };
 
@@ -131,7 +132,7 @@ private:
         ReflectionFrame frame;      // empty when not rendered this frame
     };
     void collectReflectors(const Scene& scene, const Camera3D& view);
-    void gatherBlobs(const Scene& scene, const Camera3D& view);
+    void gatherBlobs(const Camera3D& view);
     void drawReflection(const Scene& scene, const Camera3D& view, size_t index, RenderTexture2D& target);
     void depthOnlyPrepass();
     void drawDepth();

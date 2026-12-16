@@ -148,6 +148,9 @@ bool editMesh(EditorContext& ctx, AssetManager& assets, MeshRenderer& mr) {
     changed |= ImGui::Checkbox("Static", &mr.isStatic);
     ImGui::SetItemTooltip("It never moves at runtime: walls, floors, props that stay put.\n"
                           "Static meshes are what global illumination bounces light off.");
+    changed |= ImGui::Checkbox("Cast Shadow", &mr.castShadow);
+    ImGui::SetItemTooltip("In the shadow maps (cascades and far shadows) and, in Blob Shadows mode, as a blob.\n"
+                          "Off for things that shouldn't: floors, decals, glow cards, distant backdrops");
     int vis = static_cast<int>(mr.visibleTo);
     if (ImGui::Combo("Visible To", &vis, "Everyone\0Owner only\0Others only\0")) mr.visibleTo = static_cast<Visibility>(vis), changed = true;
     ImGui::SetItemTooltip("Split screen: which players' views draw it, by its Owner (inherited).\n"

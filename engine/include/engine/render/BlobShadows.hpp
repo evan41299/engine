@@ -6,7 +6,7 @@
 
 namespace eng {
 
-/// Blob shadows (Illumination::BlobShadows): every moving object is a soft ellipsoid that shades the
+/// Blob shadows (Illumination::BlobShadows): every mesh with Cast Shadow on is a soft ellipsoid that shades the
 /// sun's light on whatever is under it, leaning a little away from the sun. The lit shader tests each
 /// pixel against them (blobs.glsl), so they follow stairs and slopes, not just flat ground.
 struct BlobShadowSettings {
@@ -16,7 +16,7 @@ struct BlobShadowSettings {
     float size = 1.6f;        // footprint vs the object's width
     float ambient = 0.35f;    // how much they also darken the indirect light (grounds objects in shade too)
     float distance = 60.0f;   // meters from the camera that get blobs
-    float maxSize = 6.0f;     // meters: wider objects (and Static meshes) cast none
+    float maxSize = 6.0f;     // meters: wider meshes (floors, walls) cast none
     int maxCasters = 32;      // nearest first (kMaxBlobs at most)
 };
 

@@ -29,7 +29,6 @@
 #include <engine/core/Log.hpp>
 #include <engine/render/BlobShadows.hpp>
 #include <engine/render/Reflections.hpp>
-#include <engine/scene/Hierarchy.hpp>
 #include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/render/SkyCapture.hpp>
@@ -711,8 +710,8 @@ void planarReflections(AssetManager& assets, MaterialLibrary& materials) {
     }
 }
 
-/// Blob shadows: one soft shadow per moving object, leaning a little away from the sun; nothing on the
-/// object itself; Static, oversized and extra child meshes add none.
+/// Blob shadows: one soft shadow per shadow-casting mesh (Static ones too), leaning a little away from
+/// the sun; nothing on the object itself; oversized meshes and ones with Cast Shadow off add none.
 void blobShadows(AssetManager& assets, MaterialLibrary& materials) {
     const Vector3 overhead{-0.2f, -1.0f, -0.1f}, low{1.0f, -0.1f, 0.0f};
     check(Vector3Equals(blobDirection({0, -1, 0}, 0.35f), Vector3{0, 1, 0}), "with the sun overhead, blobs fall straight down");
@@ -732,11 +731,10 @@ void blobShadows(AssetManager& assets, MaterialLibrary& materials) {
         return e;
     };
     reg.get<MeshRenderer>(box("Floor", {0, -0.05f, 0}, {40, 0.1f, 40}, true)).tint = GRAY; // not clipped at white: the shadow is measurable
-    const entt::entity hero = box("Hero", {0, 0.9f, 0}, {0.6f, 1.8f, 0.6f}, false);
-    const entt::entity hat = box("Hat", {0, 1.9f, 0}, {0.4f, 0.2f, 0.4f}, false);
-    (void)hierarchy::attach(reg, hat, hero);
-    box("Pillar", {4, 1.5f, -3}, {0.5f, 3, 0.5f}, true);     // Static: level geometry
-    box("Barge", {-12, 3, -12}, {12, 1, 8}, false);           // moving, but wider than Max Object Size
+    box("Hero", {0, 0.9f, 0}, {0.6f, 1.8f, 0.6f}, false);
+    box("Pillar", {4, 1.5f, -3}, {0.5f, 3, 0.5f}, true);     // Static props cast blobs too
+    box("Barge", {-12, 3, -12}, {12, 1, 8}, false);           // wider than Max Object Size
+    reg.get<MeshRenderer>(box("Sign", {-3, 1, -2}, {1, 1, 0.1f}, true)).castShadow = false;
 
     ProjectSettings settings;
     settings.post.enabled = false;
@@ -761,11 +759,86 @@ void blobShadows(AssetManager& assets, MaterialLibrary& materials) {
     const auto none = read(Illumination::None, points), blob = read(Illumination::BlobShadows, points);
     std::printf("     floor by its feet %d -> %d, its chest %d -> %d, open floor %d -> %d (%u blob)\n", none[0], blob[0], none[1], blob[1], none[2],
                 blob[2], pipeline.stats().scene.blobs);
-    check(pipeline.stats().scene.blobs == 1, "one blob: the hero and its hat make one; Static and oversized objects cast none");
+    check(pipeline.stats().scene.blobs == 2, "the hero and the Static pillar cast blobs; the oversized barge and the Cast Shadow-off sign don't");
     check(blob[0] < none[0] * 0.8, "the floor at its feet is in its shadow");
     check(std::abs(blob[1] - none[1]) < 6 && std::abs(blob[2] - none[2]) < 6, "its own body and open floor are untouched");
     (void)read(Illumination::CascadedShadows, points);
     check(pipeline.stats().scene.blobs == 0, "cascades replace them");
+
+    const auto file = std::filesystem::temp_directory_path() / "cast_shadow_test.scene.json";
+    check(scene_io::save(scene, file), "scene saved");
+    Scene loaded(assets);
+    check(scene_io::load(loaded, file), "scene loaded");
+    const auto meshes = loaded.registry().view<const MeshRenderer>();
+    const auto off = std::ranges::count_if(meshes, [&](entt::entity e) { return !meshes.get<const MeshRenderer>(e).castShadow; });
+    check(off == 1 && std::ranges::distance(meshes) == 5, "Cast Shadow round-trips (off on the sign only; on is the default)");
+    std::filesystem::remove(file);
+}
+
+/// Far shadows: a cached map of Static meshes past the cascades; the last cascade fades into it. Redrawn
+/// only when the camera has moved a quarter of its range, the light turned, or static geometry changed.
+void farShadows(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().environment.lightDir = {0.7f, -0.6f, 0.0f}; // shadows fall towards +x
+    auto& reg = scene.registry();
+    const auto box = [&](Vector3 at, Vector3 size, bool isStatic) {
+        const entt::entity e = scene.create("Box");
+        reg.get<TransformComponent>(e).position = at;
+        reg.get<TransformComponent>(e).scale = size;
+        reg.emplace<MeshRenderer>(e, MeshRenderer{assets.model("builtin:cube"), GRAY, "", isStatic});
+        return e;
+    };
+    box({0, -0.05f, -100}, {600, 0.1f, 600}, true);
+    const entt::entity tower = box({0, 10, -110}, {3, 20, 40}, true);  // a long wall ~110 m away: past the 60 m cascades
+    box({-45, 10, -150}, {3, 20, 30}, false);                          // moving: not in the far map
+
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    RenderPipeline pipeline(materials);
+    constexpr int kW = 320, kH = 180;
+    Camera3D cam{{0, 30, 10}, {0, 0, -110}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE}; // high: far ground isn't a sliver of pixels
+    const auto frame = [&](std::initializer_list<Vector3> points) {
+        pipeline.configure(settings);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        std::vector<int> out;
+        for (const Vector3 p : points) {
+            const Vector2 s = GetWorldToScreenEx(p, cam, kW, kH);
+            const auto* px = static_cast<const unsigned char*>(img.data) + ((kH - 1 - static_cast<int>(s.y)) * kW + static_cast<int>(s.x)) * 4;
+            out.push_back(px[0] + px[1] + px[2]);
+        }
+        UnloadImage(img);
+        return out;
+    };
+    // In the static wall's shadow, open ground the other side of it, and where the moving wall's shadow would be.
+    const std::initializer_list<Vector3> points{{10, 0, -110}, {-12, 0, -110}, {-30, 0, -150}};
+    settings.lighting.shadows.farShadows = false;
+    const auto off = frame(points);
+    settings.lighting.shadows.farShadows = true;
+    const auto on = frame(points);
+    std::printf("     110 m away: wall's shadow %d -> %d, open ground %d -> %d, moving wall's %d -> %d\n", off[0], on[0], off[1], on[1], off[2], on[2]);
+    check(std::abs(off[0] - off[1]) < 6, "without far shadows, nothing past the cascades is shadowed");
+    check(on[0] < on[1] * 0.85, "with them, a Static wall 110 m away shadows the ground");
+    check(std::abs(on[2] - on[1]) < 6, "moving objects aren't in the far map");
+
+    const auto redraws = [&] { return pipeline.stats().scene.farShadowRedraws; };
+    const uint32_t r0 = redraws();
+    for (int i = 0; i < 3; ++i) (void)frame({});
+    check(redraws() == r0, "cached: a still camera never redraws it");
+    cam.position.x += 10, cam.target.x += 10;
+    (void)frame({});
+    check(redraws() == r0, "...nor one that moved a little (10 m of 300)");
+    cam.position.z -= 90, cam.target.z -= 90;
+    (void)frame({});
+    check(redraws() == r0 + 1, "it's redrawn once the camera has moved a quarter of its range");
+    scene.world().environment.lightDir = {0.7f, -0.62f, 0.0f};
+    (void)frame({});
+    check(redraws() == r0 + 2, "...when the sun turns");
+    reg.get<TransformComponent>(tower).position.x += 1;
+    (void)frame({});
+    check(redraws() == r0 + 3, "...and when a Static mesh moves");
+    (void)frame({});
+    check(redraws() == r0 + 3, "then it's cached again");
 }
 
 int main() {
@@ -785,6 +858,7 @@ int main() {
         perPlayerVisibility(assets, materials);
         planarReflections(assets, materials);
         blobShadows(assets, materials);
+        farShadows(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

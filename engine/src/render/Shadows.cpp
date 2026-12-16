@@ -18,7 +18,8 @@ void ShadowRenderer::release() {
     if (fbo_) rlUnloadFramebuffer(fbo_); // also frees the attached depth texture
     fbo_ = 0;
     depth_ = {};
-    frame_.count = 0;
+    frame_.count = frame_.far = 0;
+    far_.valid = false; // its tile went with the atlas
 }
 
 void ShadowRenderer::compile(const shader::Reader& read) {
@@ -65,18 +66,65 @@ Vector4 ShadowRenderer::bounds(const Model& m) {
     return bounds_[key] = {c.x, c.y, c.z, Vector3Distance(c, b.max)};
 }
 
+namespace {
+
+/// FNV-1a over the Static casters (model and transform): changes when one moves, appears or goes.
+uint64_t staticSignature(std::span<const ShadowRenderer::Caster> casters) {
+    uint64_t h = 1469598103934665603ULL;
+    const auto mix = [&](const void* data, size_t n) {
+        const auto* b = static_cast<const unsigned char*>(data);
+        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ULL;
+    };
+    for (const ShadowRenderer::Caster& c : casters) {
+        if (!c.isStatic) continue;
+        mix(&c.model, sizeof c.model);
+        mix(&c.transform, sizeof c.transform);
+    }
+    return h;
+}
+
+} // namespace
+
+void ShadowRenderer::drawInto(const Cascade& cs, Vector4 tile, int res, bool staticOnly, Vector3 dir) {
+    rlViewport(static_cast<int>(tile.x * static_cast<float>(depth_.width)), static_cast<int>(tile.y * static_cast<float>(depth_.height)), res, res);
+    rlSetMatrixProjection(cs.proj);
+    rlSetMatrixModelview(cs.view);
+    const auto [right, up] = lightBasis(dir);
+    for (const Placed& p : placed_) {
+        if (staticOnly && !p.caster->isStatic) continue;
+        // Outside the map's square sideways: can't shadow anything in it. (Anything in front along the
+        // light can, so depth isn't culled.)
+        const Vector3 d = Vector3Subtract(p.center, cs.center);
+        const float reach = cs.radius + p.radius;
+        if (std::fabs(Vector3DotProduct(d, right)) > reach || std::fabs(Vector3DotProduct(d, up)) > reach) continue;
+        const Model& m = *p.caster->model;
+        for (int k = 0; k < m.meshCount; ++k) DrawMesh(m.meshes[k], material_, p.caster->transform);
+        drawCalls_ += static_cast<uint32_t>(m.meshCount);
+    }
+}
+
 const ShadowFrame& ShadowRenderer::render(std::span<const Caster> casters, const Camera3D& view, float aspect, Vector3 lightDir,
                                           const ShadowSettings& s, const shader::Reader& read) {
     if (!tried_) compile(read);
-    frame_.count = 0;
+    frame_.count = frame_.far = 0;
     drawCalls_ = 0;
     const Vector3 dir = Vector3Normalize(lightDir);
     if (!valid_ || dir.y > -0.02f) return frame_; // light at or under the horizon: nothing sensible to cast
 
     const int n = fitCascades(view, aspect, dir, s, cascades_);
     const int res = std::clamp(s.resolution, 256, 8192);
-    const auto [cols, rows] = atlasGrid(n);
-    if (!ensureTarget(res * cols, res * rows)) return frame_;
+    const int tiles = n + (s.farShadows ? 1 : 0);
+    const auto [cols, rows] = atlasGrid(tiles);
+    if (!ensureTarget(res * cols, res * rows)) return frame_; // a new atlas drops the far cache (release)
+
+    // The far map is cached: redrawn only when it no longer fits what it's for.
+    const float farRadius = std::max(s.farDistance, s.distance * 1.5f);
+    const uint64_t statics = s.farShadows ? staticSignature(casters) : 0;
+    const Vector3 moved = Vector3Subtract(view.position, far_.focus);
+    const bool farRedraw = s.farShadows &&
+                           (!far_.valid || far_.tile != n || far_.resolution != res || far_.radius != farRadius || far_.statics != statics ||
+                            Vector3DotProduct(dir, far_.dir) < std::cos(0.25f * DEG2RAD) || // the light turned (time of day)
+                            Vector3Length(moved) > farRadius * 0.25f);                       // the camera left the middle
 
     // World-space bounding sphere of every caster, once (not per cascade).
     placed_.clear();
@@ -91,28 +139,32 @@ const ShadowFrame& ShadowRenderer::render(std::span<const Caster> casters, const
     rlDrawRenderBatchActive();
     const Matrix proj0 = rlGetMatrixProjection(), view0 = rlGetMatrixModelview();
     rlEnableFramebuffer(fbo_);
-    rlViewport(0, 0, depth_.width, depth_.height);
-    rlClearScreenBuffers();
     rlEnableDepthTest();
     rlDisableBackfaceCulling(); // single-sided meshes (planes, leaves) still cast
-    const auto [right, up] = lightBasis(dir);
-    for (int i = 0; i < n; ++i) {
-        const Cascade& cs = cascades_[static_cast<size_t>(i)];
-        const Vector4 tile = atlasTile(i, n);
-        rlViewport(static_cast<int>(tile.x * static_cast<float>(depth_.width)), static_cast<int>(tile.y * static_cast<float>(depth_.height)), res, res);
-        rlSetMatrixProjection(cs.proj);
-        rlSetMatrixModelview(cs.view);
-        for (const Placed& p : placed_) {
-            // Outside the map's square sideways: can't shadow anything in this slice. (Anything in
-            // front along the light can, so depth isn't culled.)
-            const Vector3 d = Vector3Subtract(p.center, cs.center);
-            const float reach = cs.radius + p.radius;
-            if (std::fabs(Vector3DotProduct(d, right)) > reach || std::fabs(Vector3DotProduct(d, up)) > reach) continue;
-            const Model& m = *p.caster->model;
-            for (int k = 0; k < m.meshCount; ++k) DrawMesh(m.meshes[k], material_, p.caster->transform);
-            drawCalls_ += static_cast<uint32_t>(m.meshCount);
+    const auto tilePixels = [&](int i) {
+        const Vector4 t = atlasTile(i, tiles);
+        return std::array<int, 2>{static_cast<int>(t.x * static_cast<float>(depth_.width)), static_cast<int>(t.y * static_cast<float>(depth_.height))};
+    };
+    if (!s.farShadows || farRedraw) { // everything
+        rlViewport(0, 0, depth_.width, depth_.height);
+        rlClearScreenBuffers();
+    } else { // just the cascades' tiles: the far map stays
+        rlEnableScissorTest();
+        for (int i = 0; i < n; ++i) {
+            const auto [x, y] = tilePixels(i);
+            rlViewport(x, y, res, res);
+            rlScissor(x, y, res, res);
+            rlClearScreenBuffers();
         }
+        rlDisableScissorTest();
     }
+    for (int i = 0; i < n; ++i) drawInto(cascades_[static_cast<size_t>(i)], atlasTile(i, tiles), res, false, dir);
+    if (farRedraw) {
+        far_ = {true, fitFar(view.position, dir, farRadius, res, s.bias), view.position, dir, farRadius, n, res, statics};
+        drawInto(far_.cascade, atlasTile(n, tiles), res, true, dir);
+        ++farRedraws_;
+    }
+    if (!s.farShadows) far_.valid = false;
     rlDrawRenderBatchActive();
     rlEnableBackfaceCulling();
     rlDisableFramebuffer();
@@ -125,11 +177,20 @@ const ShadowFrame& ShadowRenderer::render(std::span<const Caster> casters, const
     for (int i = 0; i < n; ++i) {
         const Cascade& cs = cascades_[static_cast<size_t>(i)];
         frame_.matrices[static_cast<size_t>(i)] = cs.receiver;
-        frame_.atlas[static_cast<size_t>(i)] = atlasTile(i, n);
+        frame_.atlas[static_cast<size_t>(i)] = atlasTile(i, tiles);
         frame_.splits[static_cast<size_t>(i)] = cs.splitFar;
         frame_.texels[static_cast<size_t>(i)] = cs.texel;
     }
     frame_.params = {std::clamp(s.blend, 0.0f, 0.5f), s.normalBias, static_cast<float>(std::clamp(s.softness, 0, 3)), std::clamp(s.strength, 0.0f, 1.0f)};
+    frame_.farParams = {};
+    if (s.farShadows && far_.valid) {
+        // Fade out before the map's edge: it's centred on where the camera was, which may be up to a
+        // quarter of its range away by now.
+        frame_.far = 1;
+        frame_.matrices[static_cast<size_t>(n)] = far_.cascade.receiver;
+        frame_.atlas[static_cast<size_t>(n)] = atlasTile(n, tiles);
+        frame_.farParams = {1.0f, farRadius * 0.55f, far_.cascade.texel, farRadius * 0.7f};
+    }
     return frame_;
 }
 

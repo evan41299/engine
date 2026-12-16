@@ -65,6 +65,7 @@ struct MeshRenderer {
     std::string material; // .mat.json / .material.glsl key; "" = MasterLit defaults
     bool isStatic = false; // never moves: part of the static geometry GI rays hit (StaticGeometry.hpp)
     Visibility visibleTo = Visibility::Everyone; // by owner (Owner, inherited); shared views draw everything
+    bool castShadow = true; // in shadow maps (cascades, far shadows) and as a blob (Blob Shadows)
 };
 
 struct RigidBody {

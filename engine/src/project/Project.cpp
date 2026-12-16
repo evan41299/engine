@@ -132,7 +132,7 @@ json writeReflections(const ReflectionSettings& r) {
     return {{"enabled", r.enabled},       {"quality", kReflectionQualityNames[static_cast<size_t>(r.quality)]},
             {"resolution", r.resolution}, {"fullDistance", r.fullDistance},
             {"distance", r.distance},     {"maxPlanes", r.maxPlanes},
-            {"shadows", r.shadows},       {"blur", r.blur}};
+            {"blur", r.blur}};
 }
 
 void readReflections(const json& j, ReflectionSettings& r) {
@@ -144,7 +144,6 @@ void readReflections(const json& j, ReflectionSettings& r) {
     r.fullDistance = std::clamp(j.value("fullDistance", r.fullDistance), 0.5f, 500.0f);
     r.distance = std::clamp(j.value("distance", r.distance), 1.0f, 2000.0f);
     r.maxPlanes = std::clamp(j.value("maxPlanes", r.maxPlanes), 0, 8);
-    r.shadows = j.value("shadows", r.shadows);
     r.blur = std::clamp(j.value("blur", r.blur), 0.0f, 4.0f);
 }
 
@@ -262,6 +261,8 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
                     d.softness = std::clamp(sh->value("softness", d.softness), 0, 3);
                     d.strength = std::clamp(sh->value("strength", d.strength), 0.0f, 1.0f);
                     d.blend = std::clamp(sh->value("blend", d.blend), 0.0f, 0.5f);
+                    d.farShadows = sh->value("farShadows", d.farShadows);
+                    d.farDistance = std::clamp(sh->value("farDistance", d.farDistance), 20.0f, 5000.0f);
                 }
                 if (const auto gi = l->find("gi"); gi != l->end() && gi->is_object()) readGI(*gi, lt.gi);
                 if (const auto bl = l->find("blobs"); bl != l->end() && bl->is_object()) readBlobs(*bl, lt.blobs);
@@ -303,7 +304,8 @@ bool Project::save(std::string* error) const {
                      {"shadows",
                       {{"cascades", sh.cascades}, {"resolution", sh.resolution}, {"distance", sh.distance},
                        {"splitLambda", sh.splitLambda}, {"bias", sh.bias}, {"normalBias", sh.normalBias},
-                       {"softness", sh.softness}, {"strength", sh.strength}, {"blend", sh.blend}}},
+                       {"softness", sh.softness}, {"strength", sh.strength}, {"blend", sh.blend},
+                       {"farShadows", sh.farShadows}, {"farDistance", sh.farDistance}}},
                      {"blobs", writeBlobs(s.lighting.blobs)},
                      {"gi", writeGI(s.lighting.gi)},
                      {"emitters", {{"enabled", s.lighting.emitters.enabled}, {"range", s.lighting.emitters.range}}},

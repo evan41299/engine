@@ -35,7 +35,7 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "viewPos",      "lightDir",     "lightColor",   "ambientSky",   "ambientGround", "fogColor",     "fogDensity",
     "exposure",     "time",         "viewForward",  "shadowCount",  "shadowAtlas",   "shadowSplits", "shadowTexels",
     "shadowParams", "shadowMap",    "shadowMatrix[0]", "shadowMatrix[1]", "shadowMatrix[2]", "shadowMatrix[3]",
-    "hdrOutput",
+    "shadowMatrix[4]", "shadowFar", "hdrOutput",
     "giEnabled", "giIntensity", "swaggiAtlas", "swaggiLevelCount", "swaggiProbeDim", "swaggiLevelSpacing", "swaggiLevelBase",
     "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin", "pointLightCount", "pointLightPos", "pointLightColor",
     "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus",
@@ -45,7 +45,7 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
 enum Global {
     ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
     ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
-    HdrOutput = ShadowMatrix0 + 4,
+    ShadowFar = ShadowMatrix0 + 5, HdrOutput,
     GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
     SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, AOEnabled, AOBuffer, AOScale, AOMultiBounce,
     ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
@@ -498,12 +498,13 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
         const int hdr = hdr_ ? 1 : 0;
         set(HdrOutput, &hdr, SHADER_UNIFORM_INT);
         if (shadows_.count > 0) {
-            const auto n = static_cast<size_t>(shadows_.count);
-            if (p->globals[ShadowAtlas] >= 0) SetShaderValueV(p->shader, p->globals[ShadowAtlas], shadows_.atlas.data(), SHADER_UNIFORM_VEC4, shadows_.count);
+            const int tiles = shadows_.count + shadows_.far; // the far map is the tile after the cascades
+            if (p->globals[ShadowAtlas] >= 0) SetShaderValueV(p->shader, p->globals[ShadowAtlas], shadows_.atlas.data(), SHADER_UNIFORM_VEC4, tiles);
             set(ShadowSplits, shadows_.splits.data(), SHADER_UNIFORM_VEC4);
             set(ShadowTexels, shadows_.texels.data(), SHADER_UNIFORM_VEC4);
             set(ShadowParams, &shadows_.params, SHADER_UNIFORM_VEC4);
-            for (size_t c = 0; c < n; ++c) // one at a time: raylib's array upload transposes wrongly on WebGL
+            set(ShadowFar, &shadows_.farParams, SHADER_UNIFORM_VEC4);
+            for (size_t c = 0; c < static_cast<size_t>(tiles); ++c) // one at a time: raylib's array upload transposes wrongly on WebGL
                 if (const int loc = p->globals[static_cast<size_t>(ShadowMatrix0) + c]; loc >= 0) SetShaderValueMatrix(p->shader, loc, shadows_.matrices[c]);
         }
         set(PointLightCount, &pointCount_, SHADER_UNIFORM_INT);

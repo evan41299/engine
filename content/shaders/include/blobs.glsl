@@ -12,13 +12,21 @@ uniform vec3 blobDir;              // towards the light the blobs use
 // How shaded `p` is by blobs, 0 (none) .. opacity.
 float blobShade(vec3 p) {
     float shade = 0.0;
+    vec2 slope = blobDir.xz / blobDir.y;         // sideways drift per meter of height along the ray
+    float lean = length(slope), spread = 1.0 + blobParams.y;
     for (int i = 0; i < BLOB_MAX; ++i) {
         if (i >= blobCount) break;
         vec3 r = blobSize[i].xyz;
         float bottom = blobSize[i].w;
         float lift = r.y * 0.3;                  // only what's under it: an object doesn't shade its own legs...
         if (p.y > bottom + lift) continue;
-        vec3 q = (p - blobCenter[i].xyz) / r;    // the ellipsoid is a unit sphere here
+        // Cheap 2D test first: where the ray from p crosses the blob's centre height, is it anywhere
+        // near the blob? Most pixels are far from most blobs and stop here.
+        vec3 c = blobCenter[i].xyz;
+        vec2 off = p.xz + slope * (c.y - p.y) - c.xz;
+        float reachXZ = (max(r.x, r.z) + r.y * lean) * spread;
+        if (dot(off, off) > reachXZ * reachXZ) continue;
+        vec3 q = (p - c) / r;                    // the ellipsoid is a unit sphere here
         vec3 d = normalize(blobDir / r);
         float along = -dot(q, d);                // the ray p + d*s passes closest to the centre at s = along
         if (along <= 0.0) continue;              // the blob is behind the ray

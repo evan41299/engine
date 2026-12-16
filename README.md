@@ -137,12 +137,18 @@ Unreal's material → material instance split, in GLSL:
   Each slice is fitted with a bounding sphere and snapped to whole texels, so shadows don't shimmer as
   the camera moves. Lookups use smooth PCF and cross-fade between cascades. Settings: cascades,
   resolution, distance, split distribution, softness, strength, cascade blend, depth and normal bias
-  (in texels, so they hold across cascades). *Blob Shadows* renders no shadow maps: each moving
-  object (its meshes grouped under their top-most parent) is a soft ellipsoid that shades the
-  sunlight on whatever is under it, so blobs follow stairs and ledges. They lean a little away from
-  the sun (*Sun Direction*: 0 straight down, ~0.9 long sunset shadows) and fade as it sets. Static
-  meshes and objects wider than *Max Object Size* cast none; the nearest *Max Casters* (up to 32)
-  do. Cheap: no extra pass, a short loop per pixel. Code: `engine/render/BlobShadows.hpp`,
+  (in texels, so they hold across cascades). **Far Shadows** (on by default): past the cascades, one
+  more tile in the atlas covers *Far Distance* (300 m) around the camera with Static meshes only. It's
+  cached: redrawn only when the camera has moved a quarter of that range, the sun has turned (0.25°)
+  or a Static mesh moved, appeared or went; other frames clear just the cascades' tiles. The last
+  cascade cross-fades into it instead of into no shadow, and it fades out towards 70% of its range.
+  Moving objects get no far shadow. *Blob Shadows* renders no shadow maps: each mesh with *Cast
+  Shadow* on (moving or Static) is a soft ellipsoid that shades the sunlight on whatever is under it,
+  so blobs follow stairs and ledges. They lean a little away from the sun (*Sun Direction*: 0
+  straight down, ~0.9 long sunset shadows) and fade as it sets. Meshes wider than *Max Object Size*
+  (floors, walls) cast none; the nearest *Max Casters* (up to 32) do. Overlapping blobs don't stack.
+  Cheap: no extra pass, a short loop per pixel (a quick 2D test skips far-off blobs). Every
+  MeshRenderer has **Cast Shadow** (default on) for all of these. Code: `engine/render/BlobShadows.hpp`,
   `SceneRenderer::gatherBlobs`, `content/shaders/include/blobs.glsl`. *None* turns shadows off. The light is the World
   Settings sun (or the sky's sun/moon); casters are every visible MeshRenderer, culled per cascade.
   Code: `engine/render/Shadows.*` (fitting + depth pass), `content/shaders/shadow.vs/.fs` (depth),
@@ -247,6 +253,7 @@ Unreal's material → material instance split, in GLSL:
     renderer: 85 ms without, 99 Low, 103 Medium, 122 High, 135 Ultra. A GPU does the same in a
     fraction of that. Off in `--safe`.
   - In split screen each view gets its own. A player's own "Others only" body shows in their mirrors.
+  - The reflected scene is drawn without shadows (cascades or blobs): cheaper, and hard to spot.
 - **Frustum culling:** meshes whose world bounding box is outside the view aren't prepassed or drawn.
   They still cast shadows (cascades cull separately). The profiler counts them under "Culled meshes".
 - **What GI reads:**

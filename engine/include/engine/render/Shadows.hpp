@@ -21,14 +21,18 @@ struct Cascade {
     float radius = 0.0f;
 };
 
+inline constexpr int kMaxShadowTiles = ShadowSettings::kMaxCascades + 1; // + the far map
+
 /// What materials need to look shadows up this frame. count == 0: unshadowed.
 struct ShadowFrame {
-    int count = 0;
-    Texture2D map{}; // depth atlas, cascades in a 2x2 (or 2x1 / 1x1) grid
-    std::array<Matrix, ShadowSettings::kMaxCascades> matrices{};
-    std::array<Vector4, ShadowSettings::kMaxCascades> atlas{}; // tile offset.xy, scale.zw
+    int count = 0;   // cascades
+    int far = 0;     // 1: the far map is tile `count` (matrices/atlas index count)
+    Texture2D map{}; // depth atlas, one tile per cascade (+ the far map)
+    std::array<Matrix, kMaxShadowTiles> matrices{};
+    std::array<Vector4, kMaxShadowTiles> atlas{}; // tile offset.xy, scale.zw
     std::array<float, ShadowSettings::kMaxCascades> splits{}, texels{}; // far view depth / texel world size per cascade
-    Vector4 params{}; // x blend, y normal bias (texels), z filter radius, w strength
+    Vector4 params{};    // x blend, y normal bias (texels), z filter radius, w strength
+    Vector4 farParams{}; // x on, y fade-out start, z texel size, w fade-out end (view depth)
 };
 
 /// Stable cascade fit: each slice gets a bounding sphere (rotation-invariant) and the light's
@@ -40,6 +44,9 @@ int fitCascades(const Camera3D& view, float aspect, Vector3 lightDir, const Shad
 /// The light view's right and up axes (world space) for light travelling along `dir`, as
 /// MatrixLookAt builds them: the plane cascades snap and cull in.
 [[nodiscard]] std::array<Vector3, 2> lightBasis(Vector3 dir) noexcept;
+/// The far shadow map: a square of half-size `radius` around `center` (snapped to its texels), as a Cascade.
+[[nodiscard]] Cascade fitFar(Vector3 center, Vector3 lightDir, float radius, int resolution, float bias) noexcept;
+
 /// Where cascade i of n sits in the atlas (offset.xy, scale.zw in 0..1), and the atlas grid.
 [[nodiscard]] Vector4 atlasTile(int i, int n) noexcept;
 [[nodiscard]] std::array<int, 2> atlasGrid(int n) noexcept;
@@ -51,6 +58,7 @@ public:
     struct Caster {
         const Model* model;
         Matrix transform; // includes the model's own transform
+        bool isStatic = false; // only these go in the (cached) far map
     };
 
     ShadowRenderer() = default;
@@ -68,6 +76,8 @@ public:
     [[nodiscard]] const ShadowFrame& frame() const noexcept { return frame_; }
     [[nodiscard]] std::span<const Cascade> cascades() const noexcept { return {cascades_.data(), static_cast<size_t>(frame_.count)}; }
     [[nodiscard]] uint32_t drawCalls() const noexcept { return drawCalls_; }
+    /// How many times the far map has been redrawn (it's cached: see ShadowSettings::farShadows).
+    [[nodiscard]] uint32_t farRedraws() const noexcept { return farRedraws_; }
 
 private:
     void compile(const shader::Reader& read);
@@ -90,6 +100,16 @@ private:
     std::unordered_map<const void*, Vector4> bounds_; // by mesh vertex data: changes on reload
     std::vector<Placed> placed_; // reused every frame
     uint32_t drawCalls_ = 0;
+    struct FarCache {
+        bool valid = false;
+        Cascade cascade;
+        Vector3 focus{}, dir{0, -1, 0}; // camera position and light direction it was drawn for
+        float radius = 0.0f;
+        int tile = -1, resolution = 0;
+        uint64_t statics = 0; // signature of the Static casters (moved, added, removed: redraw)
+    } far_;
+    uint32_t farRedraws_ = 0;
+    void drawInto(const Cascade& cs, Vector4 tile, int res, bool staticOnly, Vector3 dir);
 };
 
 } // namespace eng

@@ -159,7 +159,7 @@ bool RenderSettingsUI::reflections(ReflectionSettings& r) {
             r.apply(static_cast<ReflectionSettings::Quality>(q));
             done = true;
         }
-        ImGui::SetItemTooltip("Low: one quarter-res reflection near you, no shadows in it. Ultra: up to four, full res out to 30 m.\n"
+        ImGui::SetItemTooltip("Low: one quarter-res reflection near you. Ultra: up to four, full res out to 30 m.\n"
                               "Changing a value below makes it Custom.");
         ImGui::SliderFloat("Resolution", &r.resolution, 0.1f, 1.0f, "%.2fx");
         track();
@@ -175,7 +175,6 @@ bool RenderSettingsUI::reflections(ReflectionSettings& r) {
         track();
         ImGui::SetItemTooltip("Reflections per view, nearest first. Each costs about one more scene draw at its resolution.\n"
                               "Meshes on the same plane (floor tiles at one height) share one.");
-        if (ImGui::Checkbox("Shadows In Reflections", &r.shadows)) custom = done = true;
         ImGui::SliderFloat("Distance Blur", &r.blur, 0.0f, 3.0f, "%.2f");
         track();
         ImGui::SetItemTooltip("How quickly reflections soften with distance from you (0: sharp all the way)");
@@ -222,6 +221,15 @@ bool RenderSettingsUI::shadows(ShadowSettings& s) {
     ImGui::SliderFloat("Normal Bias", &s.normalBias, 0.0f, 5.0f, "%.2f texels");
     track();
     ImGui::SetItemTooltip("Pushes the lookup off the surface: fixes acne on slopes with less detaching than depth bias");
+    done |= ImGui::Checkbox("Far Shadows", &s.farShadows);
+    ImGui::SetItemTooltip("Past the cascades: one wide, coarse map of Static meshes only (buildings, terrain, trees),\n"
+                          "redrawn only when the camera has moved a quarter of its range, the sun turned or static geometry changed.\n"
+                          "The last cascade fades into it instead of into no shadow. Moving objects get no far shadow.");
+    if (s.farShadows) {
+        ImGui::SliderFloat("Far Distance", &s.farDistance, 50.0f, 2000.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
+        track();
+        ImGui::SetItemTooltip("How far around the camera it reaches. Wider = coarser (same map size as one cascade)");
+    }
     ImGui::PopID();
     return done;
 }

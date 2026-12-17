@@ -1,0 +1,20 @@
+// Vertex side of the INSTANCED variants (engine/render/Instancing.hpp): the engine compiles every
+// material, the depth prepass and the shadow pass a second time with INSTANCED defined and draws
+// identical meshes with one call. Per instance: the model matrix, the tint and the LOD fade; `mvp`
+// is then the view-projection only. Without INSTANCED it's raylib's per-draw uniforms.
+#ifdef INSTANCED
+layout(location = 10) in mat4 instanceModel;
+layout(location = 14) in vec4 instanceTint;
+layout(location = 15) in vec4 instanceData; // x: LOD fade
+flat out vec4 vTint;
+flat out float vLodFade;
+mat4 modelMatrix() { return instanceModel; }
+mat3 normalMatrix() { return transpose(inverse(mat3(instanceModel))); }
+vec4 clipPosition(vec3 p) { return mvp * (instanceModel * vec4(p, 1.0)); }
+void passInstance() { vTint = instanceTint; vLodFade = instanceData.x; }
+#else
+mat4 modelMatrix() { return matModel; }
+mat3 normalMatrix() { return mat3(matNormal); }
+vec4 clipPosition(vec3 p) { return mvp * vec4(p, 1.0); }
+void passInstance() {}
+#endif

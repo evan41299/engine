@@ -252,6 +252,10 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
                 s.lod.pixelError = std::clamp(l->value("pixelError", s.lod.pixelError), 0.1f, 50.0f);
                 s.lod.fade = std::clamp(l->value("fade", s.lod.fade), 0.0f, 2.0f);
             }
+            if (const auto inst = it->find("instancing"); inst != it->end() && inst->is_object()) {
+                s.instancing.enabled = inst->value("enabled", s.instancing.enabled);
+                s.instancing.minBatch = std::clamp(inst->value("minBatch", s.instancing.minBatch), 2, 1024);
+            }
             if (const auto l = it->find("lighting"); l != it->end() && l->is_object()) {
                 LightingSettings& lt = s.lighting;
                 lt.method = illuminationFrom(l->value("method", std::string(toString(lt.method)))).value_or(lt.method);
@@ -305,6 +309,7 @@ bool Project::save(std::string* error) const {
                    {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen},
                    {"antiAliasing", kAntiAliasingNames[static_cast<size_t>(s.antiAliasing)]}, {"depthPrepass", s.depthPrepass},
                    {"lod", {{"enabled", s.lod.enabled}, {"pixelError", s.lod.pixelError}, {"fade", s.lod.fade}}},
+                   {"instancing", {{"enabled", s.instancing.enabled}, {"minBatch", s.instancing.minBatch}}},
                    {"lighting",
                     {{"method", toString(s.lighting.method)},
                      {"shadows",

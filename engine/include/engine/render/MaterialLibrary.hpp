@@ -40,6 +40,7 @@ struct MaterialProgram {
     std::vector<shader::Diagnostic> diagnostics; // of the latest compile
     std::vector<std::string> files;              // every file it's built from (hot reload)
     uint64_t revision = 0;                       // bumps on every successful compile
+    bool instancedVariant = false;               // compiled with INSTANCED (per-instance model, tint, LOD fade)
 
     // internal
     std::vector<int> locs;  // per param
@@ -49,6 +50,8 @@ struct MaterialProgram {
     const void* boundInstance = nullptr;
     uint64_t boundRevision = 0, boundFrame = 0, boundReflection = 0;
     float boundLodFade = 0.0f;
+    std::unique_ptr<MaterialProgram> instanced; // the INSTANCED variant, compiled on first instanced use
+    uint64_t instancedFrom = 0;                 // the revision it was compiled from (stale after a recompile)
 };
 
 /// Parameter overrides of a material (a .mat.json, or an implicit one for a bare material).
@@ -148,7 +151,10 @@ public:
     [[nodiscard]] bool opaque(std::string_view instanceKey);
     /// Ready to pass to DrawMesh: the instance's shader, uniforms and textures, tinted.
     /// The returned material is shared scratch: valid until the next bind.
-    const Material& bind(std::string_view instanceKey, Color tint);
+    const Material& bind(std::string_view instanceKey, Color tint, bool instanced = false);
+    /// Whether draws with this material instance can be instanced: its INSTANCED variant compiles
+    /// (it does unless the material's code relies on per-draw uniforms). Compiles it on first ask.
+    bool instanceable(std::string_view instanceKey);
 
     /// What GI sees on surfaces using this material or instance: its own override, else derived from
     /// the material's parameters (material::deriveGI). Not yet multiplied by a MeshRenderer tint.
@@ -161,6 +167,8 @@ public:
 
 private:
     MaterialProgram& compileInto(MaterialProgram& p, const std::unordered_map<std::string, std::string>& overlay);
+    MaterialProgram* variant(MaterialProgram& p); // its INSTANCED variant if that works, else null
+    MaterialProgram& resolve(std::string_view instanceKey, MaterialInstance*& inst);
     void upload(MaterialProgram& p, MaterialInstance& inst);
     bool loadInstance(MaterialInstance& inst);
     void checkGeneration();

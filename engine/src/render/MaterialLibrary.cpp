@@ -9,6 +9,7 @@
 #include <rlgl.h>
 
 #include "engine/core/Log.hpp"
+#include "engine/render/Instancing.hpp"
 #include "engine/render/ParamJson.hpp"
 
 namespace eng {
@@ -67,6 +68,12 @@ Vector3 linear(Color c, float k) {
 
 } // namespace
 
+void unloadProgram(MaterialProgram& p) {
+    if (p.valid) UnloadShader(p.shader);
+    p.valid = false;
+    if (p.instanced) unloadProgram(*p.instanced);
+}
+
 void releaseEngineTextureUnits() {
     for (const int unit : {kGIBufferUnits[0], kGIBufferUnits[1], kGIBufferUnits[2], kGIUnit, kGINormalUnit, kAOUnit, kReflectionUnit}) {
         rlActiveTextureSlot(unit);
@@ -78,8 +85,7 @@ void releaseEngineTextureUnits() {
 MaterialLibrary::MaterialLibrary(AssetManager& assets) : assets_(assets), generation_(assets.generation()) {}
 
 MaterialLibrary::~MaterialLibrary() {
-    for (auto& [key, p] : programs_)
-        if (p->valid) UnloadShader(p->shader);
+    for (auto& [key, p] : programs_) unloadProgram(*p);
     for (auto& [name, t] : fallbacks_) UnloadTexture(t);
     if (scratch_.maps) MemFree(scratch_.maps); // textures/shader belong to others
 }
@@ -99,7 +105,7 @@ void MaterialLibrary::checkGeneration() {
     std::erase_if(programs_, [](auto& kv) {
         kv.second->boundInstance = nullptr; // instances are gone (and their addresses may be reused)
         if (kv.first.starts_with("engine:")) return false;
-        if (kv.second->valid) UnloadShader(kv.second->shader);
+        unloadProgram(*kv.second);
         return true;
     });
 }
@@ -149,8 +155,9 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     };
     const auto dialect = shader::native();
     const bool post = material::isPost(p.key); // post effects go into the full-screen template instead
-    const auto vs = shader::preprocess(std::string(post ? kPostVertexTemplate : kVertexTemplate), reader, dialect);
-    const auto fsb = shader::preprocess(std::string(post ? kPostFragmentTemplate : kFragmentTemplate), reader, dialect, p.key);
+    auto vs = shader::preprocess(std::string(post ? kPostVertexTemplate : kVertexTemplate), reader, dialect);
+    auto fsb = shader::preprocess(std::string(post ? kPostFragmentTemplate : kFragmentTemplate), reader, dialect, p.key);
+    if (p.instancedVariant) vs.code = withDefine(std::move(vs.code), "INSTANCED"), fsb.code = withDefine(std::move(fsb.code), "INSTANCED");
 
     p.diagnostics = vs.problems;
     p.diagnostics.insert(p.diagnostics.end(), fsb.problems.begin(), fsb.problems.end());
@@ -185,7 +192,8 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
 
     p.failed = !ok;
     if (!ok) {
-        TraceLog(LOG_WARNING, "MATERIAL: '%s' failed to compile%s", p.key.c_str(), p.valid ? ", keeping the last working version" : "");
+        TraceLog(LOG_WARNING, "MATERIAL: '%s'%s failed to compile%s", p.key.c_str(), p.instancedVariant ? " (instanced)" : "",
+                 p.valid && !p.instancedVariant ? ", keeping the last working version" : (p.instancedVariant ? ": drawing it without instancing" : ""));
         return p;
     }
 
@@ -216,7 +224,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     p.boundInstance = nullptr;
     p.boundFrame = 0;
     ++p.revision;
-    TraceLog(LOG_INFO, "MATERIAL: compiled '%s' (%zu parameters)", p.key.c_str(), p.params.size());
+    TraceLog(LOG_INFO, "MATERIAL: compiled '%s'%s (%zu parameters)", p.key.c_str(), p.instancedVariant ? " (instanced)" : "", p.params.size());
     return p;
 }
 
@@ -455,12 +463,38 @@ bool MaterialLibrary::opaque(std::string_view instanceKey) {
     return !p.valid || !p.clips; // a broken one draws with MasterLit (opaque)
 }
 
-const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) {
-    if (!scratch_.maps) scratch_ = LoadMaterialDefault();
-    MaterialInstance* inst = instance(instanceKey);
+MaterialProgram& MaterialLibrary::resolve(std::string_view instanceKey, MaterialInstance*& inst) {
+    inst = instance(instanceKey);
     if (!inst) inst = instance("");
     MaterialProgram* p = &program(inst->material);
-    if (!p->valid) p = &program(material::kDefaultMaterial);
+    return p->valid ? *p : program(material::kDefaultMaterial);
+}
+
+MaterialProgram* MaterialLibrary::variant(MaterialProgram& p) {
+    if (!p.valid) return nullptr;
+    if (!p.instanced || p.instancedFrom != p.revision) { // first use, or the material was recompiled
+        if (!p.instanced) p.instanced = std::make_unique<MaterialProgram>();
+        MaterialProgram& v = *p.instanced;
+        v.key = p.key;
+        v.instancedVariant = true;
+        if (v.valid) UnloadShader(v.shader), v.valid = false; // no stale fallback: a broken variant means ordinary draws
+        compileInto(v, {});
+        p.instancedFrom = p.revision;
+    }
+    return p.instanced->valid ? p.instanced.get() : nullptr;
+}
+
+bool MaterialLibrary::instanceable(std::string_view instanceKey) {
+    MaterialInstance* inst = nullptr;
+    return variant(resolve(instanceKey, inst)) != nullptr;
+}
+
+const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, bool instanced) {
+    if (!scratch_.maps) scratch_ = LoadMaterialDefault();
+    MaterialInstance* inst = nullptr;
+    MaterialProgram* p = &resolve(instanceKey, inst);
+    if (instanced)
+        if (MaterialProgram* v = variant(*p)) p = v;
 
     for (int i = 0; i < kMaxMaps; ++i) scratch_.maps[i].texture = Texture2D{};
     scratch_.maps[MATERIAL_MAP_DIFFUSE].texture = {rlGetTextureIdDefault(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};

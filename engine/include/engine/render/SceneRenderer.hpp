@@ -13,6 +13,7 @@
 #include "engine/core/Players.hpp"
 #include "engine/render/Environment.hpp"
 #include "engine/render/GlobalIllumination.hpp"
+#include "engine/render/Instancing.hpp"
 #include "engine/render/Lighting.hpp"
 #include "engine/render/PointLights.hpp"
 #include "engine/render/LodSelect.hpp"
@@ -37,6 +38,9 @@ struct RenderStats {
     std::array<uint32_t, 8> lodLevels{}; // visible meshes drawn at each level
     uint32_t farShadowRedraws = 0; // times the cached far shadow map has been redrawn (ever)
     uint32_t reflectionDrawCalls = 0;
+    uint32_t instancedDrawCalls = 0;       // of drawCalls: instanced ones (each draws many meshes)
+    uint32_t instances = 0;                // meshes those drew
+    uint32_t shadowInstancedDrawCalls = 0; // of shadowDrawCalls
 };
 
 /// One planar reflection this frame (SceneRenderer::reflections): for stats and tests.
@@ -118,6 +122,7 @@ public:
     void setViewer(PlayerId player) noexcept { viewer_ = player; }
     /// Level-of-detail switching (LodSettings) and the view's height in pixels it measures against.
     void setLod(const LodSettings& lod) noexcept { lod_ = lod; }
+    void setInstancing(const InstancingSettings& s) noexcept { instancing_ = s, shadows_.setInstancing(s); }
     void setViewHeight(int pixels) noexcept { viewHeight_ = std::max(pixels, 1); }
 
 private:
@@ -146,6 +151,15 @@ private:
         uint64_t seen = 0;    // last frame this entity was drawn
     };
     void selectLods(const Scene& scene, const Camera3D& view);
+    /// What the main pass and the prepass draw, in order: a single draw, or a run of draws with the
+    /// same LOD mesh and material as instances [first, first + count) of instances_.
+    struct Batch {
+        uint32_t draw;   // draws_ index (the run's first)
+        uint32_t first = 0, count = 1;
+        bool instanced = false;
+    };
+    void buildBatches();
+    void drawBatches(bool depthOnly, RenderStats* stats);
     struct Reflection {
         Plane plane;
         BoundingBox box{};          // world bounds of its meshes
@@ -173,8 +187,12 @@ private:
     Environment env_;
     std::optional<SkyState> skyState_;
     bool shadowed_ = false, hdr_ = false, prepass_ = true;
-    Shader depthShader_{};
-    Material depthMaterial_{};
+    Shader depthShader_{}, depthInstancedShader_{};
+    Material depthMaterial_{}, depthInstancedMaterial_{};
+    InstancingSettings instancing_;
+    std::vector<Batch> batches_;
+    InstanceBuffer instances_; // this view's, shared by the prepass and the main pass
+    std::vector<uint32_t> run_;  // scratch
     bool depthTried_ = false, prepassDone_ = false;
     Matrix prepassView_ = MatrixIdentity(), prepassProjection_ = MatrixIdentity();
     GIBuffer giBuffer_;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 #include <raymath.h>
 #include <rlgl.h>
@@ -12,6 +13,8 @@ ShadowRenderer::~ShadowRenderer() {
     release();
     if (valid_) UnloadShader(shader_);
     if (material_.maps) MemFree(material_.maps);
+    if (instancedShader_.id) UnloadShader(instancedShader_);
+    if (instancedMaterial_.maps) MemFree(instancedMaterial_.maps);
 }
 
 void ShadowRenderer::release() {
@@ -35,6 +38,10 @@ void ShadowRenderer::compile(const shader::Reader& read) {
     if (!valid_) return TraceLog(LOG_WARNING, "SHADOWS: depth shader failed to compile: no shadows");
     material_ = LoadMaterialDefault();
     material_.shader = shader_;
+    instancedShader_ = LoadShaderFromMemory(withDefine(vs.code, "INSTANCED").c_str(), fs.code.c_str());
+    if (instancedShader_.id == rlGetShaderIdDefault()) instancedShader_ = {}; // ordinary draws only
+    instancedMaterial_ = LoadMaterialDefault();
+    instancedMaterial_.shader = instancedShader_;
 }
 
 bool ShadowRenderer::ensureTarget(int width, int height) {
@@ -85,11 +92,9 @@ uint64_t staticSignature(std::span<const ShadowRenderer::Caster> casters) {
 
 } // namespace
 
-void ShadowRenderer::drawInto(const Cascade& cs, Vector4 tile, int res, bool staticOnly, Vector3 dir) {
-    rlViewport(static_cast<int>(tile.x * static_cast<float>(depth_.width)), static_cast<int>(tile.y * static_cast<float>(depth_.height)), res, res);
-    rlSetMatrixProjection(cs.proj);
-    rlSetMatrixModelview(cs.view);
+void ShadowRenderer::gather(int tile, const Cascade& cs, bool staticOnly, Vector3 dir) {
     const auto [right, up] = lightBasis(dir);
+    picked_.clear();
     for (const Placed& p : placed_) {
         if (staticOnly && !p.caster->isStatic) continue;
         // Outside the map's square sideways: can't shadow anything in it. (Anything in front along the
@@ -97,9 +102,39 @@ void ShadowRenderer::drawInto(const Cascade& cs, Vector4 tile, int res, bool sta
         const Vector3 d = Vector3Subtract(p.center, cs.center);
         const float reach = cs.radius + p.radius;
         if (std::fabs(Vector3DotProduct(d, right)) > reach || std::fabs(Vector3DotProduct(d, up)) > reach) continue;
-        const Model& m = staticOnly && p.caster->farModel ? *p.caster->farModel : *p.caster->model;
-        for (int k = 0; k < m.meshCount; ++k) DrawMesh(m.meshes[k], material_, p.caster->transform);
-        drawCalls_ += static_cast<uint32_t>(m.meshCount);
+        picked_.emplace_back(staticOnly && p.caster->farModel ? p.caster->farModel : p.caster->model, &p.caster->transform);
+    }
+    std::ranges::sort(picked_, {}, [](const auto& c) { return reinterpret_cast<uintptr_t>(c.first); }); // identical models side by side
+    for (size_t k = 0; k < picked_.size();) {
+        const Model* m = picked_[k].first;
+        const uint32_t first = instances_.size();
+        for (; k < picked_.size() && picked_[k].first == m; ++k) instances_.add(Instance::make(*picked_[k].second));
+        runs_.push_back({tile, m, first, instances_.size() - first});
+    }
+}
+
+void ShadowRenderer::drawRuns(std::span<const Cascade* const> tiles, int tileCount, int res) {
+    const bool instancing = instancing_.enabled && instancedShader_.id;
+    if (instancing) instances_.upload();
+    int bound = -1;
+    for (const Run& r : runs_) {
+        if (r.tile != bound) {
+            bound = r.tile;
+            const Cascade& cs = *tiles[static_cast<size_t>(r.tile)];
+            const Vector4 t = atlasTile(r.tile, tileCount);
+            rlViewport(static_cast<int>(t.x * static_cast<float>(depth_.width)), static_cast<int>(t.y * static_cast<float>(depth_.height)), res, res);
+            rlSetMatrixProjection(cs.proj);
+            rlSetMatrixModelview(cs.view);
+        }
+        const Model& m = *r.model;
+        if (instancing && static_cast<int>(r.count) >= std::max(instancing_.minBatch, 2)) {
+            for (int k = 0; k < m.meshCount; ++k) instances_.draw(m.meshes[k], instancedMaterial_, r.first, r.count);
+            drawCalls_ += static_cast<uint32_t>(m.meshCount), instancedDrawCalls_ += static_cast<uint32_t>(m.meshCount);
+            continue;
+        }
+        for (uint32_t i = r.first; i < r.first + r.count; ++i)
+            for (int k = 0; k < m.meshCount; ++k) DrawMesh(m.meshes[k], material_, instances_.items()[i].matrix());
+        drawCalls_ += r.count * static_cast<uint32_t>(m.meshCount);
     }
 }
 
@@ -107,7 +142,7 @@ const ShadowFrame& ShadowRenderer::render(std::span<const Caster> casters, const
                                           const ShadowSettings& s, const shader::Reader& read) {
     if (!tried_) compile(read);
     frame_.count = frame_.far = 0;
-    drawCalls_ = 0;
+    drawCalls_ = instancedDrawCalls_ = 0;
     const Vector3 dir = Vector3Normalize(lightDir);
     if (!valid_ || dir.y > -0.02f) return frame_; // light at or under the horizon: nothing sensible to cast
 
@@ -158,12 +193,17 @@ const ShadowFrame& ShadowRenderer::render(std::span<const Caster> casters, const
         }
         rlDisableScissorTest();
     }
-    for (int i = 0; i < n; ++i) drawInto(cascades_[static_cast<size_t>(i)], atlasTile(i, tiles), res, false, dir);
+    // Every map's casters first, so the instances go to the GPU in one upload; then the draws.
+    instances_.clear();
+    runs_.clear();
+    std::array<const Cascade*, kMaxShadowTiles> maps{};
+    for (int i = 0; i < n; ++i) gather(i, *(maps[static_cast<size_t>(i)] = &cascades_[static_cast<size_t>(i)]), false, dir);
     if (farRedraw) {
         far_ = {true, fitFar(view.position, dir, farRadius, res, s.bias), view.position, dir, farRadius, n, res, statics};
-        drawInto(far_.cascade, atlasTile(n, tiles), res, true, dir);
+        gather(n, *(maps[static_cast<size_t>(n)] = &far_.cascade), true, dir);
         ++farRedraws_;
     }
+    drawRuns(maps, tiles, res);
     if (!s.farShadows) far_.valid = false;
     rlDrawRenderBatchActive();
     rlEnableBackfaceCulling();

@@ -58,6 +58,7 @@ add_library(engine STATIC
     src/render/Hud.cpp
     src/render/GlExt.cpp
     src/render/Lods.cpp
+    src/render/Instancing.cpp
     src/render/Reflections.cpp
     src/render/Sky.cpp
     src/render/SceneRenderer.cpp

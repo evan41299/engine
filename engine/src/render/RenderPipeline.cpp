@@ -20,6 +20,7 @@ void RenderPipeline::configure(const ProjectSettings& s) {
     renderer_.setLighting(s.lighting);
     renderer_.setDepthPrepass(s.depthPrepass);
     renderer_.setLod(s.lod);
+    renderer_.setInstancing(s.instancing);
     post_.setSettings(s.post);
     resolution_ = s.resolution;
 }
@@ -113,6 +114,7 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     ENG_PROFILE_COUNT("Draw calls", stats_.scene.drawCalls);
     ENG_PROFILE_COUNT("Culled meshes", stats_.scene.culled);
     ENG_PROFILE_COUNT("Shadow draw calls", stats_.scene.shadowDrawCalls);
+    ENG_PROFILE_COUNT("Instanced draw calls", stats_.scene.instancedDrawCalls + stats_.scene.shadowInstancedDrawCalls);
     ENG_PROFILE_COUNT("Post passes", stats_.postPasses);
     return *out;
 }

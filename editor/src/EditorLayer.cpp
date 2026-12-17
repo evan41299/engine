@@ -1017,6 +1017,15 @@ void EditorLayer::drawStats() {
         ImGui::Text("Bodies: %u", scene_->physics().bodyCount());
         const FrameStats& fs = pipeline_->stats();
         ImGui::Text("Draw calls: %u (+%u shadow)", fs.scene.drawCalls, fs.scene.shadowDrawCalls);
+        if (fs.scene.instancedDrawCalls + fs.scene.shadowInstancedDrawCalls > 0) {
+            ImGui::Text("  instanced: %u drawing %u meshes (+%u shadow)", fs.scene.instancedDrawCalls, fs.scene.instances, fs.scene.shadowInstancedDrawCalls);
+            ImGui::SetItemTooltip("Identical meshes with the same material, drawn with one call each (Project Settings > Instancing)");
+        }
+        if (fs.scene.lodFading > 0 || fs.scene.lodLevels[1] + fs.scene.lodLevels[2] + fs.scene.lodLevels[3] > 0) {
+            const auto& l = fs.scene.lodLevels;
+            ImGui::Text("LOD levels: %u / %u / %u / %u%s", l[0], l[1], l[2], l[3] + l[4] + l[5] + l[6] + l[7], fs.scene.lodFading ? " (fading)" : "");
+            ImGui::SetItemTooltip("Visible meshes drawn at LOD0 / 1 / 2 / 3+");
+        }
         ImGui::Text("Render: %dx%d, %u post passes", fs.width, fs.height, fs.postPasses);
         if (ImGui::SmallButton("Open Profiler")) *workspace_->open(Workspace::Profiler) = true;
         ImGui::SetItemTooltip("Where the frame time goes: CPU and GPU zones, per frame and averaged");

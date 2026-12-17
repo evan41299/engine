@@ -12,7 +12,12 @@ in vec3 vLocalNormal;
 in vec2 vUV;
 in vec4 vColor;
 
+#ifdef INSTANCED
+flat in vec4 vTint; // per instance
+#define colDiffuse vTint
+#else
 uniform vec4 colDiffuse; // MeshRenderer tint (sRGB)
+#endif
 out vec4 finalColor;
 
 #pragma material

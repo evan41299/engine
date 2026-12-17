@@ -290,6 +290,28 @@ Unreal's material → material instance split, in GLSL:
   color) and *Retro CRT*. Post processing off = materials tonemap themselves and nothing else runs.
   Code: `engine/render/RenderPipeline.*` (one view's frame), `PostChain.*` (targets and passes),
   `content/shaders/post.fs` (the effect template), `content/post/`.
+- **Levels of detail** (Project Settings > Rendering > Level of Detail & Instancing; on by default):
+  author one mesh. The first time a model is drawn, meshoptimizer makes simplified copies (about 1/2,
+  1/4 and 1/8 of the triangles, keeping UV seams and normals), cached in `.engine/cache/lod` and only
+  rebuilt when the file changes. Each view picks the coarsest level whose shape is off by less than
+  *Pixel Error* pixels at that distance (with some hysteresis), and a switch dissolves over *Cross-fade*
+  seconds with a screen-door dither (both levels draw, each keeping half the pixels; no sorting or
+  transparency). Shadows and planar reflections use a level coarser than the view, the cached far
+  shadow map the coarsest, and GI traces LOD1. Per model, a `<model>.lod.json` beside it overrides:
+  `{"enabled": false}`, `"levels"` (3), `"reduction"` (0.5 per level), `"error"` (0.01 of the size),
+  `"minTriangles"` (256). Skinned meshes are left alone. Stats shows the meshes at each level. Code:
+  `engine/render/LodBuild.*` (the builder, no GL), `Lods.*` (chains and the cache), `LodSelect.hpp`,
+  `SceneRenderer::selectLods`, `content/shaders/include/lod.glsl`.
+- **Instancing** (same section; on by default): automatic, every frame. Draws with the same mesh
+  (after LOD selection) and the same material are grouped and drawn with one call per group, in the
+  view, the depth prepass and every shadow map, with each mesh's transform, tint and LOD fade per
+  instance. Nothing to set up and nothing per material: every material, the prepass and the shadow
+  shader get an `INSTANCED` variant (compiled the first time it's needed; see
+  `content/shaders/include/instancing.glsl`). A material whose code can't build that way just draws
+  one mesh at a time. Planar reflectors draw alone; groups under *Minimum Group* (2) too. The
+  instances go to the GPU in one buffer upload per view (and one for all shadow maps), reused every
+  frame. Stats shows the instanced calls. Code: `engine/render/Instancing.*`,
+  `SceneRenderer::buildBatches`, `ShadowRenderer::gather`.
 - **WebGL2-ready:** authored as `#version 330`; on the web the template is rewritten to GLSL ES 3.00
   (`#version 300 es` + precision, uniform initializers stripped). Things desktop GL accepts but
   WebGL2 doesn't (like `float x = 1;`) are flagged as warnings while you type.

@@ -80,6 +80,8 @@ SceneRenderer::~SceneRenderer() {
     for (RenderTexture2D& t : reflectionTargets_) freeTarget(t);
     if (depthShader_.id && depthShader_.id != rlGetShaderIdDefault()) UnloadShader(depthShader_);
     if (depthMaterial_.maps) MemFree(depthMaterial_.maps);
+    if (depthInstancedShader_.id && depthInstancedShader_.id != rlGetShaderIdDefault()) UnloadShader(depthInstancedShader_);
+    if (depthInstancedMaterial_.maps) MemFree(depthInstancedMaterial_.maps);
 }
 
 void SceneRenderer::drawDepth() {
@@ -87,35 +89,108 @@ void SceneRenderer::drawDepth() {
         ENG_PROFILE("Depth Shader Compile");
         depthTried_ = true;
         const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
-        const auto vs = materials_.read("engine:shaders/depth.vs");
+        const auto vs = shader::preprocess("engine:shaders/depth.vs", read, shader::native());
         const auto fs = shader::preprocess("engine:shaders/depth.fs", read, shader::native());
-        if (vs && fs.problems.empty()) depthShader_ = LoadShaderFromMemory(vs->c_str(), fs.code.c_str());
-        if (!depthShader_.id || depthShader_.id == rlGetShaderIdDefault()) {
-            TraceLog(LOG_WARNING, "RENDER: no depth prepass shader (content/shaders/depth.vs/.fs): drawing without one");
-            depthShader_ = {};
-        }
+        const auto load = [&](bool instanced) {
+            if (!vs.problems.empty() || !fs.problems.empty()) return Shader{};
+            const Shader s = instanced ? LoadShaderFromMemory(withDefine(vs.code, "INSTANCED").c_str(), withDefine(fs.code, "INSTANCED").c_str())
+                                       : LoadShaderFromMemory(vs.code.c_str(), fs.code.c_str());
+            return s.id && s.id != rlGetShaderIdDefault() ? s : Shader{};
+        };
+        depthShader_ = load(false);
+        if (!depthShader_.id) TraceLog(LOG_WARNING, "RENDER: no depth prepass shader (content/shaders/depth.vs/.fs): drawing without one");
+        else depthInstancedShader_ = load(true);
         depthMaterial_ = LoadMaterialDefault();
+        depthInstancedMaterial_ = LoadMaterialDefault();
+        depthMaterial_.shader = depthShader_;
+        depthInstancedMaterial_.shader = depthInstancedShader_;
     }
     if (!depthShader_.id) return;
     ENG_PROFILE("Depth Draws"); // the first draw is where a driver really compiles the shader
-    depthMaterial_.shader = depthShader_;
-    const int fadeLoc = GetShaderLocation(depthShader_, "lodFade");
-    float fade = 0.0f;
-    if (fadeLoc >= 0) SetShaderValue(depthShader_, fadeLoc, &fade, SHADER_UNIFORM_FLOAT);
+    drawBatches(true, nullptr);
+    rlDrawRenderBatchActive();
+}
+
+void SceneRenderer::buildBatches() {
+    ENG_PROFILE("Build Batches");
+    batches_.clear();
+    instances_.clear();
+    const bool on = instancing_.enabled;
+    const uint32_t minBatch = static_cast<uint32_t>(std::max(instancing_.minBatch, 2));
+    // Draws are sorted by material, then model: identical (LOD mesh, material) pairs are neighbours
+    // (invisible ones in between are skipped). A planar reflector's mesh draws alone (its own mirror).
+    const auto joins = [&](const Draw& a, const Draw& b) { return a.model == b.model && a.reflector < 0 && b.reflector < 0 && a.renderer->material == b.renderer->material; };
+    for (uint32_t i = 0; i < draws_.size();) {
+        if (!draws_[i].visible) {
+            ++i;
+            continue;
+        }
+        run_.assign(1, i);
+        uint32_t j = i + 1;
+        for (; on && j < draws_.size(); ++j) {
+            if (!draws_[j].visible) continue;
+            if (!joins(draws_[i], draws_[j])) break;
+            run_.push_back(j);
+        }
+        if (!on) j = i + 1;
+        if (run_.size() >= minBatch && materials_.instanceable(draws_[i].renderer->material)) {
+            Batch b{i, instances_.size(), static_cast<uint32_t>(run_.size()), true};
+            for (const uint32_t k : run_) {
+                const Draw& d = draws_[k];
+                instances_.add(Instance::make(d.transform, d.renderer->tint, d.lodFade));
+            }
+            batches_.push_back(b);
+        } else {
+            for (const uint32_t k : run_) batches_.push_back({k});
+        }
+        i = j;
+    }
+    instances_.upload();
+}
+
+void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
     const std::string* last = nullptr;
     bool opaque = true;
-    for (const Draw& d : draws_) { // sorted by material: one lookup per material
-        if (!d.visible) continue;
-        if (!last || *last != d.renderer->material) last = &d.renderer->material, opaque = materials_.opaque(*last);
-        if (!opaque) continue;
-        if (fadeLoc >= 0 && d.lodFade != fade) { // the same pixels the lit pass will keep
-            fade = d.lodFade;
-            rlDrawRenderBatchActive();
-            SetShaderValue(depthShader_, fadeLoc, &fade, SHADER_UNIFORM_FLOAT);
+    int fadeLoc = -1;
+    float fade = 0.0f;
+    if (depthOnly && (fadeLoc = GetShaderLocation(depthShader_, "lodFade")) >= 0) SetShaderValue(depthShader_, fadeLoc, &fade, SHADER_UNIFORM_FLOAT);
+    for (const Batch& b : batches_) {
+        const Draw& d = draws_[b.draw];
+        const Model& m = *d.model;
+        if (depthOnly) { // opaque materials only (discarding ones would punch holes the lit pass can't fill)
+            if (!last || *last != d.renderer->material) last = &d.renderer->material, opaque = materials_.opaque(*last);
+            if (!opaque) continue;
+            if (b.instanced && depthInstancedShader_.id) {
+                for (int i = 0; i < m.meshCount; ++i) instances_.draw(m.meshes[i], depthInstancedMaterial_, b.first, b.count);
+                continue;
+            }
+            const auto one = [&](const Matrix& transform, float f) {
+                if (fadeLoc >= 0 && f != fade) { // the same pixels the lit pass will keep
+                    fade = f;
+                    rlDrawRenderBatchActive();
+                    SetShaderValue(depthShader_, fadeLoc, &fade, SHADER_UNIFORM_FLOAT);
+                }
+                for (int i = 0; i < m.meshCount; ++i) DrawMesh(m.meshes[i], depthMaterial_, transform);
+            };
+            if (!b.instanced) one(d.transform, d.lodFade);
+            else // no instanced depth shader: one by one, the same pixels
+                for (const Instance& in : instances_.items().subspan(b.first, b.count)) one(in.matrix(), in.data[0]);
+            continue;
         }
-        for (int i = 0; i < d.model->meshCount; ++i) DrawMesh(d.model->meshes[i], depthMaterial_, d.transform);
+        const ReflectionFrame* mirror = d.reflector >= 0 && reflections_[static_cast<size_t>(d.reflector)].frame.active()
+                                            ? &reflections_[static_cast<size_t>(d.reflector)].frame
+                                            : nullptr;
+        materials_.setReflection(mirror);
+        materials_.setLodFade(b.instanced ? 0.0f : d.lodFade); // instances carry their own
+        const Material& material = materials_.bind(d.renderer->material, d.renderer->tint, b.instanced);
+        for (int i = 0; i < m.meshCount; ++i) {
+            if (b.instanced) instances_.draw(m.meshes[i], material, b.first, b.count);
+            else DrawMesh(m.meshes[i], material, d.transform);
+        }
+        stats->drawCalls += static_cast<uint32_t>(m.meshCount);
+        if (b.instanced) stats->instancedDrawCalls += static_cast<uint32_t>(m.meshCount), stats->instances += b.count * static_cast<uint32_t>(m.meshCount);
     }
-    rlDrawRenderBatchActive();
+    if (!depthOnly) materials_.setLodFade(0.0f);
 }
 
 void SceneRenderer::depthOnlyPrepass() { // depth only, into the target draw() is drawing to
@@ -190,8 +265,13 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         }
     selectLods(scene, view);
     // Grouped by material so each instance's parameters are uploaded once per frame.
-    std::ranges::sort(draws_, {}, [](const Draw& d) -> const std::string& { return d.renderer->material; });
+    // Then by mesh: identical ones side by side, for instancing (buildBatches).
+    std::ranges::sort(draws_, [](const Draw& a, const Draw& b) {
+        if (const int c = a.renderer->material.compare(b.renderer->material)) return c < 0;
+        return std::less<>{}(a.model, b.model);
+    });
     collectReflectors(scene, view);
+    buildBatches();
 
     // Global illumination: takes the probes re-lit during the last frame, starts the next round on the workers.
     static const std::vector<PointLight> kNone;
@@ -455,19 +535,9 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     if (prepass_ && !prepassDone_) depthOnlyPrepass();
     prepassDone_ = false;
 
-    for (const Draw& d : draws_) {
-        if (!d.visible) continue;
-        const ReflectionFrame* mirror = d.reflector >= 0 && reflections_[static_cast<size_t>(d.reflector)].frame.active()
-                                            ? &reflections_[static_cast<size_t>(d.reflector)].frame
-                                            : nullptr;
-        materials_.setReflection(mirror);
-        materials_.setLodFade(d.lodFade);
-        const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
-        for (int i = 0; i < d.model->meshCount; ++i) DrawMesh(d.model->meshes[i], material, d.transform);
-        stats.drawCalls += static_cast<uint32_t>(d.model->meshCount);
-    }
-    materials_.setLodFade(0.0f);
+    drawBatches(false, &stats);
     stats.shadowDrawCalls = shadowed_ ? shadows_.drawCalls() : 0;
+    stats.shadowInstancedDrawCalls = shadowed_ ? shadows_.instancedDrawCalls() : 0;
     stats.culled = culled_;
     stats.reflections = reflectionCount_;
     stats.blobs = static_cast<uint32_t>(blobs_.count);

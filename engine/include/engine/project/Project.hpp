@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 
+#include "engine/render/Instancing.hpp"
 #include "engine/render/LodSelect.hpp"
 #include "engine/core/InputMap.hpp"
 #include "engine/core/Players.hpp"
@@ -36,6 +37,7 @@ struct ProjectSettings {
     AntiAliasing antiAliasing = AntiAliasing::Off;
     bool depthPrepass = true; // draw depth first so the lit shader runs once per pixel (no overdraw)
     LodSettings lod;          // simplified mesh levels, by size on screen
+    InstancingSettings instancing; // identical meshes drawn together
     int maxFps = 0;                           // 0 = unlimited
     bool vsync = false;
     // The shipped game's window

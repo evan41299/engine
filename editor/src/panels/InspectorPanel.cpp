@@ -1,3 +1,4 @@
+#include "engine/render/Lods.hpp"
 #include "panels/Panels.hpp"
 #include "../FieldInspector.hpp"
 #include "../NameCheck.hpp"
@@ -104,6 +105,14 @@ bool editMesh(EditorContext& ctx, AssetManager& assets, MeshRenderer& mr) {
     if (editor::assetField("Model", current, {.kinds = kModels, .extras = AssetManager::kBuiltinModels}, assets)) {
         mr.model = assets.model(current.empty() ? std::string_view("builtin:cube") : std::string_view(current));
         changed = true;
+    }
+    if (const LodChain& lods = assets.lods(mr.model); lods.count() > 0) { // built on first look (then cached)
+        std::string line = lods.count() > 1 ? "LODs:" : "No LODs:";
+        for (const int t : lods.triangles) line += ' ' + std::to_string(t) + (&t == &lods.triangles.back() ? " triangles" : " /");
+        ImGui::TextDisabled("%s", line.c_str());
+        ImGui::SetItemTooltip("Simplified levels, made automatically (Project Settings > Level of Detail).\n"
+                              "Per model: <model>.lod.json beside it ({\"enabled\": false}, \"levels\", \"reduction\", \"error\", \"minTriangles\").\n"
+                              "Small meshes (under minTriangles) and skinned ones get none.");
     }
     float c[4] = {mr.tint.r / 255.0f, mr.tint.g / 255.0f, mr.tint.b / 255.0f, mr.tint.a / 255.0f};
     if (ImGui::ColorEdit4("Tint", c)) {

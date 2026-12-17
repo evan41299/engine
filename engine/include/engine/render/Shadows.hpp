@@ -6,6 +6,7 @@
 
 #include <raylib.h>
 
+#include "engine/render/Instancing.hpp"
 #include "engine/render/Lighting.hpp"
 #include "engine/render/ShaderBuild.hpp"
 
@@ -71,12 +72,15 @@ public:
     /// Returns the frame for MaterialLibrary::setShadows (count 0 when nothing could be drawn).
     const ShadowFrame& render(std::span<const Caster> casters, const Camera3D& view, float aspect, Vector3 lightDir,
                               const ShadowSettings& s, const shader::Reader& read);
+    /// Identical casters in a map draw as one instanced call (on by default).
+    void setInstancing(const InstancingSettings& s) noexcept { instancing_ = s; }
     /// Frees the atlas (e.g. when shadows are switched off).
     void release();
 
     [[nodiscard]] const ShadowFrame& frame() const noexcept { return frame_; }
     [[nodiscard]] std::span<const Cascade> cascades() const noexcept { return {cascades_.data(), static_cast<size_t>(frame_.count)}; }
     [[nodiscard]] uint32_t drawCalls() const noexcept { return drawCalls_; }
+    [[nodiscard]] uint32_t instancedDrawCalls() const noexcept { return instancedDrawCalls_; }
     /// How many times the far map has been redrawn (it's cached: see ShadowSettings::farShadows).
     [[nodiscard]] uint32_t farRedraws() const noexcept { return farRedraws_; }
 
@@ -91,8 +95,18 @@ private:
         float radius;
     };
 
-    Shader shader_{};
-    Material material_{};
+    Shader shader_{}, instancedShader_{};
+    Material material_{}, instancedMaterial_{};
+    InstancingSettings instancing_;
+    InstanceBuffer instances_; // every tile's casters, uploaded once per render
+    /// Consecutive casters of one tile with the same model: instances [first, first + count).
+    struct Run {
+        int tile;
+        const Model* model;
+        uint32_t first, count;
+    };
+    std::vector<Run> runs_;
+    std::vector<std::pair<const Model*, const Matrix*>> picked_; // scratch: one tile's casters
     bool tried_ = false, valid_ = false;
     unsigned fbo_ = 0;
     Texture2D depth_{};
@@ -100,7 +114,7 @@ private:
     std::array<Cascade, ShadowSettings::kMaxCascades> cascades_{};
     std::unordered_map<const void*, Vector4> bounds_; // by mesh vertex data: changes on reload
     std::vector<Placed> placed_; // reused every frame
-    uint32_t drawCalls_ = 0;
+    uint32_t drawCalls_ = 0, instancedDrawCalls_ = 0;
     struct FarCache {
         bool valid = false;
         Cascade cascade;
@@ -110,7 +124,8 @@ private:
         uint64_t statics = 0; // signature of the Static casters (moved, added, removed: redraw)
     } far_;
     uint32_t farRedraws_ = 0;
-    void drawInto(const Cascade& cs, Vector4 tile, int res, bool staticOnly, Vector3 dir);
+    void gather(int tile, const Cascade& cs, bool staticOnly, Vector3 dir); // into runs_/instances_
+    void drawRuns(std::span<const Cascade* const> tiles, int tileCount, int res);
 };
 
 } // namespace eng

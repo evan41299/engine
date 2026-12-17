@@ -965,6 +965,80 @@ void lods(MaterialLibrary& materials) {
     fs::remove_all(root);
 }
 
+/// Automatic instancing: a field of identical (rotated, stretched, tinted) cubes draws the same image
+/// with a few instanced calls in the view, the prepass and the shadow maps.
+void instancing(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().environment.lightDir = {0.4f, -0.8f, 0.3f};
+    auto& reg = scene.registry();
+    const entt::entity floor = scene.create("Floor");
+    reg.get<TransformComponent>(floor).position = {0, -0.5f, 0};
+    reg.get<TransformComponent>(floor).scale = {80, 0.2f, 80};
+    reg.emplace<MeshRenderer>(floor, MeshRenderer{assets.model("builtin:cube"), GRAY, "", true});
+    constexpr int kSide = 20;
+    for (int x = 0; x < kSide; ++x)
+        for (int z = 0; z < kSide; ++z) {
+            const entt::entity e = scene.create("Crate");
+            auto& t = reg.get<TransformComponent>(e);
+            t.position = {static_cast<float>(x - kSide / 2) * 2.0f, 0.3f, static_cast<float>(z - kSide / 2) * 2.0f};
+            t.rotation = QuaternionFromEuler(0.3f * static_cast<float>(x), 0.2f * static_cast<float>(z), 0.0f);
+            t.scale = {1.0f, 0.4f + 0.05f * static_cast<float>(z % 5), 0.6f}; // non-uniform: normals need the inverse-transpose
+            const Color tint{static_cast<unsigned char>(60 + x * 9), static_cast<unsigned char>(60 + z * 9), 200, 255};
+            reg.emplace<MeshRenderer>(e, MeshRenderer{assets.model("builtin:cube"), tint, "", (x + z) % 2 == 0});
+        }
+
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    settings.lighting.method = Illumination::CascadedShadows;
+    RenderPipeline pipeline(materials);
+    constexpr int kW = 480, kH = 270;
+    const Camera3D cam{{0, 14, 26}, {0, 0, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    struct Shot {
+        std::vector<unsigned char> px;
+        FrameStats stats;
+        double ms;
+    };
+    const auto shot = [&](bool on) {
+        settings.instancing.enabled = on;
+        pipeline.configure(settings);
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH); // warm up (shader variants compile on first use)
+        constexpr int kFrames = 5;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < kFrames; ++i) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        rlDrawRenderBatchActive();
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / (kFrames + 1);
+        const auto* p = static_cast<const unsigned char*>(img.data);
+        Shot s{{p, p + kW * kH * 4}, pipeline.stats(), ms};
+        UnloadImage(img);
+        return s;
+    };
+    const Shot off = shot(false), on = shot(true);
+    size_t differ = 0;
+    int worst = 0;
+    for (size_t i = 0; i < off.px.size(); i += 4) {
+        const int d = std::abs(off.px[i] - on.px[i]) + std::abs(off.px[i + 1] - on.px[i + 1]) + std::abs(off.px[i + 2] - on.px[i + 2]);
+        worst = std::max(worst, d);
+        differ += d > 6 ? 1 : 0;
+    }
+    const auto& a = off.stats.scene;
+    const auto& b = on.stats.scene;
+    std::printf("     off: %u draw calls + %u shadow, %.1f ms | on: %u (%u instanced, %u meshes) + %u shadow (%u instanced), %.1f ms\n", a.drawCalls,
+                a.shadowDrawCalls, off.ms, b.drawCalls, b.instancedDrawCalls, b.instances, b.shadowDrawCalls, b.shadowInstancedDrawCalls, on.ms);
+    std::printf("     pixels that differ: %zu (worst %d)\n", differ, worst);
+    check(a.instancedDrawCalls == 0 && b.instancedDrawCalls > 0 && b.instances + 4 > a.drawCalls, "identical meshes are grouped (and none when it's off)");
+    check(b.drawCalls * 20 < a.drawCalls, "...into a handful of draw calls");
+    check(b.shadowInstancedDrawCalls > 0 && b.shadowDrawCalls * 10 < a.shadowDrawCalls, "shadow maps draw their casters instanced too");
+    check(differ * 2000 < off.px.size() / 4, "the image is the same (tints, rotations, stretched normals, shadows)");
+
+    // Different materials or LOD meshes never share a call; a group under the minimum draws one by one.
+    settings.instancing.minBatch = 1000;
+    pipeline.configure(settings);
+    (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+    check(pipeline.stats().scene.instancedDrawCalls == 0, "groups smaller than Minimum Group draw one by one");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -984,6 +1058,7 @@ int main() {
         blobShadows(assets, materials);
         farShadows(assets, materials);
         lods(materials);
+        instancing(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

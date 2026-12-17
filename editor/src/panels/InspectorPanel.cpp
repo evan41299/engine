@@ -110,7 +110,7 @@ bool editMesh(EditorContext& ctx, AssetManager& assets, MeshRenderer& mr) {
         std::string line = lods.count() > 1 ? "LODs:" : "No LODs:";
         for (const int t : lods.triangles) line += ' ' + std::to_string(t) + (&t == &lods.triangles.back() ? " triangles" : " /");
         ImGui::TextDisabled("%s", line.c_str());
-        ImGui::SetItemTooltip("Simplified levels, made automatically (Project Settings > Level of Detail).\n"
+        ImGui::SetItemTooltip("Simplified levels, made automatically (Project Settings > Rendering > Meshes).\n"
                               "Per model: <model>.lod.json beside it ({\"enabled\": false}, \"levels\", \"reduction\", \"error\", \"minTriangles\").\n"
                               "Small meshes (under minTriangles) and skinned ones get none.");
     }
@@ -315,7 +315,7 @@ bool editReflection(PlanarReflection& r) {
     changed |= ImGui::SliderFloat("Distortion", &r.distortion, 0.0f, 0.2f, "%.3f");
     ImGui::SetItemTooltip("How much bumpy materials (Bump Strength) ripple the reflection: water");
     ImGui::TextDisabled("Mirrors on its top side (local +Y). Sharpness = the material's roughness.");
-    ImGui::TextDisabled("Project Settings > Lighting > Planar Reflections turns them on.");
+    ImGui::TextDisabled("Project Settings > Rendering > Planar Reflections turns them on.");
     return changed;
 }
 

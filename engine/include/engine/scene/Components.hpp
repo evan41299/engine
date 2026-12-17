@@ -111,7 +111,7 @@ struct PlayerStart {
 };
 
 /// This flat mesh mirrors the scene on its top side (local +Y, at the top of the mesh's bounds):
-/// floors, water, mirrors (stand one up). Needs Project Settings > Lighting > Planar Reflections on;
+/// floors, water, mirrors (stand one up). Needs Project Settings > Rendering > Planar Reflections on;
 /// how sharp it is follows the material's roughness. Meshes on the same plane share one reflection.
 struct PlanarReflection {
     static constexpr const char* kName = "PlanarReflection";

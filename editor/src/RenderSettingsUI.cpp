@@ -55,7 +55,6 @@ bool RenderSettingsUI::resolution(ProjectSettings& s) {
     bool done = false;
     const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
     Resolution& r = s.resolution;
-    ImGui::SeparatorText("Rendering");
     int mode = r.height > 0 ? 1 : 0;
     static constexpr const char* kModes[] = {"Scale of the window", "Fixed pixel height"};
     if (ImGui::Combo("Resolution", &mode, kModes, 2)) r.height = mode == 1 ? 240 : 0, done = true;
@@ -82,8 +81,13 @@ bool RenderSettingsUI::resolution(ProjectSettings& s) {
     done |= ImGui::Checkbox("Depth Prepass", &s.depthPrepass);
     ImGui::SetItemTooltip("Draw every opaque mesh's depth first, so the lit shader (shadows, GI) runs only for the surface\n"
                           "you see in each pixel instead of everything behind it too. Costs a second, cheap draw per mesh.");
-    ImGui::SeparatorText("Level of Detail & Instancing");
-    done |= ImGui::Checkbox("Simplified Levels (LODs)", &s.lod.enabled);
+    return done;
+}
+
+bool RenderSettingsUI::meshes(ProjectSettings& s) {
+    bool done = false;
+    ImGui::SeparatorText("Level of Detail");
+    done |= ImGui::Checkbox("Enabled##lod", &s.lod.enabled);
     ImGui::SetItemTooltip("Models get simplified copies (about 1/2, 1/4, 1/8 of the triangles, made automatically and cached),\n"
                           "drawn when the difference can't be seen. Shadows and reflections use a level coarser; GI always uses LOD1.\n"
                           "Per model: <model>.lod.json beside it ({\"enabled\": false}, \"levels\", \"reduction\", \"error\").");
@@ -96,7 +100,8 @@ bool RenderSettingsUI::resolution(ProjectSettings& s) {
         done |= ImGui::IsItemDeactivatedAfterEdit();
         ImGui::SetItemTooltip("Seconds a switch dissolves over (0 = instant)");
     }
-    done |= ImGui::Checkbox("Instancing", &s.instancing.enabled);
+    ImGui::SeparatorText("Instancing");
+    done |= ImGui::Checkbox("Enabled##instancing", &s.instancing.enabled);
     ImGui::SetItemTooltip("Every frame, meshes drawn at the same LOD with the same material (and Cast Shadow casters) are\n"
                           "grouped and drawn with one call per group, in the view, the prepass and the shadow maps.\n"
                           "Automatic: nothing to set up. Tints and LOD fades still work per mesh; planar reflectors draw alone.");
@@ -110,11 +115,11 @@ bool RenderSettingsUI::resolution(ProjectSettings& s) {
 
 bool RenderSettingsUI::lighting(LightingSettings& l) {
     bool done = false;
-    ImGui::SeparatorText("Lighting");
+    ImGui::SeparatorText("Shadows");
     int method = static_cast<int>(l.method);
     if (ImGui::Combo("Illumination", &method, kIlluminationLabels.data(), static_cast<int>(kIlluminationLabels.size())))
         l.method = static_cast<Illumination>(method), done = true;
-    ImGui::SetItemTooltip("How the sun/moon light is blocked (shadows). Bounced light is Global Illumination, below.");
+    ImGui::SetItemTooltip("How the sun/moon light is blocked (shadows). Bounced light is the Global Illumination page.");
     if (l.method == Illumination::CascadedShadows) done |= shadows(l.shadows);
     if (l.method == Illumination::BlobShadows) done |= blobs(l.blobs);
     ImGui::SeparatorText("Glowing Objects");
@@ -127,9 +132,6 @@ bool RenderSettingsUI::lighting(LightingSettings& l) {
         done |= ImGui::IsItemDeactivatedAfterEdit();
         ImGui::SetItemTooltip("Where their light has faded out. With GI on, probes this close to one that moved re-light first");
     }
-    done |= contactShadows(l.contactShadows);
-    done |= reflections(l.reflections);
-    done |= globalIllumination(l.gi);
     return done;
 }
 
@@ -170,7 +172,6 @@ bool RenderSettingsUI::reflections(ReflectionSettings& r) {
         done |= ImGui::IsItemDeactivatedAfterEdit();
         custom |= ImGui::IsItemEdited();
     };
-    ImGui::SeparatorText("Planar Reflections");
     ImGui::PushID("reflections");
     done |= ImGui::Checkbox("Enabled", &r.enabled);
     ImGui::SetItemTooltip("Meshes with a PlanarReflection component (floors, water, mirrors) show the scene mirrored in them.\n"
@@ -259,7 +260,6 @@ bool RenderSettingsUI::shadows(ShadowSettings& s) {
 
 bool RenderSettingsUI::contactShadows(SwagGI::AOSettings& a) {
     bool done = false;
-    ImGui::SeparatorText("Contact Shadows");
     ImGui::PushID("ao");
     done |= ImGui::Checkbox("Enabled", &a.enabled);
     ImGui::SetItemTooltip("Screen-space ambient occlusion (SwaGI's GTAO): darkens the indirect light in creases and where\n"
@@ -309,7 +309,6 @@ bool RenderSettingsUI::contactShadows(SwagGI::AOSettings& a) {
 bool RenderSettingsUI::globalIllumination(GlobalIlluminationSettings& g) {
     bool done = false;
     const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
-    ImGui::SeparatorText("Global Illumination");
     ImGui::PushID("gi");
     done |= ImGui::Checkbox("Enabled", &g.enabled);
     ImGui::SetItemTooltip("Light bouncing off surfaces, sky light kept out from under roofs, glowing materials lighting\n"
@@ -416,7 +415,6 @@ bool RenderSettingsUI::post(ProjectSettings& s, EditorContext& ctx) {
     PostSettings& p = s.post;
     bool done = false;
     const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
-    ImGui::SeparatorText("Post Processing");
     if (ImGui::BeginCombo("Preset", "Apply a look...")) {
         for (int i = 0; i < static_cast<int>(std::size(render_presets::kNames)); ++i)
             if (ImGui::Selectable(render_presets::kNames[i])) render_presets::apply(i, s), done = true;

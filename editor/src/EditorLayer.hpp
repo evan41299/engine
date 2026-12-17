@@ -23,6 +23,7 @@
 #include "panels/CodeEditor.hpp"
 #include "PrefabEditor.hpp"
 #include "RenderSettingsUI.hpp"
+#include "SettingsPages.hpp"
 #include "panels/MaterialPanel.hpp"
 #include "panels/ProfilerPanel.hpp"
 #include "panels/ContentBrowser.hpp"
@@ -104,6 +105,8 @@ private:
     SettingsPanel settings_;
     MaterialPanel material_;
     RenderSettingsUI renderSettings_;
+    std::vector<editor::SettingsPage> settingsPages_; // Project Settings' categories (built on first open)
+    std::string settingsSearch_;
     ProfilerPanel profiler_;
     std::unique_ptr<PrefabEditor> prefab_; // needs the Application: made in onAttach
     WindowChrome chrome_;
@@ -124,6 +127,7 @@ private:
     [[nodiscard]] bool editingView() const noexcept { return !playing() || !mouseCaptured_; }
     void applyProjectSettings();
     void drawProjectSettings();
+    void buildSettingsPages();
     void setMouseCaptured(bool on); // ImGuizmo::OPERATION (kept as int: ImGuizmo stays out of this header)
 
     bool paused_ = false;

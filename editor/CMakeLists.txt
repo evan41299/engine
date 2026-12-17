@@ -9,6 +9,7 @@ add_executable(editor
     src/PrefabEditor.cpp
     src/AssetCatalog.cpp
     src/AssetPicker.cpp
+    src/SettingsPages.cpp
     src/ParamWidgets.cpp
     src/RenderSettingsUI.cpp
     src/InputBindingsUI.cpp

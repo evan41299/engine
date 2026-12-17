@@ -45,7 +45,7 @@ struct ComponentType {
 /// Frame is presentation (cameras, effects, UI). See core/Layer.hpp.
 enum class Phase {
     Start,       ///< once when Play starts (after the scene loads, before scripts start)
-    Tick,        ///< each game tick, before scripts: same rate and same InputFrame (Project Settings > Script Rate)
+    Tick,        ///< each game tick, before scripts: same rate and same InputFrame (Project Settings > Game > Simulation > Script Rate)
     PhysicsStep, ///< after each physics step (Physics Rate); no input
     Frame,       ///< once per rendered frame: presentation only
     Stop,        ///< once when Play stops (before scripts stop)

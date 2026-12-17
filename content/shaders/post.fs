@@ -4,7 +4,7 @@
 //     vec3 post(vec2 uv)   // uv: 0..1 across the image; return this pixel's color
 //
 // and reads the image so far with source(uv). Its uniforms become parameters (same @range,
-// @color, @enum, @group annotations as materials), edited in Project Settings > Post Processing.
+// @color, @enum, @group annotations as materials), edited in Project Settings > Rendering > Post Processing.
 // A line `// @stage(output)` runs the effect after upscaling, at window resolution (for CRT
 // masks and scanlines that need real screen pixels); otherwise it runs at render resolution.
 #include "include/color.glsl"

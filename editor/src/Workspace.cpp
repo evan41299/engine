@@ -79,6 +79,7 @@ const PrefField kPrefFields[] = {
     {"CodeMiniMap", &P::codeMiniMap},
     {"CodeLight", &P::codeLight},
     {"PickerEngineContent", &P::pickerEngineContent},
+    {"SettingsPage", nullptr, nullptr, &P::settingsPage},
 };
 
 } // namespace
@@ -235,10 +236,10 @@ void Workspace::buildDefaultLayout(unsigned int id) {
     ImGui::DockBuilderDockWindow(kWindow[Viewport], center);
     ImGui::DockBuilderDockWindow(kWindow[Code], center); // tabbed with the viewport
     ImGui::DockBuilderDockWindow(kWindow[Prefab], center);
+    ImGui::DockBuilderDockWindow(kWindow[ProjectSettings], center); // a big tab beside the viewport, like Unreal's
     ImGui::DockBuilderDockWindow(kWindow[Hierarchy], left);
     ImGui::DockBuilderDockWindow(kWindow[Material], right); // tabbed with the inspector
     ImGui::DockBuilderDockWindow(kWindow[WorldSettings], right);
-    ImGui::DockBuilderDockWindow(kWindow[ProjectSettings], right);
     ImGui::DockBuilderDockWindow(kWindow[Inspector], right); // docked last: the tab in front
     ImGui::DockBuilderDockWindow(kWindow[Console], bottom);
     ImGui::DockBuilderDockWindow(kWindow[ContentBrowser], bottom); // tabbed with the console

@@ -1130,7 +1130,7 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     I.add("released", {Param("action", S)}, "true/false", "Was it let go since the last tick", [](Call& c) { return c.retBool(c.sys.input.released(c.str(0), c.player())); });
     I.add("value", {Param("action", S)}, "float", "How hard an action is pushed, 0..1 (keys are 0 or 1; sticks and triggers in between)",
           [](Call& c) { return c.retFloat(c.sys.input.value(c.str(0), c.player())); });
-    I.add("bind", {Param("action", S), Param("control", S)}, "", "Bind a control for this run: bind(\"jump\", \"space\"). Project Settings > Input keeps bindings for good",
+    I.add("bind", {Param("action", S), Param("control", S)}, "", "Bind a control for this run: bind(\"jump\", \"space\"). Project Settings > Game > Input keeps bindings for good",
           [](Call& c) {
               const auto control = parseControl(c.str(1));
               if (!control) return c.fail("Unknown control '" + c.str(1) + "' - try a letter, a digit, space, shift, up/down/left/right, f1-f12, mouse1-5, pad_a, pad_lx- ...");

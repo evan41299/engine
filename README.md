@@ -23,7 +23,7 @@ scene_io ── JSON save/load (assets/scenes/*.scene.json)
   simulates. Only bodies Box3D reports as moved are synced back. `eng::physics` has no raylib
   dependency and is tested headless (`ctest`).
 - **Input:** actions, not keys, for up to 4 local players. Bindings are data (`Project::input`,
-  Project Settings > Input): keys, mouse buttons and gamepads (`pad_a`, sticks as half-axes
+  Project Settings > Game > Input): keys, mouse buttons and gamepads (`pad_a`, sticks as half-axes
   `pad_lx-`/`pad_lx+`, triggers `pad_lt`/`pad_rt`), shared by every player. Each player owns devices
   (handed out automatically) and gets one `InputFrame` per tick; queries take the player
   (`input.pressed("jump", player)`), and an entity's player is its `Owner` (inherited down the
@@ -56,7 +56,14 @@ own demo project: put demo scenes and sample content there.
 
 - `editor [path/to/project]` opens a project (default: the last one opened, else Demo).
 - **File** menu: New/Open/Save/Save As scene, Set as Startup Scene, New Project, Open Project,
-  Recent Projects, Project Settings (name, startup scene), Show Project Folder.
+  Recent Projects, Project Settings, Show Project Folder. **Project Settings** opens as a tab beside
+  the viewport, laid out like Unreal's: categories on the left under Project (General, C++), Game
+  (Simulation, Players, Input, Game Window) and Rendering (Rendering, Meshes, Shadows & Lights, Global
+  Illumination, Contact Shadows, Planar Reflections, Post Processing), with a search box that finds a
+  page by its settings' names ("vsync", "bloom", "lod"). It remembers the last page. Every edit is
+  saved to project.json when it finishes. Adding a page is one `add(group, name, keywords, draw)` in
+  `EditorLayer::buildSettingsPages`; the layout is `editor/src/SettingsPages.*`, reusable for other
+  settings windows.
 - Switching scenes or projects, and quitting, ask first if there are unsaved changes.
 
 ### Content Browser
@@ -139,7 +146,7 @@ Unreal's material → material instance split, in GLSL:
 - **Content Browser:** New Material / New Material Instance; right-click a material > Create Material
   Instance. The tree also shows **engine** (`content/`): files every project can use, addressed as
   `engine:<path>`. `dist` ships it next to the game.
-- **Lighting and shadows:** Project Settings > Lighting picks the **Illumination** method. *Cascaded
+- **Lighting and shadows:** Project Settings > Rendering > Shadows & Lights picks the **Illumination** method. *Cascaded
   Shadow Maps* (default) splits the view into 1–4 slices, each with its own map in one depth atlas.
   Each slice is fitted with a bounding sphere and snapped to whole texels, so shadows don't shimmer as
   the camera moves. Lookups use smooth PCF and cross-fade between cascades. Settings: cascades,
@@ -163,7 +170,7 @@ Unreal's material → material instance split, in GLSL:
   To add a shadow method: add an `Illumination` value and settings in `engine/render/Lighting.hpp`,
   a case in `SceneRenderer::prepare` for its passes, and its term in `shade()`.
 - **Global illumination** ([SwaGI](https://github.com/evan41299/swagi), the `extern/swaggi`
-  submodule). Turn it on under Project Settings > Lighting > Global Illumination; it works with any
+  submodule). Turn it on under Project Settings > Rendering > Global Illumination; it works with any
   shadow method. It gives light that bounces off surfaces, sky light kept out of covered areas, and
   glowing materials lighting what's around them. A grid of probes (L2 spherical harmonics, a clipmap
   that follows the camera) fires rays at the Static meshes. The sun or moon is a light, and rays that
@@ -226,7 +233,7 @@ Unreal's material → material instance split, in GLSL:
   lights at their centres. The lit shader adds their light directly (GGX, no shadows, the 16 that
   matter most per view), and GI bounces it. Intensity is radiance × π r², and the light fades to 0 at
   the range. Static glowing meshes light through GI instead, as part of its ray scene, so nothing is
-  counted twice. Project Settings > Lighting > Glowing Objects. This also fixed GI flicker: as small
+  counted twice. Project Settings > Rendering > Shadows & Lights. This also fixed GI flicker: as small
   bright boxes in the ray scene, moving orbs were hit by only a few of a probe's rays and changed
   every time it re-lit. The GI test measures frame-to-frame change away from the glow: 26.6% (99th
   percentile) as boxes, 1.3% as lights.
@@ -235,7 +242,7 @@ Unreal's material → material instance split, in GLSL:
   lit pass then shades only the surface you see in each pixel. rlgl has no `glDepthFunc(GL_LEQUAL)`,
   hence the push. Materials whose code mentions `alphaClip` or `discard` are left out. The prepass
   writes into the G-buffer (normals and view depth) that half-resolution GI reads.
-- **Contact shadows** (Project Settings > Lighting > Contact Shadows; off by default, on in the Demo):
+- **Contact shadows** (Project Settings > Rendering > Contact Shadows; off by default, on in the Demo):
   SwaGI's GTAO, screen-space ambient occlusion from the depth+normal prepass, so it needs Depth
   Prepass. It darkens the indirect light (GI or the plain ambient) and sky reflections in creases and
   where things meet, finer than the probes' 0.8 m spacing. Multi-bounce gives bright surfaces back
@@ -244,7 +251,7 @@ Unreal's material → material instance split, in GLSL:
   depth decode (ours is a float). Radius, Strength and Half Resolution are up front (half by default,
   about a third of the cost); the rest of SwaGI's AO settings are under *Advanced*, generated from
   its settings table. Saved under `lighting.contactShadows`.
-- **Planar reflections** (Project Settings > Lighting > Planar Reflections; off by default, on in the
+- **Planar reflections** (Project Settings > Rendering > Planar Reflections; off by default, on in the
   Demo, whose courtyard tiles are polished): add a **PlanarReflection** component to a flat mesh
   (floor, water, a mirror stood up) and it mirrors the scene on its top side (local +Y, at the top of
   its bounds). Each reflective plane is the scene drawn again from a camera mirrored in it, with an
@@ -281,7 +288,7 @@ Unreal's material → material instance split, in GLSL:
   (ACES, AgX, Reinhard or clamp, plus color filter, saturation, contrast) → your **effect chain** →
   the upscale to the window. Effects are `*.post.glsl` files: define `vec3 post(vec2 uv)`, read the
   image with `source(uv)`; uniforms are parameters with the same annotations as materials, edited in
-  Project Settings > Post Processing (add, reorder, toggle, open the code). They live-compile in the
+  Project Settings > Rendering > Post Processing (add, reorder, toggle, open the code). They live-compile in the
   code editor and hot-reload. A `// @stage(output)` line runs an effect after the upscale, at window
   resolution (the CRT's scanlines and mask need real screen pixels). Built in: `Retro` (bits per
   channel or a palette image, with 4x4 Bayer dithering) and `CRT` (curvature, scanlines on the
@@ -290,7 +297,7 @@ Unreal's material → material instance split, in GLSL:
   color) and *Retro CRT*. Post processing off = materials tonemap themselves and nothing else runs.
   Code: `engine/render/RenderPipeline.*` (one view's frame), `PostChain.*` (targets and passes),
   `content/shaders/post.fs` (the effect template), `content/post/`.
-- **Levels of detail** (Project Settings > Rendering > Level of Detail & Instancing; on by default):
+- **Levels of detail** (Project Settings > Rendering > Meshes; on by default):
   author one mesh. The first time a model is drawn, meshoptimizer makes simplified copies (about 1/2,
   1/4 and 1/8 of the triangles, keeping UV seams and normals), cached in `.engine/cache/lod` and only
   rebuilt when the file changes. Each view picks the coarsest level whose shape is off by less than
@@ -361,7 +368,7 @@ Saved in `project.json` as soon as an edit finishes. The editor's Play uses them
 [quilt](https://github.com/evan41299/quilt), the `extern/quilt` submodule). The physics step is
 spread over them: Box3D splits each step into tasks and the main thread joins in while it waits.
 Results are bit-identical for any thread count (`jobs_tests` checks 1200 bodies over 240 steps).
-Project Settings > Simulation > Worker Threads: auto (CPU cores - 1, up to 8), a number, or off;
+Project Settings > Game > Simulation > Worker Threads: auto (CPU cores - 1, up to 8), a number, or off;
 physics picks a new count up at the next Play. Scripts, rendering and the scene itself stay on the
 main thread. Engine code can use `app.jobs().scheduler()` for `parallel_for` and task groups.
 The Profiler's Counters tab shows "Physics threads".
@@ -508,7 +515,7 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 | Device | Functions (properties read `getX` as `me.x`, write `setX` as `me.x = 1`) |
 |---|---|
 | entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `rightX/Y/Z`, `upX/Y/Z` (world axes), `localX/Y/Z`, `moveLocal(x,y,z)` (relative to the parent), `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
-| `input` | `down/pressed/released("jump")`, `value("jump")` (0..1: analog for sticks and triggers), `axis("left", "right")` (-1..1), `key("w")`, `bind("jump", "space")` (adds a binding for this run; Project Settings > Input keeps them), `gamepads`. All of it reads the input of the player who owns the entity (`me.player`) |
+| `input` | `down/pressed/released("jump")`, `value("jump")` (0..1: analog for sticks and triggers), `axis("left", "right")` (-1..1), `key("w")`, `bind("jump", "space")` (adds a binding for this run; Project Settings > Game > Input keeps them), `gamepads`. All of it reads the input of the player who owns the entity (`me.player`) |
 | players | `me.player` (1..4: who controls this and what's attached under it, 0 = shared; set it to hand an entity to another player), `me.visibleTo` ("everyone", "owner", "others"), `world.players` (every character, an array), `world.playerCount` (how many; settable), `world.player(n)` (their character), `world.joined` + `when world.playerJoined`. See "Local multiplayer" |
 | `world` | `find(id)` (a device from `me.id`, which stays the same across saves and Play), `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
 | `audio` | `play("hit.wav")` (from `assets/audio`, the same for everyone), `playAt("hit.wav", x, y, z)` (heard from there by the nearest view). Build with `-DENGINE_AUDIO=ON` |
@@ -568,7 +575,7 @@ ears. The `Coop` scene in the Demo is a working example.
    > **Player Prefab** spawns one for every player as they join, owned by them.
 2. **Player Starts**: Add Component > PlayerStart on empty entities, "For Player" 1-4 or anyone. A
    player spawns at their own start, else a free "anyone" one. Facing: the start's -Z.
-3. Project Settings > Input: **Local Players** (how many at the start), **Can Join Up To** (Start on a
+3. Project Settings > Game > Input: **Local Players** (how many at the start), **Can Join Up To** (Start on a
    free gamepad or Enter on a free keyboard adds a player during Play; bind an action called `join`
    to change that), **Split Screen** (a view each, side by side or stacked; off = one shared view)
    and the bindings, with gamepad controls (`pad_lx-`, `pad_a`...) next to the keys.
@@ -639,7 +646,7 @@ editor: the Demo's `FirstPersonPlayer` body is "Others only", so you don't see y
 friends do (hidden meshes still cast shadows).
 
 **Cost.** Each view renders the scene, shadows and post processing again: two players cost about
-twice the GPU time of one. GI is shared (Project Settings > Input > Shared GI, on by default):
+twice the GPU time of one. GI is shared (Project Settings > Game > Players > Shared GI, on by default):
 players close together (within about a third of GI's finest window: ~3 m from their middle at
 Medium) share one GI centred between them; players apart get one each, centred on them, so the
 detail is where each player is however they spread out. A group's first view updates its GI and
@@ -731,7 +738,7 @@ crash still can: use the Debug build and Rider's debugger).
 
 ### 4. Input, per player
 
-Bind actions in Project Settings > Input (keys, mouse, gamepads), then ask for them by name, for the
+Bind actions in Project Settings > Game > Input (keys, mouse, gamepads), then ask for them by name, for the
 player who controls the entity:
 
 ```cpp
@@ -744,7 +751,7 @@ void jump(eng::game::Context& ctx) {
 
 Every entity belongs to a player: its own **Owner** component (Add Component > Owner, "Player 1-4"),
 or the nearest one above it in the hierarchy. An entity with no Owner is shared: `ctx.ownerOf(e)` is
-`eng::kAnyPlayer`, and asking for its input hears any player. Project Settings > Input > **Local
+`eng::kAnyPlayer`, and asking for its input hears any player. Project Settings > Game > Players > **Local
 Players** sets how many play on one machine; gamepads are handed out automatically (and again when one
 is plugged in or out): one player gets everything, several get a gamepad each, with the keyboard and
 mouse on player one. `Input::setDevices` hands out devices yourself. Never call raylib's

@@ -6,19 +6,20 @@
 
 struct EditorContext;
 
-/// The Rendering, Lighting and Post Processing sections of Project Settings. Each draw returns
-/// true when an edit finished (save now); edits in progress apply live.
+/// The rendering pages of Project Settings, one function each. Each returns true when an edit
+/// finished (save now); edits in progress apply live.
 class RenderSettingsUI {
 public:
-    bool resolution(eng::ProjectSettings& s);
-    bool lighting(eng::LightingSettings& l);
+    bool resolution(eng::ProjectSettings& s);  // resolution, anti-aliasing, depth prepass
+    bool meshes(eng::ProjectSettings& s);      // LODs and instancing
+    bool lighting(eng::LightingSettings& l);   // shadows (cascades / blobs) and glowing objects
+    bool globalIllumination(eng::GlobalIlluminationSettings& g);
+    bool contactShadows(SwagGI::AOSettings& a);
+    bool reflections(eng::ReflectionSettings& r);
     bool post(eng::ProjectSettings& s, EditorContext& ctx);
 
 private:
     bool shadows(eng::ShadowSettings& s);
-    bool globalIllumination(eng::GlobalIlluminationSettings& g);
-    bool contactShadows(SwagGI::AOSettings& a);
-    bool reflections(eng::ReflectionSettings& r);
     bool blobs(eng::BlobShadowSettings& b);
     bool effect(eng::PostEffect& e, EditorContext& ctx, bool& up, bool& down, bool& remove);
     const std::vector<std::string>& effectFiles(EditorContext& ctx);

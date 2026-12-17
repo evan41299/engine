@@ -905,99 +905,131 @@ void EditorLayer::applyProjectSettings() {
     if (!playing() && app_->input().map() != project_.input) app_->input().setMap(project_.input);
 }
 
+// Project Settings' categories. Each page edits project_ in place and returns true when an edit
+// finished (the window saves then). Keywords are what the search box finds a page by.
+void EditorLayer::buildSettingsPages() {
+    ProjectSettings& s = project_.settings;
+    const auto add = [&](const char* group, const char* name, const char* keywords, std::function<bool()> draw) {
+        settingsPages_.push_back({group, name, keywords, std::move(draw)});
+    };
+    const auto finished = [] { return ImGui::IsItemDeactivatedAfterEdit(); };
+
+    add("Project", "General", "name startup scene", [this, finished] {
+        bool done = false;
+        ImGui::InputText("Name", &project_.name);
+        done |= finished();
+        static constexpr AssetKind kScenes[]{AssetKind::Scene};
+        if (editor::assetField("Startup Scene", project_.startupScene, {.kinds = kScenes, .engineContent = false}, app_->assets()) &&
+            !project_.startupScene.empty())
+            done = true;
+        ImGui::SetItemTooltip("The scene the shipped game opens with");
+        return done;
+    });
+    add("Project", "C++", "code components systems build", [this] {
+        if (gameCodeBuiltIn())
+            ImGui::TextDisabled("code/: %d .cpp file(s) built in: %zu component(s), %zu system(s)", game::builtInSourceCount(),
+                                game::registry().components().size(), game::registry().systems().size());
+        else
+            ImGui::TextDisabled("This editor carries %s's code/; rebuild with -DENGINE_PROJECT for this one's",
+                                eng::utf8(game::builtInProject().filename()).c_str());
+        ImGui::SetItemTooltip("Every .cpp in <project>/code is compiled into the editor and the player (ENGINE_COMPONENT, ENGINE_SYSTEM)");
+        return false;
+    });
+
+    add("Game", "Simulation", "physics rate sub-steps script tick worker threads jobs", [&s, finished] {
+        bool done = false;
+        ImGui::SliderInt("Physics Rate", &s.physicsRate, 15, 240, "%d steps/s");
+        done |= finished();
+        ImGui::SetItemTooltip("Physics steps per second. Higher = steadier fast objects and stacks, more CPU.");
+        ImGui::SliderInt("Physics Sub-steps", &s.physicsSubSteps, 1, 8);
+        done |= finished();
+        ImGui::SetItemTooltip("Solver iterations inside each step: more = stiffer stacks and joints");
+        ImGui::SliderInt("Script Rate", &s.scriptRate, 10, 240, "%d ticks/s");
+        done |= finished();
+        ImGui::SetItemTooltip("How often `when tick` runs (deltaTime = 1 / rate). Collisions between ticks still arrive.");
+        const int autoWorkers = static_cast<int>(Jobs::autoWorkers());
+        ImGui::SliderInt("Worker Threads", &s.workerThreads, -1, std::max(autoWorkers * 2, 4),
+                         s.workerThreads < 0 ? TextFormat("auto (%d)", autoWorkers) : s.workerThreads == 0 ? "off (main thread)" : "%d");
+        done |= finished();
+        ImGui::SetItemTooltip("Threads the physics step is spread over, besides the main thread. Auto = CPU cores - 1, up to 8.\n"
+                              "Takes effect at the next Play. Physics results are the same for any count.");
+        return done;
+    });
+    add("Game", "Players", "local players join split screen layout shared gi gamepad keyboard", [&s] {
+        bool done = false;
+        if (ImGui::SliderInt("Local Players", &s.localPlayers, 1, kMaxPlayers)) s.maxPlayers = std::max(s.maxPlayers, s.localPlayers), done = true;
+        ImGui::SetItemTooltip("Players on one machine when the game starts. Scripts: world.playerCount");
+        if (ImGui::SliderInt("Can Join Up To", &s.maxPlayers, s.localPlayers, kMaxPlayers)) done = true;
+        ImGui::SetItemTooltip("During Play, Start on a free gamepad (or Enter on a free keyboard) adds a player, up to this many.\n"
+                              "Bind an action called \"join\" (the Input page) to choose other buttons.");
+        if (std::max(s.localPlayers, s.maxPlayers) > 1) {
+            done |= ImGui::Checkbox("Split Screen", &s.splitScreen);
+            ImGui::SetItemTooltip("A view per player, through a camera they own. Off: everyone shares one view\n"
+                                  "(a camera nobody owns), like top-down co-op.");
+            if (s.splitScreen) {
+                int layout = static_cast<int>(s.splitLayout);
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(150);
+                if (ImGui::Combo("##layout", &layout, "Side by side\0Stacked\0")) s.splitLayout = static_cast<SplitLayout>(layout), done = true;
+                ImGui::SetItemTooltip("Two or three players. Four always get a 2x2 grid");
+                done |= ImGui::Checkbox("Shared GI", &s.splitScreenGI);
+                ImGui::SetItemTooltip("Split views share one GI, centred between the players: about the cost of one player's GI.\n"
+                                      "Players far apart get its coarser levels. Off: split views use only the sun and sky light");
+            }
+        }
+        if (s.localPlayers > 1) {
+            const auto devices = Input::autoAssign(s.localPlayers, [&] {
+                uint8_t mask = 0;
+                for (int g = 0; g < DeviceState::kGamepads; ++g) mask |= IsGamepadAvailable(g) ? static_cast<uint8_t>(1u << g) : 0;
+                return mask;
+            }());
+            ImGui::SeparatorText("Devices right now");
+            for (int p = 0; p < s.localPlayers; ++p) {
+                std::string what = devices[static_cast<size_t>(p)].keyboardMouse ? "keyboard & mouse" : "";
+                for (int g = 0; g < DeviceState::kGamepads; ++g)
+                    if (devices[static_cast<size_t>(p)].gamepads & (1u << g)) what += (what.empty() ? "" : " + ") + std::string("gamepad ") + std::to_string(g + 1);
+                ImGui::TextDisabled("Player %d: %s", p + 1, what.empty() ? "waiting for a gamepad" : what.c_str());
+            }
+        }
+        return done;
+    });
+    add("Game", "Input", "actions bindings keys gamepad mouse axis", [this] { return editor::inputBindings(project_.input); });
+    add("Game", "Game Window", "size fullscreen max fps vsync", [&s, finished] {
+        bool done = false;
+        int size[2] = {s.windowWidth, s.windowHeight};
+        if (ImGui::InputInt2("Size", size)) s.windowWidth = std::max(320, size[0]), s.windowHeight = std::max(200, size[1]);
+        done |= finished();
+        done |= ImGui::Checkbox("Fullscreen", &s.fullscreen);
+        ImGui::SliderInt("Max FPS", &s.maxFps, 0, 360, s.maxFps == 0 ? "unlimited" : "%d");
+        done |= finished();
+        done |= ImGui::Checkbox("VSync", &s.vsync);
+        ImGui::TextDisabled("These apply to the shipped game (the editor keeps its own).");
+        return done;
+    });
+
+    add("Rendering", "Rendering", "resolution render scale pixel height pixelated upscale anti-aliasing msaa depth prepass",
+        [this, &s] { return renderSettings_.resolution(s); });
+    add("Rendering", "Meshes", "lod lods level of detail simplified pixel error cross-fade instancing minimum group",
+        [this, &s] { return renderSettings_.meshes(s); });
+    add("Rendering", "Shadows & Lights", "illumination cascaded shadows blob far shadows bias softness glowing emitters point lights",
+        [this, &s] { return renderSettings_.lighting(s.lighting); });
+    add("Rendering", "Global Illumination", "gi probes bounce sky light swagi intensity", [this, &s] { return renderSettings_.globalIllumination(s.lighting.gi); });
+    add("Rendering", "Contact Shadows", "ambient occlusion ao gtao creases", [this, &s] { return renderSettings_.contactShadows(s.lighting.contactShadows); });
+    add("Rendering", "Planar Reflections", "mirror water floor puddles quality", [this, &s] { return renderSettings_.reflections(s.lighting.reflections); });
+    add("Rendering", "Post Processing", "bloom tonemapping exposure effects retro crt preset hdr", [this, &s] { return renderSettings_.post(s, *ctx_); });
+}
+
 // Project-wide settings, saved in project.json the moment an edit finishes.
 void EditorLayer::drawProjectSettings() {
     bool* open = workspace_->open(Workspace::ProjectSettings);
     if (!*open) return;
+    if (settingsPages_.empty()) buildSettingsPages();
+    ImGui::SetNextWindowSize({ImGui::GetFontSize() * 52, ImGui::GetFontSize() * 36}, ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(Workspace::kWindow[Workspace::ProjectSettings], open)) return ImGui::End();
-    ProjectSettings& s = project_.settings;
     bool done = false;
-    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
-
-    ImGui::SeparatorText("Project");
-    if (ImGui::InputText("Name", &project_.name)) {}
-    track();
-    static constexpr AssetKind kScenes[]{AssetKind::Scene};
-    if (editor::assetField("Startup Scene", project_.startupScene, {.kinds = kScenes, .engineContent = false}, app_->assets()) &&
-        !project_.startupScene.empty())
-        done = true;
-    ImGui::SetItemTooltip("The scene the shipped game opens with");
-
-    ImGui::SeparatorText("Simulation");
-    ImGui::SliderInt("Physics Rate", &s.physicsRate, 15, 240, "%d steps/s");
-    track();
-    ImGui::SetItemTooltip("Physics steps per second. Higher = steadier fast objects and stacks, more CPU.");
-    ImGui::SliderInt("Physics Sub-steps", &s.physicsSubSteps, 1, 8);
-    track();
-    ImGui::SetItemTooltip("Solver iterations inside each step: more = stiffer stacks and joints");
-    ImGui::SliderInt("Script Rate", &s.scriptRate, 10, 240, "%d ticks/s");
-    track();
-    ImGui::SetItemTooltip("How often `when tick` runs (deltaTime = 1 / rate). Collisions between ticks still arrive.");
-    const int autoWorkers = static_cast<int>(Jobs::autoWorkers());
-    ImGui::SliderInt("Worker Threads", &s.workerThreads, -1, std::max(autoWorkers * 2, 4),
-                     s.workerThreads < 0 ? TextFormat("auto (%d)", autoWorkers) : s.workerThreads == 0 ? "off (main thread)" : "%d");
-    track();
-    ImGui::SetItemTooltip("Threads the physics step is spread over, besides the main thread. Auto = CPU cores - 1, up to 8.\n"
-                          "Takes effect at the next Play. Physics results are the same for any count.");
-
-    done |= renderSettings_.resolution(s);
-    ImGui::SliderInt("Max FPS", &s.maxFps, 0, 360, s.maxFps == 0 ? "unlimited" : "%d");
-    track();
-    done |= ImGui::Checkbox("VSync", &s.vsync);
-    ImGui::TextDisabled("Max FPS and VSync apply to the shipped game (the editor keeps its own).");
-
-    done |= renderSettings_.lighting(s.lighting);
-    done |= renderSettings_.post(s, *ctx_);
-
-    ImGui::SeparatorText("C++");
-    if (gameCodeBuiltIn())
-        ImGui::TextDisabled("code/: %d .cpp file(s) built in: %zu component(s), %zu system(s)", game::builtInSourceCount(),
-                            game::registry().components().size(), game::registry().systems().size());
-    else
-        ImGui::TextDisabled("This editor carries %s's code/; rebuild with -DENGINE_PROJECT for this one's", eng::utf8(game::builtInProject().filename()).c_str());
-    ImGui::SetItemTooltip("Every .cpp in <project>/code is compiled into the editor and the player (ENGINE_COMPONENT, ENGINE_SYSTEM)");
-
-    ImGui::SeparatorText("Input");
-    if (ImGui::SliderInt("Local Players", &s.localPlayers, 1, kMaxPlayers)) s.maxPlayers = std::max(s.maxPlayers, s.localPlayers), done = true;
-    ImGui::SetItemTooltip("Players on one machine when the game starts. Scripts: world.playerCount");
-    if (ImGui::SliderInt("Can Join Up To", &s.maxPlayers, s.localPlayers, kMaxPlayers)) done = true;
-    ImGui::SetItemTooltip("During Play, Start on a free gamepad (or Enter on a free keyboard) adds a player, up to this many.\n"
-                          "Bind an action called \"join\" to choose other buttons.");
-    if (std::max(s.localPlayers, s.maxPlayers) > 1) {
-        done |= ImGui::Checkbox("Split Screen", &s.splitScreen);
-        ImGui::SetItemTooltip("A view per player, through a camera they own. Off: everyone shares one view\n"
-                              "(a camera nobody owns), like top-down co-op.");
-        if (s.splitScreen) {
-            int layout = static_cast<int>(s.splitLayout);
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(150);
-            if (ImGui::Combo("##layout", &layout, "Side by side\0Stacked\0")) s.splitLayout = static_cast<SplitLayout>(layout), done = true;
-            ImGui::SetItemTooltip("Two or three players. Four always get a 2x2 grid");
-            done |= ImGui::Checkbox("Shared GI", &s.splitScreenGI);
-            ImGui::SetItemTooltip("Split views share one GI, centred between the players: about the cost of one player's GI.\n"
-                                  "Players far apart get its coarser levels. Off: split views use only the sun and sky light");
-        }
-    }
-    if (s.localPlayers > 1) {
-        const auto devices = Input::autoAssign(s.localPlayers, [&] {
-            uint8_t mask = 0;
-            for (int g = 0; g < DeviceState::kGamepads; ++g) mask |= IsGamepadAvailable(g) ? static_cast<uint8_t>(1u << g) : 0;
-            return mask;
-        }());
-        for (int p = 0; p < s.localPlayers; ++p) {
-            std::string what = devices[static_cast<size_t>(p)].keyboardMouse ? "keyboard & mouse" : "";
-            for (int g = 0; g < DeviceState::kGamepads; ++g)
-                if (devices[static_cast<size_t>(p)].gamepads & (1u << g)) what += (what.empty() ? "" : " + ") + std::string("gamepad ") + std::to_string(g + 1);
-            ImGui::TextDisabled("  Player %d: %s", p + 1, what.empty() ? "waiting for a gamepad" : what.c_str());
-        }
-    }
-    done |= editor::inputBindings(project_.input);
-
-    ImGui::SeparatorText("Game Window");
-    int size[2] = {s.windowWidth, s.windowHeight};
-    if (ImGui::InputInt2("Size", size)) s.windowWidth = std::max(320, size[0]), s.windowHeight = std::max(200, size[1]);
-    track();
-    done |= ImGui::Checkbox("Fullscreen", &s.fullscreen);
+    if (ImGui::BeginChild("##pages", {0, -ImGui::GetFrameHeightWithSpacing()}))
+        done = editor::settingsPages("project", settingsPages_, workspace_->prefs().settingsPage, settingsSearch_);
+    ImGui::EndChild();
 
     applyProjectSettings(); // live: the editor's Play uses them right away
     if (done) {
@@ -1019,7 +1051,7 @@ void EditorLayer::drawStats() {
         ImGui::Text("Draw calls: %u (+%u shadow)", fs.scene.drawCalls, fs.scene.shadowDrawCalls);
         if (fs.scene.instancedDrawCalls + fs.scene.shadowInstancedDrawCalls > 0) {
             ImGui::Text("  instanced: %u drawing %u meshes (+%u shadow)", fs.scene.instancedDrawCalls, fs.scene.instances, fs.scene.shadowInstancedDrawCalls);
-            ImGui::SetItemTooltip("Identical meshes with the same material, drawn with one call each (Project Settings > Instancing)");
+            ImGui::SetItemTooltip("Identical meshes with the same material, drawn with one call each (Project Settings > Rendering > Meshes)");
         }
         if (fs.scene.lodFading > 0 || fs.scene.lodLevels[1] + fs.scene.lodLevels[2] + fs.scene.lodLevels[3] > 0) {
             const auto& l = fs.scene.lodLevels;

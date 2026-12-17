@@ -5,7 +5,7 @@
 
 namespace eng {
 
-/// Project Settings > Rendering > Level of Detail.
+/// Project Settings > Rendering > Meshes.
 struct LodSettings {
     bool enabled = true;     // models get simplified levels (LodBuild) drawn by size on screen
     float pixelError = 1.0f; // a level is used while its difference from LOD0 stays under this many pixels

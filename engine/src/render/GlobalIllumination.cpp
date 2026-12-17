@@ -66,6 +66,7 @@ void GlobalIllumination::configure(const GlobalIlluminationSettings& settings) {
         return;
     }
     if (worker_) worker_->configure(settings_.probes.gi);
+    appliedShare_ = 1; // the full budget again: update() re-applies a share
     frame_.intensity = settings_.intensity;
 }
 
@@ -73,7 +74,13 @@ void GlobalIllumination::update(const Scene& scene, const Environment& env, cons
                                 const std::vector<PointLight>& emitters, float emitterRange) {
     if (!settings_.enabled) return;
     ENG_PROFILE("Global Illumination");
-    if (!worker_) worker_ = std::make_unique<GIWorker>(settings_.probes.gi);
+    if (!worker_) worker_ = std::make_unique<GIWorker>(settings_.probes.gi), appliedShare_ = 1;
+    if (share_ != appliedShare_) { // rare: only when split-screen players group differently
+        SwagGI::GIConfig cfg = settings_.probes.gi;
+        cfg.maxDirtyPerFrame = std::max(4, cfg.maxDirtyPerFrame / share_);
+        worker_->configure(cfg);
+        appliedShare_ = share_;
+    }
     worker_->setJobs(gDefaultJobs);
     worker_->setSmoothing(settings_.smoothing);
     {

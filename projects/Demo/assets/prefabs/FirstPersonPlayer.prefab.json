@@ -11,6 +11,7 @@
         "shape": "capsule",
         "trigger": false
       },
+      "Id": "d25cc64c6cc45137",
       "RigidBody": {
         "density": 1.0,
         "friction": 0.0,
@@ -42,6 +43,7 @@
       }
     },
     {
+      "Id": "d47a45db65734590",
       "MeshRenderer": {
         "material": "materials/Player.mat.json",
         "model": "builtin:cube",
@@ -50,9 +52,10 @@
           255,
           255,
           255
-        ]
+        ],
+        "visibleTo": "others"
       },
-      "Parent": 0,
+      "Parent": "d25cc64c6cc45137",
       "Tag": "Body",
       "Transform": {
         "position": [
@@ -78,7 +81,8 @@
         "fov": 75.0,
         "primary": true
       },
-      "Parent": 0,
+      "Id": "bfd7008cf92ce8cb",
+      "Parent": "d25cc64c6cc45137",
       "Tag": "Camera",
       "Transform": {
         "position": [
@@ -99,5 +103,6 @@
         ]
       }
     }
-  ]
+  ],
+  "version": 2
 }

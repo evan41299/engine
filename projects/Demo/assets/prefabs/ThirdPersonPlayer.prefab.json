@@ -11,6 +11,7 @@
         "shape": "capsule",
         "trigger": false
       },
+      "Id": "351635516e890c11",
       "RigidBody": {
         "density": 1.0,
         "friction": 0.0,
@@ -42,6 +43,7 @@
       }
     },
     {
+      "Id": "2b438fc1be6f404d",
       "MeshRenderer": {
         "material": "materials/Player.mat.json",
         "model": "builtin:cube",
@@ -52,7 +54,7 @@
           255
         ]
       },
-      "Parent": 0,
+      "Parent": "351635516e890c11",
       "Tag": "Body",
       "Transform": {
         "position": [
@@ -74,6 +76,7 @@
       }
     },
     {
+      "Id": "fff329e5d281bf16",
       "MeshRenderer": {
         "material": "materials/Gold.mat.json",
         "model": "builtin:cube",
@@ -84,7 +87,7 @@
           255
         ]
       },
-      "Parent": 0,
+      "Parent": "351635516e890c11",
       "Tag": "Nose",
       "Transform": {
         "position": [
@@ -124,7 +127,8 @@
         "probeRadius": 0.25,
         "yaw": 0.0
       },
-      "Parent": 0,
+      "Id": "92f02b83cd4b612f",
+      "Parent": "351635516e890c11",
       "Tag": "Camera",
       "Transform": {
         "position": [
@@ -145,5 +149,6 @@
         ]
       }
     }
-  ]
+  ],
+  "version": 2
 }

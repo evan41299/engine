@@ -1,5 +1,8 @@
 #include "script/ScriptFileSystem.hpp"
 
+#include <raylib.h>
+#include "engine/core/Platform.hpp"
+
 #include "engine/assets/AssetManager.hpp"
 
 #include <algorithm>
@@ -15,17 +18,21 @@ ScriptFileSystem::ScriptFileSystem(fs::path root) : root_(std::move(root)), engi
 bool ScriptFileSystem::resolve(FStringView path, fs::path& out, FString* outError, bool forWrite) const {
     FString normalized;
     if (!SwagPath::Normalize(path, normalized, outError)) return false;
-    const fs::path rel = fs::path(normalized.S).relative_path();
-    out = root_ / rel;
+    const fs::path rel = eng::fromUtf8(normalized.S).relative_path();
     std::error_code ec;
+    std::string onDisk;
+    out = forWrite ? root_ / rel : caseFix_.resolve(root_, eng::utf8Generic(rel), &onDisk);
+    if (!onDisk.empty())
+        TraceLog(LOG_WARNING, "SCRIPT: '%s' is spelled '/%s' on disk; loading it, but fix the import (case matters on Linux)",
+                 normalized.S.c_str(), onDisk.c_str());
     if (!forWrite && normalized.S.starts_with("/lib/") && !fs::exists(out, ec) && fs::exists(engine_ / rel, ec)) out = engine_ / rel;
     return true;
 }
 
 FString ScriptFileSystem::toGamePath(const fs::path& real) const {
     const auto rel = fs::relative(real, root_);
-    if (!rel.empty() && *rel.begin() != "..") return FString("/" + rel.generic_string());
-    return FString("/" + fs::relative(real, engine_).generic_string()); // an engine library
+    if (!rel.empty() && *rel.begin() != "..") return FString("/" + eng::utf8Generic(rel));
+    return FString("/" + eng::utf8Generic(fs::relative(real, engine_))); // an engine library
 }
 
 bool ScriptFileSystem::Read(FStringView path, FString& outText, FString& outError) const {

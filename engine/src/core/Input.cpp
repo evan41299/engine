@@ -1,0 +1,308 @@
+#include "engine/core/Input.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+
+namespace eng {
+
+namespace {
+
+constexpr int kMouseBase = InputFrame::kKeys;
+constexpr int kPadBase = InputFrame::kKeys + InputFrame::kMouse;
+const InputFrame kNoInput{};
+
+int bit(Control c) {
+    switch (c.kind) {
+    case Control::Kind::Key: return c.code < InputFrame::kKeys ? c.code : -1;
+    case Control::Kind::Mouse: return c.code < InputFrame::kMouse ? kMouseBase + c.code : -1;
+    case Control::Kind::PadButton: return c.code < InputFrame::kPadButtons ? kPadBase + c.code : -1;
+    default: return -1;
+    }
+}
+
+bool isAxis(Control c) { return c.kind == Control::Kind::PadAxisPos || c.kind == Control::Kind::PadAxisNeg; }
+
+/// A half-axis's strength from a signed axis value.
+float strength(Control c, const std::array<float, InputFrame::kPadAxes>& axes) {
+    if (c.code >= InputFrame::kPadAxes) return 0.0f;
+    const float v = axes[c.code];
+    return std::clamp(c.kind == Control::Kind::PadAxisPos ? v : -v, 0.0f, 1.0f);
+}
+
+/// Rescaled so the stick reads 0 at the edge of the dead zone and 1 at full travel.
+float deadZone(float v) {
+    const float a = std::abs(v);
+    return a <= Input::kDeadZone ? 0.0f : std::copysign(std::min(1.0f, (a - Input::kDeadZone) / (1.0f - Input::kDeadZone)), v);
+}
+
+} // namespace
+
+Input::Action Input::id(std::string_view action) {
+    const std::string n = actionName(action);
+    return entt::hashed_string::value(n.data(), n.size());
+}
+
+void Input::setMap(InputMap map) {
+    map_ = std::move(map);
+    rebuild();
+}
+
+bool Input::bind(std::string_view action, Control c) {
+    const bool added = map_.bind(action, c);
+    if (added) rebuild();
+    return added;
+}
+
+void Input::rebuild() {
+    byId_.clear();
+    for (const InputAction& a : map_.actions) byId_[id(a.name)] = a.controls;
+}
+
+const std::vector<Control>* Input::controls(Action a) const {
+    const auto it = byId_.find(a);
+    return it == byId_.end() ? nullptr : &it->second;
+}
+
+// ---- players and devices ----
+
+std::array<PlayerDevices, kMaxPlayers> Input::autoAssign(int players, uint8_t connected) {
+    std::array<PlayerDevices, kMaxPlayers> out{};
+    players = std::clamp(players, 1, kMaxPlayers);
+    std::vector<uint8_t> pads;
+    for (uint8_t i = 0; i < DeviceState::kGamepads; ++i)
+        if (connected & (1u << i)) pads.push_back(i);
+    out[0].keyboardMouse = true;
+    if (players == 1) {
+        out[0].gamepads = connected; // alone: any controller works
+        return out;
+    }
+    const bool padEach = static_cast<int>(pads.size()) >= players; // else player one plays on the keyboard
+    for (int p = padEach ? 0 : 1, next = 0; p < players && next < static_cast<int>(pads.size()); ++p, ++next)
+        out[static_cast<size_t>(p)].gamepads = static_cast<uint8_t>(1u << pads[static_cast<size_t>(next)]);
+    return out;
+}
+
+void Input::merge(const DeviceState& state, PlayerDevices devices, std::bitset<InputFrame::kButtons>& down,
+                  std::array<float, InputFrame::kPadAxes>& axes) {
+    down.reset();
+    axes = {};
+    if (devices.keyboardMouse)
+        for (int b = 0; b < kPadBase; ++b) down[static_cast<size_t>(b)] = state.keysMouse[static_cast<size_t>(b)];
+    for (int g = 0; g < DeviceState::kGamepads; ++g) {
+        if (!(devices.gamepads & (1u << g)) || !(state.connected & (1u << g))) continue;
+        const auto& pad = state.padButtons[static_cast<size_t>(g)];
+        for (int b = 0; b < InputFrame::kPadButtons; ++b)
+            if (pad[static_cast<size_t>(b)]) down.set(static_cast<size_t>(kPadBase + b));
+        for (int a = 0; a < InputFrame::kPadAxes; ++a) { // the stick pushed furthest wins
+            const float v = state.padAxes[static_cast<size_t>(g)][static_cast<size_t>(a)];
+            if (std::abs(v) > std::abs(axes[static_cast<size_t>(a)])) axes[static_cast<size_t>(a)] = v;
+        }
+    }
+}
+
+void Input::setPlayers(int count) {
+    players_ = std::clamp(count, 1, kMaxPlayers);
+    if (autoDevices_) devices_ = autoAssign(players_, connected_);
+    rebuildShared();
+}
+
+void Input::setDevices(PlayerId player, PlayerDevices devices) {
+    if (player >= kMaxPlayers) return;
+    autoDevices_ = false;
+    devices_[player] = devices;
+}
+
+void Input::autoDevices() {
+    autoDevices_ = true;
+    devices_ = autoAssign(players_, connected_);
+}
+
+int Input::gamepadsConnected() const noexcept { return std::popcount(connected_); }
+
+// ---- frame side ----
+
+DeviceState Input::sample() {
+    DeviceState s;
+    s.mouseDelta = GetMouseDelta();
+    for (int k = 1; k < InputFrame::kKeys; ++k)
+        if (IsKeyDown(k)) s.keysMouse.set(static_cast<size_t>(k));
+    for (int b = 0; b < InputFrame::kMouse; ++b)
+        if (IsMouseButtonDown(b)) s.keysMouse.set(static_cast<size_t>(kMouseBase + b));
+    for (int g = 0; g < DeviceState::kGamepads; ++g) {
+        if (!IsGamepadAvailable(g)) continue;
+        s.connected |= static_cast<uint8_t>(1u << g);
+        for (int b = 1; b < InputFrame::kPadButtons; ++b)
+            if (IsGamepadButtonDown(g, b)) s.padButtons[static_cast<size_t>(g)].set(static_cast<size_t>(b));
+        for (int a = 0; a < InputFrame::kPadAxes; ++a) {
+            const float v = GetGamepadAxisMovement(g, a);
+            s.padAxes[static_cast<size_t>(g)][static_cast<size_t>(a)] =
+                a >= GAMEPAD_AXIS_LEFT_TRIGGER ? std::clamp((v + 1.0f) * 0.5f, 0.0f, 1.0f) : deadZone(v); // triggers rest at -1
+        }
+    }
+    return s;
+}
+
+void Input::update() { process(sample()); }
+
+void Input::process(const DeviceState& state) {
+    if (state.connected != connected_) { // plugged in or out: hand the pads out again
+        connected_ = state.connected;
+        if (autoDevices_) devices_ = autoAssign(players_, connected_);
+    }
+    if (players_ < joinUpTo_ && !blocked_) detectJoins(state);
+    prev_ = state;
+    for (int i = 0; i < players_; ++i) {
+        const auto p = static_cast<size_t>(i);
+        std::bitset<InputFrame::kButtons> now;
+        std::array<float, InputFrame::kPadAxes> axes{};
+        merge(state, devices_[p], now, axes);
+        InputFrame& g = gathering_[p];
+        if (blocked_) { // the UI has the devices: the game sees nothing, and keys held into or out of it don't "press"
+            prevDown_[p] = now;
+            g.down.reset();
+            g.axes = {};
+            continue;
+        }
+        g.pressed |= now & ~prevDown_[p];
+        g.released |= prevDown_[p] & ~now;
+        g.down = now;
+        g.axes = axes;
+        if (devices_[p].keyboardMouse) g.mouseDelta.x += state.mouseDelta.x, g.mouseDelta.y += state.mouseDelta.y;
+        prevDown_[p] = now;
+    }
+}
+
+// ---- joining ----
+
+bool Input::addPlayer(const DeviceState& state, PlayerDevices devices) {
+    if (players_ >= std::min(joinUpTo_, kMaxPlayers)) return false;
+    const auto p = static_cast<PlayerId>(players_++);
+    autoDevices_ = false; // from now on devices stay where joining put them
+    devices_[p] = devices;
+    gathering_[p] = {};
+    std::array<float, InputFrame::kPadAxes> axes{};
+    merge(state, devices, prevDown_[p], axes); // the join press itself isn't the new player's first "jump"
+    joins_.push_back(p);
+    return true;
+}
+
+void Input::detectJoins(const DeviceState& state) {
+    std::vector<int> keys, buttons; // join controls: the project's "join" action, else Enter / Start
+    if (const auto* join = controls(id("join"))) {
+        for (const Control c : *join)
+            if (c.kind == Control::Kind::Key) keys.push_back(c.code);
+            else if (c.kind == Control::Kind::PadButton) buttons.push_back(c.code);
+    } else {
+        keys = {KEY_ENTER, KEY_KP_ENTER};
+        buttons = {GAMEPAD_BUTTON_MIDDLE_RIGHT};
+    }
+    const auto owner = [&](auto&& owns) {
+        for (int p = 0; p < players_; ++p)
+            if (owns(devices_[static_cast<size_t>(p)])) return p;
+        return -1;
+    };
+    if (owner([](PlayerDevices d) { return d.keyboardMouse; }) < 0)
+        for (const int k : keys)
+            if (state.keysMouse[static_cast<size_t>(k)] && !prev_.keysMouse[static_cast<size_t>(k)] && addPlayer(state, {true, 0})) break;
+    for (int g = 0; g < DeviceState::kGamepads; ++g) {
+        if (!(state.connected & (1u << g))) continue;
+        const auto bitOf = static_cast<uint8_t>(1u << g);
+        const bool pressed = std::ranges::any_of(buttons, [&](int b) {
+            return b < InputFrame::kPadButtons && state.padButtons[static_cast<size_t>(g)][static_cast<size_t>(b)] &&
+                   !prev_.padButtons[static_cast<size_t>(g)][static_cast<size_t>(b)];
+        });
+        if (!pressed) continue;
+        const int p = owner([&](PlayerDevices d) { return (d.gamepads & bitOf) != 0; });
+        if (p >= 0) { // only a spare pad moves: a player's one and only device stays theirs
+            PlayerDevices& d = devices_[static_cast<size_t>(p)];
+            if (!d.keyboardMouse && d.gamepads == bitOf) continue;
+            if (players_ >= std::min(joinUpTo_, kMaxPlayers)) break;
+            d.gamepads = static_cast<uint8_t>(d.gamepads & ~bitOf);
+        }
+        addPlayer(state, {false, bitOf});
+    }
+}
+
+// ---- step side ----
+
+InputFrame Input::takeStep(PlayerId player) {
+    if (player >= kMaxPlayers) return {};
+    InputFrame& g = gathering_[player];
+    InputFrame f = g;
+    f.prevAxes = step_[player].axes;
+    g.pressed.reset();
+    g.released.reset();
+    g.mouseDelta = {};
+    return f;
+}
+
+void Input::setStep(const InputFrame& frame, PlayerId player) {
+    if (player >= kMaxPlayers) return;
+    step_[player] = frame;
+    rebuildShared();
+}
+
+void Input::beginStep() {
+    for (int p = 0; p < kMaxPlayers; ++p) step_[static_cast<size_t>(p)] = p < players_ ? takeStep(static_cast<PlayerId>(p)) : InputFrame{};
+    rebuildShared();
+}
+
+void Input::rebuildShared() {
+    shared_ = {};
+    for (int i = 0; i < players_; ++i) {
+        const InputFrame& f = step_[static_cast<size_t>(i)];
+        shared_.down |= f.down;
+        shared_.pressed |= f.pressed;
+        shared_.released |= f.released;
+        for (size_t a = 0; a < shared_.axes.size(); ++a) { // the stick pushed furthest, by anyone
+            if (std::abs(f.axes[a]) > std::abs(shared_.axes[a])) shared_.axes[a] = f.axes[a];
+            if (std::abs(f.prevAxes[a]) > std::abs(shared_.prevAxes[a])) shared_.prevAxes[a] = f.prevAxes[a];
+        }
+        shared_.mouseDelta.x += f.mouseDelta.x;
+        shared_.mouseDelta.y += f.mouseDelta.y;
+    }
+}
+
+const InputFrame& Input::step(PlayerId player) const {
+    if (player == kAnyPlayer) return shared_;
+    return player < kMaxPlayers ? step_[player] : kNoInput;
+}
+
+// ---- queries ----
+
+float Input::value(Control c, PlayerId p) const {
+    const InputFrame& f = step(p);
+    if (isAxis(c)) return strength(c, f.axes);
+    const int b = bit(c);
+    return b >= 0 && f.down.test(static_cast<size_t>(b)) ? 1.0f : 0.0f;
+}
+
+float Input::value(Action a, PlayerId p) const {
+    float v = 0.0f;
+    if (const auto* list = controls(a))
+        for (const Control c : *list) v = std::max(v, value(c, p));
+    return v;
+}
+
+bool Input::pressed(Action a, PlayerId p) const {
+    const InputFrame& f = step(p);
+    if (const auto* list = controls(a))
+        for (const Control c : *list)
+            if (isAxis(c) ? strength(c, f.prevAxes) < kThreshold && strength(c, f.axes) >= kThreshold
+                          : bit(c) >= 0 && f.pressed.test(static_cast<size_t>(bit(c))))
+                return true;
+    return false;
+}
+
+bool Input::released(Action a, PlayerId p) const {
+    const InputFrame& f = step(p);
+    if (const auto* list = controls(a))
+        for (const Control c : *list)
+            if (isAxis(c) ? strength(c, f.prevAxes) >= kThreshold && strength(c, f.axes) < kThreshold
+                          : bit(c) >= 0 && f.released.test(static_cast<size_t>(bit(c))))
+                return true;
+    return false;
+}
+
+} // namespace eng

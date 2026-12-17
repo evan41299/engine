@@ -1,16 +1,24 @@
 #pragma once
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <unordered_map>
 #include <vector>
 
+#include <entt/entity/entity.hpp>
 #include <raylib.h>
 #include <raymath.h>
 
+#include "engine/core/Players.hpp"
 #include "engine/render/Environment.hpp"
 #include "engine/render/GlobalIllumination.hpp"
+#include "engine/render/Instancing.hpp"
 #include "engine/render/Lighting.hpp"
 #include "engine/render/PointLights.hpp"
+#include "engine/render/LodSelect.hpp"
+#include "engine/render/Lods.hpp"
+#include "engine/render/Reflections.hpp"
 #include "engine/render/Shadows.hpp"
 #include "engine/render/Sky.hpp"
 
@@ -24,11 +32,30 @@ struct RenderStats {
     uint32_t drawCalls = 0;
     uint32_t shadowDrawCalls = 0;
     uint32_t culled = 0; // meshes outside the view (still cast shadows)
+    uint32_t reflections = 0; // planar reflections rendered
+    uint32_t blobs = 0;       // blob shadows cast
+    uint32_t lodFading = 0;   // meshes cross-fading between LOD levels this frame
+    std::array<uint32_t, 8> lodLevels{}; // visible meshes drawn at each level
+    uint32_t farShadowRedraws = 0; // times the cached far shadow map has been redrawn (ever)
+    uint32_t reflectionDrawCalls = 0;
+    uint32_t instancedDrawCalls = 0;       // of drawCalls: instanced ones (each draws many meshes)
+    uint32_t instances = 0;                // meshes those drew
+    uint32_t shadowInstancedDrawCalls = 0; // of shadowDrawCalls
 };
 
-/// The scene's primary CameraComponent as a raylib camera, interpolated like rendering.
-/// Falls back to any camera if none is marked primary; nullopt if the scene has none.
+/// One planar reflection this frame (SceneRenderer::reflections): for stats and tests.
+struct ReflectionInfo {
+    Plane plane;
+    float distance = 0.0f; // camera to the nearest point of its meshes
+    int width = 0, height = 0; // 0: not rendered (too far, off screen, over the plane budget, camera behind it)
+};
+
+/// Player one's camera (playerCamera(scene, 0)) as a raylib camera, interpolated like rendering;
+/// nullopt if the scene has none. With no Owners anywhere: the primary camera, else any.
 [[nodiscard]] std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha);
+/// The camera a player looks through: one they own (Owner, inherited), else a shared one, else
+/// anyone's; primary first in each group. kAnyPlayer: a shared one first (a shared-screen view).
+[[nodiscard]] std::optional<Camera3D> playerCamera(const Scene& scene, PlayerId player, float alpha);
 
 /// Draws every TransformComponent + MeshRenderer with its material, interpolating physics
 /// bodies between fixed steps. A frame is two calls:
@@ -50,6 +77,12 @@ public:
     /// Collects what to draw and runs the illumination method's passes (shadow maps...). Binds
     /// its own framebuffers, so call it before BeginTextureMode. `aspect` = target width / height.
     void prepare(const Scene& scene, float alpha, const Camera3D& view, float aspect);
+    /// Planar reflections (LightingSettings::reflections) for what prepare collected: the nearest
+    /// PlanarReflection planes are re-rendered from mirrored cameras. After prepare, outside any render
+    /// target; `w` x `h` is the view's render size.
+    void renderReflections(const Scene& scene, const Camera3D& view, int w, int h);
+    /// This frame's reflective planes, nearest first (after renderReflections).
+    [[nodiscard]] std::vector<ReflectionInfo> reflections() const;
     /// Draws what prepare collected from `view` (the same camera). Call inside BeginMode3D.
     RenderStats draw(const Scene& scene, const Camera3D& view);
 
@@ -65,42 +98,121 @@ public:
     [[nodiscard]] const Matrix& prepassProjection() const noexcept { return prepassProjection_; }
     /// This frame's half-resolution GI for the next draw() (ViewBuffers::resolveGI).
     void setGIBuffer(const GIBuffer& buffer) noexcept { giBuffer_ = buffer; }
+    /// This frame's contact shadows for the next draw() (ViewBuffers::resolveContactShadows).
+    void setContactShadows(const AOFrame& ao) noexcept { ao_ = ao; }
     /// Write linear HDR (for a post chain to tonemap) instead of display colors.
     void setHdrOutput(bool hdr) noexcept { hdr_ = hdr; }
     /// This frame's lighting (after the sky), valid after prepare.
     [[nodiscard]] const Environment& environment() const noexcept { return env_; }
     [[nodiscard]] MaterialLibrary& materials() noexcept { return materials_; }
     [[nodiscard]] const ShadowRenderer& shadows() const noexcept { return shadows_; }
-    [[nodiscard]] const GlobalIllumination& gi() const noexcept { return gi_; }
+    /// The GI this view draws with: its own, or the one it borrows.
+    [[nodiscard]] const GlobalIllumination& gi() const noexcept { return borrowedGI_ ? *borrowedGI_ : gi_; }
+
+    // ---- split screen: several views sharing one GI (GameView) ----
+    /// Draw with another view's GI instead of updating one of our own (nullptr: our own again).
+    /// That view must prepare() first each frame: it updates the GI the others read.
+    void borrowGI(const GlobalIllumination* gi) noexcept { borrowedGI_ = gi; }
+    /// Centre our GI's probe windows here instead of on our camera (the players' midpoint).
+    void setGIFocus(std::optional<Vector3> focus) noexcept { giFocus_ = focus; }
+    /// Our GI's share of the probe budget (GlobalIllumination::setBudgetShare).
+    void setGIBudgetShare(int ways) noexcept { gi_.setBudgetShare(ways); }
+    /// Whose view this is: MeshRenderer::visibleTo hides meshes from it. kAnyPlayer (default: the
+    /// editor, a shared screen) draws everything.
+    void setViewer(PlayerId player) noexcept { viewer_ = player; }
+    /// Level-of-detail switching (LodSettings) and the view's height in pixels it measures against.
+    void setLod(const LodSettings& lod) noexcept { lod_ = lod; }
+    void setInstancing(const InstancingSettings& s) noexcept { instancing_ = s, shadows_.setInstancing(s); }
+    void setViewHeight(int pixels) noexcept { viewHeight_ = std::max(pixels, 1); }
 
 private:
     struct Draw {
         const MeshRenderer* renderer;
         const Model* model;
         Matrix transform;
-        bool visible = true; // inside the view frustum (shadow casters use every draw)
+        bool visible = true; // in the view frustum and shown to this viewer (shadow casters use every draw)
+        entt::entity entity = entt::null;
+        Vector3 center{}, extent{}; // world bounding box
+        bool inMirrors = true;      // shown in this viewer's reflections (their own "others only" body is)
+        int reflector = -1;         // index into reflections_ when it's a PlanarReflection mesh
+        const Model* base = nullptr;   // LOD0 (bounds, reflector planes); `model` is the level drawn
+        const LodChain* chain = nullptr;
+        int lod = 0;
+        float lodFade = 0.0f;       // dither threshold while cross-fading (LodSelect.hpp), 0 = whole
+        bool fadingOut = false;     // the outgoing level's extra draw: not a caster, blob or reflector
+        /// The level shadows and reflections use: one coarser (`farthest`: the coarsest).
+        [[nodiscard]] const Model* coarse(bool farthest = false) const noexcept {
+            return chain && chain->count() > 1 ? &chain->level(farthest ? chain->count() - 1 : lod + 1) : model;
+        }
     };
+    struct LodState {
+        int level = -1, from = -1;
+        float t = 1.0f;       // fade progress 0..1
+        uint64_t seen = 0;    // last frame this entity was drawn
+    };
+    void selectLods(const Scene& scene, const Camera3D& view);
+    /// What the main pass and the prepass draw, in order: a single draw, or a run of draws with the
+    /// same LOD mesh and material as instances [first, first + count) of instances_.
+    struct Batch {
+        uint32_t draw;   // draws_ index (the run's first)
+        uint32_t first = 0, count = 1;
+        bool instanced = false;
+    };
+    void buildBatches();
+    void drawBatches(bool depthOnly, RenderStats* stats);
+    struct Reflection {
+        Plane plane;
+        BoundingBox box{};          // world bounds of its meshes
+        float distance = 0.0f;
+        float strength = 1.0f, distortion = 0.0f;
+        bool onScreen = false;      // any of its meshes visible
+        int width = 0, height = 0;
+        ReflectionFrame frame;      // empty when not rendered this frame
+    };
+    void collectReflectors(const Scene& scene, const Camera3D& view);
+    void gatherBlobs(const Camera3D& view);
+    void drawReflection(const Scene& scene, const Camera3D& view, size_t index, RenderTexture2D& target);
     void depthOnlyPrepass();
     void drawDepth();
     MaterialLibrary& materials_;
     SkyRenderer sky_;
     ShadowRenderer shadows_;
     GlobalIllumination gi_;
+    const GlobalIllumination* borrowedGI_ = nullptr;
+    std::optional<Vector3> giFocus_;
+    PlayerId viewer_ = kAnyPlayer;
     EmitterLights emitters_;
     std::vector<PointLight> pointLights_; // this view's, at most kMaxPointLights
     LightingSettings lighting_;
     Environment env_;
     std::optional<SkyState> skyState_;
     bool shadowed_ = false, hdr_ = false, prepass_ = true;
-    Shader depthShader_{};
-    Material depthMaterial_{};
+    Shader depthShader_{}, depthInstancedShader_{};
+    Material depthMaterial_{}, depthInstancedMaterial_{};
+    InstancingSettings instancing_;
+    std::vector<Batch> batches_;
+    InstanceBuffer instances_; // this view's, shared by the prepass and the main pass
+    std::vector<uint32_t> run_;  // scratch
     bool depthTried_ = false, prepassDone_ = false;
     Matrix prepassView_ = MatrixIdentity(), prepassProjection_ = MatrixIdentity();
     GIBuffer giBuffer_;
+    AOFrame ao_;
     std::vector<Draw> draws_;                      // reused every frame
     std::unordered_map<const Model*, BoundingBox> bounds_; // model space, for culling
     uint32_t culled_ = 0;
     std::vector<ShadowRenderer::Caster> casters_;  // ditto
+    BlobFrame blobs_;                              // Illumination::BlobShadows, this frame
+    LodSettings lod_;
+    int viewHeight_ = 1080;
+    std::unordered_map<entt::entity, LodState> lodState_; // per view (each view has its own renderer)
+    uint64_t lodFrame_ = 0;
+    double lodClock_ = -1.0;
+    uint32_t lodFading_ = 0;
+    std::array<uint32_t, 8> lodLevels_{};
+    std::vector<Reflection> reflections_;          // this frame's planes
+    std::vector<RenderTexture2D> reflectionTargets_; // one per rendered reflection, reused
+    std::unordered_map<int64_t, int> reflectionLevels_; // plane -> size level last frame (hysteresis)
+    uint32_t reflectionDraws_ = 0, reflectionCount_ = 0;
 };
 
 } // namespace eng

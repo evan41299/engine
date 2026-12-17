@@ -9,6 +9,7 @@
 #include <rlgl.h>
 
 #include "engine/core/Log.hpp"
+#include "engine/render/Instancing.hpp"
 #include "engine/render/ParamJson.hpp"
 
 namespace eng {
@@ -29,20 +30,27 @@ constexpr int kGIUnit = 12;
 // alone) and the prepass normals on 13; GL 3.3 guarantees units 0..15.
 constexpr std::array<int, 3> kGIBufferUnits{7, 8, 9};
 constexpr int kGINormalUnit = 13;
+constexpr int kAOUnit = 14; // contact shadows
+constexpr int kReflectionUnit = 15; // planar reflection
 constexpr std::array<const char*, kGlobalCount> kGlobals{
     "viewPos",      "lightDir",     "lightColor",   "ambientSky",   "ambientGround", "fogColor",     "fogDensity",
     "exposure",     "time",         "viewForward",  "shadowCount",  "shadowAtlas",   "shadowSplits", "shadowTexels",
     "shadowParams", "shadowMap",    "shadowMatrix[0]", "shadowMatrix[1]", "shadowMatrix[2]", "shadowMatrix[3]",
-    "hdrOutput",
+    "shadowMatrix[4]", "shadowFar", "hdrOutput",
     "giEnabled", "giIntensity", "swaggiAtlas", "swaggiLevelCount", "swaggiProbeDim", "swaggiLevelSpacing", "swaggiLevelBase",
     "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin", "pointLightCount", "pointLightPos", "pointLightColor",
-    "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus"};
+    "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus",
+    "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce",
+    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane",
+    "blobCount", "blobCenter", "blobSize", "blobParams", "blobDir", "lodFade"};
 enum Global {
     ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
     ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
-    HdrOutput = ShadowMatrix0 + 4,
+    ShadowFar = ShadowMatrix0 + 5, HdrOutput,
     GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
-    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, GlobalEnd
+    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, AOEnabled, AOBuffer, AOScale, AOMultiBounce,
+    ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
+    BlobCount, BlobCenter, BlobSize, BlobParams, BlobDir, LodFade, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -60,11 +68,24 @@ Vector3 linear(Color c, float k) {
 
 } // namespace
 
+void unloadProgram(MaterialProgram& p) {
+    if (p.valid) UnloadShader(p.shader);
+    p.valid = false;
+    if (p.instanced) unloadProgram(*p.instanced);
+}
+
+void releaseEngineTextureUnits() {
+    for (const int unit : {kGIBufferUnits[0], kGIBufferUnits[1], kGIBufferUnits[2], kGIUnit, kGINormalUnit, kAOUnit, kReflectionUnit}) {
+        rlActiveTextureSlot(unit);
+        rlDisableTexture();
+    }
+    rlActiveTextureSlot(0);
+}
+
 MaterialLibrary::MaterialLibrary(AssetManager& assets) : assets_(assets), generation_(assets.generation()) {}
 
 MaterialLibrary::~MaterialLibrary() {
-    for (auto& [key, p] : programs_)
-        if (p->valid) UnloadShader(p->shader);
+    for (auto& [key, p] : programs_) unloadProgram(*p);
     for (auto& [name, t] : fallbacks_) UnloadTexture(t);
     if (scratch_.maps) MemFree(scratch_.maps); // textures/shader belong to others
 }
@@ -84,7 +105,7 @@ void MaterialLibrary::checkGeneration() {
     std::erase_if(programs_, [](auto& kv) {
         kv.second->boundInstance = nullptr; // instances are gone (and their addresses may be reused)
         if (kv.first.starts_with("engine:")) return false;
-        if (kv.second->valid) UnloadShader(kv.second->shader);
+        unloadProgram(*kv.second);
         return true;
     });
 }
@@ -134,8 +155,9 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     };
     const auto dialect = shader::native();
     const bool post = material::isPost(p.key); // post effects go into the full-screen template instead
-    const auto vs = shader::preprocess(std::string(post ? kPostVertexTemplate : kVertexTemplate), reader, dialect);
-    const auto fsb = shader::preprocess(std::string(post ? kPostFragmentTemplate : kFragmentTemplate), reader, dialect, p.key);
+    auto vs = shader::preprocess(std::string(post ? kPostVertexTemplate : kVertexTemplate), reader, dialect);
+    auto fsb = shader::preprocess(std::string(post ? kPostFragmentTemplate : kFragmentTemplate), reader, dialect, p.key);
+    if (p.instancedVariant) vs.code = withDefine(std::move(vs.code), "INSTANCED"), fsb.code = withDefine(std::move(fsb.code), "INSTANCED");
 
     p.diagnostics = vs.problems;
     p.diagnostics.insert(p.diagnostics.end(), fsb.problems.begin(), fsb.problems.end());
@@ -170,7 +192,8 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
 
     p.failed = !ok;
     if (!ok) {
-        TraceLog(LOG_WARNING, "MATERIAL: '%s' failed to compile%s", p.key.c_str(), p.valid ? ", keeping the last working version" : "");
+        TraceLog(LOG_WARNING, "MATERIAL: '%s'%s failed to compile%s", p.key.c_str(), p.instancedVariant ? " (instanced)" : "",
+                 p.valid && !p.instancedVariant ? ", keeping the last working version" : (p.instancedVariant ? ": drawing it without instancing" : ""));
         return p;
     }
 
@@ -201,7 +224,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     p.boundInstance = nullptr;
     p.boundFrame = 0;
     ++p.revision;
-    TraceLog(LOG_INFO, "MATERIAL: compiled '%s' (%zu parameters)", p.key.c_str(), p.params.size());
+    TraceLog(LOG_INFO, "MATERIAL: compiled '%s'%s (%zu parameters)", p.key.c_str(), p.instancedVariant ? " (instanced)" : "", p.params.size());
     return p;
 }
 
@@ -312,6 +335,21 @@ void MaterialLibrary::setEnvironment(const Environment& env) noexcept {
     ++frame_; // re-upload globals
 }
 
+void MaterialLibrary::setBlobShadows(const BlobFrame& blobs) noexcept {
+    blobs_ = blobs;
+    ++frame_; // per-frame globals: programs re-upload
+}
+
+void MaterialLibrary::setReflection(const ReflectionFrame* reflection) noexcept {
+    const unsigned texture = reflection ? reflection->texture : 0;
+    if (!texture && !reflection_.texture) return; // none before, none now: the usual case, nothing to re-upload
+    if (reflection && texture == reflection_.texture && reflection->normal.x == reflection_.normal.x &&
+        reflection->normal.y == reflection_.normal.y && reflection->normal.z == reflection_.normal.z && reflection->strength == reflection_.strength)
+        return; // same plane (draws are sorted by material, so runs of one floor's meshes stay bound)
+    reflection_ = reflection ? *reflection : ReflectionFrame{};
+    ++reflectionSerial_;
+}
+
 void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float time) noexcept {
     viewPos_ = viewPos;
     viewForward_ = Vector3Normalize(viewForward);
@@ -319,8 +357,18 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     shadows_ = {};
     gi_ = {};
     giBuffer_ = {};
+    ao_ = {};
+    reflection_ = {};
+    blobs_.count = 0;
+    lodFade_ = 0.0f;
+    ++reflectionSerial_;
     pointCount_ = 0;
     hdr_ = false;
+    ++frame_;
+}
+
+void MaterialLibrary::setContactShadows(const AOFrame& ao) noexcept {
+    ao_ = ao;
     ++frame_;
 }
 
@@ -415,12 +463,38 @@ bool MaterialLibrary::opaque(std::string_view instanceKey) {
     return !p.valid || !p.clips; // a broken one draws with MasterLit (opaque)
 }
 
-const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) {
-    if (!scratch_.maps) scratch_ = LoadMaterialDefault();
-    MaterialInstance* inst = instance(instanceKey);
+MaterialProgram& MaterialLibrary::resolve(std::string_view instanceKey, MaterialInstance*& inst) {
+    inst = instance(instanceKey);
     if (!inst) inst = instance("");
     MaterialProgram* p = &program(inst->material);
-    if (!p->valid) p = &program(material::kDefaultMaterial);
+    return p->valid ? *p : program(material::kDefaultMaterial);
+}
+
+MaterialProgram* MaterialLibrary::variant(MaterialProgram& p) {
+    if (!p.valid) return nullptr;
+    if (!p.instanced || p.instancedFrom != p.revision) { // first use, or the material was recompiled
+        if (!p.instanced) p.instanced = std::make_unique<MaterialProgram>();
+        MaterialProgram& v = *p.instanced;
+        v.key = p.key;
+        v.instancedVariant = true;
+        if (v.valid) UnloadShader(v.shader), v.valid = false; // no stale fallback: a broken variant means ordinary draws
+        compileInto(v, {});
+        p.instancedFrom = p.revision;
+    }
+    return p.instanced->valid ? p.instanced.get() : nullptr;
+}
+
+bool MaterialLibrary::instanceable(std::string_view instanceKey) {
+    MaterialInstance* inst = nullptr;
+    return variant(resolve(instanceKey, inst)) != nullptr;
+}
+
+const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, bool instanced) {
+    if (!scratch_.maps) scratch_ = LoadMaterialDefault();
+    MaterialInstance* inst = nullptr;
+    MaterialProgram* p = &resolve(instanceKey, inst);
+    if (instanced)
+        if (MaterialProgram* v = variant(*p)) p = v;
 
     for (int i = 0; i < kMaxMaps; ++i) scratch_.maps[i].texture = Texture2D{};
     scratch_.maps[MATERIAL_MAP_DIFFUSE].texture = {rlGetTextureIdDefault(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
@@ -449,15 +523,23 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
         set(Time, &time_, SHADER_UNIFORM_FLOAT);
         set(ViewForward, &viewForward_, SHADER_UNIFORM_VEC3);
         set(ShadowCount, &shadows_.count, SHADER_UNIFORM_INT);
+        set(BlobCount, &blobs_.count, SHADER_UNIFORM_INT);
+        if (blobs_.count > 0) {
+            if (p->globals[BlobCenter] >= 0) SetShaderValueV(p->shader, p->globals[BlobCenter], blobs_.centers.data(), SHADER_UNIFORM_VEC4, blobs_.count);
+            if (p->globals[BlobSize] >= 0) SetShaderValueV(p->shader, p->globals[BlobSize], blobs_.sizes.data(), SHADER_UNIFORM_VEC4, blobs_.count);
+            set(BlobParams, &blobs_.params, SHADER_UNIFORM_VEC4);
+            set(BlobDir, &blobs_.dir, SHADER_UNIFORM_VEC3);
+        }
         const int hdr = hdr_ ? 1 : 0;
         set(HdrOutput, &hdr, SHADER_UNIFORM_INT);
         if (shadows_.count > 0) {
-            const auto n = static_cast<size_t>(shadows_.count);
-            if (p->globals[ShadowAtlas] >= 0) SetShaderValueV(p->shader, p->globals[ShadowAtlas], shadows_.atlas.data(), SHADER_UNIFORM_VEC4, shadows_.count);
+            const int tiles = shadows_.count + shadows_.far; // the far map is the tile after the cascades
+            if (p->globals[ShadowAtlas] >= 0) SetShaderValueV(p->shader, p->globals[ShadowAtlas], shadows_.atlas.data(), SHADER_UNIFORM_VEC4, tiles);
             set(ShadowSplits, shadows_.splits.data(), SHADER_UNIFORM_VEC4);
             set(ShadowTexels, shadows_.texels.data(), SHADER_UNIFORM_VEC4);
             set(ShadowParams, &shadows_.params, SHADER_UNIFORM_VEC4);
-            for (size_t c = 0; c < n; ++c) // one at a time: raylib's array upload transposes wrongly on WebGL
+            set(ShadowFar, &shadows_.farParams, SHADER_UNIFORM_VEC4);
+            for (size_t c = 0; c < static_cast<size_t>(tiles); ++c) // one at a time: raylib's array upload transposes wrongly on WebGL
                 if (const int loc = p->globals[static_cast<size_t>(ShadowMatrix0) + c]; loc >= 0) SetShaderValueMatrix(p->shader, loc, shadows_.matrices[c]);
         }
         set(PointLightCount, &pointCount_, SHADER_UNIFORM_INT);
@@ -484,7 +566,15 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
             set(SwaggiVisMargin, &g.visMargin, SHADER_UNIFORM_FLOAT);
             set(GIFocus, g.focus.data(), SHADER_UNIFORM_VEC3);
         }
-        // Materials that discard pixels aren't in the prepass, so the buffer has nothing for them.
+        // Materials that discard pixels aren't in the prepass, so the prepass buffers have nothing for them.
+        const int ao = ao_.active() && !p->clips ? 1 : 0;
+        set(AOEnabled, &ao, SHADER_UNIFORM_INT);
+        if (ao) {
+            const int multi = ao_.multiBounce ? 1 : 0;
+            set(AOBuffer, &kAOUnit, SHADER_UNIFORM_INT);
+            set(AOScale, &ao_.scale, SHADER_UNIFORM_INT);
+            set(AOMultiBounce, &multi, SHADER_UNIFORM_INT);
+        }
         const int fromBuffer = gi && giBuffer_.active() && !p->clips ? 1 : 0;
         set(GIBufferEnabled, &fromBuffer, SHADER_UNIFORM_INT);
         if (fromBuffer) {
@@ -493,6 +583,23 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
         }
         p->boundFrame = frame_;
     }
+    if (p->boundLodFade != lodFade_ || p->boundFrame != frame_) { // also on a new frame: the program may have been rebuilt
+        if (p->globals[LodFade] >= 0) SetShaderValue(p->shader, p->globals[LodFade], &lodFade_, SHADER_UNIFORM_FLOAT);
+        p->boundLodFade = lodFade_;
+    }
+    if (p->boundReflection != reflectionSerial_) {
+        const int on = reflection_.active() ? 1 : 0;
+        if (p->globals[ReflectionEnabled] >= 0) SetShaderValue(p->shader, p->globals[ReflectionEnabled], &on, SHADER_UNIFORM_INT);
+        if (on) {
+            const ReflectionFrame& r = reflection_;
+            const Vector4 params{r.strength, r.maxLod, r.blurDistance, r.fadeEnd}, plane{r.normal.x, r.normal.y, r.normal.z, r.distortion};
+            if (p->globals[ReflectionMap] >= 0) SetShaderValue(p->shader, p->globals[ReflectionMap], &kReflectionUnit, SHADER_UNIFORM_INT);
+            if (p->globals[ReflectionVP] >= 0) SetShaderValueMatrix(p->shader, p->globals[ReflectionVP], r.viewProjection);
+            if (p->globals[ReflectionParams] >= 0) SetShaderValue(p->shader, p->globals[ReflectionParams], &params, SHADER_UNIFORM_VEC4);
+            if (p->globals[ReflectionPlane] >= 0) SetShaderValue(p->shader, p->globals[ReflectionPlane], &plane, SHADER_UNIFORM_VEC4);
+        }
+        p->boundReflection = reflectionSerial_;
+    }
     if (p->boundInstance != inst || p->boundRevision != inst->revision) {
         upload(*p, *inst);
         p->boundInstance = inst;
@@ -500,6 +607,16 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
     }
     for (const auto& [slot, tex] : inst->textures) scratch_.maps[slot].texture = tex;
     if (shadows_.count > 0) scratch_.maps[kShadowSlot].texture = shadows_.map;
+    if (reflection_.active()) {
+        rlActiveTextureSlot(kReflectionUnit);
+        rlEnableTexture(reflection_.texture);
+        rlActiveTextureSlot(0);
+    }
+    if (ao_.active()) {
+        rlActiveTextureSlot(kAOUnit);
+        rlEnableTexture(ao_.texture);
+        rlActiveTextureSlot(0);
+    }
     if (gi_.active()) { // raylib's DrawMesh binds units 0..11 only: put the atlas on its own unit
         rlActiveTextureSlot(kGIUnit);
         rlEnableTexture(gi_.texture);

@@ -9,6 +9,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <filesystem>
+#include <fstream>
 
 #include <raylib.h>
 #include <raymath.h>
@@ -18,9 +20,20 @@
 #include <engine/core/Application.hpp>
 #include <engine/core/Jobs.hpp>
 #include <engine/render/GlobalIllumination.hpp>
+#include <engine/project/Project.hpp>
+#include <engine/render/GameView.hpp>
 #include <engine/render/MaterialLibrary.hpp>
+#include <engine/render/PostChain.hpp>
+#include <engine/render/SceneRenderer.hpp>
+#include <engine/render/ViewBuffers.hpp>
 #include <engine/render/ShaderBuild.hpp>
 #include <engine/render/PointLights.hpp>
+#include <engine/core/Log.hpp>
+#include <engine/render/BlobShadows.hpp>
+#include <engine/render/Reflections.hpp>
+#include <engine/render/Lods.hpp>
+#include <engine/assets/AssetManager.hpp>
+#include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/render/SkyCapture.hpp>
 #include <engine/render/StaticGeometry.hpp>
@@ -415,7 +428,616 @@ void giLevelBlend(AssetManager& assets, MaterialLibrary& materials) {
     check(jumpNew < 0.5f * jumpOld, "surfaces fade into the fine level smoothly as you walk up (no brightness pop)");
 }
 
+/// Contact shadows on the Courtyard through the real passes: the prepass into a G-buffer, then SwaGI's
+/// GTAO and blur through our adapter. Floor right against the fountain's base is darker than open floor.
+void contactShadows(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    if (!scene_io::load(scene, assets.path("scenes/Courtyard.scene.json"))) return;
+    constexpr int kW = 320, kH = 180;
+    RenderTexture2D target = makeTarget(kW, kH, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, true);
+    ViewBuffers buffers(materials);
+    SceneRenderer renderer(materials);
+    LightingSettings lighting;
+    lighting.contactShadows.enabled = true;
+    renderer.setLighting(lighting);
+    const Camera3D cam{{0, 1.7f, 6}, {0, 0.2f, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE};
+    check(target.id && buffers.ensure(kW, kH, target.depth.id), "G-buffer shares the scene target's depth");
+    renderer.prepare(scene, 1.0f, cam, static_cast<float>(kW) / kH);
+    BeginTextureMode(buffers.gbuffer());
+    ClearBackground({128, 255, 128, 0});
+    BeginMode3D(cam);
+    renderer.drawPrepass(cam);
+    EndMode3D();
+    EndTextureMode();
+    const bool ran = buffers.resolveContactShadows(lighting.contactShadows, renderer.prepassView(), renderer.prepassProjection());
+    check(ran && buffers.aoFrame().active(), "contact shadow passes build and run (SwaGI's GTAO + blur on our G-buffer)");
+    if (ran) {
+        // Read at the AO texture's own size: at half resolution it's a quarter of the view (reading it as
+        // full size leaves three quarters of the buffer uninitialized, which made this check flaky).
+        const int scale = buffers.aoFrame().scale, w = kW / scale, h = kH / scale;
+        auto* px = static_cast<unsigned char*>(rlReadTexturePixels(buffers.aoFrame().texture, w, h, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8));
+        const auto aoAt = [&](Vector3 world) {
+            const Vector2 s = GetWorldToScreenEx(world, cam, kW, kH);
+            const int x = static_cast<int>(s.x) / scale, y = h - 1 - static_cast<int>(s.y) / scale; // texture rows count from the bottom
+            return x < 0 || y < 0 || x >= w || y >= h ? -1.0f : px[(y * w + x) * 4] / 255.0f;
+        };
+        const float crease = aoAt({0, 0.06f, 1.68f}), open = aoAt({0.0f, 0.06f, 3.5f});
+        MemFree(px);
+        std::printf("     AO: floor against the fountain base %.2f, open floor %.2f\n", crease, open);
+        check(crease >= 0 && open > 0.85f && crease < open - 0.1f, "contact shadows darken creases, not open ground");
+    }
+    freeTarget(target);
+}
+
 } // namespace
+
+/// Split-screen GI: players close together share one GI centred between them; apart, one each,
+/// centred on each; back together, one again.
+void sharedGI(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    if (!scene_io::load(scene, assets.path("scenes/Courtyard.scene.json"))) return;
+    const auto camera = [&](Vector3 at, PlayerId owner) {
+        const entt::entity e = scene.create("Cam");
+        scene.registry().get<TransformComponent>(e).position = at;
+        scene.registry().emplace<CameraComponent>(e, CameraComponent{60, true});
+        scene.registry().emplace<Owner>(e, owner);
+        return e;
+    };
+    camera({-2, 1.7f, 4}, 0);
+    const entt::entity walker = camera({2, 1.7f, 2}, 1);
+    Jobs jobs;
+    jobs.start(2);
+    GlobalIllumination::setDefaultJobs(&jobs);
+    {
+        ProjectSettings settings;
+        settings.lighting.gi.enabled = true;
+        settings.resolution.scale = 0.5f;
+        GameView shared(materials), plain(materials);
+        shared.configure(settings);
+        settings.splitScreenGI = false;
+        plain.configure(settings);
+        constexpr int kW = 256, kH = 128;
+        double giMs = 0;
+        for (int frame = 0; frame < 90; ++frame) {
+            const double t0 = GetTime();
+            shared.render(scene, 1.0f, kW, kH, 2);
+            if (frame >= 60) giMs += (GetTime() - t0) * 1000.0;
+            std::this_thread::sleep_for(std::chrono::milliseconds(4)); // the workers' window
+        }
+        const GlobalIllumination* gi = shared.viewGI(0);
+        check(gi && gi == shared.viewGI(1) && shared.giGroupCount() == 1 && gi->frame().active(),
+              "players close together share one GI, and it has probes on the GPU");
+        if (gi) {
+            const auto f = gi->frame().focus;
+            std::printf("     shared GI centred at (%.2f, %.2f, %.2f); players at x = -2 and 2\n", f[0], f[1], f[2]);
+            check(std::abs(f[0]) < 0.6f && std::abs(f[2] - 3.0f) < 0.6f, "shared GI is centred between the players");
+        }
+        // Per pixel: GI brightens some places and darkens others, so whole-view averages can cancel out.
+        // Both images are stored upside down; side by side, view two spans the full height, so its
+        // rectangle covers the same pixels either way. Against a noise floor: two renders without GI.
+        const Rectangle second = shared.views()[1].rect;
+        const auto viewDiff = [&](const Texture2D& ta, const Texture2D& tb) {
+            Image a = LoadImageFromTexture(ta);
+            Image b = LoadImageFromTexture(tb);
+            const auto* pa = static_cast<const unsigned char*>(a.data);
+            const auto* pb = static_cast<const unsigned char*>(b.data);
+            double diff = 0;
+            for (int y = static_cast<int>(second.y); y < static_cast<int>(second.y + second.height); ++y)
+                for (int x = static_cast<int>(second.x); x < static_cast<int>(second.x + second.width); ++x)
+                    for (int c = 0; c < 3; ++c) diff += std::abs(pa[(y * kW + x) * 4 + c] - pb[(y * kW + x) * 4 + c]);
+            UnloadImage(a);
+            UnloadImage(b);
+            return diff / (second.width * second.height * 3);
+        };
+        GameView plain2(materials);
+        plain2.configure(settings);
+        const double gi2 = viewDiff(shared.render(scene, 1.0f, kW, kH, 2), plain.render(scene, 1.0f, kW, kH, 2));
+        const double noise = viewDiff(plain2.render(scene, 1.0f, kW, kH, 2), plain.render(scene, 1.0f, kW, kH, 2));
+        std::printf("     player two's view: %.2f levels per channel different with shared GI (two renders without: %.2f)\n", gi2, noise);
+        check(gi2 > 4.0 * noise + 1.0, "player two's view draws with the GI player one's view updates");
+        // Player two walks off to the far side of the courtyard: a GI each, centred on each.
+        scene.registry().get<TransformComponent>(walker).position = {16, 1.7f, 2};
+        for (int frame = 0; frame < 90; ++frame) {
+            shared.render(scene, 1.0f, kW, kH, 2);
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        }
+        const GlobalIllumination *g1 = shared.viewGI(0), *g2 = shared.viewGI(1);
+        check(shared.giGroupCount() == 2 && g1 && g2 && g1 != g2 && g2->frame().active(), "players far apart get a GI each");
+        if (g1 && g2) {
+            const auto f1 = g1->frame().focus, f2 = g2->frame().focus;
+            std::printf("     apart: GIs centred at x = %.2f and %.2f (players at -2 and 16)\n", f1[0], f2[0]);
+            check(std::abs(f1[0] + 2) < 0.6f && std::abs(f2[0] - 16) < 0.6f, "...each centred on its own player");
+        }
+        scene.registry().get<TransformComponent>(walker).position = {0, 1.7f, 3};
+        shared.render(scene, 1.0f, kW, kH, 2);
+        check(shared.giGroupCount() == 1 && shared.viewGI(0) == shared.viewGI(1), "back together: one GI again");
+
+        shared.render(scene, 1.0f, kW, kH, 1);
+        check(shared.viewGI(0) == nullptr && shared.giGroupCount() == 0, "one view: its own GI, following its own camera (the single-player path)");
+        std::printf("     two views with shared GI: %.1f ms a frame on the main thread\n", giMs / 30);
+    }
+    GlobalIllumination::setDefaultJobs(nullptr);
+}
+
+/// Split screen: MeshRenderer::visibleTo shows a mesh to its owner only, or to everyone else.
+void perPlayerVisibility(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    for (const PlayerId p : {PlayerId{0}, PlayerId{1}}) { // both players look at the same spot
+        const entt::entity cam = scene.create("Cam");
+        scene.registry().get<TransformComponent>(cam).position = {0, 0, 4};
+        scene.registry().emplace<CameraComponent>(cam, CameraComponent{60, true});
+        scene.registry().emplace<Owner>(cam, p);
+    }
+    const entt::entity marker = scene.create("Marker");
+    auto& mr = scene.registry().emplace<MeshRenderer>(marker, MeshRenderer{assets.model("builtin:cube"), RED, {}, false, Visibility::Owner});
+    scene.registry().emplace<Owner>(marker, PlayerId{1});
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    GameView view(materials);
+    view.configure(settings);
+    constexpr int kW = 128, kH = 64;
+    const auto centreRed = [&](size_t v) {
+        Image img = LoadImageFromTexture(view.render(scene, 1.0f, kW, kH, 2));
+        const Rectangle r = view.views()[v].rect;
+        const int x = static_cast<int>(r.x + r.width / 2), y = static_cast<int>(r.y + r.height / 2);
+        const auto* px = static_cast<const unsigned char*>(img.data) + (y * kW + x) * 4;
+        const bool red = px[0] > 60 && px[0] > px[1] + 30;
+        UnloadImage(img);
+        return red;
+    };
+    check(centreRed(1) && !centreRed(0), "Owner only: player two sees their marker, player one doesn't");
+    mr.visibleTo = Visibility::Others;
+    check(centreRed(0) && !centreRed(1), "Others only: everyone but its owner sees it (your own first-person body)");
+    mr.visibleTo = Visibility::Everyone;
+    check(centreRed(0) && centreRed(1), "Everyone: both views");
+}
+
+/// Planar reflections: the clipping math, a glowing ball showing up mirrored in a polished floor,
+/// smaller reflections for farther planes, and the distance and plane budget.
+void planarReflections(AssetManager& assets, MaterialLibrary& materials) {
+    // ---- math ----
+    const Plane ground{{0, 1, 0}, 0};
+    const Camera3D eye{{0, 2, 5}, {0, 0, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE};
+    const Camera3D m = mirrorCamera(eye, ground);
+    check(Vector3Equals(m.position, Vector3{0, -2, 5}) && Vector3Equals(m.up, Vector3{0, -1, 0}), "the mirrored camera sits under the plane");
+    const Matrix v = MatrixLookAt(m.position, m.target, m.up), p = MatrixPerspective(60 * DEG2RAD, 1.6, 0.01, 1000);
+    const Matrix po = obliqueProjection(p, planeInView(ground, v));
+    const auto clip = [](const Matrix& mat, Vector3 x) {
+        const Vector4 h{x.x, x.y, x.z, 1};
+        return Vector4{mat.m0 * h.x + mat.m4 * h.y + mat.m8 * h.z + mat.m12, mat.m1 * h.x + mat.m5 * h.y + mat.m9 * h.z + mat.m13,
+                       mat.m2 * h.x + mat.m6 * h.y + mat.m10 * h.z + mat.m14, mat.m3 * h.x + mat.m7 * h.y + mat.m11 * h.z + mat.m15};
+    };
+    const Vector4 above = clip(MatrixMultiply(v, po), {0.3f, 1, -1}), under = clip(MatrixMultiply(v, po), {0, -1, 2.5f});
+    const Vector4 plain = clip(MatrixMultiply(v, p), {0.3f, 1, -1});
+    check(above.z >= -above.w && above.z <= above.w && under.z < -under.w, "the oblique near plane keeps what's above the mirror and cuts what's under it");
+    check(std::abs(above.x - plain.x) < 1e-4f && std::abs(above.y - plain.y) < 1e-4f && std::abs(above.w - plain.w) < 1e-4f,
+          "...without moving anything on screen");
+    check(reflectionLevel(3, 8) == 0 && reflectionLevel(20, 8) == 1 && reflectionLevel(40, 8) == 2 && reflectionLevel(500, 8) == 2,
+          "reflections halve with each doubling of distance, down to a quarter");
+    check(reflectionLevel(15.5f, 8, 0) == 0 && reflectionLevel(15.5f, 8, -1) == 0 && reflectionLevel(17.5f, 8, 0) == 1 && reflectionLevel(15.0f, 8, 1) == 1,
+          "...with a margin, so a plane at the boundary doesn't flip size every frame");
+
+    // ---- a glowing ball over a polished floor ----
+    {
+        Scene scene(assets);
+        const entt::entity floor = scene.create("Floor");
+        scene.registry().get<TransformComponent>(floor).position = {0, -0.05f, 0};
+        scene.registry().get<TransformComponent>(floor).scale = {40, 0.1f, 40};
+        scene.registry().emplace<MeshRenderer>(floor, MeshRenderer{assets.model("builtin:cube"), WHITE, "materials/PolishedTiles.mat.json", false});
+        scene.registry().emplace<PlanarReflection>(floor);
+        const entt::entity ball = scene.create("Ball");
+        scene.registry().get<TransformComponent>(ball).position = {0, 1.5f, 0};
+        scene.registry().emplace<MeshRenderer>(ball, MeshRenderer{assets.model("builtin:sphere"), WHITE, "materials/GlowAmber.mat.json", false});
+        ProjectSettings settings;
+        settings.post.enabled = false;
+        settings.lighting.reflections.enabled = true;
+        RenderPipeline pipeline(materials);
+        constexpr int kW = 320, kH = 180;
+        const Camera3D cam{{0, 1, 6}, {0, 0, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE};
+        const Vector2 at = GetWorldToScreenEx({0, -1.5f, 0}, cam, kW, kH); // where the ball's mirror image shows on the floor
+        const auto pixel = [&](bool on) {
+            settings.lighting.reflections.enabled = on;
+            pipeline.configure(settings);
+            Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+            const int x = static_cast<int>(at.x), y = kH - 1 - static_cast<int>(at.y); // texture rows count from the bottom
+            const auto* px = static_cast<const unsigned char*>(img.data) + (y * kW + x) * 4;
+            const Color c{px[0], px[1], px[2], 255};
+            UnloadImage(img);
+            return c;
+        };
+        const Color off = pixel(false);
+        (void)pixel(true); // targets made (their creation logs)
+        Color on;
+        {
+            const log::Capture quiet;
+            SetTraceLogLevel(LOG_INFO); // what the editor logs at (the tests run at WARNING)
+            on = pixel(true);
+            SetTraceLogLevel(LOG_WARNING);
+            check(std::ranges::none_of(quiet.messages(), [](const std::string& msg) { return msg.find("ipmaps") != std::string::npos; }),
+                  "regenerating reflection mips every frame doesn't log every frame");
+        }
+        const auto& stats = pipeline.stats().scene;
+        std::printf("     floor under the ball's mirror image: off %d,%d,%d  on %d,%d,%d (%u reflection, %u draws)\n", off.r, off.g, off.b, on.r,
+                    on.g, on.b, stats.reflections, stats.reflectionDrawCalls);
+        check(stats.reflections == 1 && stats.reflectionDrawCalls >= 1, "the floor gets a reflection, and the floor itself isn't drawn into it");
+        check(on.r > off.r + 25 && on.r > on.b + 20, "the glowing ball shows up mirrored in the floor");
+        // Under the floor, right in the mirrored camera's line of sight to that spot: clipped out.
+        scene.registry().get<TransformComponent>(ball).position = {0, -0.5f, 4.8f};
+        scene.registry().get<TransformComponent>(ball).scale = {0.6f, 0.6f, 0.6f};
+        const Color hiddenOff = pixel(false), hiddenOn = pixel(true);
+        std::printf("     ball under the floor: off %d,%d,%d  on %d,%d,%d\n", hiddenOff.r, hiddenOff.g, hiddenOff.b, hiddenOn.r, hiddenOn.g, hiddenOn.b);
+        check(std::abs(hiddenOn.r - hiddenOff.r) < 15, "what's under the floor isn't reflected (the oblique near plane cuts it)");
+        settings.lighting.reflections.enabled = false;
+        pipeline.configure(settings);
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        check(pipeline.stats().scene.reflections == 0, "the toggle turns them off");
+    }
+
+    // ---- lower resolution far away, distance and plane budget ----
+    {
+        Scene scene(assets);
+        const auto plane = [&](float y, float z) {
+            const entt::entity e = scene.create("Plane");
+            scene.registry().get<TransformComponent>(e).position = {0, y - 0.05f, z};
+            scene.registry().get<TransformComponent>(e).scale = {6, 0.1f, 6};
+            scene.registry().emplace<MeshRenderer>(e, MeshRenderer{assets.model("builtin:cube"), WHITE, "materials/PolishedTiles.mat.json", false});
+            scene.registry().emplace<PlanarReflection>(e);
+        };
+        plane(0, 0);    // ~11 m: full
+        plane(2, -14);  // ~22 m: half
+        plane(4, -32);  // ~39 m: quarter
+        plane(6, -90);  // ~100 m: past Max Distance
+        SceneRenderer renderer(materials);
+        LightingSettings lighting;
+        lighting.reflections.enabled = true;
+        lighting.reflections.resolution = 0.5f;
+        lighting.reflections.fullDistance = 6.0f;
+        lighting.reflections.distance = 60.0f;
+        lighting.reflections.maxPlanes = 4;
+        constexpr int kW = 320, kH = 180;
+        const Camera3D cam{{0, 8, 10}, {0, 0, -20}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE}; // sees all four
+        const auto run = [&] {
+            renderer.setLighting(lighting);
+            renderer.prepare(scene, 1.0f, cam, static_cast<float>(kW) / kH);
+            renderer.renderReflections(scene, cam, kW, kH);
+            return renderer.reflections();
+        };
+        auto r = run();
+        std::printf("     reflection widths by distance:");
+        for (const ReflectionInfo& i : r) std::printf(" %.0fm=%d", i.distance, i.width);
+        std::printf("\n");
+        check(r.size() == 4 && r[0].width == 160 && r[1].width == 80 && r[2].width == 40, "near planes get full resolution, farther ones half, then a quarter");
+        check(r[3].width == 0, "planes past Max Distance get none (they show the sky reflection)");
+        lighting.reflections.maxPlanes = 1;
+        r = run();
+        check(r[0].width == 160 && r[1].width == 0 && r[2].width == 0, "Max Planes keeps the nearest");
+    }
+}
+
+/// Blob shadows: one soft shadow per shadow-casting mesh (Static ones too), leaning a little away from
+/// the sun; nothing on the object itself; oversized meshes and ones with Cast Shadow off add none.
+void blobShadows(AssetManager& assets, MaterialLibrary& materials) {
+    const Vector3 overhead{-0.2f, -1.0f, -0.1f}, low{1.0f, -0.1f, 0.0f};
+    check(Vector3Equals(blobDirection({0, -1, 0}, 0.35f), Vector3{0, 1, 0}), "with the sun overhead, blobs fall straight down");
+    const Vector3 lean = blobDirection(low, 0.35f);
+    check(lean.x < -0.2f && lean.y > 0.8f, "at sunset they lean a little away from the sun (not all the way)");
+    check(blobSunFade({0, 0.2f, 1}) == 0.0f && blobSunFade(overhead) == 1.0f, "...and fade out once the sun is down");
+
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().environment.lightDir = overhead;
+    auto& reg = scene.registry();
+    const auto box = [&](const char* name, Vector3 at, Vector3 size, bool isStatic) {
+        const entt::entity e = scene.create(name);
+        reg.get<TransformComponent>(e).position = at;
+        reg.get<TransformComponent>(e).scale = size;
+        reg.emplace<MeshRenderer>(e, MeshRenderer{assets.model("builtin:cube"), WHITE, "", isStatic});
+        return e;
+    };
+    reg.get<MeshRenderer>(box("Floor", {0, -0.05f, 0}, {40, 0.1f, 40}, true)).tint = GRAY; // not clipped at white: the shadow is measurable
+    box("Hero", {0, 0.9f, 0}, {0.6f, 1.8f, 0.6f}, false);
+    box("Pillar", {4, 1.5f, -3}, {0.5f, 3, 0.5f}, true);     // Static props cast blobs too
+    box("Barge", {-12, 3, -12}, {12, 1, 8}, false);           // wider than Max Object Size
+    reg.get<MeshRenderer>(box("Sign", {-3, 1, -2}, {1, 1, 0.1f}, true)).castShadow = false;
+
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    settings.lighting.blobs.size = 2.0f;
+    RenderPipeline pipeline(materials);
+    constexpr int kW = 320, kH = 180;
+    const Camera3D cam{{0, 2.5f, 4.5f}, {0, 0.6f, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    const auto read = [&](Illumination mode, std::initializer_list<Vector3> points) {
+        settings.lighting.method = mode;
+        pipeline.configure(settings);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        std::vector<int> out;
+        for (const Vector3 p : points) {
+            const Vector2 s = GetWorldToScreenEx(p, cam, kW, kH);
+            const auto* px = static_cast<const unsigned char*>(img.data) + ((kH - 1 - static_cast<int>(s.y)) * kW + static_cast<int>(s.x)) * 4;
+            out.push_back(px[0] + px[1] + px[2]);
+        }
+        UnloadImage(img);
+        return out;
+    };
+    const std::initializer_list<Vector3> points{{0, 0, 0.5f}, {0, 1.2f, 0.31f}, {2.5f, 0, 1.0f}}; // floor at its feet, its chest, open floor
+    const auto none = read(Illumination::None, points), blob = read(Illumination::BlobShadows, points);
+    std::printf("     floor by its feet %d -> %d, its chest %d -> %d, open floor %d -> %d (%u blob)\n", none[0], blob[0], none[1], blob[1], none[2],
+                blob[2], pipeline.stats().scene.blobs);
+    check(pipeline.stats().scene.blobs == 2, "the hero and the Static pillar cast blobs; the oversized barge and the Cast Shadow-off sign don't");
+    check(blob[0] < none[0] * 0.8, "the floor at its feet is in its shadow");
+    check(std::abs(blob[1] - none[1]) < 6 && std::abs(blob[2] - none[2]) < 6, "its own body and open floor are untouched");
+    (void)read(Illumination::CascadedShadows, points);
+    check(pipeline.stats().scene.blobs == 0, "cascades replace them");
+
+    const auto file = std::filesystem::temp_directory_path() / "cast_shadow_test.scene.json";
+    check(scene_io::save(scene, file), "scene saved");
+    Scene loaded(assets);
+    check(scene_io::load(loaded, file), "scene loaded");
+    const auto meshes = loaded.registry().view<const MeshRenderer>();
+    const auto off = std::ranges::count_if(meshes, [&](entt::entity e) { return !meshes.get<const MeshRenderer>(e).castShadow; });
+    check(off == 1 && std::ranges::distance(meshes) == 5, "Cast Shadow round-trips (off on the sign only; on is the default)");
+    std::filesystem::remove(file);
+}
+
+/// Far shadows: a cached map of Static meshes past the cascades; the last cascade fades into it. Redrawn
+/// only when the camera has moved a quarter of its range, the light turned, or static geometry changed.
+void farShadows(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().environment.lightDir = {0.7f, -0.6f, 0.0f}; // shadows fall towards +x
+    auto& reg = scene.registry();
+    const auto box = [&](Vector3 at, Vector3 size, bool isStatic) {
+        const entt::entity e = scene.create("Box");
+        reg.get<TransformComponent>(e).position = at;
+        reg.get<TransformComponent>(e).scale = size;
+        reg.emplace<MeshRenderer>(e, MeshRenderer{assets.model("builtin:cube"), GRAY, "", isStatic});
+        return e;
+    };
+    box({0, -0.05f, -100}, {600, 0.1f, 600}, true);
+    const entt::entity tower = box({0, 10, -110}, {3, 20, 40}, true);  // a long wall ~110 m away: past the 60 m cascades
+    box({-45, 10, -150}, {3, 20, 30}, false);                          // moving: not in the far map
+
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    RenderPipeline pipeline(materials);
+    constexpr int kW = 320, kH = 180;
+    Camera3D cam{{0, 30, 10}, {0, 0, -110}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE}; // high: far ground isn't a sliver of pixels
+    const auto frame = [&](std::initializer_list<Vector3> points) {
+        pipeline.configure(settings);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        std::vector<int> out;
+        for (const Vector3 p : points) {
+            const Vector2 s = GetWorldToScreenEx(p, cam, kW, kH);
+            const auto* px = static_cast<const unsigned char*>(img.data) + ((kH - 1 - static_cast<int>(s.y)) * kW + static_cast<int>(s.x)) * 4;
+            out.push_back(px[0] + px[1] + px[2]);
+        }
+        UnloadImage(img);
+        return out;
+    };
+    // In the static wall's shadow, open ground the other side of it, and where the moving wall's shadow would be.
+    const std::initializer_list<Vector3> points{{10, 0, -110}, {-12, 0, -110}, {-30, 0, -150}};
+    settings.lighting.shadows.farShadows = false;
+    const auto off = frame(points);
+    settings.lighting.shadows.farShadows = true;
+    const auto on = frame(points);
+    std::printf("     110 m away: wall's shadow %d -> %d, open ground %d -> %d, moving wall's %d -> %d\n", off[0], on[0], off[1], on[1], off[2], on[2]);
+    check(std::abs(off[0] - off[1]) < 6, "without far shadows, nothing past the cascades is shadowed");
+    check(on[0] < on[1] * 0.85, "with them, a Static wall 110 m away shadows the ground");
+    check(std::abs(on[2] - on[1]) < 6, "moving objects aren't in the far map");
+
+    const auto redraws = [&] { return pipeline.stats().scene.farShadowRedraws; };
+    const uint32_t r0 = redraws();
+    for (int i = 0; i < 3; ++i) (void)frame({});
+    check(redraws() == r0, "cached: a still camera never redraws it");
+    cam.position.x += 10, cam.target.x += 10;
+    (void)frame({});
+    check(redraws() == r0, "...nor one that moved a little (10 m of 300)");
+    cam.position.z -= 90, cam.target.z -= 90;
+    (void)frame({});
+    check(redraws() == r0 + 1, "it's redrawn once the camera has moved a quarter of its range");
+    scene.world().environment.lightDir = {0.7f, -0.62f, 0.0f};
+    (void)frame({});
+    check(redraws() == r0 + 2, "...when the sun turns");
+    reg.get<TransformComponent>(tower).position.x += 1;
+    (void)frame({});
+    check(redraws() == r0 + 3, "...and when a Static mesh moves");
+    (void)frame({});
+    check(redraws() == r0 + 3, "then it's cached again");
+}
+
+/// A UV sphere as an OBJ file (what modelling tools export): `rings` x `sectors`, radius 1.
+void writeSphereObj(const std::filesystem::path& file, int rings, int sectors) {
+    std::ofstream out(file);
+    for (int r = 0; r <= rings; ++r)
+        for (int s = 0; s <= sectors; ++s) {
+            const float th = static_cast<float>(r) / static_cast<float>(rings) * PI, ph = static_cast<float>(s) / static_cast<float>(sectors) * 2.0f * PI;
+            const float x = std::sin(th) * std::cos(ph), y = std::cos(th), z = std::sin(th) * std::sin(ph);
+            out << "v " << x << ' ' << y << ' ' << z << "\nvn " << x << ' ' << y << ' ' << z << "\nvt " << static_cast<float>(s) / static_cast<float>(sectors)
+                << ' ' << 1.0f - static_cast<float>(r) / static_cast<float>(rings) << '\n';
+        }
+    const auto at = [&](int r, int s) { return r * (sectors + 1) + s + 1; };
+    const auto tri = [&](int a, int b, int c) { out << "f " << a << '/' << a << '/' << a << ' ' << b << '/' << b << '/' << b << ' ' << c << '/' << c << '/' << c << '\n'; };
+    for (int r = 0; r < rings; ++r)
+        for (int s = 0; s < sectors; ++s) {
+            if (r > 0) tri(at(r, s), at(r, s + 1), at(r + 1, s));
+            if (r < rings - 1) tri(at(r, s + 1), at(r + 1, s + 1), at(r + 1, s));
+        }
+}
+
+/// LODs: chains made once and cached on disk, per-model overrides, levels by size on screen with a
+/// cross-fade, images that match where the difference is under a pixel, GI tracing LOD1.
+void lods(MaterialLibrary& materials) {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "lod_render_test";
+    fs::remove_all(root);
+    fs::create_directories(root / "assets");
+    writeSphereObj(root / "assets" / "ball.obj", 48, 72); // ~6.8k triangles
+    writeSphereObj(root / "assets" / "plain.obj", 48, 72);
+    std::ofstream(root / "assets" / "plain.obj.lod.json") << R"({"enabled": false})";
+
+    {
+        AssetManager assets(root / "assets");
+        const ModelHandle ball = assets.model("ball.obj");
+        const LodChain& chain = assets.lods(ball);
+        std::printf("     ball.obj LODs:");
+        for (int i = 0; i < chain.count(); ++i) std::printf(" %d tris (err %.4f)", chain.triangles[static_cast<size_t>(i)], chain.errors[static_cast<size_t>(i)]);
+        std::printf("\n");
+        check(chain.count() == 4 && chain.triangles[3] < chain.triangles[0] / 6, "an OBJ sphere gets 3 simplified levels (about 1/2, 1/4, 1/8)");
+        check(std::ranges::is_sorted(chain.errors) && chain.errors[1] > 0.0f, "...each straying a little further from the original");
+        check(&assets.lods(ball) == &chain, "built once, then served from memory");
+        check(assets.lods(assets.model("plain.obj")).count() == 1, "<model>.lod.json can turn LODs off for a model");
+        std::error_code ec;
+        check(std::ranges::distance(fs::directory_iterator(root / ".engine" / "cache" / "lod", ec), fs::directory_iterator{}) == 1,
+              "the chain is cached on disk (one file per model that has LODs)");
+    }
+    {
+        AssetManager again(root / "assets"); // a new session: from the cache file
+        const auto t0 = std::chrono::steady_clock::now();
+        const LodChain& chain = again.lods(again.model("ball.obj"));
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("     second session: chain from the cache in %.1f ms\n", ms);
+        check(chain.count() == 4, "the next session reads the cached chain");
+    }
+
+    AssetManager assets(root / "assets");
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    const entt::entity e = scene.create("Ball");
+    scene.registry().emplace<MeshRenderer>(e, MeshRenderer{assets.model("ball.obj"), WHITE, "", true});
+    const LodChain& chain = assets.lods(assets.model("ball.obj"));
+
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    settings.lighting.method = Illumination::None;
+    settings.lod.fade = 0.0f;
+    RenderPipeline pipeline(materials);
+    constexpr int kW = 320, kH = 180;
+    const auto shot = [&](float distance, bool lodOn) {
+        settings.lod.enabled = lodOn;
+        pipeline.configure(settings);
+        const Camera3D cam{{0, 0, distance}, {0, 0, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        const auto* px = static_cast<const unsigned char*>(img.data);
+        std::vector<unsigned char> out(px, px + kW * kH * 4);
+        UnloadImage(img);
+        return out;
+    };
+    const auto level = [&] {
+        const auto& l = pipeline.stats().scene.lodLevels;
+        return static_cast<int>(std::ranges::find_if(l, [](uint32_t c) { return c > 0; }) - l.begin());
+    };
+    // Share of pixels that differ visibly: a level within a pixel of LOD0 only moves edge pixels.
+    const auto diff = [](const std::vector<unsigned char>& a, const std::vector<unsigned char>& b) {
+        size_t off = 0;
+        for (size_t i = 0; i < a.size(); i += 4)
+            off += std::abs(a[i] - b[i]) + std::abs(a[i + 1] - b[i + 1]) + std::abs(a[i + 2] - b[i + 2]) > 24 ? 1 : 0;
+        return 100.0 * static_cast<double>(off) / static_cast<double>(a.size() / 4);
+    };
+    const auto close = shot(1.3f, true);
+    const int closeLevel = level();
+    const auto closeRef = shot(1.3f, false);
+    const auto mid = shot(4.0f, true);
+    const int midLevel = level();
+    const auto midRef = shot(4.0f, false);
+    const auto far = shot(60.0f, true);
+    const int farLevel = level();
+    const auto farRef = shot(60.0f, false);
+    std::printf("     levels at 1.3 / 4 / 60 m: %d / %d / %d; pixels off vs LOD0: %.2f%% / %.2f%% / %.2f%%\n", closeLevel, midLevel, farLevel,
+                diff(close, closeRef), diff(mid, midRef), diff(far, farRef));
+    check(closeLevel == 0 && midLevel > 0 && farLevel == chain.count() - 1, "close up LOD0, further out simpler levels, far away the coarsest");
+    check(diff(close, closeRef) == 0.0, "close up the image is exactly LOD0's");
+    check(diff(mid, midRef) < 1.0 && diff(far, farRef) < 1.0, "simplified levels only move a few edge pixels");
+
+    // A switch cross-fades: both levels draw (dithered) for `fade` seconds, then only the new one.
+    settings.lod.fade = 0.5f;
+    (void)shot(1.3f, true);
+    (void)shot(60.0f, true);
+    const uint32_t fading = pipeline.stats().scene.lodFading;
+    for (int i = 0; i < 12; ++i) { // ~0.6 s of frames (dt is capped per frame, so a hitch doesn't skip the fade)
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        (void)shot(60.0f, true);
+    }
+    std::printf("     fading after the jump: %u, after 0.5 s: %u\n", fading, pipeline.stats().scene.lodFading);
+    check(fading == 1 && pipeline.stats().scene.lodFading == 0, "a switch cross-fades for a moment, then settles");
+
+    const auto statics = collectStaticGeometry(scene, materials);
+    check(statics.size() == 1 && statics[0].indices.size() / 3 == static_cast<size_t>(chain.triangles[1]), "GI traces LOD1 (about half the triangles)");
+    fs::remove_all(root);
+}
+
+/// Automatic instancing: a field of identical (rotated, stretched, tinted) cubes draws the same image
+/// with a few instanced calls in the view, the prepass and the shadow maps.
+void instancing(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().environment.lightDir = {0.4f, -0.8f, 0.3f};
+    auto& reg = scene.registry();
+    const entt::entity floor = scene.create("Floor");
+    reg.get<TransformComponent>(floor).position = {0, -0.5f, 0};
+    reg.get<TransformComponent>(floor).scale = {80, 0.2f, 80};
+    reg.emplace<MeshRenderer>(floor, MeshRenderer{assets.model("builtin:cube"), GRAY, "", true});
+    constexpr int kSide = 20;
+    for (int x = 0; x < kSide; ++x)
+        for (int z = 0; z < kSide; ++z) {
+            const entt::entity e = scene.create("Crate");
+            auto& t = reg.get<TransformComponent>(e);
+            t.position = {static_cast<float>(x - kSide / 2) * 2.0f, 0.3f, static_cast<float>(z - kSide / 2) * 2.0f};
+            t.rotation = QuaternionFromEuler(0.3f * static_cast<float>(x), 0.2f * static_cast<float>(z), 0.0f);
+            t.scale = {1.0f, 0.4f + 0.05f * static_cast<float>(z % 5), 0.6f}; // non-uniform: normals need the inverse-transpose
+            const Color tint{static_cast<unsigned char>(60 + x * 9), static_cast<unsigned char>(60 + z * 9), 200, 255};
+            reg.emplace<MeshRenderer>(e, MeshRenderer{assets.model("builtin:cube"), tint, "", (x + z) % 2 == 0});
+        }
+
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    settings.lighting.method = Illumination::CascadedShadows;
+    RenderPipeline pipeline(materials);
+    constexpr int kW = 480, kH = 270;
+    const Camera3D cam{{0, 14, 26}, {0, 0, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    struct Shot {
+        std::vector<unsigned char> px;
+        FrameStats stats;
+        double ms;
+    };
+    const auto shot = [&](bool on) {
+        settings.instancing.enabled = on;
+        pipeline.configure(settings);
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH); // warm up (shader variants compile on first use)
+        constexpr int kFrames = 5;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < kFrames; ++i) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        rlDrawRenderBatchActive();
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / (kFrames + 1);
+        const auto* p = static_cast<const unsigned char*>(img.data);
+        Shot s{{p, p + kW * kH * 4}, pipeline.stats(), ms};
+        UnloadImage(img);
+        return s;
+    };
+    const Shot off = shot(false), on = shot(true);
+    size_t differ = 0;
+    int worst = 0;
+    for (size_t i = 0; i < off.px.size(); i += 4) {
+        const int d = std::abs(off.px[i] - on.px[i]) + std::abs(off.px[i + 1] - on.px[i + 1]) + std::abs(off.px[i + 2] - on.px[i + 2]);
+        worst = std::max(worst, d);
+        differ += d > 6 ? 1 : 0;
+    }
+    const auto& a = off.stats.scene;
+    const auto& b = on.stats.scene;
+    std::printf("     off: %u draw calls + %u shadow, %.1f ms | on: %u (%u instanced, %u meshes) + %u shadow (%u instanced), %.1f ms\n", a.drawCalls,
+                a.shadowDrawCalls, off.ms, b.drawCalls, b.instancedDrawCalls, b.instances, b.shadowDrawCalls, b.shadowInstancedDrawCalls, on.ms);
+    std::printf("     pixels that differ: %zu (worst %d)\n", differ, worst);
+    check(a.instancedDrawCalls == 0 && b.instancedDrawCalls > 0 && b.instances + 4 > a.drawCalls, "identical meshes are grouped (and none when it's off)");
+    check(b.drawCalls * 20 < a.drawCalls, "...into a handful of draw calls");
+    check(b.shadowInstancedDrawCalls > 0 && b.shadowDrawCalls * 10 < a.shadowDrawCalls, "shadow maps draw their casters instanced too");
+    check(differ * 2000 < off.px.size() / 4, "the image is the same (tints, rotations, stretched normals, shadows)");
+
+    // Different materials or LOD meshes never share a call; a group under the minimum draws one by one.
+    settings.instancing.minBatch = 1000;
+    pipeline.configure(settings);
+    (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+    check(pipeline.stats().scene.instancedDrawCalls == 0, "groups smaller than Minimum Group draw one by one");
+}
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -429,6 +1051,14 @@ int main() {
         staticGeometry(assets, materials);
         courtyardGI(assets, materials);
         giLevelBlend(assets, materials);
+        contactShadows(assets, materials);
+        sharedGI(assets, materials);
+        perPlayerVisibility(assets, materials);
+        planarReflections(assets, materials);
+        blobShadows(assets, materials);
+        farShadows(assets, materials);
+        lods(materials);
+        instancing(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

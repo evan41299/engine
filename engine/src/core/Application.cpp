@@ -1,5 +1,7 @@
 #include "engine/core/Application.hpp"
+#include "engine/core/Platform.hpp"
 
+#include <cstdlib>
 #include <imgui.h>
 #include <rlgl.h>
 
@@ -24,9 +26,11 @@ std::vector<std::string> takeCaptureArgs(int argc, char** argv, AppConfig& cfg) 
         const std::string_view a = argv[i];
         if (a == "--frames" && i + 1 < argc) cfg.exitAfterFrames = std::max(1, std::atoi(argv[++i]));
         else if (a == "--screenshot" && i + 1 < argc) cfg.screenshot = argv[++i];
+        else if (a == "--safe") cfg.safeMode = true;
         else rest.emplace_back(a);
     }
     if (!cfg.screenshot.empty() && cfg.exitAfterFrames == 0) cfg.exitAfterFrames = 120;
+    if (const char* safe = std::getenv("ENGINE_SAFE"); safe && *safe && *safe != '0') cfg.safeMode = true; // NOLINT(concurrency-mt-unsafe)
     return rest;
 }
 
@@ -44,7 +48,8 @@ Window::~Window() { CloseWindow(); }
 
 Application::Application(AppConfig cfg)
     : cfg_(std::move(cfg)), window_(cfg_), assets_(cfg_.assetRoot), materials_(assets_) {
-    Profiler::get().setGpuBackend(glGpuTimers()); // GPU zones where the GL has timestamp queries
+    if (cfg_.safeMode) TraceLog(LOG_WARNING, "SAFE MODE: GI, contact shadows, reflections, depth prepass, post processing and GPU timers off, 1024 shadow map (--safe)");
+    else Profiler::get().setGpuBackend(glGpuTimers()); // GPU zones where the GL has timestamp queries
     setWorkerThreads(cfg_.workerThreads);
     PhysicsWorld::setDefaultJobs(&jobs_);
     GlobalIllumination::setDefaultJobs(&jobs_); // GI probe updates run on the same workers
@@ -83,7 +88,6 @@ void Application::pollEvents() {
     events_.update();
 
     // ImGui's capture flags come from last frame; standard one-frame latency.
-    input_.addMouseDelta(GetMouseDelta());
     const ImGuiIO& io = ImGui::GetIO();
     input_.setBlocked(!passthrough_ && (io.WantCaptureKeyboard || io.WantCaptureMouse));
     input_.update();
@@ -142,7 +146,7 @@ void Application::run() {
             if (!cfg_.screenshot.empty()) {
                 rlDrawRenderBatchActive();
                 Image shot = LoadImageFromScreen();
-                if (!ExportImage(shot, cfg_.screenshot.string().c_str())) TraceLog(LOG_ERROR, "APP: couldn't write %s", cfg_.screenshot.c_str());
+                if (!ExportImage(shot, cfg_.screenshot.string().c_str())) TraceLog(LOG_ERROR, "APP: couldn't write %s", eng::utf8(cfg_.screenshot).c_str());
                 UnloadImage(shot);
             }
             quit_ = true;

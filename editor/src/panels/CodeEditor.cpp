@@ -1,4 +1,5 @@
 #include "panels/CodeEditor.hpp"
+#include <engine/core/Platform.hpp>
 
 #include <algorithm>
 #include <fstream>
@@ -161,7 +162,7 @@ std::vector<CodeEditor::Problem> CodeEditor::checkScript(EditorContext& ctx, Doc
     const fs::path rel = fs::relative(doc.file, ctx.scripts.scriptRoot(), ec);
     if (rel.empty() || rel.string().starts_with("..")) return {};
     std::vector<Problem> out;
-    for (auto& m : ctx.scripts.diagnose(rel.generic_string(), doc.editor.GetText()))
+    for (auto& m : ctx.scripts.diagnose(eng::utf8Generic(rel), doc.editor.GetText()))
         out.push_back({m.line, m.kind == eng::ScriptMessage::Kind::Error, m.text});
     return out;
 }
@@ -196,7 +197,7 @@ void CodeEditor::goToDefinition(EditorContext& ctx, Doc& doc, const std::string&
     std::error_code ec;
     fs::path rel = fs::relative(doc.file, ctx.scripts.scriptRoot(), ec);
     if (rel.empty() || *rel.begin() == "..") rel = fs::relative(doc.file, eng::engineContentDir() / "swag", ec);
-    const auto found = ctx.scripts.findDefinition(rel.generic_string(), doc.editor.GetText(), word);
+    const auto found = ctx.scripts.findDefinition(eng::utf8Generic(rel), doc.editor.GetText(), word);
     doc.hintUntil = ImGui::GetTime() + 6.0;
     if (!found) {
         doc.hint = "No definition found for '" + word + "'";
@@ -227,7 +228,7 @@ void CodeEditor::closePrompt(EditorContext& ctx) {
         ImGui::CloseCurrentPopup();
         return ImGui::EndPopup();
     }
-    ImGui::Text("Save changes to %s?", (*it)->file.filename().c_str());
+    ImGui::Text("Save changes to %s?", eng::utf8((*it)->file.filename()).c_str());
     ImGui::Spacing();
     bool close = false;
     if (ImGui::Button("Save")) {
@@ -286,7 +287,7 @@ void CodeEditor::draw(EditorContext& ctx, bool* visible, const CodeEditorStyle& 
                 active = &doc;
                 // Status line: path, problems, disk conflicts.
                 const std::string shown = ctx.materials ? ctx.materials->assets().keyOf(doc.file) : std::string{};
-                ImGui::TextDisabled("%s", shown.empty() ? doc.file.c_str() : shown.c_str());
+                ImGui::TextDisabled("%s", (shown.empty() ? eng::utf8(doc.file) : shown).c_str());
                 if (doc.lang != Lang::Text) {
                     const auto errors = std::ranges::count_if(doc.problems, &Problem::error);
                     ImGui::SameLine();

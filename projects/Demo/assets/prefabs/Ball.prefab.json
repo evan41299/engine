@@ -1,7 +1,53 @@
 {
-  "Tag": "Ball",
-  "Transform": { "position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [0.5, 0.5, 0.5] },
-  "MeshRenderer": { "model": "builtin:sphere", "tint": [240, 120, 60, 255], "material": "materials/Energy.mat.json" },
-  "RigidBody": { "type": "dynamic", "density": 1.0, "friction": 0.6, "restitution": 0.5 },
-  "Collider": { "shape": "sphere", "halfExtents": [0.5, 0.5, 0.5], "radius": 0.5, "trigger": false }
+  "entities": [
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "sphere",
+        "trigger": false
+      },
+      "Id": "ba7336174d0dad97",
+      "MeshRenderer": {
+        "material": "materials/Energy.mat.json",
+        "model": "builtin:sphere",
+        "tint": [
+          240,
+          120,
+          60,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "restitution": 0.5,
+        "type": "dynamic"
+      },
+      "Tag": "Ball",
+      "Transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      }
+    }
+  ],
+  "version": 2
 }

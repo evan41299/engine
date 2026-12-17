@@ -1,4 +1,7 @@
+#include "../ui/NumberFields.hpp"
 #include "panels/ContentBrowser.hpp"
+#include "../NameCheck.hpp"
+#include <engine/core/Platform.hpp>
 
 #include <algorithm>
 #include <cfloat>
@@ -81,8 +84,8 @@ bool ContentBrowser::inEngine(const fs::path& p) const {
 const fs::path& ContentBrowser::baseOf(const fs::path& p) const { return inEngine(p) ? engine_ : root_; }
 
 std::string ContentBrowser::relative(const fs::path& p) const {
-    if (inEngine(p)) return "engine:" + fs::relative(p, engine_).generic_string();
-    return fs::relative(p, root_).generic_string();
+    if (inEngine(p)) return "engine:" + eng::utf8Generic(fs::relative(p, engine_));
+    return eng::utf8Generic(fs::relative(p, root_));
 }
 
 void ContentBrowser::scan() {
@@ -125,7 +128,7 @@ void ContentBrowser::drawTree(const fs::path& dir) {
 
     if (dir == engine_) flags |= ImGuiTreeNodeFlags_DefaultOpen;
     const std::string label = dir == root_ ? "assets" : dir == engine_ ? "engine" : dir.filename().string();
-    const bool open = ImGui::TreeNodeEx(dir.c_str(), flags, "%s", label.c_str());
+    const bool open = ImGui::TreeNodeEx(eng::utf8(dir).c_str(), flags, "%s", label.c_str());
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) navigate(dir);
     if (open) {
         for (const auto& c : children) drawTree(c);
@@ -150,8 +153,8 @@ void ContentBrowser::drawBar() {
         ImGui::SameLine(0, 2);
         ImGui::TextDisabled(">");
         ImGui::SameLine(0, 2);
-        ImGui::PushID(walk.c_str());
-        if (ImGui::SmallButton(part.c_str())) navigate(walk);
+        ImGui::PushID(eng::utf8(walk).c_str());
+        if (ImGui::SmallButton(eng::utf8(part).c_str())) navigate(walk);
         ImGui::PopID();
     }
 
@@ -163,7 +166,7 @@ void ContentBrowser::drawBar() {
     if (ImGui::InputTextWithHint("##filter", "Search all assets", filter_.data(), filter_.size())) dirty_ = true;
     ImGui::SameLine();
     ImGui::SetNextItemWidth(110.0f);
-    ImGui::SliderFloat("##zoom", &tile_, kTileMin, kTileMax, "Zoom %.0f");
+    ui::SliderFloat("##zoom", &tile_, kTileMin, kTileMax, "Zoom %.0f");
     ImGui::SetItemTooltip("Tile size (or Ctrl + mouse wheel over the files)");
     if (!status_.empty()) {
         ImGui::SameLine();
@@ -210,8 +213,8 @@ void ContentBrowser::itemMenu(EditorContext& ctx, const Item& item) {
     if (ImGui::MenuItem("Copy Path")) SetClipboardText(relative(item.path).c_str());
     if (!inEngine(item.path)) { // engine content is shared by every project: no renaming it away
         ImGui::Separator();
-        if (ImGui::MenuItem("Rename...")) ask(Ask::Rename, item.path);
-        if (ImGui::MenuItem("Delete...")) ask(Ask::Delete, item.path);
+        if (ImGui::MenuItem("Rename...", "F2")) ask(Ask::Rename, item.path);
+        if (ImGui::MenuItem("Delete...", "Del")) ask(Ask::Delete, item.path);
     }
     ImGui::EndPopup();
 }
@@ -230,11 +233,12 @@ void ContentBrowser::drawTiles(EditorContext& ctx) {
     const Item* toOpen = nullptr;
     int column = 0;
     for (const Item& item : items_) {
-        ImGui::PushID(item.path.c_str());
+        ImGui::PushID(eng::utf8(item.path).c_str());
         if (column++ % columns != 0) ImGui::SameLine();
 
         ImGui::InvisibleButton("##tile", size);
         const bool hovered = ImGui::IsItemHovered();
+        if (ImGui::IsItemClicked() || ImGui::IsItemClicked(ImGuiMouseButton_Right)) selected_ = item.path;
         if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) toOpen = &item;
         if (hovered) ImGui::SetTooltip("%s", relative(item.path).c_str());
 
@@ -248,6 +252,7 @@ void ContentBrowser::drawTiles(EditorContext& ctx) {
 
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 a = ImGui::GetItemRectMin();
+        if (item.path == selected_) dl->AddRectFilled(a, {a.x + size.x, a.y + size.y}, ImGui::GetColorU32(ImGuiCol_Header), 4.0f);
         if (hovered) dl->AddRectFilled(a, {a.x + size.x, a.y + size.y}, ImGui::GetColorU32(ImGuiCol_HeaderHovered), 4.0f);
         const float pad = 10.0f;
         const ImVec2 iconA{a.x + pad, a.y + pad}, iconB{a.x + kTile - pad, a.y + kTile - pad};
@@ -261,6 +266,15 @@ void ContentBrowser::drawTiles(EditorContext& ctx) {
         ImGui::PopID();
     }
     if (items_.empty()) ImGui::TextDisabled(filter_[0] ? "Nothing matches" : "Empty folder: right-click to create, or drop files on the window");
+    // Keys on the selected tile while the browser has focus (and no field is being typed in).
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput && !selected_.empty()) {
+        const auto it = std::ranges::find_if(items_, [&](const Item& i) { return i.path == selected_; });
+        if (it != items_.end()) {
+            if (ImGui::IsKeyPressed(ImGuiKey_F2, false) && !inEngine(it->path)) ask(Ask::Rename, it->path);
+            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !inEngine(it->path)) ask(Ask::Delete, it->path);
+            if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) toOpen = &*it;
+        }
+    }
     if (toOpen) open(ctx, *toOpen); // after the loop: opening a folder rescans items_
 
     if (ImGui::BeginPopupContextWindow("##folderMenu", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
@@ -367,7 +381,7 @@ void ContentBrowser::drawPopups(EditorContext& ctx) {
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         const bool enter = ImGui::InputText("##name", name_.data(), name_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
         const std::string name = name_.data();
-        const bool valid = !name.empty() && name.find('/') == std::string::npos && name != "." && name != "..";
+        const bool valid = editor::portableName(name);
         ImGui::BeginDisabled(!valid);
         const bool ok = ImGui::Button("OK") || (enter && valid);
         ImGui::EndDisabled();
@@ -384,20 +398,30 @@ void ContentBrowser::drawPopups(EditorContext& ctx) {
 
 void ContentBrowser::importFiles(const std::vector<std::string>& paths) {
     int copied = 0;
+    std::string badName; // a file that copies fine here but can't exist on another OS
     for (const std::string& src : paths) {
         std::error_code ec;
-        const fs::path from(src);
-        fs::copy(from, freeName(current_, from.filename().string()), fs::copy_options::recursive, ec);
-        if (!ec) ++copied;
+        const fs::path from = eng::fromUtf8(src);
+        const fs::path to = freeName(current_, eng::utf8(from.filename()));
+        fs::copy(from, to, fs::copy_options::recursive, ec);
+        if (ec) continue;
+        ++copied;
+        if (!badName.empty()) continue;
+        const std::string name = eng::utf8(to.filename());
+        if (const auto problem = eng::files::nameProblem(name); !problem.empty()) badName = "'" + name + "': " + std::string(problem);
+        else if (const auto inner = eng::files::audit(to); !inner.empty()) badName = "'" + name + "/" + inner[0].path + "': " + inner[0].problem;
     }
     status_ = "Imported " + std::to_string(copied) + " of " + std::to_string(paths.size()) + " into " +
               (current_ == root_ ? "assets" : relative(current_));
+    if (!badName.empty()) status_ += ". Rename " + badName;
     dirty_ = true;
 }
 
 void ContentBrowser::draw(EditorContext& ctx, bool* open) {
+    focused_ = false;
     if (!*open) return;
     if (!ImGui::Begin("Content Browser", open)) return ImGui::End();
+    focused_ = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     if (root_.empty()) {
         ImGui::TextDisabled("No project open");
         return ImGui::End();

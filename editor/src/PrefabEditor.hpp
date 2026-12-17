@@ -9,6 +9,7 @@
 #include <raylib.h>
 
 #include "EditorCamera.hpp"
+#include "ViewportTools.hpp"
 
 namespace eng {
 class AssetManager;
@@ -78,5 +79,7 @@ private:
     EditorCamera camera_;
     int width_ = 0, height_ = 0;
     int gizmoOp_ = 0;
+    viewport::Picker picker_;
+    bool gizmoHot_ = false, boxSelecting_ = false;
     bool focused_ = false, hovered_ = false, needsFrame_ = true, askSwitch_ = false;
 };

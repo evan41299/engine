@@ -1,12 +1,20 @@
 // Headless tests for engine core pieces with no GPU: the profiler (with a fake GPU timer) and the
-// project file's rendering settings.
+// project file's rendering settings, and file names that must work on every OS.
 #include <cmath>
+#include <algorithm>
 #include <cstdio>
+#include <string>
+#include <cstdarg>
 #include <filesystem>
+#include <fstream>
 #include <thread>
 #include <unordered_map>
 
+#include <raylib.h>
+
+#include <engine/core/FileNames.hpp>
 #include <engine/core/Profiler.hpp>
+#include <engine/core/Watchdog.hpp>
 #include <engine/project/Project.hpp>
 
 using namespace eng;
@@ -132,12 +140,23 @@ void projectSettings() {
     retro.params["colorBits"] = material::ParamValue{{4.0f}, 1, false, {}};
     retro.params["palette"] = material::ParamValue{{}, 0, false, "textures/pal.png"};
     post.effects = {retro, PostEffect::of("engine:post/CRT.post.glsl")};
+    for (const char* c : {"space", "pad_a", "pad_rt"}) p->input.bind("Jump", *parseControl(c));
+    p->input.bind("forward", *parseControl("pad_ly-"));
+    ReflectionSettings& refl = p->settings.lighting.reflections;
+    refl.enabled = true;
+    refl.apply(ReflectionSettings::Quality::High);
+    refl.maxPlanes = 5;
+    refl.quality = ReflectionSettings::Quality::Custom;
+    p->settings.lighting.method = Illumination::BlobShadows;
+    p->settings.lighting.blobs.direction = 0.6f;
+    p->settings.lighting.blobs.maxCasters = 12;
     check(p->save(), "project saved");
 
     const auto q = Project::load(dir);
     check(q.has_value(), "project loaded");
     if (!q) return;
     const ProjectSettings& s = q->settings;
+    check(q->input == p->input, "input bindings round-trip");
     check(s.resolution.scale == 0.5f && s.resolution.height == 240 && s.resolution.pixelated, "resolution round-trips");
     check(s.antiAliasing == AntiAliasing::Msaa4x && ProjectSettings{}.antiAliasing == AntiAliasing::Off, "anti-aliasing round-trips, off by default");
     check(!s.post.hdr && s.post.bloom.intensity == 0.7f && s.post.tonemap.params.at("curve").v[0] == 1.0f, "tonemap and bloom round-trip");
@@ -145,8 +164,92 @@ void projectSettings() {
               s.post.effects[0].params.at("colorBits").v[0] == 4.0f && s.post.effects[0].params.at("palette").texture == "textures/pal.png" &&
               s.post.effects[1].enabled,
           "effect chain round-trips in order with its parameters");
+    check(s.lighting.method == Illumination::BlobShadows && s.lighting.blobs.direction == 0.6f && s.lighting.blobs.maxCasters == 12,
+          "blob shadow mode and settings round-trip");
+    const ReflectionSettings& r = s.lighting.reflections;
+    check(r.enabled && r.quality == ReflectionSettings::Quality::Custom && r.maxPlanes == 5 && r.resolution == 0.75f && r.fullDistance == 15.0f,
+          "planar reflection settings round-trip (a preset with edits on top)");
+    check(!ProjectSettings{}.lighting.reflections.enabled && !safeSettings(s).lighting.reflections.enabled && !safeSettings(s).depthPrepass && !safeSettings(s).post.enabled,
+          "reflections: off by default; safe mode also skips them and the depth prepass");
     check(Resolution{1.0f, 240, false}.size(1920, 1080) == std::array<int, 2>{427, 240}, "fixed height keeps the aspect");
     check(Resolution{0.5f, 0, false}.size(1280, 720) == std::array<int, 2>{640, 360}, "scale");
+    fs::remove_all(dir);
+}
+
+std::string g_logged; // what the watchdog wrote (raylib's TraceLog callback)
+void captureLog(int, const char* fmt, va_list args) {
+    char line[512];
+    std::vsnprintf(line, sizeof line, fmt, args);
+    g_logged += line;
+    g_logged += '\n';
+}
+
+void watchdog() {
+    Profiler& p = Profiler::get();
+    p.beginFrame();
+    const auto outer = p.intern("Render View"), inner = p.intern("GI Wait");
+    p.push(outer);
+    p.push(inner);
+    check(p.liveStack() == "Render View > GI Wait", "the profiler knows which zones the main thread is in");
+    {
+        SetTraceLogCallback(captureLog);
+        Watchdog dog(0.3); // a "frame" that never ends: we sit inside the zones
+        std::this_thread::sleep_for(std::chrono::milliseconds(800));
+        check(g_logged.find("main thread in: Render View > GI Wait") != std::string::npos, "the watchdog logs where a stuck main thread is");
+        p.pop();
+        p.pop();
+        p.endFrame();
+        p.beginFrame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        check(g_logged.find("frames resumed") != std::string::npos, "...and when frames resume");
+    }
+    SetTraceLogCallback(nullptr);
+    p.endFrame();
+    check(p.liveStack() == "(between zones)", "no open zones between frames");
+}
+
+void portableNames() {
+    namespace fs = std::filesystem;
+    using files::nameProblem;
+    for (const char* ok : {"wood.png", "My Scene.scene.json", "conveyor.swag", "console.txt", "com10.png", "lpt0", ".gitkeep"})
+        check(nameProblem(ok).empty(), ok);
+    for (const char* bad : {"", ".", "..", "boss:phase2.png", "a/b", "a\\b", "what?.txt", "trailing.", "trailing ", "CON",
+                            "nul.txt", "Com1.png", "lpt9.json", "tab\tname"})
+        check(!nameProblem(bad).empty(), (std::string("rejects '") + bad + "'").c_str());
+    check(!nameProblem(std::string(256, 'a')).empty(), "rejects 256-byte names");
+
+    const fs::path dir = fs::temp_directory_path() / "eng_names_test";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "Textures" / "Props");
+    std::ofstream(dir / "Textures" / "Props" / "Wood.png") << "x";
+    check(files::onDiskSpelling(dir, "Textures/Props/Wood.png") == "Textures/Props/Wood.png", "exact spelling kept");
+    check(files::onDiskSpelling(dir, "textures/props/WOOD.png") == "Textures/Props/Wood.png", "case-only mismatch resolved");
+    check(files::onDiskSpelling(dir, "textures/missing.png").empty(), "missing file stays missing");
+
+    files::CaseFix fix;
+    std::string onDisk;
+    const fs::path resolved = fix.resolve(dir, "textures/props/wood.png", &onDisk);
+    check(onDisk == "Textures/Props/Wood.png" && fs::exists(resolved), "CaseFix loads the disk spelling and reports it");
+    onDisk.clear();
+    (void)fix.resolve(dir, "textures/props/wood.png", &onDisk);
+    check(onDisk.empty(), "CaseFix reports a misspelling once");
+
+    // Long, but short enough to create under Windows' temp folder: the audit's limit is lowered instead.
+    const std::string longName = std::string(60, 'n') + ".png";
+    std::ofstream(dir / "Textures" / longName) << "x";
+#ifndef _WIN32 // Windows can't create these: that's the point
+    std::ofstream(dir / "Textures" / "props") << "x";
+    std::ofstream(dir / "boss:phase2.png") << "x";
+#endif
+    const auto issues = files::audit(dir, 64);
+    const auto flagged = [&](std::string_view what) {
+        return std::ranges::any_of(issues, [&](const files::Issue& i) { return i.path.find(what) != std::string::npos; });
+    };
+    check(flagged(longName), "audit flags long paths");
+#ifndef _WIN32
+    check(flagged("boss:phase2.png"), "audit flags Windows-only bad names");
+    check(issues.size() == 3 && flagged("Textures/"), "audit flags case-only clashes once");
+#endif
     fs::remove_all(dir);
 }
 
@@ -155,6 +258,8 @@ void projectSettings() {
 int main() {
     profiler();
     projectSettings();
+    portableNames();
+    watchdog();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

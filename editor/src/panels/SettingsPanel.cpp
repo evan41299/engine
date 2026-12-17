@@ -1,4 +1,6 @@
+#include "../ui/NumberFields.hpp"
 #include "panels/SettingsPanel.hpp"
+#include <engine/core/Platform.hpp>
 
 #include <cstring>
 
@@ -87,12 +89,12 @@ void SettingsPanel::general(Workspace& ws) {
     ImGui::Checkbox("Gizmo in world space", &p.gizmoWorld);
     ImGui::Checkbox("Snap", &p.snap);
     hint("Hold Ctrl while dragging to flip this.");
-    ImGui::DragFloat("Move step", &p.snapMove, 0.05f, 0.05f, 100.0f, "%.2f m");
-    ImGui::DragFloat("Rotate step", &p.snapRotate, 1.0f, 1.0f, 90.0f, "%.0f deg");
-    ImGui::DragFloat("Scale step", &p.snapScale, 0.01f, 0.01f, 10.0f, "%.2f");
+    ui::DragFloat("Move step", &p.snapMove, 0.05f, 0.05f, 100.0f, "%.2f m");
+    ui::DragFloat("Rotate step", &p.snapRotate, 1.0f, 1.0f, 90.0f, "%.0f deg");
+    ui::DragFloat("Scale step", &p.snapScale, 0.01f, 0.01f, 10.0f, "%.2f");
 
     ImGui::SeparatorText("Files");
-    ImGui::TextDisabled("Settings, layouts and style live in %s", ws.configDir().c_str());
+    ImGui::TextDisabled("Settings, layouts and style live in %s", eng::utf8(ws.configDir()).c_str());
     if (ImGui::Button("Open Settings Folder")) OpenURL(("file://" + ws.configDir().string()).c_str());
 }
 
@@ -116,8 +118,8 @@ void SettingsPanel::code(Workspace& ws) {
     ImGui::EndDisabled();
 
     ImGui::SeparatorText("Built-in editor");
-    ImGui::SliderFloat("Font size", &p.codeFontSize, 0.0f, 32.0f, p.codeFontSize <= 0.0f ? "same as UI" : "%.0f px");
-    ImGui::SliderFloat("Tab size", &p.codeTabSize, 1.0f, 8.0f, "%.0f");
+    ui::SliderFloat("Font size", &p.codeFontSize, 0.0f, 32.0f, p.codeFontSize <= 0.0f ? "same as UI" : "%.0f px");
+    ui::SliderFloat("Tab size", &p.codeTabSize, 1.0f, 8.0f, "%.0f");
     ImGui::Checkbox("Show whitespace", &p.codeWhitespace);
     ImGui::Checkbox("Minimap in scrollbar", &p.codeMiniMap);
     ImGui::Checkbox("Light colors", &p.codeLight);
@@ -163,15 +165,15 @@ void SettingsPanel::style() {
     if (pal.enabled) hint("The palette is on: turn it off to use a theme instead.");
 
     ImGui::SeparatorText("Size and shape");
-    ImGui::SliderFloat("Text size", &s.FontScaleMain, 0.75f, 2.0f, "%.2fx");
+    ui::SliderFloat("Text size", &s.FontScaleMain, 0.75f, 2.0f, "%.2fx");
     float rounding = s.FrameRounding;
-    if (ImGui::SliderFloat("Corner rounding", &rounding, 0.0f, 12.0f, "%.0f")) {
+    if (ui::SliderFloat("Corner rounding", &rounding, 0.0f, 12.0f, "%.0f")) {
         s.FrameRounding = s.ChildRounding = s.PopupRounding = s.GrabRounding = s.TabRounding = rounding;
         s.WindowRounding = s.ScrollbarRounding = rounding * 1.5f;
     }
-    ImGui::SliderFloat2("Control padding", &s.FramePadding.x, 0.0f, 16.0f, "%.0f");
-    ImGui::SliderFloat2("Item spacing", &s.ItemSpacing.x, 0.0f, 16.0f, "%.0f");
-    ImGui::SliderFloat2("Window padding", &s.WindowPadding.x, 0.0f, 20.0f, "%.0f");
+    ui::SliderFloat2("Control padding", &s.FramePadding.x, 0.0f, 16.0f, "%.0f");
+    ui::SliderFloat2("Item spacing", &s.ItemSpacing.x, 0.0f, 16.0f, "%.0f");
+    ui::SliderFloat2("Window padding", &s.WindowPadding.x, 0.0f, 20.0f, "%.0f");
     bool borders = s.WindowBorderSize > 0.0f;
     if (ImGui::Checkbox("Window borders", &borders)) s.WindowBorderSize = s.PopupBorderSize = borders ? 1.0f : 0.0f;
     ImGui::SameLine();
@@ -191,5 +193,5 @@ void SettingsPanel::style() {
     }
     if (ImGui::CollapsingHeader("Everything else (ImGui style editor)")) ImGui::ShowStyleEditor(&reference_);
     ImGui::Spacing();
-    ImGui::TextDisabled("Changes save automatically to %s", styleFile_.c_str());
+    ImGui::TextDisabled("Changes save automatically to %s", eng::utf8(styleFile_).c_str());
 }

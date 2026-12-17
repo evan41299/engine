@@ -1,3 +1,5 @@
+#include "../ui/NumberFields.hpp"
+#include "AssetPicker.hpp"
 #include "panels/Panels.hpp"
 
 #include <algorithm>
@@ -7,6 +9,7 @@
 #include <imgui.h>
 #include <raymath.h>
 
+#include <engine/core/Platform.hpp>
 #include <engine/render/Sky.hpp>
 #include <engine/scene/Scene.hpp>
 
@@ -58,7 +61,7 @@ void skyTime(EditorContext& ctx, bool compact) {
     char label[32];
     std::snprintf(label, sizeof label, "%02d:%02d  %d-%02d-%02d", minutes / 60, minutes % 60, st.date.year, st.date.month, st.date.day);
     ImGui::SetNextItemWidth(compact ? 190.0f : -1.0f);
-    if (ImGui::SliderFloat("##time", &hours, 0.0f, 23.99f, label)) {
+    if (ui::SliderFloat("##time", &hours, 0.0f, 23.99f, label)) {
         sky.timeOfDay = hours;
         sky.year = st.date.year, sky.month = st.date.month, sky.day = st.date.day;
         scene.setSkyClock(0.0);
@@ -105,22 +108,22 @@ void worldSettings(EditorContext& ctx, bool* open) {
                 if (ImGui::Selectable(p.name)) sky.latitude = p.lat, sky.longitude = p.lon, sky.utcOffset = p.utc, changed = done = true;
             ImGui::EndCombo();
         }
-        done |= edit(changed, [&] { return ImGui::SliderFloat("Latitude", &sky.latitude, -90.0f, 90.0f, "%.2f deg"); });
-        done |= edit(changed, [&] { return ImGui::SliderFloat("Longitude", &sky.longitude, -180.0f, 180.0f, "%.2f deg"); });
-        done |= edit(changed, [&] { return ImGui::SliderFloat("UTC Offset", &sky.utcOffset, -12.0f, 14.0f, "%+.1f h"); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Latitude", &sky.latitude, -90.0f, 90.0f, "%.2f deg"); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Longitude", &sky.longitude, -180.0f, 180.0f, "%.2f deg"); });
+        done |= edit(changed, [&] { return ui::SliderFloat("UTC Offset", &sky.utcOffset, -12.0f, 14.0f, "%+.1f h"); });
         ImGui::SetItemTooltip("Local clock time = UTC + this (include daylight saving)");
 
         done |= edit(changed, [&] { return ImGui::Checkbox("Time passes in Play", &sky.timeRunning); });
         ImGui::SameLine();
         ImGui::SetNextItemWidth(-1);
-        done |= edit(changed, [&] { return ImGui::SliderFloat("##speed", &sky.timeScale, 1.0f, 3600.0f, "%.0fx speed", ImGuiSliderFlags_Logarithmic); });
+        done |= edit(changed, [&] { return ui::SliderFloat("##speed", &sky.timeScale, 1.0f, 3600.0f, "%.0fx speed", ImGuiSliderFlags_Logarithmic); });
         ImGui::SetItemTooltip("Sky seconds per real second: 60 = a minute every second, 3600 = an hour");
-        done |= edit(changed, [&] { return ImGui::SliderFloat("Clouds", &sky.cloudCover, 0.0f, 1.0f); });
-        done |= edit(changed, [&] { return ImGui::SliderFloat("Cloud Speed", &sky.cloudSpeed, 0.0f, 5.0f); });
-        done |= edit(changed, [&] { return ImGui::SliderFloat("Sun Size", &sky.sunSize, 0.3f, 4.0f); });
-        done |= edit(changed, [&] { return ImGui::SliderFloat("Night Sky Brightness", &sky.nightBrightness, 0.0f, 4.0f); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Clouds", &sky.cloudCover, 0.0f, 1.0f); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Cloud Speed", &sky.cloudSpeed, 0.0f, 5.0f); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Sun Size", &sky.sunSize, 0.3f, 4.0f); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Night Sky Brightness", &sky.nightBrightness, 0.0f, 4.0f); });
         ImGui::SetItemTooltip("How much the night sky glows and lights the scene (ambient and fog). 0 = pitch black");
-        done |= edit(changed, [&] { return ImGui::SliderFloat("Moon Brightness", &sky.moonBrightness, 0.0f, 4.0f); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Moon Brightness", &sky.moonBrightness, 0.0f, 4.0f); });
         ImGui::SetItemTooltip("Moonlight, and how much the moon brightens the sky and clouds around it.\n"
                               "Scaled by how much of the moon is lit: a new moon gives none");
 
@@ -138,9 +141,9 @@ void worldSettings(EditorContext& ctx, bool* open) {
         const Vector3 d = Vector3Normalize(env.lightDir);
         // Compass heading of the sun (0 = north/-Z, 90 = east/+X); the light travels the other way.
         float heading = std::atan2(-d.x, d.z) * RAD2DEG, elevation = std::asin(std::clamp(-d.y, -1.0f, 1.0f)) * RAD2DEG;
-        const bool h = ImGui::SliderFloat("Heading", &heading, -180.0f, 180.0f, "%.0f deg");
+        const bool h = ui::SliderFloat("Heading", &heading, -180.0f, 180.0f, "%.0f deg");
         done |= ImGui::IsItemDeactivatedAfterEdit();
-        const bool el = ImGui::SliderFloat("Elevation", &elevation, -10.0f, 90.0f, "%.0f deg");
+        const bool el = ui::SliderFloat("Elevation", &elevation, -10.0f, 90.0f, "%.0f deg");
         done |= ImGui::IsItemDeactivatedAfterEdit();
         ImGui::SetItemTooltip("How high the sun is: 90 = straight down, 5 = sunset");
         if (h || el) {
@@ -150,7 +153,7 @@ void worldSettings(EditorContext& ctx, bool* open) {
         }
         done |= color("Color##sun", env.lightColor, changed);
         ImGui::EndDisabled();
-        done |= edit(changed, [&] { return ImGui::SliderFloat("Intensity##sun", &env.lightIntensity, 0.0f, 10.0f); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Intensity##sun", &env.lightIntensity, 0.0f, 10.0f); });
     }
     if (ImGui::CollapsingHeader("Sky Light", ImGuiTreeNodeFlags_DefaultOpen)) {
         if (skyLights) { // the sky picks the colors (shown live, read-only); the intensity still scales daylight
@@ -160,28 +163,44 @@ void worldSettings(EditorContext& ctx, bool* open) {
             color("Sky", live.ambientSky, ignored);
             color("Ground", live.ambientGround, ignored);
             ImGui::EndDisabled();
-            done |= edit(changed, [&] { return ImGui::SliderFloat("Day Intensity##sky", &env.ambientIntensity, 0.0f, 3.0f); });
+            done |= edit(changed, [&] { return ui::SliderFloat("Day Intensity##sky", &env.ambientIntensity, 0.0f, 3.0f); });
             ImGui::SetItemTooltip("How bright the sky light is by day. At night, Night Sky Brightness and Moon Brightness\n"
                                   "(Sky & Time of Day) set it. Now: %.2f", live.ambientIntensity);
         } else {
             done |= color("Sky", env.ambientSky, changed);
             done |= color("Ground", env.ambientGround, changed);
-            done |= edit(changed, [&] { return ImGui::SliderFloat("Intensity##sky", &env.ambientIntensity, 0.0f, 3.0f); });
+            done |= edit(changed, [&] { return ui::SliderFloat("Intensity##sky", &env.ambientIntensity, 0.0f, 3.0f); });
         }
     }
     if (ImGui::CollapsingHeader("Fog", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::BeginDisabled(skyLights);
         done |= color("Color##fog", env.fogColor, changed);
         ImGui::EndDisabled();
-        done |= edit(changed, [&] { return ImGui::SliderFloat("Density", &env.fogDensity, 0.0f, 0.1f, "%.3f"); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Density", &env.fogDensity, 0.0f, 0.1f, "%.3f"); });
         if (ImGui::SmallButton("Background = fog color")) w.background = env.fogColor, changed = done = true;
     }
     if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
-        done |= edit(changed, [&] { return ImGui::SliderFloat("Exposure", &env.exposure, 0.1f, 4.0f); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Exposure", &env.exposure, 0.1f, 4.0f); });
         done |= color("Background", w.background, changed);
     }
+    if (ImGui::CollapsingHeader("Players", ImGuiTreeNodeFlags_DefaultOpen)) {
+        // The setting is the prefab's name; asset keys are paths under assets/ (prefabs/<name>.prefab.json).
+        static constexpr AssetKind kPrefabs[]{AssetKind::Prefab};
+        constexpr std::string_view kExt = ".prefab.json";
+        eng::AssetManager& assets = ctx.scene.assets();
+        std::error_code ec;
+        const std::string dir = eng::utf8Generic(std::filesystem::relative(ctx.prefabDir, assets.root(), ec)) + "/";
+        std::string key = w.playerPrefab.empty() ? std::string() : dir + w.playerPrefab + std::string(kExt);
+        if (editor::assetField("Player Prefab", key, {.kinds = kPrefabs, .engineContent = false, .none = "(none: the level has its own)", .under = dir},
+                               assets, w.playerPrefab)) {
+            w.playerPrefab = key.empty() ? std::string() : key.substr(dir.size(), key.size() - dir.size() - kExt.size());
+            changed = done = true;
+        }
+        ImGui::SetItemTooltip("Spawned for every player as they join (the starting ones too), at a Player Start,\n"
+                              "owned by them. Scripts hear it: when world.playerJoined");
+    }
     if (ImGui::CollapsingHeader("Physics", ImGuiTreeNodeFlags_DefaultOpen)) {
-        if (edit(changed, [&] { return ImGui::DragFloat3("Gravity", &w.gravity.x, 0.05f, -100.0f, 100.0f, "%.2f"); })) done = true;
+        if (edit(changed, [&] { return ui::DragFloat3("Gravity", &w.gravity.x, 0.05f, -100.0f, 100.0f, "%.2f"); })) done = true;
         ImGui::SetItemTooltip("m/s^2. Earth: (0, -9.81, 0)");
     }
     ImGui::Separator();

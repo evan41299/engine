@@ -22,6 +22,7 @@ double Profiler::now() const noexcept {
 }
 
 Profiler::Id Profiler::intern(std::string_view name) {
+    std::scoped_lock lock(namesMutex_);
     if (const auto it = ids_.find(name); it != ids_.end()) return it->second;
     if (names_.size() >= std::numeric_limits<Id>::max()) return 0;
     const auto id = static_cast<Id>(names_.size());
@@ -30,7 +31,38 @@ Profiler::Id Profiler::intern(std::string_view name) {
     return id;
 }
 
+std::string Profiler::liveStack() const {
+    const int depth = std::min(liveDepth_.load(std::memory_order_acquire), kLive);
+    std::string out;
+    std::scoped_lock lock(namesMutex_);
+    for (int i = 0; i < depth; ++i) {
+        const Id id = live_[static_cast<size_t>(i)].load(std::memory_order_relaxed);
+        if (!out.empty()) out += " > ";
+        out += id < names_.size() ? names_[id] : std::string("?");
+    }
+    return out.empty() ? std::string("(between zones)") : out;
+}
+
+void Profiler::liveStackRaw(char* out, size_t size) const noexcept {
+    if (!size) return;
+    size_t at = 0;
+    const auto put = [&](const char* s, size_t n) {
+        for (size_t i = 0; i < n && at + 1 < size; ++i) out[at++] = s[i];
+    };
+    const int depth = std::min(liveDepth_.load(std::memory_order_acquire), kLive);
+    for (int i = 0; i < depth; ++i) {
+        const Id id = live_[static_cast<size_t>(i)].load(std::memory_order_relaxed);
+        if (i) put(" > ", 3);
+        if (id < names_.size()) put(names_[id].data(), names_[id].size());
+        else put("?", 1);
+    }
+    if (depth == 0) put("(between zones)", 15);
+    out[at] = '\0';
+}
+
 void Profiler::beginFrame() {
+    liveDepth_.store(0, std::memory_order_release);
+    heartbeat_.fetch_add(1, std::memory_order_relaxed);
     recording_ = !paused_;
     inFrame_ = true;
     stack_.clear();
@@ -70,6 +102,8 @@ void Profiler::endFrame() {
 }
 
 void Profiler::push(Id zone) {
+    if (const int d = liveDepth_.load(std::memory_order_relaxed); d < kLive) live_[static_cast<size_t>(d)].store(zone, std::memory_order_relaxed);
+    liveDepth_.fetch_add(1, std::memory_order_release);
     if (!inFrame_ || !recording_) return stack_.push_back(kClosed);
     Frame& f = current();
     stack_.push_back(f.cpu.size());
@@ -77,6 +111,7 @@ void Profiler::push(Id zone) {
 }
 
 void Profiler::pop() {
+    if (liveDepth_.load(std::memory_order_relaxed) > 0) liveDepth_.fetch_sub(1, std::memory_order_release);
     if (stack_.empty()) return;
     const size_t i = stack_.back();
     stack_.pop_back();

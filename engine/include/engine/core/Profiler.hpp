@@ -1,4 +1,8 @@
 #pragma once
+#include <mutex>
+#include <deque>
+#include <atomic>
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -61,6 +65,14 @@ public:
     void setGpuBackend(const GpuTimerBackend* backend) noexcept { gpu_.backend = backend; }
 
     Id intern(std::string_view name);
+    /// The zones the main thread is inside right now, "Viewport > Render View > Scene": for a watchdog
+    /// on another thread (core/Watchdog.hpp). Safe from any thread.
+    [[nodiscard]] std::string liveStack() const;
+    /// liveStack() into `out` (always terminated) without locking or allocating, for a crash handler:
+    /// racy if a new zone name is being added at that very moment, which is fine for a last word.
+    void liveStackRaw(char* out, size_t size) const noexcept;
+    /// Frames begun so far; readable from any thread (a watchdog's sign of life).
+    [[nodiscard]] uint64_t heartbeat() const noexcept { return heartbeat_.load(std::memory_order_relaxed); }
     [[nodiscard]] std::string_view name(Id id) const noexcept { return id < names_.size() ? std::string_view(names_[id]) : "?"; }
 
     void beginFrame();
@@ -94,8 +106,13 @@ private:
         using is_transparent = void;
         size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>{}(s); }
     };
-    std::vector<std::string> names_;
+    std::deque<std::string> names_; // a deque: names never move, so liveStack() can read them while new ones arrive
     std::unordered_map<std::string, Id, Hash, std::equal_to<>> ids_;
+    mutable std::mutex namesMutex_;
+    static constexpr int kLive = 32;
+    std::array<std::atomic<Id>, kLive> live_{}; // the open zones, written by the main thread only
+    std::atomic<int> liveDepth_{0};
+    std::atomic<uint64_t> heartbeat_{0};
     std::vector<Frame> ring_;
     size_t head_ = 0, count_ = 0;
     uint64_t frameIndex_ = 0;

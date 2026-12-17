@@ -8,18 +8,24 @@
 
 #include <engine/core/Events.hpp>
 #include <engine/core/Layer.hpp>
+#include <engine/game/GameSession.hpp>
+#include <engine/game/Registry.hpp>
 #include <engine/project/Project.hpp>
+#include <engine/render/GameView.hpp>
 #include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
 #include "EditActions.hpp"
 #include "EditorCamera.hpp"
+#include "ViewportTools.hpp"
 #include "WindowChrome.hpp"
 #include "Workspace.hpp"
 #include "panels/CodeEditor.hpp"
 #include "PrefabEditor.hpp"
 #include "RenderSettingsUI.hpp"
+#include "SettingsPages.hpp"
+#include "CommandPalette.hpp"
 #include "panels/MaterialPanel.hpp"
 #include "panels/ProfilerPanel.hpp"
 #include "panels/ContentBrowser.hpp"
@@ -44,6 +50,12 @@ public:
 private:
     // projects and scene files
     bool openProject(const std::filesystem::path& path);
+
+    /// Logs asset names that break on another OS (bad characters, case-only clashes, long paths).
+    static void reportNonPortableNames(const std::filesystem::path& assets);
+    /// Is this project's code/ the one compiled in? (warns on open when it isn't)
+    [[nodiscard]] bool gameCodeBuiltIn() const;
+    void reportGameCode() const;
     void openScene(const std::filesystem::path& file); // asks about unsaved changes first
     void loadScene(const std::filesystem::path& file); // doesn't
     void newScene();
@@ -78,6 +90,14 @@ private:
     void viewportDrop(Vector2 origin);
     void drawGizmo(Vector2 origin, Vector2 size);
     [[nodiscard]] entt::entity hitTest(Vector2 local) const; // entity under a viewport point
+    viewport::Picker picker_;
+    void focusSelection();  // F: the camera frames everything selected
+    void selectAll();       // Ctrl+A
+    void renameSelection(); // F2: a name field in the Hierarchy
+    void dropSelection();   // End: onto the surface below
+    editor::CommandPalette palette_; // Ctrl+P
+    void paletteItems(std::vector<editor::PaletteItem>& out); // EditorPalette.cpp
+    bool gizmoHot_ = false, boxSelecting_ = false; // last frame: the mouse is the gizmo's / a selection box's
     void drawStats();
     [[nodiscard]] std::string windowTitle() const;
 
@@ -95,6 +115,8 @@ private:
     SettingsPanel settings_;
     MaterialPanel material_;
     RenderSettingsUI renderSettings_;
+    std::vector<editor::SettingsPage> settingsPages_; // Project Settings' categories (built on first open)
+    std::string settingsSearch_;
     ProfilerPanel profiler_;
     std::unique_ptr<PrefabEditor> prefab_; // needs the Application: made in onAttach
     WindowChrome chrome_;
@@ -109,11 +131,13 @@ private:
     int gizmoOp_ = 0;
     double skyClockAtPlay_ = 0.0;
     bool mouseCaptured_ = false, focusViewport_ = false;
-    float scriptClock_ = 0.0f;
+    std::unique_ptr<eng::GameSession> session_; // Play: tick order, local players joining
+    std::unique_ptr<eng::GameView> gameView_;   // Play through the game's cameras: one view or a split screen
     /// Selecting, gizmos and selection boxes: in edit mode, and in Play once the mouse is freed (Shift+F1).
     [[nodiscard]] bool editingView() const noexcept { return !playing() || !mouseCaptured_; }
     void applyProjectSettings();
     void drawProjectSettings();
+    void buildSettingsPages();
     void setMouseCaptured(bool on); // ImGuizmo::OPERATION (kept as int: ImGuizmo stays out of this header)
 
     bool paused_ = false;

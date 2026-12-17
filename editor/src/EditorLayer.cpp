@@ -1,4 +1,11 @@
+#include "ui/NumberFields.hpp"
+#include "AssetPicker.hpp"
 #include "EditorLayer.hpp"
+#include <engine/game/Registry.hpp>
+
+#include "InputBindingsUI.hpp"
+#include "NameCheck.hpp"
+#include <engine/core/Platform.hpp>
 
 #include <algorithm>
 #include <cfloat>
@@ -49,10 +56,12 @@ bool toggleButton(const char* label, bool active) {
 void EditorLayer::onAttach(Application& app) {
     app_ = &app;
     workspace_ = std::make_unique<Workspace>(); // before the first ImGui frame: loads the saved layout
+    editor::bindEngineContentToggle(&workspace_->prefs().pickerEngineContent);
+    ui::configureNumberFields(); // click a number field to type in it (ui/NumberFields.hpp)
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}});
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
     ctx_->openScene = [this](const std::filesystem::path& f) { openScene(f); };
@@ -68,6 +77,8 @@ void EditorLayer::onAttach(Application& app) {
         *workspace_->open(Workspace::Material) = true;
     };
     pipeline_ = std::make_unique<RenderPipeline>(app.materials());
+    session_ = std::make_unique<GameSession>(*scene_, *scripts_, app.input());
+    gameView_ = std::make_unique<GameView>(app.materials(), pipeline_.get()); // one view: the editor's pipeline (GI stays warm)
     gizmoOp_ = ImGuizmo::TRANSLATE;
     app.events().sink<FileDropped>().connect<&EditorLayer::onFileDropped>(*this);
 
@@ -82,7 +93,10 @@ void EditorLayer::onAttach(Application& app) {
 
 void EditorLayer::onDetach() {
     app_->events().sink<FileDropped>().disconnect<&EditorLayer::onFileDropped>(*this);
-    scripts_->stop(); // before the scene it points at goes away
+    session_->stop(); // before the scene it points at goes away
+    scripts_->stop();
+    session_.reset();
+    gameView_.reset();
     actions_.reset();
     ctx_.reset();
     scene_.reset();
@@ -97,14 +111,14 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     std::string error;
     auto project = Project::load(path, &error);
     if (!project) {
-        TraceLog(LOG_WARNING, "EDITOR: can't open project %s: %s", path.c_str(), error.c_str());
+        TraceLog(LOG_WARNING, "EDITOR: can't open project %s: %s", eng::utf8(path).c_str(), error.c_str());
         return false;
     }
     if (playing()) stop();
     code_.closeAll(); // the user already chose what to do with unsaved tabs (guard)
     prefab_->close();
     scene_->clear(); // every asset handle is about to become invalid
-    ctx_->selected = entt::null;
+    ctx_->selection.clear();
     app_->assets().setRoot(project->assets());
     scripts_->setAssetRoot(project->assets());
     browser_.setRoot(project->assets(), project->scratch() / "trash");
@@ -112,12 +126,38 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     project_ = std::move(*project);
     applyProjectSettings();
     workspace_->addRecentProject(project_.root.string());
-    TraceLog(LOG_INFO, "EDITOR: opened project %s (%s)", project_.name.c_str(), project_.root.c_str());
+    TraceLog(LOG_INFO, "EDITOR: opened project %s (%s)", project_.name.c_str(), eng::utf8(project_.root).c_str());
+    reportNonPortableNames(project_.assets());
+    reportGameCode();
 
     std::error_code ec;
     if (std::filesystem::exists(project_.startupScenePath(), ec)) loadScene(project_.startupScenePath());
     else newScene();
     return true;
+}
+
+void EditorLayer::reportNonPortableNames(const std::filesystem::path& assets) {
+    constexpr std::size_t kShown = 20;
+    const auto issues = eng::files::audit(assets);
+    for (std::size_t i = 0; i < std::min(issues.size(), kShown); ++i)
+        TraceLog(LOG_WARNING, "PROJECT: assets/%s: %s", issues[i].path.c_str(), issues[i].problem.c_str());
+    if (issues.size() > kShown) TraceLog(LOG_WARNING, "PROJECT: ...and %zu more file names that won't work on every OS", issues.size() - kShown);
+}
+
+bool EditorLayer::gameCodeBuiltIn() const {
+    std::error_code ec;
+    return std::filesystem::weakly_canonical(project_.root, ec) == std::filesystem::weakly_canonical(game::builtInProject(), ec);
+}
+
+void EditorLayer::reportGameCode() const {
+    std::error_code ec;
+    bool hasCode = false;
+    for (auto it = std::filesystem::recursive_directory_iterator(project_.root / "code", ec); !ec && it != decltype(it){}; it.increment(ec))
+        hasCode |= it->path().extension() == ".cpp";
+    if (hasCode && !gameCodeBuiltIn())
+        TraceLog(LOG_WARNING, "PROJECT: %s has C++ in code/ that isn't built into this editor (it has %s's). Its C++ components are "
+                              "kept unchanged but can't be edited or run. Rebuild with -DENGINE_PROJECT=%s",
+                 project_.name.c_str(), eng::utf8(game::builtInProject().filename()).c_str(), eng::utf8(project_.root).c_str());
 }
 
 void EditorLayer::openScene(const std::filesystem::path& file) {
@@ -126,9 +166,9 @@ void EditorLayer::openScene(const std::filesystem::path& file) {
 
 void EditorLayer::loadScene(const std::filesystem::path& file) {
     if (playing()) stop();
-    ctx_->selected = entt::null;
+    ctx_->selection.clear();
     if (!scene_io::load(*scene_, file)) {
-        TraceLog(LOG_ERROR, "EDITOR: couldn't load scene %s", file.c_str());
+        TraceLog(LOG_ERROR, "EDITOR: couldn't load scene %s", eng::utf8(file).c_str());
         return;
     }
     scenePath_ = file;
@@ -138,7 +178,7 @@ void EditorLayer::loadScene(const std::filesystem::path& file) {
 
 void EditorLayer::newScene() {
     if (playing()) stop();
-    ctx_->selected = entt::null;
+    ctx_->selection.clear();
     scene_io::fromJson(*scene_, templates::kScene);
     scenePath_.clear(); // untitled until Save As
     actions_->reset(false);
@@ -220,22 +260,23 @@ void EditorLayer::play() {
     actions_->commit(); // the pre-play state is an undo step of its own
     if (workspace_->prefs().captureMouse) setMouseCaptured(true);
     skyClockAtPlay_ = scene_->skyClock();
-    scriptClock_ = 0.0f;
     snapshot_ = scene_io::toJson(*scene_);
+    app_->input().setMap(project_.input); // each run starts from the project's bindings, not the last run's input.bind()s
     scripts_->clearMessages();
     paused_ = false;
     scene_->setSimulating(true);
-    scripts_->start(*scene_);
+    session_->start(project_.settings); // local players, C++ Start systems, scripts; players join on the first ticks
 }
 
 void EditorLayer::stop() {
-    scripts_->stop();
+    session_->stop();
     setMouseCaptured(false); // also frees a mouse a script locked
     scene_->setSkyClock(skyClockAtPlay_); // the sky goes back with the rest of the level
     scene_->setSimulating(false);
     paused_ = false;
-    scene_io::fromJson(*scene_, snapshot_); // entity ids change: drop selection
-    ctx_->selected = entt::null;
+    const EntityId selected = scene_->idOf(ctx_->selection.primary()); // handles change on reload, ids don't
+    scene_io::fromJson(*scene_, snapshot_);
+    ctx_->selection.set(scene_->find(selected));
     scripts_->validate(*scene_);
 }
 
@@ -246,18 +287,18 @@ void EditorLayer::save() {
     }
     if (playing()) { // save the level as it was before Play (never mid-simulation), and keep playing
         std::ofstream out(scenePath_, std::ios::binary | std::ios::trunc);
-        if (!(out << snapshot_)) return TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", scenePath_.c_str());
+        if (!(out << snapshot_)) return TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", eng::utf8(scenePath_).c_str());
         actions_->markSaved(); // the snapshot is the last committed (pre-Play) state
-        TraceLog(LOG_INFO, "EDITOR: saved %s (the level as it was before Play)", scenePath_.c_str());
+        TraceLog(LOG_INFO, "EDITOR: saved %s (the level as it was before Play)", eng::utf8(scenePath_).c_str());
         return;
     }
     actions_->commit();
     if (!scene_io::save(*scene_, scenePath_)) {
-        TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", scenePath_.c_str());
+        TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", eng::utf8(scenePath_).c_str());
         return;
     }
     actions_->markSaved();
-    TraceLog(LOG_INFO, "EDITOR: saved %s", scenePath_.c_str());
+    TraceLog(LOG_INFO, "EDITOR: saved %s", eng::utf8(scenePath_).c_str());
     if (afterSave_) std::exchange(afterSave_, nullptr)(); // "Save" in the unsaved-changes prompt
 }
 
@@ -270,8 +311,8 @@ void EditorLayer::saveAs(const std::string& name) {
 void EditorLayer::reload() {
     if (scenePath_.empty()) return;
     if (playing()) stop();
-    ctx_->selected = entt::null;
-    if (!scene_io::load(*scene_, scenePath_)) TraceLog(LOG_WARNING, "EDITOR: couldn't reload %s", scenePath_.c_str());
+    ctx_->selection.clear();
+    if (!scene_io::load(*scene_, scenePath_)) TraceLog(LOG_WARNING, "EDITOR: couldn't reload %s", eng::utf8(scenePath_).c_str());
     actions_->reset(true);
     scripts_->validate(*scene_);
 }
@@ -300,10 +341,8 @@ void EditorLayer::openExternally(const std::filesystem::path& file, int line) {
         OpenURL(("file://" + file.string()).c_str());
         return;
     }
-    // Fill the template; the path is single-quoted for the shell (a ' inside becomes '\'').
-    std::string quoted = "'";
-    for (const char c : file.string()) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    quoted += "'";
+    // Fill the template; the path is quoted for the platform's shell.
+    const std::string quoted = eng::platform::shellQuote(eng::utf8(file));
     std::string cmd = command;
     auto fill = [&](std::string_view key, const std::string& value) {
         for (size_t at = cmd.find(key); at != std::string::npos; at = cmd.find(key, at + value.size())) cmd.replace(at, key.size(), value);
@@ -312,11 +351,11 @@ void EditorLayer::openExternally(const std::filesystem::path& file, int line) {
     fill("{line}", std::to_string(std::max(line, 1)));
     if (command.find("{file}") == std::string::npos) cmd += " " + quoted;
     TraceLog(LOG_INFO, "EDITOR: %s", cmd.c_str());
-    if (std::system((cmd + " >/dev/null 2>&1 &").c_str()) != 0) TraceLog(LOG_WARNING, "EDITOR: couldn't run the external editor");
+    if (!eng::platform::launchDetached(cmd)) TraceLog(LOG_WARNING, "EDITOR: couldn't run the external editor");
 }
 
 std::string EditorLayer::sceneLabel() const {
-    return scenePath_.empty() ? "Untitled scene" : std::filesystem::relative(scenePath_, project_.assets()).generic_string();
+    return scenePath_.empty() ? "Untitled scene" : eng::utf8Generic(std::filesystem::relative(scenePath_, project_.assets()));
 }
 
 void EditorLayer::placeAsset(const std::string& asset, Vector3 at) {
@@ -341,7 +380,7 @@ void EditorLayer::placeAsset(const std::string& asset, Vector3 at) {
     default: return;
     }
     scene_->registry().get<TransformComponent>(e).position = at;
-    ctx_->selected = e;
+    ctx_->selection.set(e);
     actions_->commit();
 }
 
@@ -352,25 +391,17 @@ void EditorLayer::onFileDropped(const FileDropped& e) { browser_.importFiles({e.
 void EditorLayer::onFixedUpdate(float dt) {
     if (paused_ && !stepOnce_) return;
     stepOnce_ = false;
-    scene_->fixedUpdate(dt); // physics step + transform sync
-    if (!playing()) return;
-    // Scripts tick at their own rate (project setting); physics events wait for the next tick.
-    scripts_->collectPhysicsEvents();
-    const float scriptDt = 1.0f / static_cast<float>(project_.settings.scriptRate);
-    scriptClock_ += dt;
-    for (int i = 0; i < 8 && scriptClock_ >= scriptDt; ++i) {
-        scripts_->fixedUpdate(scriptDt); // physics events -> scripts, then scripts tick
-        scriptClock_ -= scriptDt;
-    }
-    scriptClock_ = std::min(scriptClock_, scriptDt); // never build up a backlog
+    if (playing()) session_->fixedUpdate(dt); // physics, then the game ticks (GameSession has the order)
+    else scene_->fixedUpdate(dt);
 }
 
 void EditorLayer::onUpdate(float dt) {
     scripts_->pollHotReload(dt);
+    if (playing() && !paused_) session_->frame(dt); // presentation-only C++ systems
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
-    if (!gameCamActive_) camera_.update(viewportHovered_, dt);
-    // Time of day moves while previewing, or in Play when the level says time passes.
-    if (scene_->skyPreview() || (playing() && !paused_ && scene_->world().sky.timeRunning)) scene_->advanceSky(dt);
+    if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_, dt); // Alt+drag on the gizmo duplicates, not orbits
+    // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
+    if (scene_->skyPreview() && !playing()) scene_->advanceSky(dt);
     shortcuts();
 
     if (const std::string title = windowTitle(); title != osTitle_) {
@@ -391,16 +422,22 @@ void EditorLayer::shortcuts() {
     // Typing: keys belong to the field / code. The prefab editor handles its own keys.
     if (ImGui::GetIO().WantTextInput || code_.focused() || prefab_->focused()) return;
     const bool ctrl = ctrlDown();
+    if (ctrl && IsKeyPressed(KEY_P)) palette_.open();
     if (ctrl && IsKeyPressed(KEY_S)) save();
     if (ctrl && IsKeyPressed(KEY_Q)) requestClose();
     if (ctrl && IsKeyPressed(KEY_Z)) shiftDown() ? actions_->redo() : actions_->undo();
     if (ctrl && IsKeyPressed(KEY_Y)) actions_->redo();
+    if (browser_.focused()) return; // its keys (F2, Delete, Enter) are for files
     if (ctrl && IsKeyPressed(KEY_C)) actions_->copy();
     if (ctrl && IsKeyPressed(KEY_X)) actions_->cut();
     if (ctrl && IsKeyPressed(KEY_V)) actions_->paste();
     if (ctrl && IsKeyPressed(KEY_D)) actions_->duplicate();
     if (IsKeyPressed(KEY_DELETE)) actions_->remove();
-    if (IsKeyPressed(KEY_ESCAPE)) ctx_->selected = entt::null;
+    if (IsKeyPressed(KEY_ESCAPE)) ctx_->selection.clear();
+    if (ctrl && IsKeyPressed(KEY_G)) actions_->group();
+    if (ctrl && IsKeyPressed(KEY_A)) selectAll();
+    if (IsKeyPressed(KEY_F2)) renameSelection();
+    if (IsKeyPressed(KEY_END)) dropSelection();
 
     if (!viewportHovered_ || camera_.capturingMouse() || ctrl) return;
     if (IsKeyPressed(KEY_G)) workspace_->prefs().showGizmos = !workspace_->prefs().showGizmos; // works in Play too
@@ -410,9 +447,35 @@ void EditorLayer::shortcuts() {
     if (IsKeyPressed(KEY_W)) gizmoOp_ = ImGuizmo::TRANSLATE;
     if (IsKeyPressed(KEY_E)) gizmoOp_ = ImGuizmo::ROTATE;
     if (IsKeyPressed(KEY_R)) gizmoOp_ = ImGuizmo::SCALE;
-    if (IsKeyPressed(KEY_F))
-        if (const auto* t = scene_->registry().try_get<TransformComponent>(ctx_->selected))
-            camera_.focus(t->position, Vector3Length(t->scale) * 0.5f);
+    if (IsKeyPressed(KEY_F)) focusSelection();
+}
+
+void EditorLayer::focusSelection() {
+    const auto& reg = scene_->registry();
+    BoundingBox box{{FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
+    for (const entt::entity e : ctx_->selection.all())
+        if (reg.valid(e)) {
+            const BoundingBox b = viewport::worldBounds(*scene_, e);
+            box = {Vector3Min(box.min, b.min), Vector3Max(box.max, b.max)};
+        }
+    if (box.min.x > box.max.x) return;
+    camera_.focus(Vector3Scale(Vector3Add(box.min, box.max), 0.5f), std::max(Vector3Distance(box.min, box.max) * 0.5f, 0.5f));
+}
+
+void EditorLayer::selectAll() {
+    ctx_->selection.clear();
+    for (auto [e, tag] : scene_->registry().view<const Tag>().each()) ctx_->selection.add(e);
+}
+
+void EditorLayer::renameSelection() {
+    if (ctx_->selection.size() != 1 || !scene_->registry().valid(ctx_->selection.primary())) return;
+    ctx_->renaming = ctx_->selection.primary();
+    *workspace_->open(Workspace::Hierarchy) = true;
+    ImGui::SetWindowFocus(Workspace::kWindow[Workspace::Hierarchy]);
+}
+
+void EditorLayer::dropSelection() {
+    if (viewport::dropToSurface(*scene_, ctx_->selection) > 0) actions_->commit();
 }
 
 void EditorLayer::onRender(float alpha) {
@@ -423,19 +486,26 @@ void EditorLayer::onRender(float alpha) {
     const float blend = playing() && !paused_ ? alpha : 1.0f;
     renderCam_ = camera_.camera();
     gameCamActive_ = false;
-    if (playing() && workspace_->prefs().gameCamera)
-        if (const auto cam = primaryCamera(*scene_, blend)) {
-            renderCam_ = *cam;
-            gameCamActive_ = true;
-        }
+    const bool gizmos = editingView() && workspace_->prefs().showGizmos;
+    // Play through the game's cameras: every local player's view (split screen), HUDs, listeners.
+    if (playing() && workspace_->prefs().gameCamera && primaryCamera(*scene_, blend)) {
+        gameCamActive_ = true;
+        viewportImage_ = gameView_->render(
+            *scene_, blend, viewportW_, viewportH_, app_->input().players(),
+            [this](std::optional<PlayerId> only, int, int) { drawHud(scripts_->hud(), only); },
+            gizmos ? std::function<void()>([this] { viewport::drawHelpers(*scene_, ctx_->selection); }) : std::function<void()>{});
+        renderCam_ = gameView_->views().front().camera; // picking and drops use the first view
+        session_->viewsDrawn(*gameView_, viewportW_, viewportH_, &app_->audio());
+        return;
+    }
 
     // Render resolution, post processing and the upscale come from Project Settings. Editor helpers
     // go in after post processing (not tonemapped or dithered) but still behind geometry.
     RenderPipeline::Overlays overlays;
-    if (editingView() && workspace_->prefs().showGizmos)
+    if (gizmos)
         overlays.world = [this] {
             if (!gameCamActive_) DrawGrid(40, 1.0f);
-            viewport::drawHelpers(*scene_, ctx_->selected);
+            viewport::drawHelpers(*scene_, ctx_->selection);
         };
     if (playing())
         overlays.screen = [this] {
@@ -469,14 +539,14 @@ void EditorLayer::viewportDrop(Vector2 origin) {
             if (const entt::entity e = hitTest(local); e != entt::null)
                 if (auto* mr = scene_->registry().try_get<MeshRenderer>(e)) {
                     mr->material = asset;
-                    ctx_->selected = e;
+                    ctx_->selection.set(e);
                     actions_->commit();
                 }
             break;
         case AssetKind::Script: // onto an entity: give it that script
             if (const entt::entity e = hitTest(local); e != entt::null && asset.starts_with("scripts/")) {
                 scene_->registry().emplace_or_replace<Script>(e, asset.substr(std::string_view("scripts/").size()));
-                ctx_->selected = e;
+                ctx_->selection.set(e);
                 actions_->commit();
                 scripts_->validate(*scene_);
             }
@@ -492,7 +562,8 @@ entt::entity EditorLayer::hitTest(Vector2 local) const { return viewport::pick(*
 void EditorLayer::drawGizmo(Vector2 origin, Vector2 size) {
     const Workspace::Prefs& p = workspace_->prefs();
     if (!editingView() || !p.showGizmos) return;
-    viewport::gizmo(*scene_, ctx_->selected, renderCam_, origin, size, {gizmoOp_, p.gizmoWorld, p.snap, p.snapMove, p.snapRotate, p.snapScale}, this);
+    viewport::gizmo(*scene_, ctx_->selection, renderCam_, origin, size, {gizmoOp_, p.gizmoWorld, p.snap, p.snapMove, p.snapRotate, p.snapScale}, this,
+                    [this] { if (ImGui::GetIO().KeyAlt) actions_->duplicate(false); }); // Alt+drag: move copies, leave the originals
 }
 
 void EditorLayer::drawViewport() {
@@ -538,10 +609,8 @@ void EditorLayer::drawViewport() {
                 ImGui::TextColored({1, 0.85f, 0.4f, 1}, "Editing live: click to select, W/E/R gizmos");
             }
 
-            const ImGuiIO& io = ImGui::GetIO();
-            if (imageHovered && !overOverlay && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !ImGuizmo::IsOver() &&
-                !ImGuizmo::IsUsing() && editingView())
-                ctx_->selected = hitTest({io.MousePos.x - min.x, io.MousePos.y - min.y});
+            if (editingView()) boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay);
+            gizmoHot_ = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
         }
         viewportHovered_ = ImGui::IsWindowHovered();
         if (mouseCaptured_) viewportHovered_ = true; // the hidden cursor is "in" the game
@@ -589,11 +658,17 @@ void EditorLayer::menuBar() {
         if (ImGui::MenuItem("Paste", "Ctrl+V")) edit.paste();
         if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, sel)) edit.duplicate();
         if (ImGui::MenuItem("Delete", "Del", false, sel)) edit.remove();
+        if (ImGui::MenuItem("Rename", "F2", false, ctx_->selection.size() == 1)) renameSelection();
+        if (ImGui::MenuItem("Group", "Ctrl+G", false, sel)) edit.group();
+        if (ImGui::MenuItem("Drop to Surface", "End", false, sel)) dropSelection();
+        ImGui::SetItemTooltip("Move the selection straight down onto whatever is under it");
         ImGui::Separator();
-        if (ImGui::MenuItem("Select None", "Esc", false, sel)) ctx_->selected = entt::null;
-        if (ImGui::MenuItem("Focus Selection", "F", false, sel))
-            if (const auto* t = scene_->registry().try_get<TransformComponent>(ctx_->selected))
-                camera_.focus(t->position, Vector3Length(t->scale) * 0.5f);
+        if (ImGui::MenuItem("Select All", "Ctrl+A")) selectAll();
+        if (ImGui::MenuItem("Select None", "Esc", false, sel)) ctx_->selection.clear();
+        if (ImGui::MenuItem("Focus Selection", "F", false, sel)) focusSelection();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Command Palette...", "Ctrl+P")) palette_.open();
+        ImGui::SetItemTooltip("Search actions, entities, assets and settings pages, and run or open one");
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
@@ -651,9 +726,9 @@ void EditorLayer::toolBar() {
     ImGui::SetItemTooltip("Hold Ctrl to flip snapping while dragging");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(70.0f);
-    if (gizmoOp_ == ImGuizmo::ROTATE) ImGui::DragFloat("##snap", &p.snapRotate, 1.0f, 1.0f, 90.0f, "%.0f deg");
-    else if (gizmoOp_ == ImGuizmo::SCALE) ImGui::DragFloat("##snap", &p.snapScale, 0.01f, 0.01f, 10.0f, "%.2f");
-    else ImGui::DragFloat("##snap", &p.snapMove, 0.05f, 0.05f, 100.0f, "%.2f m");
+    if (gizmoOp_ == ImGuizmo::ROTATE) ui::DragFloat("##snap", &p.snapRotate, 1.0f, 1.0f, 90.0f, "%.0f deg");
+    else if (gizmoOp_ == ImGuizmo::SCALE) ui::DragFloat("##snap", &p.snapScale, 0.01f, 0.01f, 10.0f, "%.2f");
+    else ui::DragFloat("##snap", &p.snapMove, 0.05f, 0.05f, 100.0f, "%.2f m");
 
     // Play controls, centred
     const float playW = 220.0f;
@@ -688,7 +763,7 @@ std::vector<std::string> sceneFiles(const std::filesystem::path& assets) {
     std::error_code ec;
     for (const auto& e : std::filesystem::recursive_directory_iterator(assets, ec))
         if (e.is_regular_file() && kindOf(e.path(), false) == AssetKind::Scene)
-            out.push_back(std::filesystem::relative(e.path(), assets).generic_string());
+            out.push_back(eng::utf8Generic(std::filesystem::relative(e.path(), assets)));
     std::ranges::sort(out);
     return out;
 }
@@ -751,7 +826,7 @@ void EditorLayer::fileMenu() {
         for (const std::string& entry : recent) {
             const std::filesystem::path path = entry;
             if (path == project_.root) continue;
-            if (ImGui::MenuItem(path.filename().c_str(), path.c_str()))
+            if (ImGui::MenuItem(eng::utf8(path.filename()).c_str(), eng::utf8(path).c_str()))
                 guard([this, path] {
                     if (!openProject(path)) workspace_->removeRecentProject(path.string());
                 }, true);
@@ -810,7 +885,7 @@ void EditorLayer::popups() {
         focusFirst();
         const bool enter = ImGui::InputText("Name", text1_.data(), text1_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
         const std::string name = text1_.data();
-        const bool valid = !name.empty() && name.find('/') == std::string::npos;
+        const bool valid = editor::portableName(name);
         switch (okCancel("Save", valid, enter)) {
         case Choice::Ok: ImGui::CloseCurrentPopup(); saveAs(name); break;
         case Choice::Cancel: afterSave_ = nullptr; ImGui::CloseCurrentPopup(); break;
@@ -824,9 +899,10 @@ void EditorLayer::popups() {
         ImGui::InputText("Name", text1_.data(), text1_.size());
         ImGui::InputText("Location", text2_.data(), text2_.size());
         const std::filesystem::path root = std::filesystem::path(text2_.data()) / text1_.data();
-        ImGui::TextDisabled("Creates %s", root.c_str());
+        ImGui::TextDisabled("Creates %s", eng::utf8(root).c_str());
+        const bool nameOk = editor::portableName(text1_.data());
         error();
-        if (const Choice c = okCancel("Create", text1_[0] && text2_[0]); c == Choice::Ok) {
+        if (const Choice c = okCancel("Create", nameOk && text2_[0]); c == Choice::Ok) {
             if (auto created = Project::create(root, text1_.data(), &popupError_)) {
                 ImGui::CloseCurrentPopup();
                 guard([this, root] { openProject(root); }, true);
@@ -861,67 +937,145 @@ void EditorLayer::applyProjectSettings() {
     app_->setFixedDt(1.0f / static_cast<float>(s.physicsRate));
     app_->setWorkerThreads(s.workerThreads); // physics picks it up at the next Play
     scene_->setSubSteps(s.physicsSubSteps);
-    pipeline_->configure(s);
-    prefab_->setLighting(s.lighting);
+    const ProjectSettings render = app_->safeMode() ? safeSettings(s) : s; // --safe: never written back to project.json
+    pipeline_->configure(render);
+    gameView_->configure(render);
+    prefab_->setLighting(render.lighting);
+    if (!playing() && app_->input().map() != project_.input) app_->input().setMap(project_.input);
+}
+
+// Project Settings' categories. Each page edits project_ in place and returns true when an edit
+// finished (the window saves then). Keywords are what the search box finds a page by.
+void EditorLayer::buildSettingsPages() {
+    ProjectSettings& s = project_.settings;
+    const auto add = [&](const char* group, const char* name, const char* keywords, std::function<bool()> draw) {
+        settingsPages_.push_back({group, name, keywords, std::move(draw)});
+    };
+    const auto finished = [] { return ImGui::IsItemDeactivatedAfterEdit(); };
+
+    add("Project", "General", "name startup scene", [this, finished] {
+        bool done = false;
+        ImGui::InputText("Name", &project_.name);
+        done |= finished();
+        static constexpr AssetKind kScenes[]{AssetKind::Scene};
+        if (editor::assetField("Startup Scene", project_.startupScene, {.kinds = kScenes, .engineContent = false}, app_->assets()) &&
+            !project_.startupScene.empty())
+            done = true;
+        ImGui::SetItemTooltip("The scene the shipped game opens with");
+        return done;
+    });
+    add("Project", "C++", "code components systems build", [this] {
+        if (gameCodeBuiltIn())
+            ImGui::TextDisabled("code/: %d .cpp file(s) built in: %zu component(s), %zu system(s)", game::builtInSourceCount(),
+                                game::registry().components().size(), game::registry().systems().size());
+        else
+            ImGui::TextDisabled("This editor carries %s's code/; rebuild with -DENGINE_PROJECT for this one's",
+                                eng::utf8(game::builtInProject().filename()).c_str());
+        ImGui::SetItemTooltip("Every .cpp in <project>/code is compiled into the editor and the player (ENGINE_COMPONENT, ENGINE_SYSTEM)");
+        return false;
+    });
+
+    add("Game", "Simulation", "physics rate sub-steps script tick worker threads jobs", [&s, finished] {
+        bool done = false;
+        ui::SliderInt("Physics Rate", &s.physicsRate, 15, 240, "%d steps/s");
+        done |= finished();
+        ImGui::SetItemTooltip("Physics steps per second. Higher = steadier fast objects and stacks, more CPU.");
+        ui::SliderInt("Physics Sub-steps", &s.physicsSubSteps, 1, 8);
+        done |= finished();
+        ImGui::SetItemTooltip("Solver iterations inside each step: more = stiffer stacks and joints");
+        ui::SliderInt("Script Rate", &s.scriptRate, 10, 240, "%d ticks/s");
+        done |= finished();
+        ImGui::SetItemTooltip("How often `when tick` runs (deltaTime = 1 / rate). Collisions between ticks still arrive.");
+        const int autoWorkers = static_cast<int>(Jobs::autoWorkers());
+        ui::SliderInt("Worker Threads", &s.workerThreads, -1, std::max(autoWorkers * 2, 4),
+                         s.workerThreads < 0 ? TextFormat("auto (%d)", autoWorkers) : s.workerThreads == 0 ? "off (main thread)" : "%d");
+        done |= finished();
+        ImGui::SetItemTooltip("Threads the physics step is spread over, besides the main thread. Auto = CPU cores - 1, up to 8.\n"
+                              "Takes effect at the next Play. Physics results are the same for any count.");
+        return done;
+    });
+    add("Game", "Players", "local players join split screen layout shared gi gamepad keyboard", [&s] {
+        bool done = false;
+        if (ui::SliderInt("Local Players", &s.localPlayers, 1, kMaxPlayers)) s.maxPlayers = std::max(s.maxPlayers, s.localPlayers), done = true;
+        ImGui::SetItemTooltip("Players on one machine when the game starts. Scripts: world.playerCount");
+        if (ui::SliderInt("Can Join Up To", &s.maxPlayers, s.localPlayers, kMaxPlayers)) done = true;
+        ImGui::SetItemTooltip("During Play, Start on a free gamepad (or Enter on a free keyboard) adds a player, up to this many.\n"
+                              "Bind an action called \"join\" (the Input page) to choose other buttons.");
+        if (std::max(s.localPlayers, s.maxPlayers) > 1) {
+            done |= ImGui::Checkbox("Split Screen", &s.splitScreen);
+            ImGui::SetItemTooltip("A view per player, through a camera they own. Off: everyone shares one view\n"
+                                  "(a camera nobody owns), like top-down co-op.");
+            if (s.splitScreen) {
+                int layout = static_cast<int>(s.splitLayout);
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(150);
+                if (ImGui::Combo("##layout", &layout, "Side by side\0Stacked\0")) s.splitLayout = static_cast<SplitLayout>(layout), done = true;
+                ImGui::SetItemTooltip("Two or three players. Four always get a 2x2 grid");
+                done |= ImGui::Checkbox("Shared GI", &s.splitScreenGI);
+                ImGui::SetItemTooltip("Split views share one GI, centred between the players: about the cost of one player's GI.\n"
+                                      "Players far apart get its coarser levels. Off: split views use only the sun and sky light");
+            }
+        }
+        if (s.localPlayers > 1) {
+            const auto devices = Input::autoAssign(s.localPlayers, [&] {
+                uint8_t mask = 0;
+                for (int g = 0; g < DeviceState::kGamepads; ++g) mask |= IsGamepadAvailable(g) ? static_cast<uint8_t>(1u << g) : 0;
+                return mask;
+            }());
+            ImGui::SeparatorText("Devices right now");
+            for (int p = 0; p < s.localPlayers; ++p) {
+                std::string what = devices[static_cast<size_t>(p)].keyboardMouse ? "keyboard & mouse" : "";
+                for (int g = 0; g < DeviceState::kGamepads; ++g)
+                    if (devices[static_cast<size_t>(p)].gamepads & (1u << g)) what += (what.empty() ? "" : " + ") + std::string("gamepad ") + std::to_string(g + 1);
+                ImGui::TextDisabled("Player %d: %s", p + 1, what.empty() ? "waiting for a gamepad" : what.c_str());
+            }
+        }
+        return done;
+    });
+    add("Game", "Input", "actions bindings keys gamepad mouse axis", [this] { return editor::inputBindings(project_.input); });
+    add("Game", "Game Window", "size fullscreen max fps vsync", [&s, finished] {
+        bool done = false;
+        int size[2] = {s.windowWidth, s.windowHeight};
+        if (ImGui::InputInt2("Size", size)) s.windowWidth = std::max(320, size[0]), s.windowHeight = std::max(200, size[1]);
+        done |= finished();
+        done |= ImGui::Checkbox("Fullscreen", &s.fullscreen);
+        ui::SliderInt("Max FPS", &s.maxFps, 0, 360, s.maxFps == 0 ? "unlimited" : "%d");
+        done |= finished();
+        done |= ImGui::Checkbox("VSync", &s.vsync);
+        ImGui::TextDisabled("These apply to the shipped game (the editor keeps its own).");
+        return done;
+    });
+
+    add("Rendering", "Rendering", "resolution render scale pixel height pixelated upscale anti-aliasing msaa depth prepass",
+        [this, &s] { return renderSettings_.resolution(s); });
+    add("Rendering", "Meshes", "lod lods level of detail simplified pixel error cross-fade instancing minimum group",
+        [this, &s] { return renderSettings_.meshes(s); });
+    add("Rendering", "Shadows & Lights", "illumination cascaded shadows blob far shadows bias softness glowing emitters point lights",
+        [this, &s] { return renderSettings_.lighting(s.lighting); });
+    add("Rendering", "Global Illumination", "gi probes bounce sky light swagi intensity", [this, &s] { return renderSettings_.globalIllumination(s.lighting.gi); });
+    add("Rendering", "Contact Shadows", "ambient occlusion ao gtao creases", [this, &s] { return renderSettings_.contactShadows(s.lighting.contactShadows); });
+    add("Rendering", "Planar Reflections", "mirror water floor puddles quality", [this, &s] { return renderSettings_.reflections(s.lighting.reflections); });
+    add("Rendering", "Post Processing", "bloom tonemapping exposure effects retro crt preset hdr", [this, &s] { return renderSettings_.post(s, *ctx_); });
 }
 
 // Project-wide settings, saved in project.json the moment an edit finishes.
 void EditorLayer::drawProjectSettings() {
     bool* open = workspace_->open(Workspace::ProjectSettings);
     if (!*open) return;
+    if (settingsPages_.empty()) buildSettingsPages();
+    ImGui::SetNextWindowSize({ImGui::GetFontSize() * 52, ImGui::GetFontSize() * 36}, ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(Workspace::kWindow[Workspace::ProjectSettings], open)) return ImGui::End();
-    ProjectSettings& s = project_.settings;
     bool done = false;
-    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
-
-    ImGui::SeparatorText("Project");
-    if (ImGui::InputText("Name", &project_.name)) {}
-    track();
-    if (ImGui::BeginCombo("Startup Scene", project_.startupScene.c_str())) {
-        for (const std::string& rel : sceneFiles(project_.assets()))
-            if (ImGui::Selectable(rel.c_str(), rel == project_.startupScene)) project_.startupScene = rel, done = true;
-        ImGui::EndCombo();
-    }
-    ImGui::SetItemTooltip("The scene the shipped game opens with");
-
-    ImGui::SeparatorText("Simulation");
-    ImGui::SliderInt("Physics Rate", &s.physicsRate, 15, 240, "%d steps/s");
-    track();
-    ImGui::SetItemTooltip("Physics steps per second. Higher = steadier fast objects and stacks, more CPU.");
-    ImGui::SliderInt("Physics Sub-steps", &s.physicsSubSteps, 1, 8);
-    track();
-    ImGui::SetItemTooltip("Solver iterations inside each step: more = stiffer stacks and joints");
-    ImGui::SliderInt("Script Rate", &s.scriptRate, 10, 240, "%d ticks/s");
-    track();
-    ImGui::SetItemTooltip("How often `when tick` runs (deltaTime = 1 / rate). Collisions between ticks still arrive.");
-    const int autoWorkers = static_cast<int>(Jobs::autoWorkers());
-    ImGui::SliderInt("Worker Threads", &s.workerThreads, -1, std::max(autoWorkers * 2, 4),
-                     s.workerThreads < 0 ? TextFormat("auto (%d)", autoWorkers) : s.workerThreads == 0 ? "off (main thread)" : "%d");
-    track();
-    ImGui::SetItemTooltip("Threads the physics step is spread over, besides the main thread. Auto = CPU cores - 1, up to 8.\n"
-                          "Takes effect at the next Play. Physics results are the same for any count.");
-
-    done |= renderSettings_.resolution(s);
-    ImGui::SliderInt("Max FPS", &s.maxFps, 0, 360, s.maxFps == 0 ? "unlimited" : "%d");
-    track();
-    done |= ImGui::Checkbox("VSync", &s.vsync);
-    ImGui::TextDisabled("Max FPS and VSync apply to the shipped game (the editor keeps its own).");
-
-    done |= renderSettings_.lighting(s.lighting);
-    done |= renderSettings_.post(s, *ctx_);
-
-    ImGui::SeparatorText("Game Window");
-    int size[2] = {s.windowWidth, s.windowHeight};
-    if (ImGui::InputInt2("Size", size)) s.windowWidth = std::max(320, size[0]), s.windowHeight = std::max(200, size[1]);
-    track();
-    done |= ImGui::Checkbox("Fullscreen", &s.fullscreen);
+    if (ImGui::BeginChild("##pages", {0, -ImGui::GetFrameHeightWithSpacing()}))
+        done = editor::settingsPages("project", settingsPages_, workspace_->prefs().settingsPage, settingsSearch_);
+    ImGui::EndChild();
 
     applyProjectSettings(); // live: the editor's Play uses them right away
     if (done) {
         std::string error;
         if (!project_.save(&error)) TraceLog(LOG_ERROR, "EDITOR: %s", error.c_str());
     }
-    ImGui::TextDisabled("Saved to %s", project_.file().c_str());
+    ImGui::TextDisabled("Saved to %s", eng::utf8(project_.file()).c_str());
     ImGui::End();
 }
 
@@ -934,6 +1088,15 @@ void EditorLayer::drawStats() {
         ImGui::Text("Bodies: %u", scene_->physics().bodyCount());
         const FrameStats& fs = pipeline_->stats();
         ImGui::Text("Draw calls: %u (+%u shadow)", fs.scene.drawCalls, fs.scene.shadowDrawCalls);
+        if (fs.scene.instancedDrawCalls + fs.scene.shadowInstancedDrawCalls > 0) {
+            ImGui::Text("  instanced: %u drawing %u meshes (+%u shadow)", fs.scene.instancedDrawCalls, fs.scene.instances, fs.scene.shadowInstancedDrawCalls);
+            ImGui::SetItemTooltip("Identical meshes with the same material, drawn with one call each (Project Settings > Rendering > Meshes)");
+        }
+        if (fs.scene.lodFading > 0 || fs.scene.lodLevels[1] + fs.scene.lodLevels[2] + fs.scene.lodLevels[3] > 0) {
+            const auto& l = fs.scene.lodLevels;
+            ImGui::Text("LOD levels: %u / %u / %u / %u%s", l[0], l[1], l[2], l[3] + l[4] + l[5] + l[6] + l[7], fs.scene.lodFading ? " (fading)" : "");
+            ImGui::SetItemTooltip("Visible meshes drawn at LOD0 / 1 / 2 / 3+");
+        }
         ImGui::Text("Render: %dx%d, %u post passes", fs.width, fs.height, fs.postPasses);
         if (ImGui::SmallButton("Open Profiler")) *workspace_->open(Workspace::Profiler) = true;
         ImGui::SetItemTooltip("Where the frame time goes: CPU and GPU zones, per frame and averaged");
@@ -975,6 +1138,7 @@ void EditorLayer::onImGui() {
 
     workspace_->popups();
     popups();
+    palette_.draw([this](std::vector<editor::PaletteItem>& items) { paletteItems(items); });
     chrome_.edges();
 
     // An edit is "done" when the mouse or Enter/Tab is released: record it as one undo step.

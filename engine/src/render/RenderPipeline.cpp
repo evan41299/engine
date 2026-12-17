@@ -19,6 +19,8 @@ RenderPipeline::~RenderPipeline() {
 void RenderPipeline::configure(const ProjectSettings& s) {
     renderer_.setLighting(s.lighting);
     renderer_.setDepthPrepass(s.depthPrepass);
+    renderer_.setLod(s.lod);
+    renderer_.setInstancing(s.instancing);
     post_.setSettings(s.post);
     resolution_ = s.resolution;
 }
@@ -30,7 +32,9 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     const bool post = post_.settings().enabled;
     {
         ENG_PROFILE_GPU("Lighting Passes");
+        renderer_.setViewHeight(h);
         renderer_.prepare(scene, alpha, camera, static_cast<float>(w) / static_cast<float>(h));
+        renderer_.renderReflections(scene, camera, w, h);
     }
 
     RenderTexture2D* target = &plain_;
@@ -59,12 +63,18 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
             EndTextureMode();
             {
                 ENG_PROFILE_GPU("Depth + Normal Prepass");
+                releaseEngineTextureUnits(); // last frame's G-buffer may still be bound for sampling
                 BeginTextureMode(buffers_.gbuffer());
                 ClearBackground({128, 255, 128, 0}); // view depth 0: nothing drawn
                 BeginMode3D(camera);
                 renderer_.drawPrepass(camera);
                 EndMode3D();
                 EndTextureMode();
+            }
+            if (renderer_.lighting().contactShadows.enabled) {
+                ENG_PROFILE_GPU("Contact Shadows");
+                if (buffers_.resolveContactShadows(renderer_.lighting().contactShadows, renderer_.prepassView(), renderer_.prepassProjection()))
+                    renderer_.setContactShadows(buffers_.aoFrame());
             }
             if (renderer_.gi().frame().active()) {
                 ENG_PROFILE_GPU("GI (half res)");
@@ -104,6 +114,7 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     ENG_PROFILE_COUNT("Draw calls", stats_.scene.drawCalls);
     ENG_PROFILE_COUNT("Culled meshes", stats_.scene.culled);
     ENG_PROFILE_COUNT("Shadow draw calls", stats_.scene.shadowDrawCalls);
+    ENG_PROFILE_COUNT("Instanced draw calls", stats_.scene.instancedDrawCalls + stats_.scene.shadowInstancedDrawCalls);
     ENG_PROFILE_COUNT("Post passes", stats_.postPasses);
     return *out;
 }

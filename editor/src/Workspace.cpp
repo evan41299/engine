@@ -1,5 +1,7 @@
 #include "Workspace.hpp"
 
+#include <engine/core/Platform.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -20,9 +22,7 @@ constexpr const char* kPrefsSection = "EditorPrefs";   // stays in imgui.ini onl
 constexpr const char* kRecentSection = "EditorRecent"; // stays in imgui.ini only
 
 fs::path defaultConfigDir() {
-    if (const char* x = std::getenv("XDG_CONFIG_HOME"); x && *x) return fs::path(x) / "engine-editor";
-    if (const char* h = std::getenv("HOME"); h && *h) return fs::path(h) / ".config" / "engine-editor";
-    return fs::current_path() / ".engine-editor";
+    return eng::platform::configDir() / "engine-editor";
 }
 
 std::string readFile(const fs::path& p) {
@@ -78,6 +78,8 @@ const PrefField kPrefFields[] = {
     {"CodeWhitespace", &P::codeWhitespace},
     {"CodeMiniMap", &P::codeMiniMap},
     {"CodeLight", &P::codeLight},
+    {"PickerEngineContent", &P::pickerEngineContent},
+    {"SettingsPage", nullptr, nullptr, &P::settingsPage},
 };
 
 } // namespace
@@ -234,10 +236,10 @@ void Workspace::buildDefaultLayout(unsigned int id) {
     ImGui::DockBuilderDockWindow(kWindow[Viewport], center);
     ImGui::DockBuilderDockWindow(kWindow[Code], center); // tabbed with the viewport
     ImGui::DockBuilderDockWindow(kWindow[Prefab], center);
+    ImGui::DockBuilderDockWindow(kWindow[ProjectSettings], center); // a big tab beside the viewport, like Unreal's
     ImGui::DockBuilderDockWindow(kWindow[Hierarchy], left);
     ImGui::DockBuilderDockWindow(kWindow[Material], right); // tabbed with the inspector
     ImGui::DockBuilderDockWindow(kWindow[WorldSettings], right);
-    ImGui::DockBuilderDockWindow(kWindow[ProjectSettings], right);
     ImGui::DockBuilderDockWindow(kWindow[Inspector], right); // docked last: the tab in front
     ImGui::DockBuilderDockWindow(kWindow[Console], bottom);
     ImGui::DockBuilderDockWindow(kWindow[ContentBrowser], bottom); // tabbed with the console

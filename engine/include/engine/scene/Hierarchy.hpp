@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include "engine/core/Players.hpp"
 
 #include <entt/entity/registry.hpp>
 #include <raylib.h>
@@ -16,6 +17,9 @@ struct Pose {
 
 /// The parent, or entt::null (also when the parent no longer exists).
 [[nodiscard]] entt::entity parentOf(const entt::registry& reg, entt::entity e);
+/// The player controlling `e`: the nearest Owner on it or above it, else kAnyPlayer (shared: reads
+/// every player's input, draws its HUD over the whole screen).
+[[nodiscard]] PlayerId ownerOf(const entt::registry& reg, entt::entity e);
 /// True if `ancestor` is e's parent, grandparent...
 [[nodiscard]] bool isAncestor(const entt::registry& reg, entt::entity ancestor, entt::entity e);
 /// `root` then every descendant, depth first, children in id order.

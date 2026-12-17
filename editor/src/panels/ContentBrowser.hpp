@@ -23,6 +23,8 @@ public:
     void importFiles(const std::vector<std::string>& paths);
 
     [[nodiscard]] const std::filesystem::path& folder() const noexcept { return current_; }
+    /// Has keyboard focus: its keys (F2, Delete, Enter) are for files, not the scene.
+    [[nodiscard]] bool focused() const noexcept { return focused_; }
 
 private:
     struct Item {
@@ -58,4 +60,6 @@ private:
     std::filesystem::path target_;
     std::array<char, 128> name_{};
     std::string status_; // last result, shown in the bar
+    std::filesystem::path selected_; // clicked tile: F2 renames, Delete deletes, Enter opens
+    bool focused_ = false;
 };

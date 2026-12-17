@@ -9,6 +9,7 @@
 
 #include <entt/entity/fwd.hpp>
 
+#include "engine/core/Players.hpp"
 #include "engine/script/Hud.hpp"
 #include "engine/script/ScriptValue.hpp"
 
@@ -62,6 +63,8 @@ public:
     /// Call after every physics step when scripts tick at a different rate than physics, so no
     /// collision or trigger event between two script ticks is lost. (At equal rates it's automatic.)
     void collectPhysicsEvents();
+    /// A player joined (GameSession): `when world.playerJoined` runs; world.joined is their number.
+    void playerJoined(PlayerId player);
 
     /// Compile without running: reports errors for the scene's scripts (editor edit mode).
     void validate(const Scene& scene);
@@ -86,6 +89,9 @@ public:
     [[nodiscard]] std::span<const HudCommand> hud() const noexcept;
     /// The game view's size in pixels (hud.width / hud.height in scripts).
     void setScreenSize(int width, int height) noexcept;
+    /// Split screen: the size of a player's view, which their scripts' HUD (hud.width/height) fills.
+    /// setScreenSize() sets the whole picture (the shared HUD) and clears these.
+    void setViewSize(PlayerId player, int width, int height) noexcept;
     /// Where the `save` device keeps its data (default <project>/.engine/save.json, so editor Play
     /// doesn't touch a shipped game's saves). Written by save.write() and when scripts stop.
     void setSavePath(std::filesystem::path file);

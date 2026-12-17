@@ -2,17 +2,20 @@
 // shadowCount == 0 means unshadowed (Illumination "None", light under the horizon, ...).
 uniform sampler2D shadowMap;     // depth atlas: one square tile per cascade
 uniform int shadowCount;
-uniform mat4 shadowMatrix[4];    // world -> cascade clip space (depth bias baked in)
-uniform vec4 shadowAtlas[4];     // tile offset.xy, size.zw within the atlas (0..1)
+uniform mat4 shadowMatrix[5];    // world -> cascade clip space (depth bias baked in); [shadowCount] = far map
+uniform vec4 shadowAtlas[5];     // tile offset.xy, size.zw within the atlas (0..1)
 uniform vec4 shadowSplits;       // view depth where each cascade ends
 uniform vec4 shadowTexels;       // world size of one texel, per cascade
 uniform vec4 shadowParams;       // x cascade blend, y normal bias (texels), z filter radius (texels), w strength
 uniform vec3 viewForward;        // camera forward, for view depth
+uniform vec4 shadowFar;          // far map: x on, y fade-out start, z texel size, w fade-out end (view depth)
+
+float shadowTexel(int c) { return c < shadowCount ? shadowTexels[c] : shadowFar.z; }
 
 // Lit fraction (0..1) from one cascade: a box filter of (2r+1)^2 texels with bilinear-weighted
 // edges, so even radius 0 gives smooth (not stair-stepped) edges.
 float shadowCascade(int c, vec3 worldPos, vec3 normal) {
-    vec3 p = worldPos + normal * (shadowParams.y * shadowTexels[c]);
+    vec3 p = worldPos + normal * (shadowParams.y * shadowTexel(c));
     vec3 uvz = (shadowMatrix[c] * vec4(p, 1.0)).xyz * 0.5 + 0.5; // orthographic: w == 1
     if (uvz.z >= 1.0 || any(lessThan(uvz.xy, vec2(0.0))) || any(greaterThan(uvz.xy, vec2(1.0)))) return 1.0;
 
@@ -35,21 +38,27 @@ float shadowCascade(int c, vec3 worldPos, vec3 normal) {
     return lit / (w * w);
 }
 
+// Far shadows (cached, Static meshes): past the cascades, fading out towards the edge of the map.
+float farShadow(vec3 worldPos, vec3 normal, float depth) {
+    if (shadowFar.x == 0.0 || depth >= shadowFar.w) return 1.0;
+    return mix(shadowCascade(shadowCount, worldPos, normal), 1.0, smoothstep(shadowFar.y, shadowFar.w, depth));
+}
+
 // How much of the directional light reaches this point: 1 = fully lit.
 float shadowFactor(vec3 worldPos, vec3 normal) {
     if (shadowCount == 0) return 1.0;
     float depth = dot(worldPos - viewPos, viewForward);
     int c = 0;
     while (c < shadowCount && depth >= shadowSplits[c]) ++c;
-    if (c == shadowCount) return 1.0;
+    if (c == shadowCount) return mix(1.0, farShadow(worldPos, normal, depth), shadowParams.w);
 
     float lit = shadowCascade(c, worldPos, normal);
-    // Cross-fade into the next cascade over the end of this one (the last fades out to lit).
+    // Cross-fade into the next cascade over the end of this one (the last into the far map, or lit).
     float start = c == 0 ? 0.0 : shadowSplits[c - 1];
     float t = (depth - start) / (shadowSplits[c] - start);
     float blend = shadowParams.x, edge = 1.0 - blend;
     if (blend > 0.0 && t > edge) {
-        float next = c + 1 < shadowCount ? shadowCascade(c + 1, worldPos, normal) : 1.0;
+        float next = c + 1 < shadowCount ? shadowCascade(c + 1, worldPos, normal) : farShadow(worldPos, normal, depth);
         lit = mix(lit, next, (t - edge) / blend);
     }
     return mix(1.0, lit, shadowParams.w);

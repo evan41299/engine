@@ -4,8 +4,9 @@
 
 namespace eng {
 
-void drawHud(std::span<const HudCommand> commands) {
+void drawHud(std::span<const HudCommand> commands, std::optional<PlayerId> only) {
     for (const HudCommand& c : commands) {
+        if (only && c.player != *only) continue;
         switch (c.kind) {
         case HudCommand::Kind::Text:
             DrawText(c.text.c_str(), static_cast<int>(c.x), static_cast<int>(c.y), std::max(1, static_cast<int>(c.size)), c.color);

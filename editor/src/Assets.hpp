@@ -13,6 +13,7 @@ enum class AssetKind : uint8_t { Folder, Scene, Prefab, Script, ShaderSource, Ma
 /// ImGui drag-and-drop payload type. Data: the asset's key (path relative to assets/, or
 /// "engine:<path>" for engine content), NUL-terminated.
 inline constexpr const char* kAssetPayload = "ENGINE_ASSET";
+inline constexpr const char* kEntityPayload = "ENGINE_ENTITY"; // data: entt::entity (dragged from the Hierarchy)
 
 [[nodiscard]] inline AssetKind kindOf(const std::filesystem::path& p, bool isDirectory) {
     if (isDirectory) return AssetKind::Folder;
@@ -62,7 +63,8 @@ inline constexpr const char* kAssetPayload = "ENGINE_ASSET";
 /// Starting content for files created from the editor.
 namespace templates {
 
-/// A ground and a camera: enough to see something when you press Play.
+/// A ground and a camera: enough to see something when you press Play. Deliberately format 1 (no
+/// ids): loading upgrades it, which gives every new scene's entities fresh ids.
 inline constexpr std::string_view kScene = R"({
   "version": 1,
   "entities": [

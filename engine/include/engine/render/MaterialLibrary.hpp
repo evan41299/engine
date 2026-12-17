@@ -13,14 +13,21 @@
 #include "engine/assets/AssetManager.hpp"
 #include "engine/render/Environment.hpp"
 #include "engine/render/GIFrame.hpp"
+#include "engine/render/BlobShadows.hpp"
 #include "engine/render/PointLights.hpp"
+#include "engine/render/Reflections.hpp"
 #include "engine/render/MaterialParams.hpp"
 #include "engine/render/ShaderBuild.hpp"
 #include "engine/render/Shadows.hpp"
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 41; // engine uniforms every material may use (MaterialLibrary.cpp)
+inline constexpr size_t kGlobalCount = 58;
+
+/// Unbinds the texture units materials keep their engine textures on (7..9, 12..15: GI, AO,
+/// reflections). Call before rendering into a target one of them may be: sampling a texture while
+/// drawing into it is a feedback loop, which some drivers (Intel on Windows) don't forgive.
+void releaseEngineTextureUnits(); // engine uniforms every material may use (MaterialLibrary.cpp)
 
 /// A compiled material ("master material"): the material's GLSL put into the lit template.
 struct MaterialProgram {
@@ -33,6 +40,7 @@ struct MaterialProgram {
     std::vector<shader::Diagnostic> diagnostics; // of the latest compile
     std::vector<std::string> files;              // every file it's built from (hot reload)
     uint64_t revision = 0;                       // bumps on every successful compile
+    bool instancedVariant = false;               // compiled with INSTANCED (per-instance model, tint, LOD fade)
 
     // internal
     std::vector<int> locs;  // per param
@@ -40,7 +48,10 @@ struct MaterialProgram {
     std::vector<std::filesystem::file_time_type> stamps;
     std::array<int, kGlobalCount> globals{};
     const void* boundInstance = nullptr;
-    uint64_t boundRevision = 0, boundFrame = 0;
+    uint64_t boundRevision = 0, boundFrame = 0, boundReflection = 0;
+    float boundLodFade = 0.0f;
+    std::unique_ptr<MaterialProgram> instanced; // the INSTANCED variant, compiled on first instanced use
+    uint64_t instancedFrom = 0;                 // the revision it was compiled from (stale after a recompile)
 };
 
 /// Parameter overrides of a material (a .mat.json, or an implicit one for a bare material).
@@ -117,10 +128,19 @@ public:
     void setShadows(const ShadowFrame& frame) noexcept;
     /// This view's global illumination probes (the texture must live until the view is drawn).
     void setGI(const GIFrame& frame) noexcept;
+    /// This view's contact shadows: materials in the prepass darken their indirect light by them.
+    void setContactShadows(const AOFrame& ao) noexcept;
     /// This view's half-resolution GI (needs setGI too): materials in the prepass upsample it.
     void setGIBuffer(const GIBuffer& buffer) noexcept;
     /// This view's point lights (the first kMaxPointLights).
     void setPointLights(const std::vector<PointLight>& lights) noexcept;
+    /// The LOD cross-fade dither for the next binds (LodSelect.hpp): 0 draws every pixel. Per draw.
+    void setLodFade(float fade) noexcept { lodFade_ = fade; }
+    /// Blob shadows for this frame (Illumination::BlobShadows). Cleared by beginFrame.
+    void setBlobShadows(const BlobFrame& blobs) noexcept;
+    /// The planar reflection the next binds draw with (null: none, the sky reflection). Per draw: set it
+    /// before bind() for each mesh. Cleared by beginFrame.
+    void setReflection(const ReflectionFrame* reflection) noexcept;
     /// Materials output linear HDR (a post chain tonemaps) instead of display colors. Cleared by beginFrame.
     void setHdrOutput(bool hdr) noexcept;
     /// A post effect (.post.glsl) with `inst`'s parameters uploaded; null while it has never compiled.
@@ -131,7 +151,10 @@ public:
     [[nodiscard]] bool opaque(std::string_view instanceKey);
     /// Ready to pass to DrawMesh: the instance's shader, uniforms and textures, tinted.
     /// The returned material is shared scratch: valid until the next bind.
-    const Material& bind(std::string_view instanceKey, Color tint);
+    const Material& bind(std::string_view instanceKey, Color tint, bool instanced = false);
+    /// Whether draws with this material instance can be instanced: its INSTANCED variant compiles
+    /// (it does unless the material's code relies on per-draw uniforms). Compiles it on first ask.
+    bool instanceable(std::string_view instanceKey);
 
     /// What GI sees on surfaces using this material or instance: its own override, else derived from
     /// the material's parameters (material::deriveGI). Not yet multiplied by a MeshRenderer tint.
@@ -144,6 +167,8 @@ public:
 
 private:
     MaterialProgram& compileInto(MaterialProgram& p, const std::unordered_map<std::string, std::string>& overlay);
+    MaterialProgram* variant(MaterialProgram& p); // its INSTANCED variant if that works, else null
+    MaterialProgram& resolve(std::string_view instanceKey, MaterialInstance*& inst);
     void upload(MaterialProgram& p, MaterialInstance& inst);
     bool loadInstance(MaterialInstance& inst);
     void checkGeneration();
@@ -161,6 +186,11 @@ private:
     ShadowFrame shadows_;
     GIFrame gi_;
     GIBuffer giBuffer_;
+    AOFrame ao_;
+    ReflectionFrame reflection_;
+    BlobFrame blobs_;
+    float lodFade_ = 0.0f;
+    uint64_t reflectionSerial_ = 1; // bumps whenever reflection_ changes: programs re-upload it
     int pointCount_ = 0;
     std::array<Vector4, kMaxPointLights> pointPos_{}, pointColor_{}; // xyz + radius, rgb + range
     bool hdr_ = false;

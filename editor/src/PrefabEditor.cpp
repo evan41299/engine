@@ -1,4 +1,5 @@
 #include "PrefabEditor.hpp"
+#include <engine/core/Platform.hpp>
 
 #include <algorithm>
 #include <fstream>
@@ -80,7 +81,8 @@ void PrefabEditor::load(const fs::path& file) {
     scene_ = std::move(scene);
     // Its own script system: validating prefab scripts must not rebind the level's entity names.
     scripts_ = std::make_unique<ScriptSystem>(assets_.root(), input_, audio_);
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, root_, file.parent_path(), nullptr, {}, {}, {}, {}, nullptr, {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, file.parent_path(), nullptr, {}, {}, {}, {}, nullptr, {}});
+    ctx_->selection.set(root_);
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
     actions_->reset(true);
@@ -124,7 +126,7 @@ bool PrefabEditor::save() {
     }
     actions_->markSaved();
     status_ = "Saved";
-    TraceLog(LOG_INFO, "EDITOR: saved prefab %s", file_.c_str());
+    TraceLog(LOG_INFO, "EDITOR: saved prefab %s", eng::utf8(file_).c_str());
     return true;
 }
 
@@ -142,7 +144,7 @@ void PrefabEditor::render() {
     BeginMode3D(cam);
     renderer_->draw(*scene_, cam);
     DrawGrid(20, 0.5f);
-    viewport::drawHelpers(*scene_, ctx_->selected);
+    viewport::drawHelpers(*scene_, ctx_->selection);
     EndMode3D();
     EndTextureMode();
     needsFrame_ = false;
@@ -166,7 +168,7 @@ void PrefabEditor::drawToolbar() {
         if (ImGui::RadioButton(label, gizmoOp_ == op)) gizmoOp_ = op;
         ImGui::SameLine();
     }
-    ImGui::TextDisabled("%s%s  %s", file_.filename().c_str(), hasUnsaved() ? " *" : "", status_.c_str());
+    ImGui::TextDisabled("%s%s  %s", eng::utf8(file_.filename()).c_str(), hasUnsaved() ? " *" : "", status_.c_str());
 }
 
 void PrefabEditor::drawViewport() {
@@ -186,10 +188,10 @@ void PrefabEditor::drawViewport() {
         ImGui::GetWindowDrawList()->AddText({min.x + 8, min.y + 6}, IM_COL32(200, 200, 200, 160), "Paused: hover or click to edit");
         return;
     }
-    viewport::gizmo(*scene_, ctx_->selected, camera_.camera(), {min.x, min.y}, {size.x, size.y}, {gizmoOp_, false, false}, this);
-    const ImGuiIO& io = ImGui::GetIO();
-    if (hovered_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing())
-        ctx_->selected = viewport::pick(*scene_, camera_.camera(), {io.MousePos.x - min.x, io.MousePos.y - min.y}, width_, height_);
+    viewport::gizmo(*scene_, ctx_->selection, camera_.camera(), {min.x, min.y}, {size.x, size.y}, {gizmoOp_, false, false}, this,
+                    [this] { if (ImGui::GetIO().KeyAlt) actions_->duplicate(false); });
+    boxSelecting_ = picker_.update(*scene_, ctx_->selection, camera_.camera(), {min.x, min.y}, {size.x, size.y}, hovered_);
+    gizmoHot_ = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
     if (hovered_ || camera_.capturingMouse()) {
         if (allowInput_) allowInput_();
         ImGui::SetNextFrameWantCaptureKeyboard(false); // WASD flies the camera, not ImGui navigation
@@ -206,13 +208,16 @@ void PrefabEditor::shortcuts() {
     if (ctrl && IsKeyPressed(KEY_V)) actions_->paste();
     if (ctrl && IsKeyPressed(KEY_D)) actions_->duplicate();
     if (IsKeyPressed(KEY_DELETE)) actions_->remove();
-    if (IsKeyPressed(KEY_ESCAPE)) ctx_->selected = entt::null;
+    if (IsKeyPressed(KEY_ESCAPE)) ctx_->selection.clear();
+    if (ctrl && IsKeyPressed(KEY_G)) actions_->group();
+    if (IsKeyPressed(KEY_END) && viewport::dropToSurface(*scene_, ctx_->selection) > 0) actions_->commit();
+    if (IsKeyPressed(KEY_F2) && ctx_->selection.size() == 1) ctx_->renaming = ctx_->selection.primary();
     if (!hovered_ || camera_.capturingMouse() || ctrl) return;
     if (IsKeyPressed(KEY_W)) gizmoOp_ = ImGuizmo::TRANSLATE;
     if (IsKeyPressed(KEY_E)) gizmoOp_ = ImGuizmo::ROTATE;
     if (IsKeyPressed(KEY_R)) gizmoOp_ = ImGuizmo::SCALE;
-    if (IsKeyPressed(KEY_F) && scene_->registry().valid(ctx_->selected)) {
-        const auto pose = hierarchy::worldPose(scene_->registry(), ctx_->selected);
+    if (IsKeyPressed(KEY_F) && scene_->registry().valid(ctx_->selection.primary())) {
+        const auto pose = hierarchy::worldPose(scene_->registry(), ctx_->selection.primary());
         camera_.focus(pose.position, Vector3Length(pose.scale) * 0.5f);
     }
 }
@@ -223,7 +228,7 @@ void PrefabEditor::prompt() {
         askSwitch_ = false;
     }
     if (!ImGui::BeginPopupModal("Unsaved Prefab", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
-    ImGui::Text("Save changes to %s?", file_.filename().c_str());
+    ImGui::Text("Save changes to %s?", eng::utf8(file_.filename()).c_str());
     const auto next = [&] {
         ImGui::CloseCurrentPopup();
         load(std::exchange(pending_, {}));
@@ -260,7 +265,7 @@ void PrefabEditor::draw(EditorContext& main, bool* visible) {
     ctx_->openPrefab = main.openPrefab;
     ctx_->materials = main.materials;
 
-    camera_.update(hovered_, GetFrameTime());
+    camera_.update(hovered_ && !gizmoHot_ && !boxSelecting_, GetFrameTime());
     drawToolbar();
     if (ImGui::BeginTable("##prefab", 3, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV)) {
         ImGui::TableSetupColumn("tree", ImGuiTableColumnFlags_WidthFixed, 180.0f);

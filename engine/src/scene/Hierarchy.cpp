@@ -37,6 +37,12 @@ entt::entity parentOf(const entt::registry& reg, entt::entity e) {
     return p && reg.valid(p->id) ? p->id : entt::entity{entt::null};
 }
 
+PlayerId ownerOf(const entt::registry& reg, entt::entity e) {
+    for (int depth = 0; reg.valid(e) && depth < 256; ++depth, e = parentOf(reg, e)) // depth cap: a corrupt loop can't hang
+        if (const auto* o = reg.try_get<Owner>(e)) return o->player;
+    return kAnyPlayer;
+}
+
 bool isAncestor(const entt::registry& reg, entt::entity ancestor, entt::entity e) {
     int depth = 0;
     for (entt::entity p = parentOf(reg, e); p != entt::null && depth < kMaxDepth; p = parentOf(reg, p), ++depth)

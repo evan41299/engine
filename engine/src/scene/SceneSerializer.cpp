@@ -1,11 +1,17 @@
 #include "engine/scene/SceneSerializer.hpp"
+#include "engine/core/Platform.hpp"
 
+#include <optional>
+#include <algorithm>
 #include <fstream>
-#include <unordered_map>
 #include <sstream>
+#include <unordered_map>
+#include <unordered_set>
 
 #include <nlohmann/json.hpp>
 
+#include "engine/core/Migration.hpp"
+#include "engine/game/Registry.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
@@ -46,11 +52,31 @@ NLOHMANN_JSON_SERIALIZE_ENUM(ColliderShape, {{ColliderShape::Box, "box"}, {Colli
 namespace scene_io {
 namespace {
 
-constexpr int kVersion = 1;
+constexpr int kVersion = 2;
+
+// ---- Format history: each step upgrades a document one version; readers only see kVersion ----
+
+/// 1 -> 2: entities get EntityIds; "Parent" names the parent's id instead of its array index.
+/// Version-1 prefab and clipboard text could be one bare entity object: it becomes a one-entity list.
+void entityIds(json& doc) {
+    if (!doc.contains("entities") && !doc.contains("world")) doc = json{{"entities", json::array({doc})}};
+    json& list = doc["entities"];
+    if (!list.is_array()) list = json::array();
+    std::vector<std::string> ids;
+    for (json& e : list) e["Id"] = ids.emplace_back(EntityId::generate().str());
+    for (json& e : list) {
+        const auto it = e.find("Parent");
+        if (it == e.end()) continue;
+        if (it->is_number_unsigned() && it->get<size_t>() < ids.size()) *it = ids[it->get<size_t>()];
+        else e.erase(it);
+    }
+}
+
+constexpr Migration kSteps[] = {{1, &entityIds}};
 
 template <class... C>
 struct ComponentList {};
-using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm>;
+using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection>;
 
 /// Per-component encode/decode. Reads use value() defaults so older files stay loadable.
 struct Codec {
@@ -72,6 +98,8 @@ struct Codec {
         json j{{"model", assets.key(c.model)}, {"tint", c.tint}};
         if (!c.material.empty()) j["material"] = c.material;
         if (c.isStatic) j["static"] = true;
+        if (!c.castShadow) j["castShadow"] = false;
+        if (c.visibleTo != Visibility::Everyone) j["visibleTo"] = c.visibleTo == Visibility::Owner ? "owner" : "others";
         return j;
     }
     void read(const json& j, MeshRenderer& c) const {
@@ -79,6 +107,9 @@ struct Codec {
         c.tint = j.value("tint", c.tint);
         c.material = j.value("material", std::string{});
         c.isStatic = j.value("static", false);
+        c.castShadow = j.value("castShadow", true);
+        const std::string vis = j.value("visibleTo", std::string{});
+        c.visibleTo = vis == "owner" ? Visibility::Owner : vis == "others" ? Visibility::Others : Visibility::Everyone;
     }
 
     json write(const RigidBody& c) const {
@@ -139,55 +170,199 @@ struct Codec {
     }
 
     json write(const CameraComponent& c) const { return {{"fov", c.fov}, {"primary", c.primary}}; }
+
+    json write(const Owner& c) const { return {{"player", c.player + 1}}; } // people count players from 1
+    void read(const json& j, Owner& c) const { c.player = static_cast<PlayerId>(std::clamp(j.value("player", 1), 1, kMaxPlayers) - 1); }
+
+    json write(const PlanarReflection& c) const { return {{"strength", c.strength}, {"distortion", c.distortion}}; }
+    void read(const json& j, PlanarReflection& c) const {
+        c.strength = std::clamp(j.value("strength", c.strength), 0.0f, 1.0f);
+        c.distortion = std::clamp(j.value("distortion", c.distortion), 0.0f, 0.5f);
+    }
+
+    json write(const PlayerStart& c) const { return {{"player", c.player == kAnyPlayer ? 0 : c.player + 1}}; } // 0 = anyone
+    void read(const json& j, PlayerStart& c) const {
+        const int p = std::clamp(j.value("player", 0), 0, kMaxPlayers);
+        c.player = p == 0 ? kAnyPlayer : static_cast<PlayerId>(p - 1);
+    }
     void read(const json& j, CameraComponent& c) const {
         c.fov = j.value("fov", c.fov);
         c.primary = j.value("primary", c.primary);
     }
 };
 
+// ---- Game components (game/Registry.hpp): saved from their fields() list ----
+
+json writeColor(Color c) { return {c.r, c.g, c.b, c.a}; }
+
+/// Fields -> a JSON object. Enums with names are saved by name (survive reordering), refs as id text.
+struct FieldWriter final : Fields {
+    json out = json::object();
+    void field(const char* n, bool& v, const FieldInfo&) override { out[n] = v; }
+    void field(const char* n, int32_t& v, const FieldInfo& i) override {
+        if (v >= 0 && static_cast<size_t>(v) < i.names.size()) out[n] = i.names[static_cast<size_t>(v)];
+        else out[n] = v;
+    }
+    void field(const char* n, float& v, const FieldInfo&) override { out[n] = v; }
+    void field(const char* n, std::string& v, const FieldInfo&) override { out[n] = v; }
+    void field(const char* n, Vector2& v, const FieldInfo&) override { out[n] = {v.x, v.y}; }
+    void field(const char* n, Vector3& v, const FieldInfo&) override { out[n] = {v.x, v.y, v.z}; }
+    void field(const char* n, Color& v, const FieldInfo&) override { out[n] = writeColor(v); }
+    void field(const char* n, EntityRef& v, const FieldInfo&) override { out[n] = v ? json(v.id.str()) : json(nullptr); }
+};
+
+/// A JSON object -> fields. Anything missing or of the wrong shape keeps the component's default,
+/// so adding, removing or retyping a field never breaks old levels.
+struct FieldReader final : Fields {
+    const json& in;
+    explicit FieldReader(const json& j) : in(j) {}
+    const json* at(const char* n) const {
+        const auto it = in.find(n);
+        return it == in.end() ? nullptr : &*it;
+    }
+    bool floats(const json* j, size_t count) const {
+        return j && j->is_array() && j->size() == count && std::ranges::all_of(*j, [](const json& x) { return x.is_number(); });
+    }
+    void field(const char* n, bool& v, const FieldInfo&) override {
+        if (const json* j = at(n); j && j->is_boolean()) v = j->get<bool>();
+    }
+    void field(const char* n, int32_t& v, const FieldInfo& i) override {
+        const json* j = at(n);
+        if (j && j->is_number_integer()) v = j->get<int32_t>();
+        else if (j && j->is_string())
+            for (size_t k = 0; k < i.names.size(); ++k)
+                if (j->get<std::string>() == i.names[k]) v = static_cast<int32_t>(k);
+    }
+    void field(const char* n, float& v, const FieldInfo&) override {
+        if (const json* j = at(n); j && j->is_number()) v = j->get<float>();
+    }
+    void field(const char* n, std::string& v, const FieldInfo&) override {
+        if (const json* j = at(n); j && j->is_string()) v = j->get<std::string>();
+    }
+    void field(const char* n, Vector2& v, const FieldInfo&) override {
+        if (const json* j = at(n); floats(j, 2)) v = {(*j)[0].get<float>(), (*j)[1].get<float>()};
+    }
+    void field(const char* n, Vector3& v, const FieldInfo&) override {
+        if (const json* j = at(n); floats(j, 3)) v = {(*j)[0].get<float>(), (*j)[1].get<float>(), (*j)[2].get<float>()};
+    }
+    void field(const char* n, Color& v, const FieldInfo&) override {
+        if (const json* j = at(n); floats(j, 4)) v = j->get<Color>();
+    }
+    void field(const char* n, EntityRef& v, const FieldInfo&) override {
+        if (const json* j = at(n); j && j->is_string()) v.id = EntityId::parse(j->get<std::string>()).value_or(EntityId{});
+        else if (j && j->is_null()) v = {};
+    }
+};
+
+/// Re-points references at entities that were copied along (a prefab instance, a paste).
+struct RefRemapper final : Fields {
+    const std::unordered_map<uint64_t, EntityId>& to;
+    explicit RefRemapper(const std::unordered_map<uint64_t, EntityId>& m) : to(m) {}
+    using Fields::field; // only refs change; the other types keep the no-op defaults
+    void field(const char*, EntityRef& v, const FieldInfo&) override {
+        if (const auto it = to.find(v.id.value); it != to.end()) v.id = it->second;
+    }
+};
+
+template <class... C>
+constexpr bool builtinName(std::string_view key, ComponentList<C...>) {
+    return ((key == C::kName) || ...) || key == EntityId::kName || key == "Parent";
+}
+
 template <class... C>
 json writeEntity(const entt::registry& reg, entt::entity e, const Codec& codec, ComponentList<C...>) {
     json j = json::object();
     ([&] { if (const auto* c = reg.try_get<C>(e)) j[C::kName] = codec.write(*c); }(), ...);
+    auto& mut = const_cast<entt::registry&>(reg); // the visitor interface takes references; FieldWriter only reads
+    for (const game::ComponentType& type : game::registry().components())
+        if (void* c = type.get(mut, e)) {
+            FieldWriter w;
+            type.fields(c, w);
+            j[type.name] = std::move(w.out);
+        }
+    if (const auto* unknown = reg.try_get<UnknownComponents>(e))
+        for (const auto& [name, text] : unknown->json) j[name] = json::parse(text, nullptr, false);
     return j;
 }
 
 template <class... C>
-void readEntity(entt::registry& reg, entt::entity e, const json& j, const Codec& codec, ComponentList<C...>) {
+void readEntity(entt::registry& reg, entt::entity e, const json& j, const Codec& codec, ComponentList<C...> list) {
     ([&] { if (const auto it = j.find(C::kName); it != j.end()) codec.read(*it, reg.get_or_emplace<C>(e)); }(), ...);
+    for (const auto& [key, value] : j.items()) {
+        if (builtinName(key, list)) continue;
+        if (const game::ComponentType* type = game::registry().component(key)) {
+            type->emplace(reg, e);
+            FieldReader r(value);
+            type->fields(type->get(reg, e), r);
+        } else {
+            reg.get_or_emplace<UnknownComponents>(e).json[key] = value.dump();
+        }
+    }
 }
 
-/// Entities as an array; "Parent" is the index of the parent within the array (parents outside it,
-/// e.g. above a prefab's root, aren't written).
+json parse(std::string_view text, const char* what) {
+    try {
+        return json::parse(text);
+    } catch (const json::parse_error& err) {
+        throw std::runtime_error(std::string(what) + " parse error: " + err.what());
+    }
+}
+
+/// Entities as an array, each with its "Id"; "Parent" is the parent's id when the parent is in the
+/// list too (parents outside it, e.g. above a prefab's root, aren't written).
 json writeEntities(const entt::registry& reg, const Codec& codec, const std::vector<entt::entity>& list) {
-    std::unordered_map<entt::entity, size_t> index;
-    for (size_t i = 0; i < list.size(); ++i) index.emplace(list[i], i);
+    const std::unordered_set<entt::entity> inList(list.begin(), list.end());
     json out = json::array();
     for (const entt::entity e : list) {
         json j = writeEntity(reg, e, codec, SerializedComponents{});
-        if (const auto it = index.find(hierarchy::parentOf(reg, e)); it != index.end()) j["Parent"] = it->second;
+        if (const auto* id = reg.try_get<EntityId>(e)) j[EntityId::kName] = id->str();
+        if (const entt::entity p = hierarchy::parentOf(reg, e); inList.contains(p))
+            if (const auto* pid = reg.try_get<EntityId>(p)) j["Parent"] = pid->str();
         out.push_back(std::move(j));
     }
     return out;
 }
 
-/// Creates every entity first, then links parents (indices may point forward).
-std::vector<entt::entity> readEntities(Scene& scene, const Codec& codec, const json& list) {
+/// Creates every entity first, then links parents (they may come later in the list). Keeps the
+/// file's ids, or gives every entity a fresh one (`freshIds`: prefab instances, pastes, duplicates);
+/// parents are found by the file's ids either way.
+std::vector<entt::entity> readEntities(Scene& scene, const Codec& codec, const json& list, bool freshIds) {
     std::vector<entt::entity> made;
+    std::unordered_map<std::string, entt::entity> byFileId;
     for (const json& je : list) {
-        made.push_back(scene.create());
-        readEntity(scene.registry(), made.back(), je, codec, SerializedComponents{});
+        const std::string fileId = je.value(EntityId::kName, std::string{});
+        const EntityId id = freshIds ? EntityId{} : EntityId::parse(fileId).value_or(EntityId{});
+        const entt::entity e = made.emplace_back(scene.create("Entity", id)); // a taken id gets a fresh one
+        readEntity(scene.registry(), e, je, codec, SerializedComponents{});
+        if (!fileId.empty() && !byFileId.try_emplace(fileId, e).second)
+            TraceLog(LOG_WARNING, "SCENE: two entities share the id %s; the second got a new one", fileId.c_str());
+    }
+    if (freshIds) { // references between the copied entities follow them to their new ids
+        std::unordered_map<uint64_t, EntityId> remap;
+        for (const auto& [fileId, e] : byFileId)
+            if (const auto old = EntityId::parse(fileId)) remap.emplace(old->value, scene.idOf(e));
+        RefRemapper r(remap);
+        for (const entt::entity e : made)
+            for (const game::ComponentType& type : game::registry().components())
+                if (void* c = type.get(scene.registry(), e)) type.fields(c, r);
     }
     for (size_t i = 0; i < made.size(); ++i) {
-        const json& je = list[i];
-        const auto it = je.find("Parent");
-        if (it == je.end() || !it->is_number_unsigned()) continue;
-        const size_t p = it->get<size_t>();
+        const auto it = list[i].find("Parent");
+        if (it == list[i].end() || !it->is_string()) continue;
+        const auto parent = byFileId.find(it->get<std::string>());
         // The file stores local transforms already: link without hierarchy::attach's world fix-up.
-        if (p < made.size() && p != i && !hierarchy::isAncestor(scene.registry(), made[i], made[p]))
-            scene.registry().emplace_or_replace<Parent>(made[i], made[p]);
+        if (parent != byFileId.end() && parent->second != made[i] && !hierarchy::isAncestor(scene.registry(), made[i], parent->second))
+            scene.registry().emplace_or_replace<Parent>(made[i], parent->second);
     }
     return made;
+}
+
+/// Parses and upgrades a scene or prefab document to kVersion.
+json parseCurrent(std::string_view text, const char* what) {
+    json doc = parse(text, what);
+    if (!doc.is_object()) throw std::runtime_error(std::string(what) + " isn't a JSON object");
+    upgrade(doc, kSteps, kVersion, what);
+    return doc;
 }
 
 json writeSky(const SkySettings& s) {
@@ -220,7 +395,7 @@ json writeWorld(const WorldSettings& w) {
     return {{"sky", writeSky(w.sky)},{"lightDir", e.lightDir},         {"lightColor", e.lightColor}, {"lightIntensity", e.lightIntensity},
             {"ambientSky", e.ambientSky},     {"ambientGround", e.ambientGround}, {"ambientIntensity", e.ambientIntensity},
             {"fogColor", e.fogColor},         {"fogDensity", e.fogDensity}, {"exposure", e.exposure},
-            {"background", w.background},     {"gravity", w.gravity}};
+            {"background", w.background},     {"gravity", w.gravity}, {"playerPrefab", w.playerPrefab}};
 }
 
 void readWorld(const json& j, WorldSettings& w) {
@@ -236,16 +411,10 @@ void readWorld(const json& j, WorldSettings& w) {
     e.exposure = j.value("exposure", e.exposure);
     w.background = j.value("background", w.background);
     w.gravity = j.value("gravity", w.gravity);
+    w.playerPrefab = j.value("playerPrefab", w.playerPrefab);
     if (const auto it = j.find("sky"); it != j.end() && it->is_object()) readSky(*it, w.sky);
 }
 
-json parse(std::string_view text, const char* what) {
-    try {
-        return json::parse(text);
-    } catch (const json::parse_error& err) {
-        throw std::runtime_error(std::string(what) + " parse error: " + err.what());
-    }
-}
 
 } // namespace
 
@@ -262,35 +431,145 @@ std::string toJson(const Scene& scene) {
 }
 
 void fromJson(Scene& scene, std::string_view text) {
-    const json doc = parse(text, "scene");
-    if (doc.value("version", 0) > kVersion) throw std::runtime_error("scene file is from a newer engine version");
+    const json doc = parseCurrent(text, "scene");
 
     scene.clear();
     if (const auto it = doc.find("world"); it != doc.end() && it->is_object()) readWorld(*it, scene.world());
     scene.applyWorld();
-    readEntities(scene, Codec{scene.assets()}, doc.value("entities", json::array()));
+    readEntities(scene, Codec{scene.assets()}, doc.value("entities", json::array()), false);
 }
 
 std::string entityToJson(const Scene& scene, entt::entity e) {
     const auto& reg = scene.registry();
     const Codec codec{const_cast<AssetManager&>(scene.assets())};
-    const auto tree = hierarchy::subtree(reg, e);
-    if (tree.size() <= 1) return writeEntity(reg, e, codec, SerializedComponents{}).dump(2); // the simple, original format
-    return json{{"entities", writeEntities(reg, codec, tree)}}.dump(2);
+    return json{{"version", kVersion}, {"entities", writeEntities(reg, codec, hierarchy::subtree(reg, e))}}.dump(2);
 }
 
 entt::entity instantiate(Scene& scene, std::string_view text) {
-    const json j = parse(text, "prefab");
-    if (!j.is_object()) throw std::runtime_error("prefab isn't a JSON object");
-    const Codec codec{scene.assets()};
-    if (const auto it = j.find("entities"); it != j.end()) {
-        const auto made = readEntities(scene, codec, *it);
-        if (made.empty()) throw std::runtime_error("prefab has no entities");
-        return made.front();
+    const json doc = parseCurrent(text, "prefab");
+    const auto made = readEntities(scene, Codec{scene.assets()}, doc.value("entities", json::array()), true);
+    if (made.empty()) throw std::runtime_error("prefab has no entities");
+    return made.front(); // the root: subtree() lists it first
+}
+
+std::string entitiesToJson(const Scene& scene, std::span<const entt::entity> entities) {
+    const auto& reg = scene.registry();
+    std::vector<entt::entity> list;
+    std::unordered_set<entt::entity> taken;
+    for (const entt::entity root : entities) {
+        if (!reg.valid(root)) continue;
+        // Under another listed entity: it's copied with that one (its own subtree once).
+        if (std::ranges::any_of(entities, [&](entt::entity o) { return o != root && reg.valid(o) && hierarchy::isAncestor(reg, o, root); })) continue;
+        for (const entt::entity e : hierarchy::subtree(reg, root))
+            if (taken.insert(e).second) list.push_back(e);
     }
-    const entt::entity e = scene.create();
-    readEntity(scene.registry(), e, j, codec, SerializedComponents{});
-    return e;
+    const Codec codec{const_cast<AssetManager&>(scene.assets())};
+    return json{{"version", kVersion}, {"entities", writeEntities(reg, codec, list)}}.dump(2);
+}
+
+std::vector<entt::entity> instantiateAll(Scene& scene, std::string_view text) {
+    const json doc = parseCurrent(text, "prefab");
+    const json list = doc.value("entities", json::array());
+    const auto made = readEntities(scene, Codec{scene.assets()}, list, true);
+    std::vector<entt::entity> roots;
+    for (size_t i = 0; i < made.size(); ++i)
+        if (!list[i].contains("Parent") || !scene.registry().all_of<Parent>(made[i])) roots.push_back(made[i]);
+    return roots;
+}
+
+namespace {
+
+/// Calls `fn(component, isBuiltin)`-style handlers for the component called `name` on `e`:
+/// the built-in ones through the Codec, C++ game components through their fields().
+template <class... C>
+std::optional<json> writeOne(const entt::registry& reg, entt::entity e, std::string_view name, const Codec& codec, ComponentList<C...>) {
+    std::optional<json> out;
+    ([&] { if (!out && name == C::kName) if (const auto* c = reg.try_get<C>(e)) out = codec.write(*c); }(), ...);
+    if (out) return out;
+    if (const game::ComponentType* type = game::registry().component(std::string(name)))
+        if (void* c = type->get(const_cast<entt::registry&>(reg), e)) {
+            FieldWriter w;
+            type->fields(c, w);
+            return std::move(w.out);
+        }
+    return std::nullopt;
+}
+
+template <class... C>
+bool readOne(entt::registry& reg, entt::entity e, std::string_view name, const json& j, const Codec& codec, ComponentList<C...>) {
+    bool done = false;
+    ([&] { if (!done && name == C::kName) if (auto* c = reg.try_get<C>(e)) codec.read(j, *c), done = true; }(), ...);
+    if (done) return true;
+    if (const game::ComponentType* type = game::registry().component(std::string(name)))
+        if (void* c = type->get(reg, e)) {
+            FieldReader r(j);
+            type->fields(c, r);
+            return true;
+        }
+    return false;
+}
+
+template <class... C>
+std::optional<json> writeDefault(std::string_view name, const Codec& codec, ComponentList<C...>) {
+    std::optional<json> out;
+    ([&] { if (!out && name == C::kName) out = codec.write(C{}); }(), ...);
+    return out;
+}
+
+} // namespace
+
+std::string componentToJson(const Scene& scene, entt::entity e, std::string_view name) {
+    if (!scene.registry().valid(e)) return {};
+    const auto j = writeOne(scene.registry(), e, name, Codec{const_cast<AssetManager&>(scene.assets())}, SerializedComponents{});
+    return j ? j->dump() : std::string{};
+}
+
+bool componentFromJson(Scene& scene, entt::entity e, std::string_view name, std::string_view text) {
+    const json j = json::parse(text, nullptr, false);
+    if (!j.is_object() || !scene.registry().valid(e)) return false;
+    return readOne(scene.registry(), e, name, j, Codec{scene.assets()}, SerializedComponents{});
+}
+
+std::string defaultComponentJson(const Scene& scene, std::string_view name) {
+    const Codec codec{const_cast<AssetManager&>(scene.assets())};
+    if (auto j = writeDefault(name, codec, SerializedComponents{})) return j->dump();
+    if (const game::ComponentType* type = game::registry().component(std::string(name))) { // a scratch registry holds a default one
+        entt::registry scratch;
+        const entt::entity e = scratch.create();
+        type->emplace(scratch, e);
+        FieldWriter w;
+        type->fields(type->get(scratch, e), w);
+        return w.out.dump();
+    }
+    return {};
+}
+
+entt::entity spawn(Scene& scene, std::string_view prefab) {
+    struct Cached {
+        std::filesystem::file_time_type stamp;
+        std::string text;
+    };
+    static std::unordered_map<std::string, Cached> cache; // by file: edits are picked up, not re-read every spawn
+    const std::filesystem::path file = scene.assets().path("prefabs/" + std::string(prefab) + ".prefab.json");
+    std::error_code ec;
+    const auto stamp = std::filesystem::last_write_time(file, ec);
+    if (ec) {
+        TraceLog(LOG_WARNING, "SCENE: no prefab called '%.*s' (prefabs/%.*s.prefab.json)", int(prefab.size()), prefab.data(), int(prefab.size()), prefab.data());
+        return entt::null;
+    }
+    Cached& c = cache[eng::utf8(file)];
+    if (c.text.empty() || c.stamp != stamp) {
+        std::ifstream in(file, std::ios::binary);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        c = {stamp, ss.str()};
+    }
+    try {
+        return instantiate(scene, c.text);
+    } catch (const std::exception& err) {
+        TraceLog(LOG_ERROR, "SCENE: prefab '%.*s': %s", int(prefab.size()), prefab.data(), err.what());
+        return entt::null;
+    }
 }
 
 bool savePrefab(const Scene& scene, entt::entity e, const std::filesystem::path& file) {
@@ -318,7 +597,7 @@ bool load(Scene& scene, const std::filesystem::path& file) {
         fromJson(scene, ss.str());
         return true;
     } catch (const std::exception& err) {
-        TraceLog(LOG_ERROR, "SCENE: %s (%s)", err.what(), file.c_str());
+        TraceLog(LOG_ERROR, "SCENE: %s (%s)", err.what(), eng::utf8(file).c_str());
         return false;
     }
 }

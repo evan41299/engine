@@ -1,3 +1,4 @@
+#include "ui/NumberFields.hpp"
 #include "RenderSettingsUI.hpp"
 
 #include <engine/render/PointLights.hpp>
@@ -55,17 +56,16 @@ bool RenderSettingsUI::resolution(ProjectSettings& s) {
     bool done = false;
     const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
     Resolution& r = s.resolution;
-    ImGui::SeparatorText("Rendering");
     int mode = r.height > 0 ? 1 : 0;
     static constexpr const char* kModes[] = {"Scale of the window", "Fixed pixel height"};
     if (ImGui::Combo("Resolution", &mode, kModes, 2)) r.height = mode == 1 ? 240 : 0, done = true;
     ImGui::SetItemTooltip("What the 3D view and post effects render at. Lower = faster, and the retro look.");
     if (mode == 0) {
-        ImGui::SliderFloat("Render Scale", &r.scale, 0.1f, 2.0f, "%.2fx");
+        ui::SliderFloat("Render Scale", &r.scale, 0.1f, 2.0f, "%.2fx");
         track();
         ImGui::SetItemTooltip("Fraction of the window (or viewport) size: 0.5 renders a quarter of the pixels");
     } else {
-        ImGui::SliderInt("Pixel Height", &r.height, 90, 1080, "%d lines");
+        ui::SliderInt("Pixel Height", &r.height, 90, 1080, "%d lines");
         track();
         ImGui::SetItemTooltip("Width follows the window's shape. 224/240 = 16-bit/PS1 era, 480 = DC/PS2");
         for (const int h : {144, 240, 360, 480, 720}) {
@@ -85,25 +85,127 @@ bool RenderSettingsUI::resolution(ProjectSettings& s) {
     return done;
 }
 
+bool RenderSettingsUI::meshes(ProjectSettings& s) {
+    bool done = false;
+    ImGui::SeparatorText("Level of Detail");
+    done |= ImGui::Checkbox("Enabled##lod", &s.lod.enabled);
+    ImGui::SetItemTooltip("Models get simplified copies (about 1/2, 1/4, 1/8 of the triangles, made automatically and cached),\n"
+                          "drawn when the difference can't be seen. Shadows and reflections use a level coarser; GI always uses LOD1.\n"
+                          "Per model: <model>.lod.json beside it ({\"enabled\": false}, \"levels\", \"reduction\", \"error\").");
+    if (s.lod.enabled) {
+        ui::SliderFloat("Pixel Error", &s.lod.pixelError, 0.25f, 8.0f, "%.2f px", ImGuiSliderFlags_Logarithmic);
+        done |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SetItemTooltip("A simpler level is used while its shape differs from the original by less than this many pixels.\n"
+                              "Higher = switches sooner (faster, more visible); 1 is about invisible.");
+        ui::SliderFloat("Cross-fade", &s.lod.fade, 0.0f, 1.0f, "%.2f s");
+        done |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SetItemTooltip("Seconds a switch dissolves over (0 = instant)");
+    }
+    ImGui::SeparatorText("Instancing");
+    done |= ImGui::Checkbox("Enabled##instancing", &s.instancing.enabled);
+    ImGui::SetItemTooltip("Every frame, meshes drawn at the same LOD with the same material (and Cast Shadow casters) are\n"
+                          "grouped and drawn with one call per group, in the view, the prepass and the shadow maps.\n"
+                          "Automatic: nothing to set up. Tints and LOD fades still work per mesh; planar reflectors draw alone.");
+    if (s.instancing.enabled) {
+        ui::SliderInt("Minimum Group", &s.instancing.minBatch, 2, 64);
+        done |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SetItemTooltip("Fewer identical meshes than this draw one by one");
+    }
+    return done;
+}
+
 bool RenderSettingsUI::lighting(LightingSettings& l) {
     bool done = false;
-    ImGui::SeparatorText("Lighting");
+    ImGui::SeparatorText("Shadows");
     int method = static_cast<int>(l.method);
     if (ImGui::Combo("Illumination", &method, kIlluminationLabels.data(), static_cast<int>(kIlluminationLabels.size())))
         l.method = static_cast<Illumination>(method), done = true;
-    ImGui::SetItemTooltip("How the sun/moon light is blocked (shadows). Bounced light is Global Illumination, below.");
+    ImGui::SetItemTooltip("How the sun/moon light is blocked (shadows). Bounced light is the Global Illumination page.");
     if (l.method == Illumination::CascadedShadows) done |= shadows(l.shadows);
+    if (l.method == Illumination::BlobShadows) done |= blobs(l.blobs);
     ImGui::SeparatorText("Glowing Objects");
     done |= ImGui::Checkbox("Moving Glow Casts Light", &l.emitters.enabled);
     ImGui::SetItemTooltip("Moving (not Static) meshes with a glowing material light their surroundings: point lights at\n"
                           "their centres, the %d that matter most per view, no shadows. Static glowing meshes light\n"
                           "things through Global Illumination instead.", kMaxPointLights);
     if (l.emitters.enabled) {
-        ImGui::SliderFloat("Light Range", &l.emitters.range, 0.5f, 30.0f, "%.1f m");
+        ui::SliderFloat("Light Range", &l.emitters.range, 0.5f, 30.0f, "%.1f m");
         done |= ImGui::IsItemDeactivatedAfterEdit();
         ImGui::SetItemTooltip("Where their light has faded out. With GI on, probes this close to one that moved re-light first");
     }
-    done |= globalIllumination(l.gi);
+    return done;
+}
+
+bool RenderSettingsUI::blobs(BlobShadowSettings& b) {
+    bool done = false;
+    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
+    ImGui::PushID("blobs");
+    ImGui::TextDisabled("Soft shadows under moving objects only (Static meshes and wide ones cast none).");
+    ui::SliderFloat("Opacity", &b.opacity, 0.0f, 1.0f, "%.2f");
+    track();
+    ui::SliderFloat("Sun Direction", &b.direction, 0.0f, 0.95f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("0: straight down. Higher leans and stretches them away from the sun (long shadows at sunset at 0.9)");
+    ui::SliderFloat("Softness", &b.softness, 0.01f, 1.0f, "%.2f");
+    track();
+    ui::SliderFloat("Size", &b.size, 0.5f, 3.0f, "%.2fx");
+    track();
+    ImGui::SetItemTooltip("Footprint compared with the object's width");
+    ui::SliderFloat("Ambient Darkening", &b.ambient, 0.0f, 1.0f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("How much they also darken indirect light, so objects look grounded in the shade too");
+    ui::SliderFloat("Distance", &b.distance, 5.0f, 300.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
+    track();
+    ui::SliderFloat("Max Object Size", &b.maxSize, 0.5f, 30.0f, "%.1f m");
+    track();
+    ImGui::SetItemTooltip("Moving objects wider than this cast no blob (a ship's blob would look like a puddle of ink)");
+    ui::SliderInt("Max Casters", &b.maxCasters, 1, kMaxBlobs);
+    track();
+    ImGui::SetItemTooltip("Nearest to the camera first; each adds a little per-pixel work");
+    ImGui::PopID();
+    return done;
+}
+
+bool RenderSettingsUI::reflections(ReflectionSettings& r) {
+    bool done = false;
+    bool custom = false; // a slider moved: the values no longer match a preset
+    const auto track = [&] {
+        done |= ImGui::IsItemDeactivatedAfterEdit();
+        custom |= ImGui::IsItemEdited();
+    };
+    ImGui::PushID("reflections");
+    done |= ImGui::Checkbox("Enabled", &r.enabled);
+    ImGui::SetItemTooltip("Meshes with a PlanarReflection component (floors, water, mirrors) show the scene mirrored in them.\n"
+                          "Each reflection re-renders the scene from a mirrored camera, so only the nearest planes get one,\n"
+                          "smaller the farther away they are. Sharpness follows the material's roughness.");
+    if (r.enabled) {
+        int q = static_cast<int>(r.quality);
+        if (ImGui::Combo("Quality", &q, kReflectionQualityLabels.data(), static_cast<int>(kReflectionQualityLabels.size()))) {
+            r.apply(static_cast<ReflectionSettings::Quality>(q));
+            done = true;
+        }
+        ImGui::SetItemTooltip("Low: one quarter-res reflection near you. Ultra: up to four, full res out to 30 m.\n"
+                              "Changing a value below makes it Custom.");
+        ui::SliderFloat("Resolution", &r.resolution, 0.1f, 1.0f, "%.2fx");
+        track();
+        ImGui::SetItemTooltip("Of the view's size, for planes close to you");
+        ui::SliderFloat("Full-Res Distance", &r.fullDistance, 1.0f, 60.0f, "%.0f m");
+        track();
+        ImGui::SetItemTooltip("Planes this close get the full resolution. Each doubling of the distance halves it (down to a quarter),\n"
+                              "and reflections blur with distance at the same rate.");
+        ui::SliderFloat("Max Distance", &r.distance, 5.0f, 300.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
+        track();
+        ImGui::SetItemTooltip("Planes farther than this get no reflection: surfaces fade to the plain sky reflection towards it");
+        ui::SliderInt("Max Planes", &r.maxPlanes, 1, 8);
+        track();
+        ImGui::SetItemTooltip("Reflections per view, nearest first. Each costs about one more scene draw at its resolution.\n"
+                              "Meshes on the same plane (floor tiles at one height) share one.");
+        ui::SliderFloat("Distance Blur", &r.blur, 0.0f, 3.0f, "%.2f");
+        track();
+        ImGui::SetItemTooltip("How quickly reflections soften with distance from you (0: sharp all the way)");
+        if (custom) r.quality = ReflectionSettings::Quality::Custom;
+    }
+    ImGui::PopID();
     return done;
 }
 
@@ -112,7 +214,7 @@ bool RenderSettingsUI::shadows(ShadowSettings& s) {
     const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
 
     ImGui::PushID("shadows");
-    ImGui::SliderInt("Cascades", &s.cascades, 1, ShadowSettings::kMaxCascades);
+    ui::SliderInt("Cascades", &s.cascades, 1, ShadowSettings::kMaxCascades);
     track();
     ImGui::SetItemTooltip("Slices of the view, near to far, each with its own shadow map: more = sharper far shadows, more draws");
     static constexpr int kSizes[] = {512, 1024, 2048, 4096};
@@ -123,27 +225,84 @@ bool RenderSettingsUI::shadows(ShadowSettings& s) {
     }
     ImGui::SetItemTooltip("Texels per cascade side. Memory: %.0f MB", static_cast<double>(s.resolution) * s.resolution *
                           (s.cascades > 1 ? 2 : 1) * (s.cascades > 2 ? 2 : 1) * 4.0 / (1024.0 * 1024.0));
-    ImGui::SliderFloat("Distance", &s.distance, 5.0f, 500.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
+    ui::SliderFloat("Distance", &s.distance, 5.0f, 500.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
     track();
     ImGui::SetItemTooltip("How far from the camera shadows reach (they fade out at the end)");
-    ImGui::SliderFloat("Split Distribution", &s.splitLambda, 0.0f, 1.0f, "%.2f");
+    ui::SliderFloat("Split Distribution", &s.splitLambda, 0.0f, 1.0f, "%.2f");
     track();
     ImGui::SetItemTooltip("0 = even slices, 1 = logarithmic (most detail close to the camera)");
     static constexpr const char* kSoftness[] = {"Hard", "Soft", "Softer", "Softest"};
-    ImGui::SliderInt("Softness", &s.softness, 0, 3, kSoftness[std::clamp(s.softness, 0, 3)]);
+    ui::SliderInt("Softness", &s.softness, 0, 3, kSoftness[std::clamp(s.softness, 0, 3)]);
     track();
     ImGui::SetItemTooltip("Filter width: 2x2, 4x4, 6x6 or 8x8 shadow-map taps per pixel");
-    ImGui::SliderFloat("Strength", &s.strength, 0.0f, 1.0f, "%.2f");
+    ui::SliderFloat("Strength", &s.strength, 0.0f, 1.0f, "%.2f");
     track();
-    ImGui::SliderFloat("Cascade Blend", &s.blend, 0.0f, 0.5f, "%.2f");
+    ui::SliderFloat("Cascade Blend", &s.blend, 0.0f, 0.5f, "%.2f");
     track();
     ImGui::SetItemTooltip("Fraction of each cascade cross-faded into the next, hiding the seam");
-    ImGui::SliderFloat("Depth Bias", &s.bias, 0.0f, 5.0f, "%.2f texels");
+    ui::SliderFloat("Depth Bias", &s.bias, 0.0f, 5.0f, "%.2f texels");
     track();
     ImGui::SetItemTooltip("Raise if surfaces shadow themselves in stripes (acne); lower if shadows detach from their casters");
-    ImGui::SliderFloat("Normal Bias", &s.normalBias, 0.0f, 5.0f, "%.2f texels");
+    ui::SliderFloat("Normal Bias", &s.normalBias, 0.0f, 5.0f, "%.2f texels");
     track();
     ImGui::SetItemTooltip("Pushes the lookup off the surface: fixes acne on slopes with less detaching than depth bias");
+    done |= ImGui::Checkbox("Far Shadows", &s.farShadows);
+    ImGui::SetItemTooltip("Past the cascades: one wide, coarse map of Static meshes only (buildings, terrain, trees),\n"
+                          "redrawn only when the camera has moved a quarter of its range, the sun turned or static geometry changed.\n"
+                          "The last cascade fades into it instead of into no shadow. Moving objects get no far shadow.");
+    if (s.farShadows) {
+        ui::SliderFloat("Far Distance", &s.farDistance, 50.0f, 2000.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
+        track();
+        ImGui::SetItemTooltip("How far around the camera it reaches. Wider = coarser (same map size as one cascade)");
+    }
+    ImGui::PopID();
+    return done;
+}
+
+bool RenderSettingsUI::contactShadows(SwagGI::AOSettings& a) {
+    bool done = false;
+    ImGui::PushID("ao");
+    done |= ImGui::Checkbox("Enabled", &a.enabled);
+    ImGui::SetItemTooltip("Screen-space ambient occlusion (SwaGI's GTAO): darkens the indirect light in creases and where\n"
+                          "things meet, finer than the GI probes can. Needs Depth Prepass (Rendering). Costs two full-screen passes.");
+    if (a.enabled) {
+        // Generated from SwaGI's reflected settings ("ao.*"): new AO options show up here by themselves.
+        SwagGI::GISettings holder;
+        holder.ao = a;
+        bool edited = false;
+        const auto field = [&](const SwagGI::SettingField& f) {
+            const char* label = f.name.c_str() + 3;
+            switch (f.kind) {
+            case SwagGI::SettingField::Kind::Int:
+                ui::SliderInt(label, static_cast<int*>(f.ptr), static_cast<int>(f.min), static_cast<int>(f.max));
+                edited |= ImGui::IsItemDeactivatedAfterEdit();
+                break;
+            case SwagGI::SettingField::Kind::Float:
+                ui::SliderFloat(label, static_cast<float*>(f.ptr), f.min, f.max, "%.2f");
+                edited |= ImGui::IsItemDeactivatedAfterEdit();
+                break;
+            case SwagGI::SettingField::Kind::Bool: edited |= ImGui::Checkbox(label, static_cast<bool*>(f.ptr)); break;
+            }
+            if (f.help) ImGui::SetItemTooltip("%s", f.help);
+        };
+        static constexpr std::string_view kMain[] = {"ao.radius", "ao.strength", "ao.halfRes"};
+        const auto fields = holder.fields();
+        for (const SwagGI::SettingField& f : fields)
+            if (std::ranges::find(kMain, std::string_view(f.name)) != std::end(kMain)) field(f);
+        if (ImGui::TreeNode("Advanced")) {
+            for (const SwagGI::SettingField& f : fields)
+                if (f.name.starts_with("ao.") && f.name != "ao.enabled" && std::ranges::find(kMain, std::string_view(f.name)) == std::end(kMain)) field(f);
+            ImGui::TreePop();
+        }
+        if (edited) {
+            holder.sanitize();
+            a = holder.ao;
+            a.enabled = true;
+            done = true;
+        } else {
+            a = holder.ao;
+        }
+    }
     ImGui::PopID();
     return done;
 }
@@ -151,7 +310,6 @@ bool RenderSettingsUI::shadows(ShadowSettings& s) {
 bool RenderSettingsUI::globalIllumination(GlobalIlluminationSettings& g) {
     bool done = false;
     const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
-    ImGui::SeparatorText("Global Illumination");
     ImGui::PushID("gi");
     done |= ImGui::Checkbox("Enabled", &g.enabled);
     ImGui::SetItemTooltip("Light bouncing off surfaces, sky light kept out from under roofs, glowing materials lighting\n"
@@ -171,10 +329,10 @@ bool RenderSettingsUI::globalIllumination(GlobalIlluminationSettings& g) {
     const SwagGI::SettingsCost cost = p.estimateCost();
     ImGui::SetItemTooltip("%d probes, %d rays a frame (all probes re-lit every %d frames), %.1f MB atlas", cost.probes, cost.rayBudgetPerFrame,
                           cost.fullRefreshFrames, cost.atlasMB);
-    ImGui::SliderFloat("Intensity", &g.intensity, 0.0f, 4.0f, "%.2f");
+    ui::SliderFloat("Intensity", &g.intensity, 0.0f, 4.0f, "%.2f");
     track();
     ImGui::SetItemTooltip("Scales the bounced and sky light (1 = physically matched to the plain ambient)");
-    ImGui::SliderFloat("Smoothing", &g.smoothing, 0.0f, 1.0f, "%.2f s");
+    ui::SliderFloat("Smoothing", &g.smoothing, 0.0f, 1.0f, "%.2f s");
     track();
     ImGui::SetItemTooltip("Changes in bounced light fade in over about this long instead of popping (moving glow re-lights\n"
                           "probes in steps). 0 = at once. New probes (walking into new space) show at once either way.");
@@ -189,11 +347,11 @@ bool RenderSettingsUI::globalIllumination(GlobalIlluminationSettings& g) {
             const char* label = f.name.c_str() + (f.name.starts_with("gi.") ? 3 : 0);
             switch (f.kind) {
             case SwagGI::SettingField::Kind::Int:
-                ImGui::SliderInt(label, static_cast<int*>(f.ptr), static_cast<int>(f.min), static_cast<int>(f.max));
+                ui::SliderInt(label, static_cast<int*>(f.ptr), static_cast<int>(f.min), static_cast<int>(f.max));
                 edited |= ImGui::IsItemDeactivatedAfterEdit();
                 break;
             case SwagGI::SettingField::Kind::Float:
-                ImGui::SliderFloat(label, static_cast<float*>(f.ptr), f.min, f.max, "%.3f");
+                ui::SliderFloat(label, static_cast<float*>(f.ptr), f.min, f.max, "%.3f");
                 edited |= ImGui::IsItemDeactivatedAfterEdit();
                 break;
             case SwagGI::SettingField::Kind::Bool: edited |= ImGui::Checkbox(label, static_cast<bool*>(f.ptr)); break;
@@ -258,7 +416,6 @@ bool RenderSettingsUI::post(ProjectSettings& s, EditorContext& ctx) {
     PostSettings& p = s.post;
     bool done = false;
     const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
-    ImGui::SeparatorText("Post Processing");
     if (ImGui::BeginCombo("Preset", "Apply a look...")) {
         for (int i = 0; i < static_cast<int>(std::size(render_presets::kNames)); ++i)
             if (ImGui::Selectable(render_presets::kNames[i])) render_presets::apply(i, s), done = true;
@@ -280,17 +437,17 @@ bool RenderSettingsUI::post(ProjectSettings& s, EditorContext& ctx) {
     }
     if (p.hdr && ImGui::TreeNode("Bloom")) {
         BloomSettings& b = p.bloom;
-        ImGui::SliderFloat("Intensity", &b.intensity, 0.0f, 2.0f, b.intensity == 0.0f ? "off" : "%.2f");
+        ui::SliderFloat("Intensity", &b.intensity, 0.0f, 2.0f, b.intensity == 0.0f ? "off" : "%.2f");
         track();
         ImGui::SetItemTooltip("Glow around bright pixels; 0 skips its passes entirely");
         ImGui::BeginDisabled(b.intensity == 0.0f);
-        ImGui::SliderFloat("Threshold", &b.threshold, 0.0f, 5.0f, "%.2f");
+        ui::SliderFloat("Threshold", &b.threshold, 0.0f, 5.0f, "%.2f");
         track();
         ImGui::SetItemTooltip("Linear brightness where glow starts (1 = white before exposure)");
-        ImGui::SliderFloat("Knee", &b.knee, 0.0f, 1.0f, "%.2f");
+        ui::SliderFloat("Knee", &b.knee, 0.0f, 1.0f, "%.2f");
         track();
         ImGui::SetItemTooltip("How gradually glow fades in below the threshold");
-        ImGui::SliderInt("Levels", &b.levels, 1, 8);
+        ui::SliderInt("Levels", &b.levels, 1, 8);
         track();
         ImGui::SetItemTooltip("Blur mip levels: more = wider glow (each is a quarter of the one before)");
         ImGui::EndDisabled();

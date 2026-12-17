@@ -1,4 +1,5 @@
 #include "panels/Panels.hpp"
+#include <engine/core/Platform.hpp>
 
 #include <cstdio>
 
@@ -70,7 +71,7 @@ void logTab() {
 
     if (ImGui::SmallButton("Open Log File")) OpenURL(("file://" + eng::log::file().string()).c_str());
     ImGui::SetItemTooltip("%s\n(the previous run, e.g. one that crashed, is next to it as .prev.log)",
-                          eng::log::file().c_str());
+                          eng::utf8(eng::log::file()).c_str());
     ImGui::SameLine();
     ImGui::Checkbox("Warnings and errors only", &warningsUp);
     ImGui::Separator();

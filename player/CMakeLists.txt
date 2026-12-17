@@ -1,5 +1,5 @@
 # The shipped game: runs a project's startup scene with its scripts, through its camera. No editor.
-set(ENGINE_PROJECT "${PROJECT_SOURCE_DIR}/projects/Demo" CACHE PATH "Project the player runs in development and `dist` packages")
+# ENGINE_PROJECT (cmake/GameModule.cmake) is the project it runs and packages.
 file(READ "${ENGINE_PROJECT}/project.json" _project_json)
 string(JSON GAME_NAME GET "${_project_json}" name)
 string(MAKE_C_IDENTIFIER "${GAME_NAME}" GAME_ID)
@@ -8,7 +8,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ENGINE_PROJECT
 add_executable(player src/main.cpp)
 set_target_properties(player PROPERTIES OUTPUT_NAME ${GAME_ID})
 target_compile_definitions(player PRIVATE ENGINE_GAME_ID="${GAME_ID}" ENGINE_PLAYER_PROJECT="${ENGINE_PROJECT}")
-target_link_libraries(player PRIVATE eng::engine eng::warnings)
+target_link_libraries(player PRIVATE eng::engine eng::game eng::warnings)
 set_target_properties(player PROPERTIES ENABLE_EXPORTS ON) # -rdynamic: function names in crash stack traces
 
 # `cmake --build --preset release --target dist` -> build/release/dist/<Game>/: the executable next to the

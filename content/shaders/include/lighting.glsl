@@ -17,6 +17,7 @@ uniform int hdrOutput;   // 1: a post chain tonemaps, so output linear HDR
 uniform float time;
 
 #include "shadows.glsl"
+#include "blobs.glsl"
 
 // Moving glowing objects (PointLights.hpp): light from their centres, no shadows. Falloff matches
 // SwaGI's point lights (so the bounce agrees): inverse square, fading to 0 at the range.
@@ -27,6 +28,7 @@ uniform vec4 pointLightColor[MAX_POINT_LIGHTS]; // linear rgb x intensity, range
 
 uniform int giEnabled;     // 1: indirect light from the GI probes instead of the flat ambient
 #include "gi.glsl"
+#include "gbuffer.glsl"
 
 // Half-resolution GI (ViewBuffers), when the view has a depth+normal prepass: irradiance (+ its normal
 // gradient) computed once per 2x2 pixels, upsampled here by depth and normal and adjusted for the
@@ -36,7 +38,18 @@ uniform int giBufferEnabled;
 uniform sampler2D giBuffer0;  // half res: (a, by.r)
 uniform sampler2D giBuffer1;  //           (bx, by.g)
 uniform sampler2D giBuffer2;  //           (bz, by.b)
-uniform sampler2D giNormals;  // full res G-buffer: rgb 0.5 + 0.5 n, a view depth
+uniform sampler2D giNormals;  // full res G-buffer (gbuffer.glsl)
+
+// Contact shadows (SwaGI's GTAO from the prepass): darken indirect light in creases and where things
+// meet. Multi-bounce (Jimenez 2016) gives bright surfaces back some of what plain AO over-darkens.
+uniform int aoEnabled;
+uniform sampler2D aoBuffer;
+uniform int aoScale;       // 2: the AO is half resolution
+uniform int aoMultiBounce;
+
+float contactShadow() {
+    return aoEnabled != 0 ? texelFetch(aoBuffer, ivec2(gl_FragCoord.xy) / aoScale, 0).r : 1.0;
+}
 
 bool giFromBuffer(vec3 worldPos, vec3 geometric, vec3 n, out vec3 E) {
     ivec2 size = textureSize(giBuffer0, 0);
@@ -52,8 +65,8 @@ bool giFromBuffer(vec3 worldPos, vec3 geometric, vec3 n, out vec3 E) {
         ivec2 t = clamp(base + o, ivec2(0), size - 1);
         vec4 g = texelFetch(giNormals, t * 2, 0); // the sample's own normal and depth
         float bilinear = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 1e-3;
-        float depthMatch = max(1.0 - abs(g.a - z) / tolerance, 0.0);
-        float normalMatch = pow(max(dot(g.xyz * 2.0 - 1.0, geometric), 0.0), 8.0);
+        float depthMatch = max(1.0 - abs(gbufViewDepth(g) - z) / tolerance, 0.0);
+        float normalMatch = pow(max(dot(gbufNormal(g), geometric), 0.0), 8.0);
         float w = bilinear * depthMatch * depthMatch * normalMatch;
         if (w <= 0.0) continue;
         vec4 t0 = texelFetch(giBuffer0, t, 0), t1 = texelFetch(giBuffer1, t, 0), t2 = texelFetch(giBuffer2, t, 0);
@@ -63,6 +76,33 @@ bool giFromBuffer(vec3 worldPos, vec3 geometric, vec3 n, out vec3 E) {
     if (wsum <= 0.02) return false;
     E = giSurfaceEval(giL1Scale(sum, 1.0 / wsum), n, geometric);
     return true;
+}
+
+// Planar reflection (PlanarReflection component): the scene re-rendered from a camera mirrored in this
+// surface's plane, looked up where this pixel lands in that camera. Blurrier with roughness and with
+// distance from the viewer (the far end of a floor is a few pixels anyway), fading into `fallback` (the
+// sky reflection) at the screen's edges and towards the reflection distance.
+uniform int reflectionEnabled;
+uniform sampler2D reflectionMap;  // linear HDR, mipmapped
+uniform mat4 reflectionVP;        // world -> the mirrored camera's clip space
+uniform vec4 reflectionParams;    // strength, last mip, meters per extra mip of blur (0: none), fade-out distance
+uniform vec4 reflectionPlane;     // normal, distortion
+
+vec3 planarReflection(vec3 worldPos, vec3 n, float rough, vec3 fallback) {
+    vec4 clip = reflectionVP * vec4(worldPos, 1.0);
+    if (clip.w <= 1e-4) return fallback;
+    vec4 bent = reflectionVP * vec4(n - reflectionPlane.xyz, 0.0); // bumps ripple it
+    vec2 uv = (clip.xy + bent.xy * reflectionPlane.w * clip.w * 8.0) / clip.w * 0.5 + 0.5;
+    float dist = length(viewPos - worldPos);
+    float lod = rough * reflectionParams.y * 1.2;
+    if (reflectionParams.z > 0.0) lod += log2(1.0 + dist / reflectionParams.z);
+    vec3 mirrored = textureLod(reflectionMap, uv, min(lod, reflectionParams.y)).rgb;
+    vec2 edge = min(uv, 1.0 - uv);
+    float fade = smoothstep(0.0, 0.04, min(edge.x, edge.y))           // off-screen in the mirror: nothing to show
+               * (1.0 - smoothstep(reflectionParams.w * 0.75, reflectionParams.w, dist))
+               * (1.0 - smoothstep(0.6, 0.95, rough))                 // chalk doesn't mirror
+               * reflectionParams.x;
+    return mix(fallback, mirrored, fade);
 }
 
 float distributionGgx(float NoH, float a) {
@@ -111,7 +151,8 @@ vec3 shade(Surface s, SurfaceInput i) {
 
     vec3 F = fresnelSchlick(f0, VoH);
     vec3 specular = distributionGgx(NoH, a) * visibilitySmithGgx(NoV, NoL, a) * F;
-    float shadow = NoL > 0.0 ? shadowFactor(i.worldPos, i.normal) : 1.0; // no lookups where it's unlit anyway
+    float blob = blobCount > 0 ? blobShade(i.worldPos) : 0.0;
+    float shadow = NoL > 0.0 ? shadowFactor(i.worldPos, i.normal) * (1.0 - blob) : 1.0; // no lookups where it's unlit anyway
     vec3 direct = (diffuseColor / PI * (vec3(1.0) - F) + specular) * lightColor * (NoL * shadow);
 
     for (int k = 0; k < pointLightCount; ++k) {
@@ -140,8 +181,12 @@ vec3 shade(Surface s, SurfaceInput i) {
         diffuseIndirect = E * (1.0 / PI);
         skyVisible = clamp(luminance(diffuseIndirect) / max(luminance(hemisphere(n)), 1e-4), 0.0, 1.0);
     }
-    vec3 ambient = diffuseColor * diffuseIndirect
-                 + envBrdf(f0, rough, NoV) * hemisphere(reflect(-v, n)) * skyVisible;
+    float ao = contactShadow() * (1.0 - blob * blobParams.z); // blobs ground things in the shade too
+    vec3 aoDiffuse = aoMultiBounce != 0 ? swaggiMultiBounceAO(ao, diffuseColor) : vec3(ao);
+    vec3 reflected = hemisphere(reflect(-v, n)) * skyVisible;
+    if (reflectionEnabled != 0) reflected = planarReflection(i.worldPos, n, rough, reflected);
+    vec3 ambient = diffuseColor * diffuseIndirect * aoDiffuse
+                 + envBrdf(f0, rough, NoV) * reflected * ao;
     return direct + ambient * s.occlusion + s.emissive;
 }
 

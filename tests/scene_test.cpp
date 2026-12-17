@@ -1,0 +1,597 @@
+// Headless (no window): entity ids, scene/prefab round trips, file-format upgrades, input actions and
+// C++ game components/systems (game/Registry.hpp).
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include <engine/assets/AssetManager.hpp>
+#include <engine/core/Input.hpp>
+#include <engine/core/Migration.hpp>
+#include <engine/audio/AudioEngine.hpp>
+#include <engine/game/GameSession.hpp>
+#include <engine/game/Registry.hpp>
+#include <engine/project/Project.hpp>
+#include <engine/render/GameView.hpp>
+#include <engine/render/SceneRenderer.hpp>
+#include <engine/script/Hud.hpp>
+#include <engine/script/ScriptSystem.hpp>
+#include <engine/scene/Components.hpp>
+#include <engine/scene/Hierarchy.hpp>
+#include <engine/scene/Scene.hpp>
+#include <engine/scene/SceneSerializer.hpp>
+
+#include "AssetCatalog.hpp"
+
+using namespace eng;
+using json = nlohmann::json;
+
+namespace {
+
+enum class Mood { Calm, Angry, Sleepy };
+constexpr const char* kMoods[] = {"calm", "angry", "sleepy"};
+
+/// Every field type a game component can have.
+struct Probe {
+    static constexpr const char* kName = "Probe";
+    bool flag = false;
+    int32_t count = 1;
+    float speed = 2.5f;
+    std::string label = "probe";
+    Vector2 size{1, 2};
+    Vector3 offset{0, 0, 0};
+    Color tint = WHITE;
+    Mood mood = Mood::Calm;
+    EntityRef friendOf;
+    void fields(Fields& f) {
+        f("flag", flag);
+        f("count", count);
+        f("speed", speed);
+        f("label", label);
+        f("size", size);
+        f("offset", offset);
+        f("tint", tint);
+        f("mood", mood, {.names = kMoods});
+        f("friendOf", friendOf);
+    }
+};
+ENGINE_COMPONENT(Probe);
+
+struct Marker { // a tag component: no data
+    static constexpr const char* kName = "Marker";
+    void fields(Fields&) {}
+};
+ENGINE_COMPONENT(Marker);
+
+struct Imposter { // tries to take a built-in name
+    static constexpr const char* kName = "Transform";
+    int x = 0;
+    void fields(Fields& f) { f("x", x); }
+};
+
+std::vector<std::string> ran;
+ENGINE_SYSTEM_ORDERED("second", Tick, 5, [](game::Context&) { ran.push_back("second"); });
+ENGINE_SYSTEM("first", Tick, [](game::Context&) { ran.push_back("first"); });
+ENGINE_SYSTEM("thrower", PhysicsStep, [](game::Context&) {
+    ran.push_back("thrower");
+    throw std::runtime_error("boom");
+});
+
+int failures = 0;
+void check(bool ok, const char* what) {
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", what);
+    failures += ok ? 0 : 1;
+}
+
+entt::entity named(Scene& scene, std::string_view name) {
+    for (auto [e, tag] : scene.registry().view<const Tag>().each())
+        if (tag.name == name) return e;
+    return entt::null;
+}
+
+bool throws(auto&& f) {
+    try {
+        f();
+    } catch (const std::runtime_error&) {
+        return true;
+    }
+    return false;
+}
+
+void ids() {
+    check(EntityId::parse(EntityId{0x00f3}.str()) == EntityId{0x00f3} && EntityId{0x00f3}.str() == "00000000000000f3", "id text is fixed-width hex and round-trips");
+    check(!EntityId::parse("") && !EntityId::parse("0") && !EntityId::parse("xyz") && !EntityId::parse("12345678901234567"), "bad id text is rejected");
+
+    AssetManager assets{{}};
+    Scene scene(assets);
+    std::set<uint64_t> seen;
+    for (int i = 0; i < 1000; ++i) seen.insert(scene.idOf(scene.create()).value);
+    check(seen.size() == 1000 && !seen.contains(0), "every new entity gets a unique id");
+
+    const entt::entity a = scene.create("A", EntityId{42});
+    const entt::entity b = scene.create("B", EntityId{42});
+    check(scene.idOf(a) == EntityId{42} && scene.idOf(b) != EntityId{42} && scene.find(EntityId{42}) == a, "a taken id is replaced, not shared");
+    scene.destroy(a);
+    check(scene.find(EntityId{42}) == entt::null, "destroyed entities can't be found");
+    scene.clear();
+    check(scene.find(scene.idOf(b)) == entt::null && scene.idOf(scene.create()), "clear() empties the index and ids keep working");
+}
+
+void roundTrip() {
+    AssetManager assets{{}};
+    Scene scene(assets);
+    const entt::entity parent = scene.create("Parent");
+    const entt::entity child = scene.create("Child");
+    scene.registry().emplace<Parent>(child, parent);
+    const EntityId pid = scene.idOf(parent), cid = scene.idOf(child);
+
+    const std::string text = scene_io::toJson(scene);
+    check(json::parse(text).value("version", 0) == 2, "scenes are written as format 2");
+    scene_io::fromJson(scene, text);
+    const entt::entity p2 = scene.find(pid), c2 = scene.find(cid);
+    check(p2 != entt::null && c2 != entt::null, "ids survive save and load");
+    check(hierarchy::parentOf(scene.registry(), c2) == p2, "parents are linked by id");
+    check(scene_io::toJson(scene) == text, "save -> load -> save is byte-identical (undo and dirty tracking rely on it)");
+
+    // Prefab text: every instance gets its own ids; the tree stays linked.
+    const std::string prefab = scene_io::entityToJson(scene, p2);
+    const entt::entity i1 = scene_io::instantiate(scene, prefab), i2 = scene_io::instantiate(scene, prefab);
+    const auto ids = std::set{scene.idOf(i1).value, scene.idOf(i2).value, pid.value};
+    check(ids.size() == 3, "instances get fresh ids");
+    const auto kids = [&](entt::entity root) { return hierarchy::subtree(scene.registry(), root).size(); };
+    check(kids(i1) == 2 && kids(i2) == 2 && kids(p2) == 2, "each instance keeps its own child");
+}
+
+void upgrades() {
+    AssetManager assets{{}};
+    Scene scene(assets);
+    // A format-1 scene: no ids, "Parent" is an array index (pointing forward here).
+    scene_io::fromJson(scene, R"({"version":1,"entities":[{"Tag":"Kid","Parent":1},{"Tag":"Mum"}]})");
+    const entt::entity kid = named(scene, "Kid"), mum = named(scene, "Mum");
+    check(scene.idOf(kid) && scene.idOf(mum), "format-1 scenes get ids on load");
+    check(hierarchy::parentOf(scene.registry(), kid) == mum, "format-1 parent indices become id links");
+
+    // Format-1 prefab / clipboard text was sometimes one bare entity object.
+    const entt::entity bare = scene_io::instantiate(scene, R"({"Tag":"Bare","Transform":{"position":[1,2,3]}})");
+    check(scene.registry().get<Tag>(bare).name == "Bare" && scene.registry().get<TransformComponent>(bare).position.y == 2.0f,
+          "a bare format-1 entity still instantiates");
+
+    check(throws([&] { scene_io::fromJson(scene, R"({"version":99,"entities":[]})"); }), "files from a newer engine are refused");
+
+    json doc = {{"version", 1}};
+    check(throws([&] { upgrade(doc, {}, 3, "thing"); }), "a gap in the upgrade chain is an error, not a silent skip");
+    constexpr Migration steps[] = {{1, [](json& d) { d["a"] = 1; }}, {2, [](json& d) { d["b"] = d["a"].get<int>() + 1; }}};
+    json old = json::object();
+    check(upgrade(old, steps, 3, "thing") == 1 && old["b"] == 2 && old["version"] == 3, "upgrade steps run in order from the file's version");
+}
+
+void inputs() {
+    bool allNames = true;
+    for (const std::string_view name : controlNames()) {
+        const auto c = parseControl(name);
+        allNames &= c && controlName(*c) == name;
+    }
+    check(allNames && controlNames().size() > 60, "every control name parses and prints back the same");
+    check(parseControl("SPACE") == parseControl("space") && parseControl("esc") == parseControl("escape"), "names ignore case and accept aliases");
+    check(!parseControl("pad_q") && !parseControl("f13") && !parseControl(""), "unknown names are rejected");
+
+    InputMap map;
+    for (const char* c : {"w", "up", "pad_ly-"}) map.bind("Forward", *parseControl(c));
+    map.bind("jump", *parseControl("space"));
+    check(!map.bind("FORWARD", *parseControl("w")) && map.find("forward")->controls.size() == 3, "binding twice is a no-op; action names ignore case");
+
+    Input input;
+    input.setMap(map);
+    const auto w = *parseControl("w"), space = *parseControl("space");
+    InputFrame f;
+    f.axes[GAMEPAD_AXIS_LEFT_Y] = -0.3f; // stick a bit forward
+    input.setStep(f);
+    check(std::abs(input.value("forward") - 0.3f) < 1e-6f && !input.down("forward"), "a half-axis gives analog strength below the threshold");
+    f.down.set(w.code);
+    input.setStep(f);
+    check(input.value("forward") == 1.0f && input.down("forward"), "the strongest control wins (no adding up past 1)");
+
+    f = {};
+    f.prevAxes[GAMEPAD_AXIS_LEFT_Y] = -0.2f;
+    f.axes[GAMEPAD_AXIS_LEFT_Y] = -0.9f;
+    input.setStep(f);
+    check(input.pressed("forward") && !input.released("forward"), "a half-axis 'presses' when it crosses half way");
+
+    f = {};
+    f.pressed.set(space.code); // tapped and let go between two steps: not down, but pressed and released
+    f.released.set(space.code);
+    input.setStep(f);
+    check(input.pressed("jump") && input.released("jump") && !input.down("jump"), "a tap shorter than a step still counts once");
+    input.setStep({});
+    check(!input.pressed("jump"), "...and only in that step");
+
+    input.bind("jump", *parseControl("pad_a"));
+    check(input.map().find("jump")->controls.size() == 2, "runtime bind adds to the map");
+    input.setMap(map);
+    check(input.map().find("jump")->controls.size() == 1, "setMap drops runtime binds (each Play starts from the project's)");
+    check(input.value("nothing") == 0.0f && !input.pressed("nothing"), "unbound actions are simply off");
+}
+
+void players() {
+    using D = PlayerDevices;
+    const auto one = Input::autoAssign(1, 0b0011);
+    check(one[0] == D{true, 0b0011}, "one player gets the keyboard, mouse and every gamepad");
+    const auto twoOnePad = Input::autoAssign(2, 0b0001);
+    check(twoOnePad[0] == D{true, 0} && twoOnePad[1] == D{false, 0b0001}, "two players, one pad: keyboard for one, the pad for two");
+    const auto twoTwoPads = Input::autoAssign(2, 0b0011);
+    check(twoTwoPads[0] == D{true, 0b0001} && twoTwoPads[1] == D{false, 0b0010}, "a pad each: player one keeps the keyboard too");
+    const auto gaps = Input::autoAssign(3, 0b0101);
+    check(gaps[1] == D{false, 0b0001} && gaps[2] == D{false, 0b0100}, "pads go out in order, skipping empty ports");
+    const auto waiting = Input::autoAssign(4, 0);
+    check(waiting[1] == D{} && waiting[3] == D{}, "players without a device wait for one");
+
+    InputMap map;
+    for (const char* c : {"space", "pad_a"}) map.bind("jump", *parseControl(c));
+    Input input;
+    input.setMap(map);
+    input.setPlayers(2);
+    DeviceState s;
+    s.connected = 0b0001;
+    s.keysMouse.set(KEY_SPACE);
+    s.mouseDelta = {5, 0};
+    input.process(s);
+    input.beginStep();
+    check(input.devices(1) == D{false, 0b0001}, "plugging a pad in hands it out");
+    check(input.pressed("jump", 0) && !input.pressed("jump", 1), "the keyboard only drives its player");
+    check(input.step(0).mouseDelta.x == 5 && input.step(1).mouseDelta.x == 0, "mouse movement goes to the keyboard player");
+    s.keysMouse.reset();
+    s.padButtons[0].set(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+    input.process(s);
+    input.beginStep();
+    check(input.pressed("jump", 1) && !input.down("jump", 0), "the pad drives player two, with the same bindings");
+    check(!input.down("jump", 3) && input.step(7).down.none(), "players past the count (or out of range) are silent");
+
+    input.setBlocked(true);
+    s.padButtons[0].reset();
+    input.process(s);
+    s.padButtons[0].set(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+    input.process(s);
+    input.beginStep();
+    check(!input.down("jump", 1) && !input.pressed("jump", 1), "while the UI has focus, no player gets input");
+    input.setBlocked(false);
+
+    input.setDevices(1, {});
+    s.connected = 0b0011;
+    input.process(s);
+    check(input.devices(1) == D{}, "hand-picked devices aren't reassigned on hot-plug");
+    input.autoDevices();
+    check(input.devices(1) == D{false, 0b0010}, "...until automatic assignment is back on");
+
+    AssetManager assets{{}};
+    Scene scene(assets);
+    const entt::entity root = scene.create("P2");
+    const entt::entity child = scene.create("Camera");
+    const entt::entity loose = scene.create("Prop");
+    scene.registry().emplace<Parent>(child, root);
+    scene.registry().emplace<Owner>(root, PlayerId{1});
+    scene.registry().emplace<PlanarReflection>(loose, PlanarReflection{0.6f, 0.05f});
+    check(hierarchy::ownerOf(scene.registry(), child) == 1 && hierarchy::ownerOf(scene.registry(), loose) == kAnyPlayer,
+          "ownership is inherited down the tree; unowned means shared");
+    const std::string text = scene_io::toJson(scene);
+    const EntityId cameraId = scene.idOf(child); // handles don't survive a reload; ids do
+    check(json::parse(text)["entities"][0]["Owner"]["player"] == 2, "files count players from 1");
+    scene_io::fromJson(scene, text);
+    check(hierarchy::ownerOf(scene.registry(), scene.find(cameraId)) == 1, "ownership round-trips (and is still inherited)");
+    const auto mirrors = scene.registry().view<const PlanarReflection>();
+    check(mirrors.size() == 1 && mirrors.get<const PlanarReflection>(mirrors.front()).strength == 0.6f &&
+              mirrors.get<const PlanarReflection>(mirrors.front()).distortion == 0.05f,
+          "PlanarReflection round-trips");
+}
+
+void splitScreen() {
+    // ---- shared input and joining ----
+    InputMap map;
+    for (const char* c : {"space", "pad_a"}) map.bind("jump", *parseControl(c));
+    Input input;
+    input.setMap(map);
+    input.setPlayers(2);
+    DeviceState s;
+    s.connected = 0b0011;
+    s.padButtons[1].set(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+    input.process(s);
+    input.beginStep();
+    check(input.pressed("jump", 1) && !input.pressed("jump", 0) && input.pressed("jump", kAnyPlayer), "shared input hears any player");
+
+    Input join;
+    join.setMap(map);
+    join.setPlayers(1); // player one: keyboard + both pads
+    join.setJoining(4);
+    DeviceState d;
+    d.connected = 0b0011;
+    join.process(d);
+    d.padButtons[1].set(GAMEPAD_BUTTON_MIDDLE_RIGHT); // Start on pad 2
+    d.padButtons[1].set(GAMEPAD_BUTTON_RIGHT_FACE_DOWN); // ...while holding A
+    join.process(d);
+    const auto joins = join.takeJoins();
+    check(joins == std::vector<PlayerId>{1} && join.players() == 2, "Start on a spare pad adds a player");
+    check(join.devices(0) == PlayerDevices{true, 0b0001} && join.devices(1) == PlayerDevices{false, 0b0010}, "...who takes that pad from player one");
+    join.beginStep();
+    check(!join.pressed("jump", 1), "the button held while joining isn't the new player's first press");
+    join.process(d);
+    check(join.takeJoins().empty(), "holding Start doesn't join again");
+    d.padButtons[1].reset();
+    join.process(d);
+    d.padButtons[1].set(GAMEPAD_BUTTON_MIDDLE_RIGHT);
+    join.process(d);
+    check(join.takeJoins().empty() && join.players() == 2, "a player's only device never leaves them");
+    d.padButtons[0].set(GAMEPAD_BUTTON_MIDDLE_RIGHT);
+    join.process(d);
+    check(join.players() == 3 && join.devices(0) == PlayerDevices{true, 0} && join.devices(2) == PlayerDevices{false, 0b0001},
+          "pad 1 splits off too: player one keeps the keyboard");
+    Input kb;
+    kb.setPlayers(1);
+    kb.setDevices(0, {false, 0b0001});
+    kb.setJoining(2);
+    DeviceState k;
+    k.connected = 0b0001;
+    kb.process(k);
+    k.keysMouse.set(KEY_ENTER);
+    kb.process(k);
+    check(kb.takeJoins() == std::vector<PlayerId>{1} && kb.devices(1) == PlayerDevices{true, 0}, "Enter on a free keyboard joins");
+
+    // ---- layouts ----
+    bool tiled = true;
+    for (int n = 1; n <= kMaxPlayers; ++n)
+        for (const SplitLayout layout : {SplitLayout::SideBySide, SplitLayout::Stacked}) {
+            const auto r = splitViews(n, 1281, 721, layout);
+            float area = 0;
+            for (int i = 0; i < n; ++i) area += r[static_cast<size_t>(i)].width * r[static_cast<size_t>(i)].height;
+            for (int i = 0; i < n; ++i)
+                for (int j = i + 1; j < n; ++j) tiled &= !CheckCollisionRecs(r[static_cast<size_t>(i)], r[static_cast<size_t>(j)]) ||
+                                                        GetCollisionRec(r[static_cast<size_t>(i)], r[static_cast<size_t>(j)]).width == 0 ||
+                                                        GetCollisionRec(r[static_cast<size_t>(i)], r[static_cast<size_t>(j)]).height == 0;
+            tiled &= area == 1281.0f * 721.0f;
+        }
+    check(tiled, "split views tile the screen exactly for 1-4 players, both layouts");
+    const auto side = splitViews(2, 100, 50, SplitLayout::SideBySide), stacked = splitViews(2, 100, 50, SplitLayout::Stacked);
+    check(side[1].x == 50 && side[1].height == 50 && stacked[1].y == 25 && stacked[1].width == 100, "side by side / stacked");
+
+    // ---- split-screen GI groups (join 3 m, leave 4.5 m from the group's middle) ----
+    const auto groups = [](std::initializer_list<Vector3> at, std::array<int, kMaxPlayers> previous) {
+        const std::vector<Vector3> v(at);
+        return giGroups(v, previous, 3.0f, 4.5f);
+    };
+    constexpr std::array<int, kMaxPlayers> none{-1, -1, -1, -1};
+    const auto together = groups({{0, 0, 0}, {5, 0, 0}}, none);
+    check(together[0] == 0 && together[1] == 0, "players 5 m apart share a GI");
+    check(groups({{0, 0, 0}, {8, 0, 0}}, together)[1] == 0, "...and still do at 8 m (they only part past the leave distance)");
+    const auto apart = groups({{0, 0, 0}, {10, 0, 0}}, together);
+    check(apart[0] == 0 && apart[1] == 1, "at 10 m they get one each");
+    check(groups({{0, 0, 0}, {8, 0, 0}}, apart)[1] == 1, "...and don't merge again at 8 m");
+    check(groups({{0, 0, 0}, {5, 0, 0}}, apart)[1] == 0, "...but do once they're close again");
+    const auto pairs = groups({{0, 0, 0}, {30, 0, 0}, {1, 0, 1}, {31, 0, 0}}, none);
+    check(pairs == std::array<int, kMaxPlayers>{0, 1, 0, 1}, "four players in two pairs: two GIs, numbered by first view");
+
+    // ---- cameras and a session ----
+    const auto dir = std::filesystem::temp_directory_path() / "eng_split_test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "prefabs");
+    std::filesystem::create_directories(dir / "scripts");
+    std::ofstream(dir / "prefabs" / "Hero.prefab.json")
+        << R"({"version":2,"entities":[{"Id":"0000000000000001","Tag":"Hero","Script":{"path":"tag.swag"}},{"Id":"0000000000000002","Tag":"Eyes","Parent":"0000000000000001","Camera":{"fov":70,"primary":true}}]})";
+    std::ofstream(dir / "scripts" / "tag.swag") << R"(when tick
+    hud.text("me", 0, 0, 10, white)
+    numbers = [:]
+    foreach p in world.players
+        numbers[p.player] = p.name
+    save.set("inv", ["gold": me.player, "tags": [1, 2], "tint": red])
+    got = save.get("inv", null)
+    hud.text("players {numbers} saved {got}", 0, 0, 10, white)
+    hud.player = 0
+    hud.text("all", 0, 0, 10, white)
+)";
+    AssetManager assets{dir};
+    Scene scene(assets);
+    const entt::entity sharedCam = scene.create("Overview");
+    scene.registry().emplace<CameraComponent>(sharedCam, CameraComponent{40, true});
+    const entt::entity startAny = scene.create("Start");
+    scene.registry().get<TransformComponent>(startAny).position = {1, 0, 0};
+    scene.registry().emplace<PlayerStart>(startAny);
+    const entt::entity startTwo = scene.create("Start P2");
+    scene.registry().get<TransformComponent>(startTwo).position = {2, 0, 0};
+    scene.registry().emplace<PlayerStart>(startTwo, PlayerId{1});
+    scene.world().playerPrefab = "Hero";
+
+    std::vector<PlayerId> joinedInCpp;
+    static std::vector<PlayerId>* sink = nullptr;
+    sink = &joinedInCpp;
+    game::registry().addSystem({"recordJoin", game::Phase::Join, [](game::Context& c) { sink->push_back(c.player); }});
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(dir, players, audio);
+    GameSession session(scene, scripts, players);
+    ProjectSettings settings;
+    settings.localPlayers = 2;
+    scene.setSimulating(true);
+    session.start(settings);
+    for (int i = 0; i < 3; ++i) session.fixedUpdate(1.0f / 60.0f);
+    const entt::entity h1 = session.character(0), h2 = session.character(1);
+    check(h1 != entt::null && h2 != entt::null && h1 != h2, "every starting player joins and gets the level's player prefab");
+    check(hierarchy::ownerOf(scene.registry(), h1) == 0 && hierarchy::ownerOf(scene.registry(), h2) == 1, "...owned by them");
+    check(scene.registry().get<TransformComponent>(h2).position.x == 2 && scene.registry().get<TransformComponent>(h1).position.x == 1,
+          "...at their own PlayerStart, else one for anyone");
+    check(joinedInCpp == std::vector<PlayerId>{0, 1}, "C++ Join systems hear each player, one per tick");
+    std::set<int> mine, all;
+    std::set<std::string> reports;
+    for (const HudCommand& c : scripts.hud())
+        if (c.text.starts_with("players ")) reports.insert(c.text);
+        else (c.text == "me" ? mine : all).insert(c.player);
+    check(reports == std::set<std::string>{"players [1: Hero, 2: Hero_2] saved [\"gold\": 1, \"tags\": [1, 2], \"tint\": red]",
+                                           "players [1: Hero, 2: Hero_2] saved [\"gold\": 2, \"tags\": [1, 2], \"tint\": red]"},
+          "world.players is an array of characters; save keeps maps, arrays and colors (through JSON)");
+    check(mine == std::set<int>{0, 1}, "a script's hud (and input) belongs to its entity's player, not to everyone");
+    check(all == std::set<int>{kAnyPlayer}, "hud.player = 0 sends the next hud calls across the whole screen (and each tick starts over)");
+    const auto cam1 = playerCamera(scene, 1, 1.0f), shared = playerCamera(scene, kAnyPlayer, 1.0f);
+    check(cam1 && cam1->fovy == 70 && shared && shared->fovy == 40, "each player looks through their own camera; a shared view through the shared one");
+    session.stop();
+    const auto savePath = dir.parent_path() / ".engine" / "save.json"; // written when the game stops
+    std::ifstream saveFile(savePath);
+    const json saved = json::parse(saveFile, nullptr, false);
+    check(!saved.is_discarded() && saved["inv"]["map"][1] == json::parse(R"(["tags", [1, 2]])") && saved["inv"]["map"][2][1].contains("color"),
+          "a saved map keeps its order and key types on disk: {\"map\": [[key, value], ...]}");
+    saveFile.close();
+    std::filesystem::remove(savePath);
+    std::filesystem::remove_all(dir);
+}
+
+void gameCode() {
+    auto& registry = game::registry();
+    check(registry.component("Probe") != nullptr, "ENGINE_COMPONENT registers the type");
+    bool allReserved = true;
+    for (const char* n : {"Tag", "Transform", "MeshRenderer", "RigidBody", "Collider", "Script", "Camera", "CameraArm", "Id", "Parent"})
+        allReserved &= game::Registry::reserved(n);
+    check(allReserved && !registry.addComponent<Imposter>() && !registry.addComponent<Probe>(), "built-in and taken names are refused");
+
+    AssetManager assets{{}};
+    Scene scene(assets);
+    const entt::entity a = scene.create("A");
+    const entt::entity b = scene.create("B");
+    scene.registry().emplace<Parent>(b, a);
+    Probe& p = scene.registry().emplace<Probe>(b);
+    scene.registry().emplace<Marker>(a);
+    p = {true, 7, -1.5f, "hello", {3, 4}, {5, 6, 7}, Color{1, 2, 3, 4}, Mood::Sleepy, {scene.idOf(a)}};
+
+    const std::string text = scene_io::toJson(scene);
+    const json saved = json::parse(text);
+    const json& probeJson = saved["entities"][1]["Probe"];
+    check(probeJson["mood"] == "sleepy" && probeJson["friendOf"] == scene.idOf(a).str(), "enums save by name, references by id");
+    scene_io::fromJson(scene, text);
+    const auto* q = scene.registry().try_get<Probe>(scene.find(scene.idOf(b)));
+    check(q && q->flag && q->count == 7 && q->speed == -1.5f && q->label == "hello" && q->size.y == 4 && q->offset.z == 7 &&
+              q->tint.a == 4 && q->mood == Mood::Sleepy && q->friendOf.id == scene.idOf(a),
+          "every field type round-trips");
+    check(scene_io::toJson(scene) == text, "game components keep save -> load -> save byte-identical");
+    check(scene.registry().all_of<Marker>(scene.find(scene.idOf(a))) && saved["entities"][0]["Marker"] == json::object(), "tag components round-trip");
+
+    // A prefab whose child points at its root: each instance's child points at its own root.
+    const entt::entity copy = scene_io::instantiate(scene, scene_io::entityToJson(scene, scene.find(scene.idOf(a))));
+    const auto tree = hierarchy::subtree(scene.registry(), copy);
+    const auto* cp = tree.size() == 2 ? scene.registry().try_get<Probe>(tree[1]) : nullptr;
+    check(cp && cp->friendOf.id == scene.idOf(copy), "references inside a copied prefab follow the copy");
+
+    // Missing / mistyped fields keep defaults; components nobody here knows are kept as they are.
+    scene_io::fromJson(scene, R"({"version":2,"entities":[{"Id":"00000000000000aa","Tag":"X",
+        "Probe":{"count":"lots","speed":9},"Mystery":{"answer":42,"list":[1,2]}}]})");
+    const entt::entity x = scene.find(EntityId{0xaa});
+    const auto* px = scene.registry().try_get<Probe>(x);
+    check(px && px->count == 1 && px->speed == 9.0f && px->label == "probe", "missing or mistyped fields keep their defaults");
+    const json again = json::parse(scene_io::toJson(scene));
+    check(again["entities"][0]["Mystery"] == json::parse(R"({"answer":42,"list":[1,2]})"), "unknown components survive load and save unchanged");
+
+    Input input;
+    game::Context ctx{scene, input, 0.016f};
+    game::run(game::Phase::Start, ctx); // a fresh "Play": earlier tests may have switched systems off
+    ran.clear();
+    game::run(game::Phase::Tick, ctx);
+    check(ran == std::vector<std::string>{"first", "second"}, "systems run in order");
+    game::run(game::Phase::PhysicsStep, ctx);
+    game::run(game::Phase::PhysicsStep, ctx);
+    check(std::ranges::count(ran, "thrower") == 1, "a system that throws is switched off...");
+    game::run(game::Phase::Start, ctx);
+    game::run(game::Phase::PhysicsStep, ctx);
+    check(std::ranges::count(ran, "thrower") == 2, "...until the next Play");
+}
+
+} // namespace
+
+/// The asset pickers' catalog: what's listed, how it's keyed and ordered, search and slot filters.
+void assetCatalog() {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "asset_catalog_test";
+    fs::remove_all(root);
+    const fs::path project = root / "assets", engine = root / "content";
+    for (const char* f : {"textures/Rock_Normal.png", "textures/rock_albedo.jpg", "models/tree.glb", "scripts/door.swag", "scripts/ai/guard.swag",
+                          ".cache/thumb.png", "materials/Stone.mat.json", "readme.txt"}) {
+        fs::create_directories((project / f).parent_path());
+        std::ofstream(project / f) << "x";
+    }
+    for (const char* f : {"textures/white.png", "materials/MasterLit.material.glsl"}) {
+        fs::create_directories((engine / f).parent_path());
+        std::ofstream(engine / f) << "x";
+    }
+    const auto all = editor::scanAssets(project, engine);
+    std::vector<std::string> keys;
+    for (const auto& e : all) keys.push_back(e.key);
+    const auto has = [&](std::string_view k) { return std::ranges::find(keys, k) != keys.end(); };
+    check(all.size() == 8, "every asset is listed; hidden folders and unknown files aren't");
+    check(has("textures/Rock_Normal.png") && has("scripts/ai/guard.swag") && has("engine:textures/white.png") && !has(".cache/thumb.png"),
+          "keys are paths under assets/ (forward slashes) or engine:...");
+    check(!all.front().engine && all.back().engine, "project assets come before engine content");
+
+    check(editor::searchMatches("textures/Rock_Normal.png", "rock norm"), "search: every word must appear, any case");
+    check(!editor::searchMatches("textures/Rock_Normal.png", "rock alb") && editor::searchMatches("anything", ""), "...and a missing word rules it out");
+
+    static constexpr AssetKind kPictures[]{AssetKind::Picture}, kScripts[]{AssetKind::Script};
+    const auto count = [&](std::span<const AssetKind> kinds, std::string_view under, bool engineToo) {
+        return std::ranges::count_if(all, [&](const editor::AssetEntry& e) { return editor::fitsSlot(e, kinds, under, engineToo); });
+    };
+    check(count(kPictures, "", false) == 2 && count(kPictures, "", true) == 3, "image slots list images; engine ones only with the toggle");
+    check(count(kScripts, "scripts/ai/", false) == 1, "a slot can be limited to a folder");
+    fs::remove_all(root);
+}
+
+/// What the editor's multi-select builds on: several trees in one clipboard document, one
+/// component read and written as JSON, and a component's defaults.
+void editorPieces() {
+    AssetManager assets{{}};
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const entt::entity a = scene.create("A"), b = scene.create("B"), kid = scene.create("Kid"), lone = scene.create("Lone");
+    reg.emplace<Parent>(kid, a);
+    reg.get<TransformComponent>(b).position = {1, 2, 3};
+
+    // a's subtree, b, and kid again (it's under a: copied once, with a).
+    const std::vector<entt::entity> picked{a, b, kid};
+    const std::string doc = scene_io::entitiesToJson(scene, picked);
+    check(json::parse(doc)["entities"].size() == 3, "copying several entities writes each tree once (a child picked with its parent isn't doubled)");
+    const auto roots = scene_io::instantiateAll(scene, doc);
+    check(roots.size() == 2 && reg.get<Tag>(roots[0]).name == "A" && reg.get<Tag>(roots[1]).name == "B" &&
+              hierarchy::subtree(reg, roots[0]).size() == 2 && reg.get<TransformComponent>(roots[1]).position.y == 2.0f,
+          "pasting them makes every tree again, roots in order");
+    check(scene.idOf(roots[1]) != scene.idOf(b), "...with fresh ids");
+    check(scene_io::instantiateAll(scene, scene_io::entityToJson(scene, lone)).size() == 1, "a single entity's copy pastes the same way");
+
+    // One component as JSON.
+    const std::string t = scene_io::componentToJson(scene, b, "Transform");
+    check(json::parse(t)["position"] == json::parse("[1.0, 2.0, 3.0]"), "a component reads out as its saved JSON");
+    json j = json::parse(t);
+    j["position"][1] = 9.0;
+    check(scene_io::componentFromJson(scene, lone, "Transform", j.dump()) && reg.get<TransformComponent>(lone).position.y == 9.0f &&
+              reg.get<TransformComponent>(lone).position.x == 1.0f,
+          "...and writes back into another entity");
+    check(!scene_io::componentFromJson(scene, lone, "RigidBody", "{}") && scene_io::componentToJson(scene, lone, "RigidBody").empty(),
+          "an entity without the component is left alone");
+    check(json::parse(scene_io::defaultComponentJson(scene, "RigidBody"))["friction"].is_number() &&
+              scene_io::defaultComponentJson(scene, "NoSuchThing").empty(),
+          "defaults come from a fresh component");
+    reg.emplace<Probe>(lone).count = 5;
+    check(json::parse(scene_io::componentToJson(scene, lone, "Probe"))["count"] == 5 &&
+              scene_io::componentFromJson(scene, lone, "Probe", R"({"count": 8})") && reg.get<Probe>(lone).count == 8,
+          "C++ game components work the same way");
+}
+
+int main() {
+    ids();
+    editorPieces();
+    assetCatalog();
+    roundTrip();
+    upgrades();
+    inputs();
+    players();
+    splitScreen();
+    gameCode();
+    std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
+    return failures ? 1 : 0;
+}

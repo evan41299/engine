@@ -1,3 +1,4 @@
+#include "../ui/NumberFields.hpp"
 #include "panels/ProfilerPanel.hpp"
 
 #include <algorithm>
@@ -126,7 +127,7 @@ void ProfilerPanel::timeline(Profiler& p, const Profiler::Frame& f) {
     ImGui::Text("Frame %llu", static_cast<unsigned long long>(f.index));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(140);
-    ImGui::SliderFloat("Zoom", &zoom_, 1.0f, 20.0f, "%.1fx", ImGuiSliderFlags_Logarithmic);
+    ui::SliderFloat("Zoom", &zoom_, 1.0f, 20.0f, "%.1fx", ImGuiSliderFlags_Logarithmic);
     const float rowH = ImGui::GetTextLineHeight() + 4;
     int cpuRows = 1, gpuRows = 0;
     for (const auto& z : f.cpu) cpuRows = std::max(cpuRows, z.depth + 1);

@@ -3,6 +3,10 @@
 #include <optional>
 #include <string>
 
+#include "engine/render/Instancing.hpp"
+#include "engine/render/LodSelect.hpp"
+#include "engine/core/InputMap.hpp"
+#include "engine/core/Players.hpp"
 #include "engine/render/Lighting.hpp"
 #include "engine/render/PostSettings.hpp"
 
@@ -23,10 +27,17 @@ struct ProjectSettings {
     int physicsSubSteps = 4; // solver sub-steps per physics step (more = stiffer stacks, slower)
     int scriptRate = 60;     // script ticks per second (`when tick`, deltaTime)
     int workerThreads = -1;  // job threads physics steps on: -1 = auto (cores - 1, up to 8), 0 = main thread only
+    int localPlayers = 1;    // players on this machine at the start (split screen); gamepads are handed out automatically
+    int maxPlayers = 1;      // more can join during Play (Start on a free gamepad, Enter on a free keyboard) up to this
+    bool splitScreen = true; // several players: a view each (else they share one view: a shared camera, e.g. top-down co-op)
+    SplitLayout splitLayout = SplitLayout::SideBySide;
+    bool splitScreenGI = true; // split views share one GI (player one's view drives it, centred between the players)
     // Rendering
     Resolution resolution;                    // what the 3D view (and post effects) render at, and the upscale filter
     AntiAliasing antiAliasing = AntiAliasing::Off;
     bool depthPrepass = true; // draw depth first so the lit shader runs once per pixel (no overdraw)
+    LodSettings lod;          // simplified mesh levels, by size on screen
+    InstancingSettings instancing; // identical meshes drawn together
     int maxFps = 0;                           // 0 = unlimited
     bool vsync = false;
     // The shipped game's window
@@ -38,6 +49,10 @@ struct ProjectSettings {
     PostSettings post;
 };
 
+/// What rendering runs with in safe mode (--safe): the heavy and driver-sensitive parts off, so a
+/// project opens on any GPU. Applied to a copy: the project's own settings aren't changed.
+[[nodiscard]] ProjectSettings safeSettings(ProjectSettings s);
+
 struct Project {
     static constexpr const char* kFileName = "project.json";
     static constexpr int kFormat = 1;
@@ -46,6 +61,8 @@ struct Project {
     std::string name = "Untitled";
     std::string startupScene = "scenes/main.scene.json"; // relative to assets/
     ProjectSettings settings;
+    /// The game's controls: {"input": {"jump": ["space", "pad_a"], "forward": ["w", "up", "pad_ly-"]}}.
+    InputMap input;
 
     [[nodiscard]] std::filesystem::path file() const { return root / kFileName; }
     [[nodiscard]] std::filesystem::path assets() const { return root / "assets"; }

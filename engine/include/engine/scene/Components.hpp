@@ -1,6 +1,9 @@
 #pragma once
+#include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
+#include <string_view>
 
 #include <entt/entity/entity.hpp>
 
@@ -8,12 +11,28 @@
 #include <raymath.h>
 
 #include "engine/assets/AssetManager.hpp"
+#include "engine/core/Players.hpp"
 #include "engine/physics/PhysicsWorld.hpp"
 #include "engine/script/ScriptValue.hpp"
 
 // Components are plain data. Serialized ones declare kName; to add one, define it here,
 // add it to SerializedComponents in SceneSerializer.cpp and give it a write/read overload.
 namespace eng {
+
+/// Who an entity is, for good: unique within its scene, saved with it, and kept across save/load,
+/// undo, Play and Stop (entt::entity handles are none of these). Prefab instances, pastes and
+/// duplicates get fresh ones. Saved as 16 hex digits: JSON numbers lose precision past 2^53.
+struct EntityId {
+    static constexpr const char* kName = "Id";
+    uint64_t value = 0; // 0 = none
+
+    [[nodiscard]] explicit operator bool() const noexcept { return value != 0; }
+    friend bool operator==(EntityId, EntityId) = default;
+
+    [[nodiscard]] static EntityId generate();                          // random, never 0
+    [[nodiscard]] std::string str() const;                             // "00f3a9c4e1b2d607"
+    [[nodiscard]] static std::optional<EntityId> parse(std::string_view hex); // inverse of str()
+};
 
 struct Tag {
     static constexpr const char* kName = "Tag";
@@ -32,12 +51,21 @@ struct TransformComponent {
     }
 };
 
+/// Which players' views draw a mesh (split screen). Hidden meshes still cast shadows.
+enum class Visibility : uint8_t {
+    Everyone,
+    Owner,  ///< only its owner's view: a waypoint or marker for one player
+    Others, ///< everyone but its owner: your own first-person body, seen by the other players
+};
+
 struct MeshRenderer {
     static constexpr const char* kName = "MeshRenderer";
     ModelHandle model;
     Color tint = WHITE;
     std::string material; // .mat.json / .material.glsl key; "" = MasterLit defaults
     bool isStatic = false; // never moves: part of the static geometry GI rays hit (StaticGeometry.hpp)
+    Visibility visibleTo = Visibility::Everyone; // by owner (Owner, inherited); shared views draw everything
+    bool castShadow = true; // in shadow maps (cascades, far shadows) and as a blob (Blob Shadows)
 };
 
 struct RigidBody {
@@ -64,6 +92,31 @@ struct Script {
     std::string path; // relative to assets/scripts, e.g. "player.swag"
     /// Values for the script's `arg`s set in the inspector (only the ones changed from the default).
     std::map<std::string, ScriptValue> args;
+};
+
+/// Which local player controls this entity and everything attached under it: its scripts' `input`
+/// reads that player's controls, its HUD draws in that player's part of a split screen, and its
+/// camera is that player's view. Without an Owner anywhere above it an entity is shared (kAnyPlayer):
+/// it reads anyone's input and its HUD covers the whole screen. Saved as "player": 1..kMaxPlayers.
+struct Owner {
+    static constexpr const char* kName = "Owner";
+    PlayerId player = 0;
+};
+
+/// Where a joining player's character appears (World Settings > Player Prefab): one for a given
+/// player, or for anyone. Saved as "player": 0 (anyone) or 1..kMaxPlayers.
+struct PlayerStart {
+    static constexpr const char* kName = "PlayerStart";
+    PlayerId player = kAnyPlayer;
+};
+
+/// This flat mesh mirrors the scene on its top side (local +Y, at the top of the mesh's bounds):
+/// floors, water, mirrors (stand one up). Needs Project Settings > Rendering > Planar Reflections on;
+/// how sharp it is follows the material's roughness. Meshes on the same plane share one reflection.
+struct PlanarReflection {
+    static constexpr const char* kName = "PlanarReflection";
+    float strength = 1.0f;     // 0..1: how much of the sky reflection it replaces
+    float distortion = 0.02f;  // how much bumpy materials (bump strength) ripple it
 };
 
 /// Play renders through the primary camera (looking down the entity's local -Z).
@@ -93,6 +146,13 @@ struct CameraArm {
     float lag = 12.0f;   // how quickly the camera catches up (0 = rigid)
     float probeRadius = 0.25f;
     bool collide = true;
+};
+
+/// Components a file has that no code here knows: a game component whose C++ isn't built into this
+/// editor, or one from a newer engine. Kept as JSON text and written back unchanged, so opening and
+/// saving a level never loses them.
+struct UnknownComponents {
+    std::map<std::string, std::string> json; // name -> its JSON
 };
 
 // --- Runtime-only (never serialized) -----------------------------------------

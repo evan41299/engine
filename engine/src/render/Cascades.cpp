@@ -21,7 +21,27 @@ std::array<Vector3, 2> lightBasis(Vector3 dir) noexcept {
     return {x, Vector3CrossProduct(back, x)};
 }
 
-std::array<int, 2> atlasGrid(int n) noexcept { return {n > 1 ? 2 : 1, n > 2 ? 2 : 1}; }
+std::array<int, 2> atlasGrid(int n) noexcept {
+    const int cols = n <= 1 ? 1 : n <= 4 ? 2 : 3; // 1, 2x1, 2x2, 3x2 (4 cascades + the far map)
+    return {cols, (std::max(n, 1) + cols - 1) / cols};
+}
+
+Cascade fitFar(Vector3 center, Vector3 lightDir, float radius, int resolution, float bias) noexcept {
+    const Vector3 dir = Vector3Normalize(lightDir);
+    const auto [right, up] = lightBasis(dir);
+    Cascade cs;
+    cs.radius = radius;
+    cs.texel = 2.0f * radius / static_cast<float>(std::max(resolution, 16));
+    cs.splitFar = radius;
+    const auto snap = [&](Vector3 axis) { return std::floor(Vector3DotProduct(center, axis) / cs.texel) * cs.texel; };
+    cs.center = Vector3Add(Vector3Add(Vector3Scale(right, snap(right)), Vector3Scale(up, snap(up))), Vector3Scale(dir, Vector3DotProduct(center, dir)));
+    const float back = radius + 200.0f; // tall things up-sun of the area still cast into it
+    cs.view = MatrixLookAt(Vector3Subtract(cs.center, Vector3Scale(dir, back)), cs.center, upFor(dir));
+    cs.proj = MatrixOrtho(-radius, radius, -radius, radius, 0.0, back + radius);
+    const Vector3 nudge = Vector3Scale(dir, -bias * cs.texel);
+    cs.receiver = MatrixMultiply(MatrixTranslate(nudge.x, nudge.y, nudge.z), MatrixMultiply(cs.view, cs.proj));
+    return cs;
+}
 
 Vector4 atlasTile(int i, int n) noexcept {
     const auto [cols, rows] = atlasGrid(n);

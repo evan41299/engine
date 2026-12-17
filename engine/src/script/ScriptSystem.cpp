@@ -1,6 +1,7 @@
 // Engine headers first: Swag's standalone shim (pulled in by ScriptFileSystem.hpp) defines global
 // macros such as check() and TEXT() that must not leak into raylib/EnTT/nlohmann.
 #include "engine/core/Profiler.hpp"
+#include "engine/core/Platform.hpp"
 #include "engine/script/ScriptSystem.hpp"
 
 #include <algorithm>
@@ -22,6 +23,7 @@
 
 #include "engine/audio/AudioEngine.hpp"
 #include "engine/core/Input.hpp"
+#include "engine/game/Registry.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
@@ -88,16 +90,143 @@ std::optional<FSwagValue> toSwag(const ScriptValue& v, FSwagValue::EType type) {
     return std::nullopt;
 }
 
-/// Any stored value as Swag sees it (save.get).
-FSwagValue toSwagAny(const ScriptValue& v) {
-    return std::visit([](const auto& x) -> FSwagValue {
-        using T = std::decay_t<decltype(x)>;
-        if constexpr (std::is_same_v<T, bool>) return FSwagValue::MakeBool(x);
-        else if constexpr (std::is_same_v<T, int64_t>) return FSwagValue::MakeInt(x);
-        else if constexpr (std::is_same_v<T, double>) return FSwagValue::MakeFloat(x);
-        else if constexpr (std::is_same_v<T, std::string>) return FSwagValue::MakeString(FString(x));
-        else return FSwagValue::MakeColor(x.r, x.g, x.b, x.a);
-    }, v);
+// ---- save values <-> JSON ----
+// Plain values are plain JSON; a color is {"color": [r, g, b, a]}; an array is a JSON array; a map is
+// {"map": [[key, value], ...]} so it keeps its order and its key types (1 and "1" are different keys).
+constexpr int kSaveDepth = 32; // deeper than any real save; stops an array that contains itself
+
+/// A script value as save JSON, or nullopt (err says why) for what can't outlive the game: devices, structs, enums.
+std::optional<nlohmann::json> toSaveJson(const FSwagValue& v, std::string& err, int depth = 0) {
+    using T = FSwagValue::EType;
+    if (depth > kSaveDepth) { err = "save.set: too deeply nested (does an array contain itself?)"; return std::nullopt; }
+    switch (v.Type) {
+    case T::Bool: return v.B;
+    case T::Int: return static_cast<int64_t>(v.I);
+    case T::Float: return v.F;
+    case T::String: return v.GetString().S;
+    case T::Color: {
+        const Color c = std::get<Color>(fromSwag(v));
+        return nlohmann::json{{"color", {c.r, c.g, c.b, c.a}}};
+    }
+    case T::Array: {
+        nlohmann::json out = nlohmann::json::array();
+        for (const FSwagValue& item : v.Array->Items) {
+            auto j = toSaveJson(item, err, depth + 1);
+            if (!j) return std::nullopt;
+            out.push_back(std::move(*j));
+        }
+        return out;
+    }
+    case T::Map: {
+        nlohmann::json pairs = nlohmann::json::array();
+        for (int32 i = 0; i < SwagMap::Num(*v.Array); ++i) {
+            const FSwagValue& key = SwagMap::KeyAt(*v.Array, i);
+            if (key.Type != T::String && key.Type != T::Int && key.Type != T::Bool) {
+                err = "save.set: map keys must be text, whole numbers or true/false to be saved";
+                return std::nullopt;
+            }
+            auto k = toSaveJson(key, err, depth + 1), val = toSaveJson(SwagMap::ValueAt(*v.Array, i), err, depth + 1);
+            if (!k || !val) return std::nullopt;
+            pairs.push_back({std::move(*k), std::move(*val)});
+        }
+        return nlohmann::json{{"map", std::move(pairs)}};
+    }
+    default:
+        err = "save.set can keep true/false, numbers, text, colors, and arrays and maps of those - not " + v.Described().S;
+        return std::nullopt;
+    }
+}
+
+/// Save JSON back as a script value (save.get). Arrays and maps go on the calling script's heap (SwagHeap).
+FSwagValue fromSaveJson(const nlohmann::json& j, int depth = 0) {
+    if (depth > kSaveDepth) return {};
+    if (j.is_boolean()) return FSwagValue::MakeBool(j.get<bool>());
+    if (j.is_number_integer()) return FSwagValue::MakeInt(j.get<int64_t>());
+    if (j.is_number()) return FSwagValue::MakeFloat(j.get<double>());
+    if (j.is_string()) return FSwagValue::MakeString(FString(j.get<std::string>()));
+    if (j.is_array()) {
+        TArray<FSwagValue> items;
+        for (const auto& item : j) items.Add(fromSaveJson(item, depth + 1));
+        return SwagHeap::NewArray(std::move(items));
+    }
+    if (j.is_object() && j.contains("color")) {
+        const auto& c = j["color"];
+        if (c.is_array() && c.size() == 4) return FSwagValue::MakeColor(c[0].get<uint8_t>(), c[1].get<uint8_t>(), c[2].get<uint8_t>(), c[3].get<uint8_t>());
+    }
+    if (j.is_object() && j.contains("map") && j["map"].is_array()) {
+        TArray<FSwagValue> pairs;
+        for (const auto& kv : j["map"])
+            if (kv.is_array() && kv.size() == 2) {
+                pairs.Add(fromSaveJson(kv[0], depth + 1));
+                pairs.Add(fromSaveJson(kv[1], depth + 1));
+            }
+        return SwagHeap::NewMap(std::move(pairs));
+    }
+    return {};
+}
+
+// ---- Game components' fields, for me.readField / me.writeField ----
+
+/// Reads one named field into a script value.
+struct FieldGet final : Fields {
+    std::string_view want;
+    bool found = false, vector = false;
+    FSwagValue value;
+    std::optional<EntityRef> ref; // a reference: the caller turns it into a device
+    explicit FieldGet(std::string_view w) : want(w) {}
+    bool is(const char* n) { return !found && (found = (want == n)); }
+    void field(const char* n, bool& v, const FieldInfo&) override { if (is(n)) value = FSwagValue::MakeBool(v); }
+    void field(const char* n, int32_t& v, const FieldInfo& i) override {
+        if (!is(n)) return;
+        value = v >= 0 && static_cast<size_t>(v) < i.names.size() ? FSwagValue::MakeString(FString(std::string(i.names[static_cast<size_t>(v)])))
+                                                                 : FSwagValue::MakeInt(v);
+    }
+    void field(const char* n, float& v, const FieldInfo&) override { if (is(n)) value = FSwagValue::MakeFloat(v); }
+    void field(const char* n, std::string& v, const FieldInfo&) override { if (is(n)) value = FSwagValue::MakeString(FString(v)); }
+    void field(const char* n, Vector2&, const FieldInfo&) override { vector |= is(n); }
+    void field(const char* n, Vector3&, const FieldInfo&) override { vector |= is(n); }
+    void field(const char* n, Color& v, const FieldInfo&) override { if (is(n)) value = FSwagValue::MakeColor(v.r, v.g, v.b, v.a); }
+    void field(const char* n, EntityRef& v, const FieldInfo&) override { if (is(n)) ref = v; }
+};
+
+/// Writes a script value into one named field (types convert where it's obvious: int <-> float).
+struct FieldSet final : Fields {
+    std::string_view want;
+    const FSwagValue& in;
+    std::optional<EntityId> device; // the value as an entity's id, when it's a device (or null)
+    bool found = false;
+    std::string error;
+    FieldSet(std::string_view w, const FSwagValue& v) : want(w), in(v) {}
+    bool is(const char* n) { return !found && (found = (want == n)); }
+    bool number() const { return in.Type == EType::Int || in.Type == EType::Float; }
+    void wrong(const char* type) { error = std::string("'") + std::string(want) + "' takes " + type; }
+    void field(const char* n, bool& v, const FieldInfo&) override {
+        if (is(n)) in.Type == EType::Bool ? void(v = in.B) : wrong("true/false");
+    }
+    void field(const char* n, int32_t& v, const FieldInfo& i) override {
+        if (!is(n)) return;
+        if (number()) v = static_cast<int32_t>(in.AsDouble());
+        else if (in.Type == EType::String && std::ranges::contains(i.names, in.GetString().S, [](const char* s) { return std::string(s); }))
+            v = static_cast<int32_t>(std::ranges::find(i.names, in.GetString().S, [](const char* s) { return std::string(s); }) - i.names.begin());
+        else wrong(i.names.empty() ? "a whole number" : "one of its names");
+    }
+    void field(const char* n, float& v, const FieldInfo&) override {
+        if (is(n)) number() ? void(v = static_cast<float>(in.AsDouble())) : wrong("a number");
+    }
+    void field(const char* n, std::string& v, const FieldInfo&) override {
+        if (is(n)) in.Type == EType::String ? void(v = in.GetString().S) : wrong("text");
+    }
+    void field(const char* n, Vector2&, const FieldInfo&) override { if (is(n)) error = "vector fields can't be set from scripts yet"; }
+    void field(const char* n, Vector3&, const FieldInfo&) override { if (is(n)) error = "vector fields can't be set from scripts yet"; }
+    void field(const char* n, Color& v, const FieldInfo&) override;
+    void field(const char* n, EntityRef& v, const FieldInfo&) override {
+        if (is(n)) device ? void(v.id = *device) : wrong("a device (or null)");
+    }
+};
+
+Color colorOf(const FSwagValue& v);
+void FieldSet::field(const char* n, Color& v, const FieldInfo&) {
+    if (is(n)) in.Type == EType::Color ? void(v = colorOf(in)) : wrong("a color");
 }
 
 Color colorOf(const FSwagValue& v) {
@@ -142,39 +271,8 @@ std::string sanitize(std::string_view name) {
     return r;
 }
 
-struct KeyCode {
-    int code;
-    bool mouse;
-};
-
-std::optional<KeyCode> parseKey(std::string_view name) {
-    static constexpr std::array<std::pair<std::string_view, KeyCode>, 16> kNamed{{
-        {"space", {KEY_SPACE, false}}, {"enter", {KEY_ENTER, false}}, {"escape", {KEY_ESCAPE, false}},
-        {"tab", {KEY_TAB, false}}, {"shift", {KEY_LEFT_SHIFT, false}}, {"ctrl", {KEY_LEFT_CONTROL, false}},
-        {"alt", {KEY_LEFT_ALT, false}}, {"up", {KEY_UP, false}}, {"down", {KEY_DOWN, false}},
-        {"left", {KEY_LEFT, false}}, {"right", {KEY_RIGHT, false}}, {"backspace", {KEY_BACKSPACE, false}},
-        {"mouse1", {MOUSE_BUTTON_LEFT, true}}, {"mouse2", {MOUSE_BUTTON_RIGHT, true}},
-        {"mouse3", {MOUSE_BUTTON_MIDDLE, true}}, {"delete", {KEY_DELETE, false}},
-    }};
-    const std::string n = lower(name);
-    if (n.size() == 1 && n[0] >= 'a' && n[0] <= 'z') return KeyCode{KEY_A + (n[0] - 'a'), false};
-    if (n.size() == 1 && n[0] >= '0' && n[0] <= '9') return KeyCode{KEY_ZERO + (n[0] - '0'), false};
-    if (n.size() >= 2 && n.size() <= 3 && n[0] == 'f' && std::all_of(n.begin() + 1, n.end(), ::isdigit)) {
-        const int f = std::stoi(n.substr(1));
-        if (f >= 1 && f <= 12) return KeyCode{KEY_F1 + f - 1, false};
-    }
-    for (const auto& [key, code] : kNamed)
-        if (n == key) return code;
-    return std::nullopt;
-}
-
 /// FStringView from std::string is ambiguous in the shim (string_view vs FString); be explicit.
 FStringView view(const std::string& s) { return FStringView(std::string_view(s)); }
-
-Action actionId(std::string_view name) {
-    const std::string n = lower(name); // Swag is case-insensitive; so are action names
-    return entt::hashed_string::value(n.data(), n.size());
-}
 
 /// x = pitch, y = yaw, z = roll, in degrees. Yaw turns around +Y, pitch tilts the facing (-Z) up.
 Vector3 eulerDeg(const TransformComponent& t) { return Vector3Scale(QuaternionToEuler(t.rotation), RAD2DEG); }
@@ -309,6 +407,19 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     }
 
     void markDirty(entt::registry&, entt::entity) { devicesDirty = true; }
+
+    /// Player p's character: the top-most entity they own (lowest id on a tie), or null.
+    [[nodiscard]] entt::entity characterOf(PlayerId player) {
+        entt::registry& reg = scene->registry();
+        entt::entity best = entt::null;
+        for (auto [e, o] : reg.view<const Owner>().each()) {
+            if (o.player != player) continue;
+            const entt::entity p = hierarchy::parentOf(reg, e);
+            if (p != entt::null && hierarchy::ownerOf(reg, p) == o.player) continue; // inside another of theirs
+            if (best == entt::null || entt::to_integral(e) < entt::to_integral(best)) best = e;
+        }
+        return best;
+    }
 
     [[nodiscard]] FSwagValue deviceValue(entt::entity e) {
         syncDevices();
@@ -526,7 +637,6 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     } lastRay;
     std::vector<entt::entity> lastOverlap;           // world.overlap results (world.overlapAt(i))
     entt::entity current = entt::null;               // entity whose script is running now (casts skip it)
-    Vector2 mouseStep{};                             // mouse movement since the last step (input.mouseDX/DY)
 
     /// The camera a shake on `e` means: e's own camera, else one attached under it, else the primary.
     entt::entity cameraFor(entt::entity e) const {
@@ -546,12 +656,18 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     std::vector<entt::entity> toRecycle;
 
     std::vector<HudCommand> hudBuild, hudShown;      // drawn this step / last complete step
-    int screenW = 1280, screenH = 720;
+    PlayerId joined = kAnyPlayer;                    // the last player to join (world.joined)
+    std::optional<PlayerId> hudTarget;               // hud.player: set by the running script, cleared at its next tick
+    int screenW = 1280, screenH = 720;                             // the whole picture (shared HUD)
+    std::array<std::array<int, 2>, kMaxPlayers> viewSize{};         // each player's view; 0 = the whole picture
+    [[nodiscard]] std::array<int, 2> hudSize(PlayerId p) const {
+        return p < kMaxPlayers && viewSize[p][0] > 0 ? viewSize[p] : std::array<int, 2>{screenW, screenH};
+    }
 
     noise::Pcg32 rng;
 
     // save: a small key-value store, kept in a JSON file.
-    std::map<std::string, ScriptValue> saveData;
+    std::map<std::string, nlohmann::json> saveData; // values as toSaveJson writes them
     fs::path savePath;
     bool saveLoaded = false, saveDirty = false;
 
@@ -562,27 +678,14 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         if (!in) return;
         const auto j = nlohmann::json::parse(in, nullptr, false);
         if (!j.is_object()) return;
-        for (const auto& [key, v] : j.items()) {
-            if (v.is_boolean()) saveData[key] = v.get<bool>();
-            else if (v.is_number_integer()) saveData[key] = v.get<int64_t>();
-            else if (v.is_number()) saveData[key] = v.get<double>();
-            else if (v.is_string()) saveData[key] = v.get<std::string>();
-            else if (v.is_object() && v.contains("color")) {
-                const auto c = v["color"];
-                if (c.is_array() && c.size() == 4) saveData[key] = Color{c[0].get<unsigned char>(), c[1].get<unsigned char>(), c[2].get<unsigned char>(), c[3].get<unsigned char>()};
-            }
-        }
+        for (const auto& [key, v] : j.items())
+            if (!v.is_null()) saveData[key] = v;
     }
 
     bool writeSave() {
         loadSave();
         nlohmann::json j = nlohmann::json::object();
-        for (const auto& [key, v] : saveData)
-            std::visit([&](const auto& x) {
-                using T = std::decay_t<decltype(x)>;
-                if constexpr (std::is_same_v<T, Color>) j[key] = {{"color", {x.r, x.g, x.b, x.a}}};
-                else j[key] = x;
-            }, v);
+        for (const auto& [key, v] : saveData) j[key] = v;
         std::error_code ec;
         fs::create_directories(savePath.parent_path(), ec);
         const fs::path tmp = savePath.string() + ".tmp";
@@ -671,6 +774,12 @@ struct ScriptSystem::Impl::Call {
         return sys.classOf(lower(args[i].GetName().S), &e) == &sys.entityClass ? e : entt::entity{entt::null};
     }
     [[nodiscard]] CameraArm* arm() const { return reg().try_get<CameraArm>(self); }
+    /// The player the running script belongs to: its entity's owner (Owner, inherited down the tree).
+    /// Whose input `input.*` reads and whose view `hud.*` draws in. (Not `self`: calls on global
+    /// devices like input and hud have no entity of their own.)
+    [[nodiscard]] PlayerId player() const { return hierarchy::ownerOf(reg(), sys.current); }
+    /// Where this script's hud calls draw: hud.player if it set one this tick, else its own player.
+    [[nodiscard]] PlayerId hudPlayer() const { return sys.hudTarget.value_or(player()); }
     /// After a cast: remember the hit for world.hitX/Y/Z, hitNormalX/Y/Z, hitDistance; return the device.
     bool retHit(const std::optional<RayHit>& hit, float length) const {
         sys.lastRay.hit = hit.has_value();
@@ -842,6 +951,79 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           });
 
     E.add("getName", {}, "text", "Device name", [](Call& c) { return c.retString(c.sys.nameOf.at(c.self)); });
+    E.add("getVisibleTo", {}, "text", "Which players' views draw its mesh: \"everyone\", \"owner\" (only its player) or \"others\" (all but its player)",
+          [](Call& c) {
+              const auto* mr = c.reg().try_get<MeshRenderer>(c.self);
+              if (!mr) return c.fail("This entity has no MeshRenderer");
+              return c.retString(mr->visibleTo == Visibility::Owner ? "owner" : mr->visibleTo == Visibility::Others ? "others" : "everyone");
+          });
+    E.add("setVisibleTo", {Param("who", S)}, "", "",
+          [](Call& c) {
+              auto* mr = c.reg().try_get<MeshRenderer>(c.self);
+              if (!mr) return c.fail("This entity has no MeshRenderer");
+              const std::string& w = c.str(0);
+              if (w != "everyone" && w != "owner" && w != "others") return c.fail("visibleTo is \"everyone\", \"owner\" or \"others\"");
+              mr->visibleTo = w == "owner" ? Visibility::Owner : w == "others" ? Visibility::Others : Visibility::Everyone;
+              return c.ok();
+          });
+    E.add("getPlayer", {}, "int", "Which player controls this (1..4): its own Owner or the nearest above it. 0: shared (everyone)",
+          [](Call& c) {
+              const PlayerId p = hierarchy::ownerOf(c.reg(), c.self); // this entity's (me.player, other.player)
+              return c.retInt(p == kAnyPlayer ? 0 : p + 1);
+          });
+    E.add("setPlayer", {Param("player", F)}, "", "Hand this (and what's attached under it) to player 1..4",
+          [](Call& c) {
+              const int p = static_cast<int>(c.num(0));
+              if (p < 1 || p > kMaxPlayers) return c.fail("Players are numbered 1 to " + std::to_string(kMaxPlayers));
+              c.reg().emplace_or_replace<Owner>(c.self, static_cast<PlayerId>(p - 1));
+              return c.ok();
+          });
+
+    // ---- C++ game components (game/Registry.hpp) ----
+    const auto AnyValue = EType::Null;
+    E.add("hasComponent", {Param("component", S)}, "true/false", "Does it have this C++ component",
+          [](Call& c) {
+              const auto* type = game::registry().component(c.str(0));
+              return c.retBool(type && type->get(c.reg(), c.self) != nullptr);
+          });
+    E.add("addComponent", {Param("component", S)}, "", "Add a C++ component with its default values",
+          [](Call& c) {
+              const auto* type = game::registry().component(c.str(0));
+              if (!type) return c.fail("No C++ component called '" + c.str(0) + "' is built into this game");
+              if (!type->get(c.reg(), c.self)) type->emplace(c.reg(), c.self);
+              return c.ok();
+          });
+    E.add("removeComponent", {Param("component", S)}, "", "",
+          [](Call& c) {
+              if (const auto* type = game::registry().component(c.str(0))) type->remove(c.reg(), c.self);
+              return c.ok();
+          });
+    E.add("readField", {Param("component", S), Param("field", S)}, "any", "A C++ component's field: me.readField(\"Health\", \"hp\")",
+          [](Call& c) {
+              const auto* type = game::registry().component(c.str(0));
+              void* comp = type ? type->get(c.reg(), c.self) : nullptr;
+              if (!comp) return c.fail("This entity has no '" + c.str(0) + "' component");
+              FieldGet get(c.str(1));
+              type->fields(comp, get);
+              if (!get.found) return c.fail("'" + c.str(0) + "' has no field '" + c.str(1) + "'");
+              if (get.vector) return c.fail("vector fields can't be read from scripts yet");
+              if (get.ref) return c.retDevice(c.sys.scene->find(get.ref->id));
+              return c.retValue(get.value);
+          });
+    E.add("writeField", {Param("component", S), Param("field", S), Param("value", AnyValue)}, "", "Set a C++ component's field: me.writeField(\"Health\", \"hp\", 50)",
+          [](Call& c) {
+              const auto* type = game::registry().component(c.str(0));
+              void* comp = type ? type->get(c.reg(), c.self) : nullptr;
+              if (!comp) return c.fail("This entity has no '" + c.str(0) + "' component");
+              FieldSet set(c.str(1), c.args[2]);
+              if (c.args[2].Type == EType::Null) set.device = EntityId{};
+              else if (const entt::entity e = c.entity(2); e != entt::null) set.device = c.sys.scene->idOf(e);
+              type->fields(comp, set);
+              if (!set.found) return c.fail("'" + c.str(0) + "' has no field '" + c.str(1) + "'");
+              return set.error.empty() ? c.ok() : c.fail(set.error);
+          });
+    E.add("getId", {}, "text", "Permanent id: the same after saving, reloading, Play and Stop. Keep it in save data, get the device back with world.find",
+          [](Call& c) { return c.retString(c.sys.scene->idOf(c.self).str()); });
     E.add("getLastHit", {}, "device", "What this last hit, entered or left (null if nothing yet)",
           [](Call& c) {
               const auto it = c.sys.lastHit.find(c.self);
@@ -941,27 +1123,28 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
 
     // ---- input ----
     auto& I = inputClass;
-    I.add("down", {Param("action", S)}, "true/false", "Is a bound action held", [](Call& c) { return c.retBool(c.sys.input.down(actionId(c.str(0)))); });
-    // Pressed/released since the last tick: a tap between two physics steps is never missed.
-    I.add("pressed", {Param("action", S)}, "true/false", "Was it pressed since the last tick", [](Call& c) { return c.retBool(c.sys.input.pressedThisStep(actionId(c.str(0)))); });
-    I.add("released", {Param("action", S)}, "true/false", "Was it let go since the last tick", [](Call& c) { return c.retBool(c.sys.input.releasedThisStep(actionId(c.str(0)))); });
-    I.add("bind", {Param("action", S), Param("key", S)}, "", "Map a key: bind(\"jump\", \"space\")",
+    // Every query reads this tick's InputFrame of the player who owns the entity (me.player), so the same
+    // script drives player one's character and player two's. Presses between ticks are never missed.
+    I.add("down", {Param("action", S)}, "true/false", "Is a bound action held", [](Call& c) { return c.retBool(c.sys.input.down(c.str(0), c.player())); });
+    I.add("pressed", {Param("action", S)}, "true/false", "Was it pressed since the last tick", [](Call& c) { return c.retBool(c.sys.input.pressed(c.str(0), c.player())); });
+    I.add("released", {Param("action", S)}, "true/false", "Was it let go since the last tick", [](Call& c) { return c.retBool(c.sys.input.released(c.str(0), c.player())); });
+    I.add("value", {Param("action", S)}, "float", "How hard an action is pushed, 0..1 (keys are 0 or 1; sticks and triggers in between)",
+          [](Call& c) { return c.retFloat(c.sys.input.value(c.str(0), c.player())); });
+    I.add("bind", {Param("action", S), Param("control", S)}, "", "Bind a control for this run: bind(\"jump\", \"space\"). Project Settings > Game > Input keeps bindings for good",
           [](Call& c) {
-              const auto key = parseKey(c.str(1));
-              if (!key) return c.fail("Unknown key '" + c.str(1) + "' - try a letter, a digit, space, shift, up/down/left/right, f1-f12 or mouse1-3");
-              if (key->mouse) c.sys.input.bind(actionId(c.str(0)), static_cast<MouseButton>(key->code));
-              else c.sys.input.bind(actionId(c.str(0)), static_cast<KeyboardKey>(key->code));
+              const auto control = parseControl(c.str(1));
+              if (!control) return c.fail("Unknown control '" + c.str(1) + "' - try a letter, a digit, space, shift, up/down/left/right, f1-f12, mouse1-5, pad_a, pad_lx- ...");
+              c.sys.input.bind(c.str(0), *control);
               return c.ok();
           });
     I.add("axis", {Param("negative", S), Param("positive", S)}, "float",
-          "-1, 0 or 1 from two actions: input.axis(\"left\", \"right\")",
-          [](Call& c) {
-              return c.retFloat(static_cast<float>(c.sys.input.down(actionId(c.str(1)))) - static_cast<float>(c.sys.input.down(actionId(c.str(0)))));
-          });
+          "-1..1 from two actions: input.axis(\"left\", \"right\") (analog with a stick)",
+          [](Call& c) { return c.retFloat(c.sys.input.value(c.str(1), c.player()) - c.sys.input.value(c.str(0), c.player())); });
     I.add("getMouseDX", {}, "float", "Mouse movement right since the last tick, pixels",
-          [](Call& c) { return c.retFloat(c.sys.input.blocked() ? 0.0f : c.sys.mouseStep.x); });
+          [](Call& c) { return c.retFloat(c.sys.input.step(c.player()).mouseDelta.x); });
     I.add("getMouseDY", {}, "float", "Mouse movement down since the last tick, pixels",
-          [](Call& c) { return c.retFloat(c.sys.input.blocked() ? 0.0f : c.sys.mouseStep.y); });
+          [](Call& c) { return c.retFloat(c.sys.input.step(c.player()).mouseDelta.y); });
+    I.add("getGamepads", {}, "int", "Gamepads plugged in", [](Call& c) { return c.retInt(c.sys.input.gamepadsConnected()); });
     I.add("lockMouse", {Param("on", EType::Bool)}, "", "Hide and capture the mouse for looking around (Esc in the editor frees it)",
           [](Call& c) {
               if (c.args[0].B) DisableCursor();
@@ -969,15 +1152,41 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
               return c.ok();
           });
     I.add("getMouseLocked", {}, "true/false", "", [](Call& c) { return c.retBool(IsCursorHidden()); });
-    I.add("key", {Param("key", S)}, "true/false", "Is a key held (no binding needed)",
+    I.add("key", {Param("control", S)}, "true/false", "Is a key or button held (no binding needed)",
           [](Call& c) {
-              const auto key = parseKey(c.str(0));
-              if (!key) return c.fail("Unknown key '" + c.str(0) + "'");
-              return c.retBool(!c.sys.input.blocked() && (key->mouse ? IsMouseButtonDown(key->code) : IsKeyDown(key->code)));
+              const auto control = parseControl(c.str(0));
+              if (!control) return c.fail("Unknown control '" + c.str(0) + "'");
+              return c.retBool(c.sys.input.down(*control, c.player()));
           });
 
     // ---- world ----
     auto& W = worldClass;
+    // ---- players: who's playing (world) -- their controls are `input`, read by each entity's owner ----
+    W.add("getPlayerCount", {}, "int", "How many local players are playing: 1..4", [](Call& c) { return c.retInt(c.sys.input.players()); });
+    W.add("setPlayerCount", {Param("count", F)}, "", "Set the number of local players; gamepads are handed out automatically",
+          [](Call& c) {
+              c.sys.input.setPlayers(static_cast<int>(c.num(0)));
+              return c.ok();
+          });
+    W.add("getPlayers", {}, "any", "Every playing player's character, in player order (foreach p in world.players; p.player is its number)",
+          [](Call& c) {
+              TArray<FSwagValue> characters;
+              for (int n = 1; n <= c.sys.input.players(); ++n)
+                  if (const entt::entity e = c.sys.characterOf(static_cast<PlayerId>(n - 1)); e != entt::null) characters.Add(c.sys.deviceValue(e));
+              return c.retValue(SwagHeap::NewArray(std::move(characters)));
+          });
+    W.add("getJoined", {}, "int", "The player who just joined (in `when world.playerJoined`): 1..4",
+          [](Call& c) { return c.retInt(c.sys.joined == kAnyPlayer ? 0 : c.sys.joined + 1); });
+    W.add("player", {Param("number", F)}, "device", "Player n's character (1..4): the top-most entity they own, or null",
+          [](Call& c) {
+              const int n = static_cast<int>(c.num(0));
+              return c.retDevice(n < 1 || n > kMaxPlayers ? entt::null : c.sys.characterOf(static_cast<PlayerId>(n - 1)));
+          });
+    W.add("find", {Param("id", S)}, "device", "The device with this id (from getId), or null",
+          [](Call& c) {
+              const auto id = EntityId::parse(c.str(0));
+              return c.retDevice(id ? c.sys.scene->find(*id) : entt::null);
+          });
     W.add("spawn", {Param("prefab", S)}, "device", "Create an entity from prefabs/<name>.prefab.json",
           [](Call& c) {
               const entt::entity e = c.sys.spawn(c.str(0), c.err);
@@ -1034,8 +1243,11 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     W.add("getTime", {}, "float", "Seconds since Play", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.time)); });
 
     // ---- audio ----
-    audioClass.add("play", {Param("file", S)}, "", "Play a sound from assets/audio",
-                   [](Call& c) { c.sys.audio.playOneShot(c.sys.audioRoot / c.str(0)); return c.ok(); });
+    audioClass.add("play", {Param("file", S)}, "", "Play a sound from assets/audio, the same for everyone (music, UI)",
+                   [](Call& c) { c.sys.audio.playOneShot(c.sys.audioRoot / eng::fromUtf8(c.str(0))); return c.ok(); });
+    audioClass.add("playAt", {Param("file", S), Param("x", F), Param("y", F), Param("z", F)}, "",
+                   "Play a sound at a point: heard from there by the nearest player (split screen: each view listens)",
+                   [](Call& c) { c.sys.audio.playAt(c.sys.audioRoot / eng::fromUtf8(c.str(0)), c.vec(1)); return c.ok(); });
 
     // ---- math: what Swag's builtins don't have (angles in radians; rad/deg convert) ----
     auto& M = mathClass;
@@ -1070,32 +1282,46 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     auto& H = hudClass;
     H.add("text", {Param("text", S), Param("x", F), Param("y", F), Param("size", F), Param("color", C)}, "", "Text on screen this tick",
           [](Call& c) {
-              c.sys.hudBuild.push_back({HudCommand::Kind::Text, c.num(1), c.num(2), 0, 0, c.num(3), 0, c.color(4), c.str(0)});
+              c.sys.hudBuild.push_back({HudCommand::Kind::Text, c.num(1), c.num(2), 0, 0, c.num(3), 0, c.color(4), c.str(0), c.hudPlayer()});
               return c.ok();
           });
     H.add("rect", {Param("x", F), Param("y", F), Param("w", F), Param("h", F), Param("color", C)}, "", "Filled box on screen this tick",
           [](Call& c) {
-              c.sys.hudBuild.push_back({HudCommand::Kind::Rect, c.num(0), c.num(1), c.num(2), c.num(3), 0, 0, c.color(4), {}});
+              c.sys.hudBuild.push_back({HudCommand::Kind::Rect, c.num(0), c.num(1), c.num(2), c.num(3), 0, 0, c.color(4), {}, c.hudPlayer()});
               return c.ok();
           });
     H.add("bar", {Param("x", F), Param("y", F), Param("w", F), Param("h", F), Param("fraction", F), Param("color", C)}, "",
           "Health/progress bar, fraction 0 to 1",
           [](Call& c) {
-              c.sys.hudBuild.push_back({HudCommand::Kind::Bar, c.num(0), c.num(1), c.num(2), c.num(3), 0, c.num(4), c.color(5), {}});
+              c.sys.hudBuild.push_back({HudCommand::Kind::Bar, c.num(0), c.num(1), c.num(2), c.num(3), 0, c.num(4), c.color(5), {}, c.hudPlayer()});
               return c.ok();
           });
-    H.add("getWidth", {}, "float", "Screen width in pixels", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.screenW)); });
-    H.add("getHeight", {}, "float", "Screen height in pixels", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.screenH)); });
+    H.add("getWidth", {}, "float", "Width of where this script's HUD goes: its player's view (split screen), else the screen",
+          [](Call& c) { return c.retFloat(static_cast<float>(c.sys.hudSize(c.hudPlayer())[0])); });
+    H.add("getHeight", {}, "float", "Height of the same", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.hudSize(c.hudPlayer())[1])); });
+    H.add("getPlayer", {}, "int", "Whose view hud calls draw in: 1..4, or 0 for the whole screen", [](Call& c) {
+        const PlayerId p = c.hudPlayer();
+        return c.retInt(p == kAnyPlayer ? 0 : p + 1);
+    });
+    H.add("setPlayer", {Param("player", F)}, "",
+          "Draw the following hud calls (this tick) in player 1..4's view, or 0: across the whole screen. Each tick starts in the script's own",
+          [](Call& c) {
+              const int p = static_cast<int>(c.num(0));
+              if (p < 0 || p > kMaxPlayers) return c.fail("hud.player is 0 (the whole screen) or 1 to " + std::to_string(kMaxPlayers));
+              c.sys.hudTarget = p == 0 ? kAnyPlayer : static_cast<PlayerId>(p - 1);
+              return c.ok();
+          });
 
     // ---- save: values that outlive the game (high score, unlocked levels, settings) ----
     const auto Any = EType::Null;
     auto& V = saveClass;
-    V.add("set", {Param("key", S), Param("value", Any)}, "", "Remember a bool, number, text or color under a name",
+    V.add("set", {Param("key", S), Param("value", Any)}, "", "Remember a bool, number, text, color, or an array or map of those, under a name",
           [](Call& c) {
-              if (c.args[1].Type == EType::Null || c.args[1].Type == EType::Device || c.args[1].Type == EType::Array || c.args[1].Type == EType::Struct)
-                  return c.fail("save.set can keep true/false, numbers, text and colors");
+              std::string err;
+              auto j = toSaveJson(c.args[1], err);
+              if (!j) return c.fail(err);
               c.sys.loadSave();
-              c.sys.saveData[c.str(0)] = fromSwag(c.args[1]);
+              c.sys.saveData[c.str(0)] = std::move(*j);
               c.sys.saveDirty = true;
               return c.ok();
           });
@@ -1103,7 +1329,7 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           [](Call& c) {
               c.sys.loadSave();
               const auto it = c.sys.saveData.find(c.str(0));
-              return c.retValue(it == c.sys.saveData.end() ? c.args[1] : toSwagAny(it->second));
+              return c.retValue(it == c.sys.saveData.end() ? c.args[1] : fromSaveJson(it->second));
           });
     V.add("has", {Param("key", S)}, "true/false", "", [](Call& c) { c.sys.loadSave(); return c.retBool(c.sys.saveData.contains(c.str(0))); });
     V.add("remove", {Param("key", S)}, "", "", [](Call& c) { c.sys.loadSave(); c.sys.saveDirty |= c.sys.saveData.erase(c.str(0)) > 0; return c.ok(); });
@@ -1217,7 +1443,21 @@ void ScriptSystem::collectPhysicsEvents() {
 
 std::span<const HudCommand> ScriptSystem::hud() const noexcept { return impl_->hudShown; }
 
+void ScriptSystem::playerJoined(PlayerId player) {
+    Impl& s = *impl_;
+    if (!s.running) return;
+    s.syncRunners(); // the joining player's character (just spawned) hears it too
+    s.joined = player;
+    const FName device("world"), event("playerJoined");
+    for (auto& [_, r] : s.runners) r.vm->Emit(device, event);
+}
+
+void ScriptSystem::setViewSize(PlayerId player, int width, int height) noexcept {
+    if (player < kMaxPlayers) impl_->viewSize[player] = {width, height};
+}
+
 void ScriptSystem::setScreenSize(int width, int height) noexcept {
+    impl_->viewSize = {}; // one view: every HUD gets the whole picture
     impl_->screenW = width;
     impl_->screenH = height;
 }
@@ -1246,7 +1486,7 @@ void ScriptSystem::setAssetRoot(const fs::path& assetRoot) {
     clearMessages();
 }
 
-void ScriptSystem::fixedUpdate(float dt) {
+void ScriptSystem::fixedUpdate(float dt) { // the caller has called Input::beginStep() for this tick
     Impl& s = *impl_;
     if (!s.running) return;
     ENG_PROFILE("Scripts");
@@ -1261,13 +1501,12 @@ void ScriptSystem::fixedUpdate(float dt) {
     s.tickDt = dt;
     ++s.ticks;
     s.scene->registry().clear<HeldForce>(); // forces are re-asked each tick (scripts push every tick they want it)
-    s.mouseStep = s.input.takeMouseDelta();
-    s.input.beginStep();
     const auto& reg = s.scene->registry();
     for (auto& [e, r] : s.runners) {
         if (r.vm->HasFailed() || reg.all_of<Inactive>(e)) continue; // switched off: paused
         s.currentFile = &r.path;
         s.current = e;
+        s.hudTarget.reset(); // hud.player lasts for one script's tick
         ENG_PROFILE_DYNAMIC(r.path); // per script file, summed over its entities
         r.vm->Tick(dt, kBudgetPerStep, s);
         s.instructions += static_cast<uint32_t>(r.vm->InstructionsLastTick());
@@ -1463,7 +1702,7 @@ std::vector<std::string> ScriptSystem::listScripts() const {
     std::error_code ec;
     const fs::path& root = impl_->files.root();
     for (const auto& entry : fs::recursive_directory_iterator(root, ec))
-        if (entry.is_regular_file() && entry.path().extension() == ".swag") out.push_back(fs::relative(entry.path(), root).generic_string());
+        if (entry.is_regular_file() && entry.path().extension() == ".swag") out.push_back(eng::utf8Generic(fs::relative(entry.path(), root)));
     std::ranges::sort(out);
     return out;
 }

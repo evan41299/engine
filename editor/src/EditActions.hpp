@@ -29,19 +29,25 @@ public:
     void undo();
     void redo();
 
+    // Edit menu operations act on the whole selection (each selected tree once).
     [[nodiscard]] bool hasSelection() const;
     void copy();
     void cut();
     void paste();
-    void duplicate();
+    /// Copies of the selection beside the originals (same parents), selected. `offset`: moved 1 m
+    /// along x so they're visibly copies (Alt+drag duplicates in place and lets the gizmo move them).
+    void duplicate(bool offset = true);
     void remove();
+    /// Ctrl+G: a new empty "Group" at the selection's centre (under their shared parent, if any)
+    /// with the selection attached under it, keeping where everything is. Selects the group.
+    void group();
 
     static constexpr size_t kMaxSteps = 200;
 
 private:
     [[nodiscard]] bool editing() const; // not playing
     void restore(const std::string& state);
-    void pasteText(const std::string& json, entt::entity parent);
+    [[nodiscard]] std::vector<entt::entity> roots() const; // the selection without entities under another selected one
 
     EditorContext& ctx_;
     std::vector<std::string> undo_, redo_;

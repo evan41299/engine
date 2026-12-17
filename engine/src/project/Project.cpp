@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "engine/core/Migration.hpp"
 #include "engine/render/ParamJson.hpp"
 
 namespace eng {
@@ -15,6 +16,34 @@ namespace fs = std::filesystem;
 using json = nlohmann::json;
 
 namespace {
+
+/// project.json's format history (Migration.hpp): add a step here when a change can't be read with
+/// value() defaults alone, then bump Project::kFormat.
+constexpr std::span<const Migration> kSteps{};
+
+/// Unknown control names are kept out (they'd be dropped on the next save anyway): a newer
+/// engine's names, or typos.
+InputMap readInput(const json& j) {
+    InputMap map;
+    for (const auto& [action, controls] : j.items()) {
+        if (!controls.is_array()) continue;
+        if (!map.find(action)) map.actions.push_back({actionName(action), {}});
+        for (const json& name : controls)
+            if (name.is_string())
+                if (const auto c = parseControl(name.get<std::string>())) map.bind(action, *c);
+    }
+    std::ranges::sort(map.actions, {}, &InputAction::name); // lower-casing can reorder hand-written keys
+    return map;
+}
+
+json writeInput(const InputMap& map) {
+    json j = json::object();
+    for (const InputAction& a : map.actions) {
+        json& list = j[a.name] = json::array();
+        for (const Control c : a.controls) list.push_back(controlName(c));
+    }
+    return j;
+}
 
 PostEffect readEffect(const json& j, PostEffect e) {
     e.shader = j.value("shader", e.shader);
@@ -82,6 +111,73 @@ void readGI(const json& j, GlobalIlluminationSettings& g) {
     g.probes.refreshQuality();
 }
 
+// Contact shadows: SwaGI's AO fields by their reflected names without the "ao." prefix ("radius").
+json writeBlobs(const BlobShadowSettings& b) {
+    return {{"opacity", b.opacity}, {"direction", b.direction}, {"softness", b.softness}, {"size", b.size},
+            {"ambient", b.ambient}, {"distance", b.distance}, {"maxSize", b.maxSize}, {"maxCasters", b.maxCasters}};
+}
+
+void readBlobs(const json& j, BlobShadowSettings& b) {
+    b.opacity = std::clamp(j.value("opacity", b.opacity), 0.0f, 1.0f);
+    b.direction = std::clamp(j.value("direction", b.direction), 0.0f, 0.95f);
+    b.softness = std::clamp(j.value("softness", b.softness), 0.01f, 1.0f);
+    b.size = std::clamp(j.value("size", b.size), 0.1f, 5.0f);
+    b.ambient = std::clamp(j.value("ambient", b.ambient), 0.0f, 1.0f);
+    b.distance = std::clamp(j.value("distance", b.distance), 1.0f, 1000.0f);
+    b.maxSize = std::clamp(j.value("maxSize", b.maxSize), 0.1f, 100.0f);
+    b.maxCasters = std::clamp(j.value("maxCasters", b.maxCasters), 0, kMaxBlobs);
+}
+
+json writeReflections(const ReflectionSettings& r) {
+    return {{"enabled", r.enabled},       {"quality", kReflectionQualityNames[static_cast<size_t>(r.quality)]},
+            {"resolution", r.resolution}, {"fullDistance", r.fullDistance},
+            {"distance", r.distance},     {"maxPlanes", r.maxPlanes},
+            {"blur", r.blur}};
+}
+
+void readReflections(const json& j, ReflectionSettings& r) {
+    const std::string q = j.value("quality", std::string(kReflectionQualityNames[static_cast<size_t>(r.quality)]));
+    for (size_t i = 0; i < kReflectionQualityNames.size(); ++i)
+        if (kReflectionQualityNames[i] == q) r.apply(static_cast<ReflectionSettings::Quality>(i)); // then any saved values on top
+    r.enabled = j.value("enabled", r.enabled);
+    r.resolution = std::clamp(j.value("resolution", r.resolution), 0.05f, 2.0f);
+    r.fullDistance = std::clamp(j.value("fullDistance", r.fullDistance), 0.5f, 500.0f);
+    r.distance = std::clamp(j.value("distance", r.distance), 1.0f, 2000.0f);
+    r.maxPlanes = std::clamp(j.value("maxPlanes", r.maxPlanes), 0, 8);
+    r.blur = std::clamp(j.value("blur", r.blur), 0.0f, 4.0f);
+}
+
+json writeContactShadows(const SwagGI::AOSettings& a) {
+    SwagGI::GISettings holder;
+    holder.ao = a;
+    json j = json::object();
+    for (const SwagGI::SettingField& f : holder.fields()) {
+        if (!f.name.starts_with("ao.")) continue;
+        const std::string name = f.name.substr(3);
+        switch (f.kind) {
+        case SwagGI::SettingField::Kind::Int: j[name] = *static_cast<int*>(f.ptr); break;
+        case SwagGI::SettingField::Kind::Float: j[name] = *static_cast<float*>(f.ptr); break;
+        case SwagGI::SettingField::Kind::Bool: j[name] = *static_cast<bool*>(f.ptr); break;
+        }
+    }
+    return j;
+}
+
+void readContactShadows(const json& j, SwagGI::AOSettings& a) {
+    SwagGI::GISettings holder;
+    holder.ao = a;
+    for (const SwagGI::SettingField& f : holder.fields()) {
+        if (!f.name.starts_with("ao.")) continue;
+        if (const auto v = j.find(f.name.substr(3)); v != j.end() && v->is_primitive()) switch (f.kind) {
+            case SwagGI::SettingField::Kind::Int: *static_cast<int*>(f.ptr) = v->get<int>(); break;
+            case SwagGI::SettingField::Kind::Float: *static_cast<float*>(f.ptr) = v->get<float>(); break;
+            case SwagGI::SettingField::Kind::Bool: *static_cast<bool*>(f.ptr) = v->get<bool>(); break;
+            }
+    }
+    holder.sanitize();
+    a = holder.ao;
+}
+
 json writePost(const PostSettings& p) {
     json effects = json::array();
     for (const PostEffect& e : p.effects) effects.push_back(writeEffect(e));
@@ -99,6 +195,19 @@ bool fail(std::string* error, std::string message) {
 
 } // namespace
 
+ProjectSettings safeSettings(ProjectSettings s) {
+    s.lighting.gi.enabled = false;
+    s.lighting.contactShadows.enabled = false;
+    s.lighting.reflections.enabled = false;
+    s.depthPrepass = false;
+    s.post.enabled = false; // no HDR target, bloom or tonemap pass: the plain 8-bit path
+    s.lighting.shadows.resolution = std::min(s.lighting.shadows.resolution, 1024);
+    s.lighting.shadows.cascades = std::min(s.lighting.shadows.cascades, 2);
+    s.antiAliasing = AntiAliasing::Off;
+    s.splitScreenGI = false;
+    return s;
+}
+
 std::optional<Project> Project::load(const fs::path& path, std::string* error) {
     std::error_code ec;
     const fs::path file = fs::is_directory(path, ec) ? path / kFileName : path;
@@ -108,21 +217,24 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
         return std::nullopt;
     }
     try {
-        const json j = json::parse(in);
-        if (j.value("format", 0) > kFormat) {
-            fail(error, "This project was made by a newer engine version");
-            return std::nullopt;
-        }
+        json j = json::parse(in);
+        upgrade(j, kSteps, kFormat, "This project", "format"); // throws for a newer engine
         Project p;
         p.root = fs::absolute(file.parent_path(), ec).lexically_normal();
         p.name = j.value("name", p.root.filename().string());
         p.startupScene = j.value("startupScene", p.startupScene);
+        if (const auto it = j.find("input"); it != j.end() && it->is_object()) p.input = readInput(*it);
         if (const auto it = j.find("settings"); it != j.end() && it->is_object()) {
             ProjectSettings& s = p.settings;
             s.physicsRate = std::clamp(it->value("physicsRate", s.physicsRate), 10, 1000);
             s.physicsSubSteps = std::clamp(it->value("physicsSubSteps", s.physicsSubSteps), 1, 16);
             s.scriptRate = std::clamp(it->value("scriptRate", s.scriptRate), 1, 1000);
             s.workerThreads = std::clamp(it->value("workerThreads", s.workerThreads), -1, 64);
+            s.localPlayers = std::clamp(it->value("localPlayers", s.localPlayers), 1, kMaxPlayers);
+            s.maxPlayers = std::clamp(it->value("maxPlayers", s.maxPlayers), s.localPlayers, kMaxPlayers);
+            s.splitScreen = it->value("splitScreen", s.splitScreen);
+            s.splitScreenGI = it->value("splitScreenGI", s.splitScreenGI);
+            s.splitLayout = it->value("splitLayout", std::string("sideBySide")) == "stacked" ? SplitLayout::Stacked : SplitLayout::SideBySide;
             s.resolution.scale = std::clamp(it->value("renderScale", s.resolution.scale), 0.1f, 2.0f);
             s.resolution.height = std::clamp(it->value("renderHeight", s.resolution.height), 0, 4320);
             s.resolution.pixelated = it->value("pixelated", s.resolution.pixelated);
@@ -135,6 +247,15 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             for (size_t i = 0; i < kAntiAliasingNames.size(); ++i)
                 if (kAntiAliasingNames[i] == aa) s.antiAliasing = static_cast<AntiAliasing>(i);
             s.depthPrepass = it->value("depthPrepass", s.depthPrepass);
+            if (const auto l = it->find("lod"); l != it->end() && l->is_object()) {
+                s.lod.enabled = l->value("enabled", s.lod.enabled);
+                s.lod.pixelError = std::clamp(l->value("pixelError", s.lod.pixelError), 0.1f, 50.0f);
+                s.lod.fade = std::clamp(l->value("fade", s.lod.fade), 0.0f, 2.0f);
+            }
+            if (const auto inst = it->find("instancing"); inst != it->end() && inst->is_object()) {
+                s.instancing.enabled = inst->value("enabled", s.instancing.enabled);
+                s.instancing.minBatch = std::clamp(inst->value("minBatch", s.instancing.minBatch), 2, 1024);
+            }
             if (const auto l = it->find("lighting"); l != it->end() && l->is_object()) {
                 LightingSettings& lt = s.lighting;
                 lt.method = illuminationFrom(l->value("method", std::string(toString(lt.method)))).value_or(lt.method);
@@ -149,8 +270,13 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
                     d.softness = std::clamp(sh->value("softness", d.softness), 0, 3);
                     d.strength = std::clamp(sh->value("strength", d.strength), 0.0f, 1.0f);
                     d.blend = std::clamp(sh->value("blend", d.blend), 0.0f, 0.5f);
+                    d.farShadows = sh->value("farShadows", d.farShadows);
+                    d.farDistance = std::clamp(sh->value("farDistance", d.farDistance), 20.0f, 5000.0f);
                 }
                 if (const auto gi = l->find("gi"); gi != l->end() && gi->is_object()) readGI(*gi, lt.gi);
+                if (const auto bl = l->find("blobs"); bl != l->end() && bl->is_object()) readBlobs(*bl, lt.blobs);
+                if (const auto cs = l->find("contactShadows"); cs != l->end() && cs->is_object()) readContactShadows(*cs, lt.contactShadows);
+                if (const auto rf = l->find("reflections"); rf != l->end() && rf->is_object()) readReflections(*rf, lt.reflections);
                 if (const auto em = l->find("emitters"); em != l->end() && em->is_object()) {
                     lt.emitters.enabled = em->value("enabled", lt.emitters.enabled);
                     lt.emitters.range = std::clamp(em->value("range", lt.emitters.range), 0.5f, 100.0f);
@@ -162,6 +288,9 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
     } catch (const json::exception& ex) {
         fail(error, std::string(kFileName) + ": " + ex.what());
         return std::nullopt;
+    } catch (const std::runtime_error& ex) {
+        fail(error, ex.what());
+        return std::nullopt;
     }
 }
 
@@ -171,20 +300,28 @@ bool Project::save(std::string* error) const {
     const json j{{"format", kFormat},
                  {"name", name},
                  {"startupScene", startupScene},
+                 {"input", writeInput(input)},
                  {"settings",
-                  {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate}, {"workerThreads", s.workerThreads},
+                  {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate}, {"workerThreads", s.workerThreads}, {"localPlayers", s.localPlayers}, {"maxPlayers", s.maxPlayers},
+                   {"splitScreen", s.splitScreen}, {"splitScreenGI", s.splitScreenGI}, {"splitLayout", s.splitLayout == SplitLayout::Stacked ? "stacked" : "sideBySide"},
                    {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated},
                    {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
                    {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen},
                    {"antiAliasing", kAntiAliasingNames[static_cast<size_t>(s.antiAliasing)]}, {"depthPrepass", s.depthPrepass},
+                   {"lod", {{"enabled", s.lod.enabled}, {"pixelError", s.lod.pixelError}, {"fade", s.lod.fade}}},
+                   {"instancing", {{"enabled", s.instancing.enabled}, {"minBatch", s.instancing.minBatch}}},
                    {"lighting",
                     {{"method", toString(s.lighting.method)},
                      {"shadows",
                       {{"cascades", sh.cascades}, {"resolution", sh.resolution}, {"distance", sh.distance},
                        {"splitLambda", sh.splitLambda}, {"bias", sh.bias}, {"normalBias", sh.normalBias},
-                       {"softness", sh.softness}, {"strength", sh.strength}, {"blend", sh.blend}}},
+                       {"softness", sh.softness}, {"strength", sh.strength}, {"blend", sh.blend},
+                       {"farShadows", sh.farShadows}, {"farDistance", sh.farDistance}}},
+                     {"blobs", writeBlobs(s.lighting.blobs)},
                      {"gi", writeGI(s.lighting.gi)},
-                     {"emitters", {{"enabled", s.lighting.emitters.enabled}, {"range", s.lighting.emitters.range}}}}},
+                     {"emitters", {{"enabled", s.lighting.emitters.enabled}, {"range", s.lighting.emitters.range}}},
+                     {"contactShadows", writeContactShadows(s.lighting.contactShadows)},
+                     {"reflections", writeReflections(s.lighting.reflections)}}},
                    {"post", writePost(s.post)}}}};
     std::ofstream out(file(), std::ios::binary | std::ios::trunc);
     out << j.dump(2) << '\n';

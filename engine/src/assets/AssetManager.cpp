@@ -1,5 +1,10 @@
 #include "engine/assets/AssetManager.hpp"
 
+#include <fstream>
+#include <iterator>
+
+#include "engine/core/Platform.hpp"
+
 namespace eng {
 
 namespace {
@@ -15,7 +20,7 @@ std::string inside(const std::filesystem::path& dir, const std::filesystem::path
     const auto rel = std::filesystem::relative(std::filesystem::weakly_canonical(file, ec),
                                                std::filesystem::weakly_canonical(dir, ec), ec);
     if (ec || rel.empty() || *rel.begin() == "..") return {};
-    return rel.generic_string();
+    return utf8Generic(rel);
 }
 
 Model loadBuiltin(std::string_view name) {
@@ -49,7 +54,12 @@ std::filesystem::path AssetManager::path(std::string_view key) const {
     if (key.starts_with(kBuiltin) || key.empty()) return {};
     if (key.starts_with(kEngine)) return engineContentDir() / key.substr(kEngine.size());
     if (key.starts_with(kSwaggi)) return swaggiShaderDir() / key.substr(kSwaggi.size());
-    return root_ / key;
+    std::string onDisk;
+    auto file = caseFix_.resolve(root_, key, &onDisk);
+    if (!onDisk.empty())
+        TraceLog(LOG_WARNING, "ASSETS: '%.*s' is spelled '%s' on disk; loading it, but fix the reference (case matters on Linux)",
+                 int(key.size()), key.data(), onDisk.c_str());
+    return file;
 }
 
 std::string AssetManager::keyOf(const std::filesystem::path& file) const {
@@ -64,28 +74,61 @@ AssetManager::AssetManager(std::filesystem::path root) : root_(std::move(root)) 
 AssetManager::~AssetManager() { setRoot({}); }
 
 void AssetManager::setRoot(std::filesystem::path root) {
+    lods_.clear(); // before the models their LOD0s point at
     models_.clear([](Model& m) { UnloadModel(m); });
     textures_.clear([](Texture2D& t) { UnloadTexture(t); });
     root_ = std::move(root);
+    caseFix_.clear();
     ++generation_;
 }
 
 ModelHandle AssetManager::model(std::string_view key) {
     return models_.acquire(key, [this](std::string_view k) {
         if (k.starts_with(kBuiltin)) return loadBuiltin(k.substr(kBuiltin.size()));
-        const std::string path = this->path(k).string();
-        Model m = LoadModel(path.c_str());
+        const std::filesystem::path path = this->path(k);
+        Model m = LoadModel(eng::utf8(path).c_str());
         if (m.meshCount > 0 && m.meshes[0].vertexCount > 0) return m;
         UnloadModel(m); // missing/corrupt file: keep the handle valid with a visible fallback
-        TraceLog(LOG_WARNING, "ASSETS: failed to load '%s', using cube", path.c_str());
+        TraceLog(LOG_WARNING, "ASSETS: failed to load '%s', using cube", eng::utf8(path).c_str());
         return loadBuiltin("cube");
     });
 }
 
+const LodChain& AssetManager::lods(ModelHandle h) const {
+    if (const auto it = lods_.find(h.id); it != lods_.end()) return it->second;
+    static const LodChain kNone;
+    const Model* model = get(h);
+    if (!model) return kNone;
+    const std::string_view key = this->key(h);
+    lod::Settings settings;
+    bool enabled = true;
+    std::filesystem::path cache;
+    uint64_t hash = 0;
+    if (!key.starts_with(kBuiltin)) {
+        const std::filesystem::path file = path(key);
+        settings = lodSettingsFor(file, enabled);
+        // Cached by what the chain depends on: the file's bytes and the settings.
+        std::ifstream in(file, std::ios::binary);
+        const std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        hash = lod::hashBytes(bytes);
+        hash = lod::hashBytes({reinterpret_cast<const unsigned char*>(&settings), sizeof settings}, hash);
+        if (!root_.empty())
+            cache = root_.parent_path() / ".engine" / "cache" / "lod" / (std::to_string(hash) + ".lod");
+    }
+    LodChain chain;
+    if (enabled) {
+        chain = buildLodChain(*model, settings, cache, hash);
+    } else { // LOD0 only
+        chain = buildLodChain(*model, {.levels = 0}, {}, 0);
+    }
+    if (chain.count() > 1) TraceLog(LOG_INFO, "LOD: '%.*s' %d levels (%d -> %d triangles)", static_cast<int>(key.size()), key.data(), chain.count(), chain.triangles.front(), chain.triangles.back());
+    return lods_.emplace(h.id, std::move(chain)).first->second;
+}
+
 TextureHandle AssetManager::texture(std::string_view key) {
     return textures_.acquire(key, [this](std::string_view k) {
-        const std::string path = this->path(k).string();
-        Texture2D t = LoadTexture(path.c_str());
+        const std::filesystem::path path = this->path(k);
+        Texture2D t = LoadTexture(eng::utf8(path).c_str());
         if (t.id != 0 && t.mipmaps == 1) {
             GenTextureMipmaps(&t);
             SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);

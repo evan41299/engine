@@ -11,6 +11,7 @@ arg sprintSpeed = 8.0   // @range(0,30) Speed with Shift held
 arg acceleration = 10.0 // @range(1,40) How quickly it reaches speed: lower feels heavier
 arg jumpHeight = 1.3   // @range(0,6) How high a jump goes, meters
 arg lookSpeed = 0.15    // @range(0.02,1) Degrees per pixel of mouse movement
+arg stickLook = 160.0   // @range(30,400) Degrees per second with the right stick all the way
 arg lockMouse = true    // Capture the mouse (a shipped game); the editor captures it in Play anyway
 arg bob = 0.05          // @range(0,0.2) Head bob height, meters
 arg landShake = 0.6     // @range(0,2) Camera shake on hard landings
@@ -44,7 +45,15 @@ when tick
     if input.mouseLocked or input.key("mouse2")
         me.turn(-input.mouseDX * lookSpeed)
         pitch = clamp(pitch - input.mouseDY * lookSpeed, -85, 85)
+    // Right stick (gamepad players; every player reads only their own controls: me.player)
+    me.turn(-input.axis("lookLeft", "lookRight") * stickLook * deltaTime)
+    pitch = clamp(pitch + input.axis("lookDown", "lookUp") * stickLook * deltaTime, -85, 85)
     cam.pitch = pitch
+
+    // Split screen: a tag in the corner of this player's own view (hud.width/height are the view's)
+    if world.playerCount > 1
+        who is me.player
+        hud.text("P{who}", 14, hud.height - 34, 24, white)
 
     // Move where we face, with momentum.
     wish is relativeTo(me, input.axis("left", "right"), input.axis("back", "forward"))

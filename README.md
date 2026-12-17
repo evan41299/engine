@@ -16,12 +16,27 @@ eng::shadertools ── GLSL #include/#line preprocessing, driver-log parsing, m
 scene_io ── JSON save/load (assets/scenes/*.scene.json)
 ```
 
-- **Adding a component:** define it in `scene/Components.hpp` with `kName`, add it to
-  `SerializedComponents` and give it a `write`/`read` pair in `SceneSerializer.cpp`.
+- **Adding a component:** game components are plain structs in the project's C++ (see "C++ game
+  code"). Engine built-ins live in `scene/Components.hpp` with `kName`, in `SerializedComponents`
+  with a `write`/`read` pair in `SceneSerializer.cpp`, and in `game::Registry::reserved`.
 - **Physics:** entities with Transform + RigidBody + Collider get a Box3D body when the scene
   simulates. Only bodies Box3D reports as moved are synced back. `eng::physics` has no raylib
   dependency and is tested headless (`ctest`).
-- **Input:** bind actions, not keys: `input.bind("jump"_hs, KEY_SPACE); input.pressed("jump"_hs)`.
+- **Input:** actions, not keys, for up to 4 local players. Bindings are data (`Project::input`,
+  Project Settings > Game > Input): keys, mouse buttons and gamepads (`pad_a`, sticks as half-axes
+  `pad_lx-`/`pad_lx+`, triggers `pad_lt`/`pad_rt`), shared by every player. Each player owns devices
+  (handed out automatically) and gets one `InputFrame` per tick; queries take the player
+  (`input.pressed("jump", player)`), and an entity's player is its `Owner` (inherited down the
+  tree). `takeStep`/`setStep` let a replay or network layer record or supply a player's frames.
+- **Simulation rule:** game state changes only in `onFixedUpdate`; `onUpdate`/`onRender` only
+  present it (see `core/Layer.hpp`). Scripts, physics, camera arms and the Play-time sky clock all
+  run in the fixed step.
+- **Entity ids:** every entity has an `EntityId` (64-bit, saved as 16 hex digits) that survives
+  save/load, undo and Play/Stop; `Scene::find(id)` gets it back. Instances, pastes and duplicates
+  get fresh ones. Refer to entities across saves by id, never by `entt::entity`.
+- **File formats:** scenes, prefabs and `project.json` carry a version and upgrade on load through
+  `core/Migration.hpp` (one step per version). Changing a format means adding a step and bumping
+  the version, never breaking old files.
 - **Audio:** off by default (`-DENGINE_AUDIO=ON` builds the miniaudio backend; same API).
 
 ## Projects
@@ -41,7 +56,14 @@ own demo project: put demo scenes and sample content there.
 
 - `editor [path/to/project]` opens a project (default: the last one opened, else Demo).
 - **File** menu: New/Open/Save/Save As scene, Set as Startup Scene, New Project, Open Project,
-  Recent Projects, Project Settings (name, startup scene), Show Project Folder.
+  Recent Projects, Project Settings, Show Project Folder. **Project Settings** opens as a tab beside
+  the viewport, laid out like Unreal's: categories on the left under Project (General, C++), Game
+  (Simulation, Players, Input, Game Window) and Rendering (Rendering, Meshes, Shadows & Lights, Global
+  Illumination, Contact Shadows, Planar Reflections, Post Processing), with a search box that finds a
+  page by its settings' names ("vsync", "bloom", "lod"). It remembers the last page. Every edit is
+  saved to project.json when it finishes. Adding a page is one `add(group, name, keywords, draw)` in
+  `EditorLayer::buildSettingsPages`; the layout is `editor/src/SettingsPages.*`, reusable for other
+  settings windows.
 - Switching scenes or projects, and quitting, ask first if there are unsaved changes.
 
 ### Content Browser
@@ -52,7 +74,14 @@ default editor, so set Rider as the handler for `.swag`). Drag a tile:
 
 - into the **viewport**: prefabs/models are placed where the mouse meets the ground; a `.swag`
   dropped on an entity becomes its script; a scene opens;
-- onto the inspector's **Script file** or **Model** field.
+- onto any asset field (a mesh's Model or Material, a Script's file, a material's texture...).
+
+**Asset pickers.** Click any asset field (Model, Material, Script file, a material's textures, the
+master material, Player Prefab, Startup Scene) to search every asset of the right kind: type to
+filter (several words narrow it down: `rock norm`), arrows + Enter to pick, Esc to close; images
+show thumbnails (hover for a bigger one). Project assets are listed first; tick **Engine content**
+to also list the engine's own (`engine:` textures, materials...), remembered between sessions.
+Code: `editor/src/AssetPicker.*` (UI), `editor/src/AssetCatalog.*` (scan, search, filters).
 
 Right-click for New Folder/Script/Scene, Rename, Delete (moves to `.engine/trash`), Copy Path, Show
 in File Manager. Drop files from your file manager onto the editor window to import them into the
@@ -117,19 +146,31 @@ Unreal's material → material instance split, in GLSL:
 - **Content Browser:** New Material / New Material Instance; right-click a material > Create Material
   Instance. The tree also shows **engine** (`content/`): files every project can use, addressed as
   `engine:<path>`. `dist` ships it next to the game.
-- **Lighting and shadows:** Project Settings > Lighting picks the **Illumination** method. *Cascaded
+- **Lighting and shadows:** Project Settings > Rendering > Shadows & Lights picks the **Illumination** method. *Cascaded
   Shadow Maps* (default) splits the view into 1–4 slices, each with its own map in one depth atlas.
   Each slice is fitted with a bounding sphere and snapped to whole texels, so shadows don't shimmer as
   the camera moves. Lookups use smooth PCF and cross-fade between cascades. Settings: cascades,
   resolution, distance, split distribution, softness, strength, cascade blend, depth and normal bias
-  (in texels, so they hold across cascades). *None* turns shadows off. The light is the World
+  (in texels, so they hold across cascades). **Far Shadows** (on by default): past the cascades, one
+  more tile in the atlas covers *Far Distance* (300 m) around the camera with Static meshes only. It's
+  cached: redrawn only when the camera has moved a quarter of that range, the sun has turned (0.25°)
+  or a Static mesh moved, appeared or went; other frames clear just the cascades' tiles. The last
+  cascade cross-fades into it instead of into no shadow, and it fades out towards 70% of its range.
+  Moving objects get no far shadow. *Blob Shadows* renders no shadow maps: each mesh with *Cast
+  Shadow* on (moving or Static) is a soft ellipsoid that shades the sunlight on whatever is under it,
+  so blobs follow stairs and ledges. They lean a little away from the sun (*Sun Direction*: 0
+  straight down, ~0.9 long sunset shadows) and fade as it sets. Meshes wider than *Max Object Size*
+  (floors, walls) cast none; the nearest *Max Casters* (up to 32) do. Overlapping blobs don't stack.
+  Cheap: no extra pass, a short loop per pixel (a quick 2D test skips far-off blobs). Every
+  MeshRenderer has **Cast Shadow** (default on) for all of these. Code: `engine/render/BlobShadows.hpp`,
+  `SceneRenderer::gatherBlobs`, `content/shaders/include/blobs.glsl`. *None* turns shadows off. The light is the World
   Settings sun (or the sky's sun/moon); casters are every visible MeshRenderer, culled per cascade.
   Code: `engine/render/Shadows.*` (fitting + depth pass), `content/shaders/shadow.vs/.fs` (depth),
   `content/shaders/include/shadows.glsl` (`shadowFactor()`, used by `shade()` in `lighting.glsl`).
   To add a shadow method: add an `Illumination` value and settings in `engine/render/Lighting.hpp`,
   a case in `SceneRenderer::prepare` for its passes, and its term in `shade()`.
 - **Global illumination** ([SwaGI](https://github.com/evan41299/swagi), the `extern/swaggi`
-  submodule). Turn it on under Project Settings > Lighting > Global Illumination; it works with any
+  submodule). Turn it on under Project Settings > Rendering > Global Illumination; it works with any
   shadow method. It gives light that bounces off surfaces, sky light kept out of covered areas, and
   glowing materials lighting what's around them. A grid of probes (L2 spherical harmonics, a clipmap
   that follows the camera) fires rays at the Static meshes. The sun or moon is a light, and rays that
@@ -192,7 +233,7 @@ Unreal's material → material instance split, in GLSL:
   lights at their centres. The lit shader adds their light directly (GGX, no shadows, the 16 that
   matter most per view), and GI bounces it. Intensity is radiance × π r², and the light fades to 0 at
   the range. Static glowing meshes light through GI instead, as part of its ray scene, so nothing is
-  counted twice. Project Settings > Lighting > Glowing Objects. This also fixed GI flicker: as small
+  counted twice. Project Settings > Rendering > Shadows & Lights. This also fixed GI flicker: as small
   bright boxes in the ray scene, moving orbs were hit by only a few of a probe's rays and changed
   every time it re-lit. The GI test measures frame-to-frame change away from the glow: 26.6% (99th
   percentile) as boxes, 1.3% as lights.
@@ -201,6 +242,32 @@ Unreal's material → material instance split, in GLSL:
   lit pass then shades only the surface you see in each pixel. rlgl has no `glDepthFunc(GL_LEQUAL)`,
   hence the push. Materials whose code mentions `alphaClip` or `discard` are left out. The prepass
   writes into the G-buffer (normals and view depth) that half-resolution GI reads.
+- **Contact shadows** (Project Settings > Rendering > Contact Shadows; off by default, on in the Demo):
+  SwaGI's GTAO, screen-space ambient occlusion from the depth+normal prepass, so it needs Depth
+  Prepass. It darkens the indirect light (GI or the plain ambient) and sky reflections in creases and
+  where things meet, finer than the probes' 0.8 m spacing. Multi-bounce gives bright surfaces back
+  what plain AO over-darkens. SwaGI's `swaggi_gtao.fs` and `swaggi_ao_blur.fs` run unchanged: the
+  G-buffer uses their octahedral normal encoding, and `include/gtao_gbuffer.glsl` replaces only their
+  depth decode (ours is a float). Radius, Strength and Half Resolution are up front (half by default,
+  about a third of the cost); the rest of SwaGI's AO settings are under *Advanced*, generated from
+  its settings table. Saved under `lighting.contactShadows`.
+- **Planar reflections** (Project Settings > Rendering > Planar Reflections; off by default, on in the
+  Demo, whose courtyard tiles are polished): add a **PlanarReflection** component to a flat mesh
+  (floor, water, a mirror stood up) and it mirrors the scene on its top side (local +Y, at the top of
+  its bounds). Each reflective plane is the scene drawn again from a camera mirrored in it, with an
+  oblique near plane so nothing under the surface shows. Meshes on one plane share a reflection.
+  - **Around the player, cheaper far away:** only the nearest *Max Planes* get one. Within
+    *Full-Res Distance* a plane renders at *Resolution* (of the view); each doubling of distance halves
+    it, down to a quarter. Past *Max Distance* there's none: surfaces fade back to the sky reflection
+    every material already has. Within a plane the image also blurs with distance from you (a
+    higher mip; *Distance Blur*) and with the material's roughness, so mirrors want a low one.
+  - **Quality** presets: Low (one quarter-res reflection, no shadows in it), Medium, High, Ultra (four,
+    full res out to 30 m); moving a slider makes it Custom. Saved under `lighting.reflections`.
+  - **Cost:** about one more scene draw per reflection at its size. Courtyard at 960x540 on the CPU
+    renderer: 85 ms without, 99 Low, 103 Medium, 122 High, 135 Ultra. A GPU does the same in a
+    fraction of that. Off in `--safe`.
+  - In split screen each view gets its own. A player's own "Others only" body shows in their mirrors.
+  - The reflected scene is drawn without shadows (cascades or blobs): cheaper, and hard to spot.
 - **Frustum culling:** meshes whose world bounding box is outside the view aren't prepassed or drawn.
   They still cast shadows (cascades cull separately). The profiler counts them under "Culled meshes".
 - **What GI reads:**
@@ -221,7 +288,7 @@ Unreal's material → material instance split, in GLSL:
   (ACES, AgX, Reinhard or clamp, plus color filter, saturation, contrast) → your **effect chain** →
   the upscale to the window. Effects are `*.post.glsl` files: define `vec3 post(vec2 uv)`, read the
   image with `source(uv)`; uniforms are parameters with the same annotations as materials, edited in
-  Project Settings > Post Processing (add, reorder, toggle, open the code). They live-compile in the
+  Project Settings > Rendering > Post Processing (add, reorder, toggle, open the code). They live-compile in the
   code editor and hot-reload. A `// @stage(output)` line runs an effect after the upscale, at window
   resolution (the CRT's scanlines and mask need real screen pixels). Built in: `Retro` (bits per
   channel or a palette image, with 4x4 Bayer dithering) and `CRT` (curvature, scanlines on the
@@ -230,6 +297,28 @@ Unreal's material → material instance split, in GLSL:
   color) and *Retro CRT*. Post processing off = materials tonemap themselves and nothing else runs.
   Code: `engine/render/RenderPipeline.*` (one view's frame), `PostChain.*` (targets and passes),
   `content/shaders/post.fs` (the effect template), `content/post/`.
+- **Levels of detail** (Project Settings > Rendering > Meshes; on by default):
+  author one mesh. The first time a model is drawn, meshoptimizer makes simplified copies (about 1/2,
+  1/4 and 1/8 of the triangles, keeping UV seams and normals), cached in `.engine/cache/lod` and only
+  rebuilt when the file changes. Each view picks the coarsest level whose shape is off by less than
+  *Pixel Error* pixels at that distance (with some hysteresis), and a switch dissolves over *Cross-fade*
+  seconds with a screen-door dither (both levels draw, each keeping half the pixels; no sorting or
+  transparency). Shadows and planar reflections use a level coarser than the view, the cached far
+  shadow map the coarsest, and GI traces LOD1. Per model, a `<model>.lod.json` beside it overrides:
+  `{"enabled": false}`, `"levels"` (3), `"reduction"` (0.5 per level), `"error"` (0.01 of the size),
+  `"minTriangles"` (256). Skinned meshes are left alone. Stats shows the meshes at each level. Code:
+  `engine/render/LodBuild.*` (the builder, no GL), `Lods.*` (chains and the cache), `LodSelect.hpp`,
+  `SceneRenderer::selectLods`, `content/shaders/include/lod.glsl`.
+- **Instancing** (same section; on by default): automatic, every frame. Draws with the same mesh
+  (after LOD selection) and the same material are grouped and drawn with one call per group, in the
+  view, the depth prepass and every shadow map, with each mesh's transform, tint and LOD fade per
+  instance. Nothing to set up and nothing per material: every material, the prepass and the shadow
+  shader get an `INSTANCED` variant (compiled the first time it's needed; see
+  `content/shaders/include/instancing.glsl`). A material whose code can't build that way just draws
+  one mesh at a time. Planar reflectors draw alone; groups under *Minimum Group* (2) too. The
+  instances go to the GPU in one buffer upload per view (and one for all shadow maps), reused every
+  frame. Stats shows the instanced calls. Code: `engine/render/Instancing.*`,
+  `SceneRenderer::buildBatches`, `ShadowRenderer::gather`.
 - **WebGL2-ready:** authored as `#version 330`; on the web the template is rewritten to GLSL ES 3.00
   (`#version 300 es` + precision, uniform initializers stripped). Things desktop GL accepts but
   WebGL2 doesn't (like `float x = 1;`) are flagged as warnings while you type.
@@ -243,7 +332,7 @@ turn it off under **View > Custom Title Bar** to get the normal OS frame back.
 | Menu | What's there |
 |---|---|
 | File | Save (Ctrl+S), Reload From Disk, New Demo Scene, Quit (Ctrl+Q, asks about unsaved changes) |
-| Edit | Undo/Redo (Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z), Cut/Copy/Paste (system clipboard), Duplicate (Ctrl+D), Delete, Select None (Esc), Focus (F) |
+| Edit | Undo/Redo (Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z), Cut/Copy/Paste (system clipboard), Duplicate (Ctrl+D), Delete, Rename (F2), Group (Ctrl+G), Drop to Surface (End), Select All (Ctrl+A), Select None (Esc), Focus (F), Command Palette (Ctrl+P) |
 | View | Game camera in Play, gizmo world/local, snap, custom title bar |
 | Window | Show/hide each panel; Reset Layout |
 | Layout | Save Layout As..., switch between saved layouts, delete them, Reset to Default |
@@ -253,10 +342,39 @@ Play/Stop (F5), Pause (F6), Step one physics tick (F7), and Game camera.
 
 | Input | Action |
 |---|---|
-| LMB | Select (viewport) |
+| LMB | Select (viewport). **Ctrl+click** adds or removes, **Shift+click** adds |
+| LMB drag on the viewport | Box select: everything whose middle is inside (Shift/Ctrl add to the selection) |
+| **Alt+drag the gizmo** | Duplicate and move the copies (the originals stay) |
+| End | Drop the selection onto the surface under it |
+| Ctrl+G | Group: attach the selection under a new empty entity at its centre |
+| F2 / double-click in the Hierarchy | Rename in place (Enter keeps it, Esc cancels) |
+| Ctrl+P | Command palette (below) |
 | RMB + WASD/QE | Fly (Shift faster, wheel = speed) |
 | Alt+LMB, MMB, wheel | Orbit, pan, zoom |
 | Ctrl while dragging a gizmo | Flip snapping |
+| Drag a number field | Change it (Shift 10x faster, Alt 100x finer); sliders keep to their range |
+| Click a number field (no drag), or double-click | Type a value. **Enter** applies it and keeps the field selected for typing again; Tab moves to the next field, Esc cancels |
+
+**Selecting several things.** In the Hierarchy, Ctrl+click adds or removes and Shift+click selects
+the rows between; in the viewport, Ctrl/Shift+click or drag a box. The last one picked is the
+*primary*: the gizmo sits on it and moves everything selected with it (rotating and scaling about
+it), and the Inspector shows its values. Edits in the Inspector go to every selected entity (only
+what you changed: dragging Position's Y sets everyone's Y and leaves their X and Z); fields where
+they differ show "--"; components they don't all have are hidden. Copy, paste, duplicate, delete,
+drag-to-attach in the Hierarchy and Add Component work on the whole selection.
+
+**Properties.** Right-click any Inspector property for **Reset to Default**, **Copy** and **Paste**
+(a value copied from one entity pastes onto others of the same kind). A mark in the left margin
+shows values that aren't the default; click it to reset. Works for C++ components too.
+
+**Command palette (Ctrl+P, or Edit > Command Palette).** One search box for every editor action
+(with its shortcut), every entity in the scene (select and frame it), every asset (open it: scenes,
+prefabs, materials, scripts and shaders; models are placed) and every Project Settings page. Type a
+few letters in order ("dts" finds Drop to Surface), Up/Down, Enter. A prefix narrows it: `>`
+actions, `@` entities, `/` assets, `#` settings.
+
+**Content Browser.** Click a file to select it: F2 renames, Delete deletes (to the project's trash),
+Enter opens.
 
 **Play** focuses the viewport and hides the mouse for the game; **Esc stops Play**. Ctrl+S during
 Play saves the level as it was before Play (and keeps playing). **Shift+F1 frees the mouse to edit
@@ -279,7 +397,7 @@ Saved in `project.json` as soon as an edit finishes. The editor's Play uses them
 [quilt](https://github.com/evan41299/quilt), the `extern/quilt` submodule). The physics step is
 spread over them: Box3D splits each step into tasks and the main thread joins in while it waits.
 Results are bit-identical for any thread count (`jobs_tests` checks 1200 bodies over 240 steps).
-Project Settings > Simulation > Worker Threads: auto (CPU cores - 1, up to 8), a number, or off;
+Project Settings > Game > Simulation > Worker Threads: auto (CPU cores - 1, up to 8), a number, or off;
 physics picks a new count up at the next Play. Scripts, rendering and the scene itself stay on the
 main thread. Engine code can use `app.jobs().scheduler()` for `parallel_for` and task groups.
 The Profiler's Counters tab shows "Physics threads".
@@ -310,8 +428,9 @@ it is in the world. After that its Transform is relative to the parent and it mo
 with it. Dynamic physics bodies detach when Play starts (like Unreal: physics decides where they go).
 Static and kinematic bodies ride along. Right-click to create (cube, sphere, camera), or on an entity to
 copy, duplicate (stays under the same parent), save as a prefab or delete. Prefabs, copies and deletes
-include everything attached underneath. A tree prefab is `{"entities":[root, children...]}` with
-`"Parent"` indices. Single-entity prefabs keep the old format.
+include everything attached underneath. A prefab is `{"version":2,"entities":[root, children...]}`;
+each entity has an `"Id"` and children name their parent's id in `"Parent"`, like a scene. Older
+prefabs and scenes (index parents, bare single-entity prefabs) are upgraded when they load.
 
 **Prefab Editor:** double-click a prefab in the Content Browser (right-click > Place in Scene puts
 it in the level). The prefab opens in its own mini scene with an entity tree, a viewport with its own
@@ -390,6 +509,27 @@ hot-reloads it (state resets, `on begin` runs again); errors show in the Console
 Every entity is a device named after it (spaces etc. become `_`, duplicates get `_2`): a script can
 say `Door.moveTo(0, 3, 0)`. Inside a script, `me` (or `this`, same thing) is its own entity.
 
+**Arrays and maps.** `[1, 2, 3]` is an array; `["gold": 10, "wood": 3]` is a map (`[:]` an empty one).
+A map's keys are text, whole numbers, true/false, enum values or entities; a missing key reads as
+null, so `stock["iron"] ?? 0` gives a default, and setting a key to null removes it. `foreach` visits
+the keys in the order they were added, the same on every machine:
+
+```swag
+map<string, int> stock = ["gold": 10]      // typed (checked), or just: stock = ["gold": 10]
+stock["wood"] = 3
+stock["gold"] += 5
+foreach item, count in stock               // or: foreach item in stock (keys only)
+    print "{item}: {count}"
+if stock.has("iron") then ...
+stock.remove("wood")                       // also: count(stock), keys(stock), values(stock), copy(stock)
+
+map<int, int> lives = [:]                  // keyed by player number
+lives[me.player] = 3
+```
+
+`foreach i, x in xs` gives arrays an index too. Engine functions hand back arrays where it fits:
+`foreach p in world.players`.
+
 **Script args in the inspector:** every `arg` in a script shows up under the Script component as
 an editable value (checkbox, number, text or color). An optional comment makes it a slider, renames
 it and adds a tooltip:
@@ -404,16 +544,17 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 | Device | Functions (properties read `getX` as `me.x`, write `setX` as `me.x = 1`) |
 |---|---|
 | entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `rightX/Y/Z`, `upX/Y/Z` (world axes), `localX/Y/Z`, `moveLocal(x,y,z)` (relative to the parent), `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
-| `input` | `bind("jump", "space")` (several keys per action are fine), `down/pressed/released("jump")`, `axis("left", "right")` (-1/0/1), `key("w")` |
-| `world` | `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
-| `audio` | `play("hit.wav")` (from `assets/audio`; build with `-DENGINE_AUDIO=ON`) |
+| `input` | `down/pressed/released("jump")`, `value("jump")` (0..1: analog for sticks and triggers), `axis("left", "right")` (-1..1), `key("w")`, `bind("jump", "space")` (adds a binding for this run; Project Settings > Game > Input keeps them), `gamepads`. All of it reads the input of the player who owns the entity (`me.player`) |
+| players | `me.player` (1..4: who controls this and what's attached under it, 0 = shared; set it to hand an entity to another player), `me.visibleTo` ("everyone", "owner", "others"), `world.players` (every character, an array), `world.playerCount` (how many; settable), `world.player(n)` (their character), `world.joined` + `when world.playerJoined`. See "Local multiplayer" |
+| `world` | `find(id)` (a device from `me.id`, which stays the same across saves and Play), `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
+| `audio` | `play("hit.wav")` (from `assets/audio`, the same for everyone), `playAt("hit.wav", x, y, z)` (heard from there by the nearest view). Build with `-DENGINE_AUDIO=ON` |
 | `time` | `time.delta` (this tick's seconds, = `deltaTime`), `time.now` (game seconds since Play), `time.real` (real seconds), `time.ticks`, `time.scale` (1 normal, 0.25 slow motion, 0 frozen: slows physics and scripts together), `time.fps` |
 | physics | `me.push(x,y,z)` force in newtons and `me.accelerate(x,y,z)` in m/s², both held on every physics step until the script's next tick (push every tick you want it), so they behave the same at any frame/physics/script rate; `me.impulse` (instant, mass-aware), `me.addVelocity` (instant, any mass), `me.setVelocity`, `me.jumpTo(height)` (peaks at that many meters whatever the gravity, mass or rates), `me.mass` |
 | hierarchy | `me.parent`, `me.root`, `me.childCount`, `me.child(i)`, `me.findChild("Camera")` (any depth), `me.isChildOf(other)`, `me.attachTo(other)`, `me.detach()` (both keep the world position) |
 | camera | `cam.armYaw`, `cam.armPitch`, `cam.armLength` (CameraArm), `me.shake(amount)` (0.1 bump .. 1 explosion; shakes its own camera, one attached under it, or the main one), `input.mouseDX/DY`, `input.lockMouse(on)`, `input.mouseLocked` |
 | `math` | `sin cos tan asin acos atan2(y, x)` (radians), `rad(deg)`, `deg(rad)`, `sign(x)`, `pi`, `seed(n)` + `rand(min, max)` / `randInt(min, max)` (repeatable), `noise(x, y)` / `noise3(x, y, z)` (smooth, -1 to 1) |
-| `hud` | `text("Score {score}", x, y, size, color)`, `rect(x, y, w, h, color)`, `bar(x, y, w, h, fraction, color)`, `width`, `height`. Pixels from the top-left. Immediate mode: draw every tick what should show. |
-| `save` | `set(key, value)`, `get(key, default)`, `has`, `remove`, `clear`, `write()`. Keeps bools, numbers, text and colors. Written when the game stops. Editor Play uses `<project>/.engine/save.json`, a shipped game uses `~/.local/share/<game>/save.json`. |
+| `hud` | `text("Score {score}", x, y, size, color)`, `rect(x, y, w, h, color)`, `bar(x, y, w, h, fraction, color)`, `width`, `height`, `player` (whose view the next calls draw in this tick: 1-4, 0 = whole screen). Pixels from the top-left of the script's player's view (split screen), or of the screen for shared scripts. Immediate mode: draw every tick what should show. |
+| `save` | `set(key, value)`, `get(key, default)`, `has`, `remove`, `clear`, `write()`. Keeps bools, numbers, text, colors, and arrays and maps of those (`save.set("inventory", stock)`). Written when the game stops. Editor Play uses `<project>/.engine/save.json`, a shipped game uses `~/.local/share/<game>/save.json`. |
 
 More entity and world functions:
 - **Physics queries:** `me.grounded`, `me.cast(dx, dy, dz)` (a ray that skips itself),
@@ -452,6 +593,254 @@ Events: `when me.hit` (collision), `when me.enter` / `when me.exit` (trigger col
 The language lives in its own repo, [evan41299/Swag](https://github.com/evan41299/Swag), checked out
 here as the `extern/swag` submodule. Language changes go there (with a test), then the engine moves its
 submodule pointer to the new commit.
+
+## Local multiplayer (split screen)
+
+Up to four players on one machine, each with their own controls, camera, HUD and (with audio on)
+ears. The `Coop` scene in the Demo is a working example.
+
+**Setting it up**
+1. A player prefab with a camera inside it (the Demo's `FirstPersonPlayer`). World Settings > Players
+   > **Player Prefab** spawns one for every player as they join, owned by them.
+2. **Player Starts**: Add Component > PlayerStart on empty entities, "For Player" 1-4 or anyone. A
+   player spawns at their own start, else a free "anyone" one. Facing: the start's -Z.
+3. Project Settings > Game > Input: **Local Players** (how many at the start), **Can Join Up To** (Start on a
+   free gamepad or Enter on a free keyboard adds a player during Play; bind an action called `join`
+   to change that), **Split Screen** (a view each, side by side or stacked; off = one shared view)
+   and the bindings, with gamepad controls (`pad_lx-`, `pad_a`...) next to the keys.
+4. Play. Everyone joins: the starting players on the first ticks, the rest when they press Start.
+
+**How scripts think about players.** No special script type: what decides it is whether the entity has
+an owner.
+
+| | Owned (an Owner on it or above it) | Shared (no Owner anywhere above) |
+|---|---|---|
+| `input.*` | that player's controls only | anyone's controls |
+| `hud.*` | that player's view (`hud.width/height` are the view's) | the whole screen, across the split |
+| camera | their view | a shared-screen view |
+| `me.player` | 1-4 | 0 |
+| typical | the character, its gun, its camera | the game's rules, score, timers, "press Start" |
+
+So `firstperson.swag` doesn't know about split screen at all: each copy reads its own player's
+stick. The rules live on an ordinary entity with no Owner (the Coop scene's "Game", `coop.swag`):
+
+```swag
+when world.playerJoined               // every player, starting ones included, one per tick
+    who is world.joined               // 1..4
+    hero is world.player(who)         // their character (spawned from the Player Prefab)
+    body is hero.findChild("Body")
+    body.color = rgb(255, 110, 90)
+```
+
+More: `world.playerCount` (how many; settable), `input.gamepads`, `me.player = 2` hands an entity (and
+what's under it) to player 2, `audio.playAt("hit.wav", x, y, z)` is heard by the nearest player's
+view. With Split Screen off (top-down co-op), there's one view through a shared camera and every
+HUD covers the screen: offset player HUDs by `me.player` yourself. C++: a `Join` phase (`ctx.player`),
+`ctx.ownerOf(e)`, `input.pressed(action, player)`.
+
+**Reaching one player from a script.**
+
+```swag
+// Their character: the top-most entity they own (null if they haven't joined)
+hero is world.player(2)
+
+// Every player's character, e.g. for a scoreboard (players who haven't spawned yet are left out)
+foreach p in world.players
+    points is p.readField("Score", "points")         // a C++ component, or any value you keep
+    hud.text("P{p.player}: {points}", 20, 20 + p.player * 30, 24, white)
+
+// Per-player bookkeeping: a map keyed by player number
+map<int, int> deaths = [:]
+when world.playerJoined
+    deaths[world.joined] = 0
+
+// Whose is it? (0 means shared)
+if me.lastHit != null and me.lastHit.player == me.player then ...
+if me.player == 1 then ...
+
+// Show HUD to one player only: the hud calls after hud.player go to that view (for this tick)
+hud.player = 2
+hud.text("You found the key!", 20, 60, 28, yellow)
+hud.player = 0                               // and back to the whole screen
+
+// A 3D object only one player sees (a waypoint): own it, show it to its owner
+marker is world.spawn("Waypoint")
+marker.player = 2
+marker.visibleTo = "owner"                   // or "others": everyone but its owner
+```
+
+From a script on a player's own character none of that is needed: its `hud` already draws in its
+view and its `input` already reads its controls. MeshRenderer > **Visible To** does the same in the
+editor: the Demo's `FirstPersonPlayer` body is "Others only", so you don't see your own body but your
+friends do (hidden meshes still cast shadows).
+
+**Cost.** Each view renders the scene, shadows and post processing again: two players cost about
+twice the GPU time of one. GI is shared (Project Settings > Game > Players > Shared GI, on by default):
+players close together (within about a third of GI's finest window: ~3 m from their middle at
+Medium) share one GI centred between them; players apart get one each, centred on them, so the
+detail is where each player is however they spread out. A group's first view updates its GI and
+the rest of the group reads it; the groups split the probe budget, so GI costs about what it does
+for one player either way (CPU renderer here: one view's GI 26 ms; two views together 39 ms; four
+46 ms; two far apart no more than together). Players drift apart past a larger distance than they
+come together at, so standing near the line doesn't flip GIs every frame; a player who walks off
+gets a fresh GI that fills in over a second or so. A single player renders exactly as before.
+Contact shadows stay on.
+
+## How to write game C++
+
+Swag is the quick layer (hot reload, no compiler). C++ is for the heavy or structural parts of a
+game: systems that touch many entities, data that many scripts share, anything that needs a library.
+Both run in the same tick and see the same entities, and scripts can read and write your C++ data.
+
+### 1. Where the code goes
+
+Every `.cpp` under your project's `code/` folder is compiled into the editor and the player:
+
+```
+MyGame/
+  project.json
+  assets/
+  code/                 <- your C++: any .cpp here, in any subfolders
+    Gameplay.cpp
+    CMakeLists.txt      <- optional: extra libraries (target_link_libraries(game_module PRIVATE ...))
+```
+
+A build carries one project's code. Pick it when you configure:
+`cmake --preset debug -DENGINE_PROJECT=/path/to/MyGame` (default: `projects/Demo`). New files are
+found on the next build (Rider: build as usual). C++ changes need a rebuild and an editor restart;
+scripts keep hot-reloading. If you open a project whose `code/` isn't the one built in, the editor
+says so and keeps that project's C++ components untouched.
+
+### 2. A component
+
+A component is plain data: a struct with a name and a list of its fields.
+
+```cpp
+#include <engine/game/Registry.hpp>
+
+struct Health {
+    static constexpr const char* kName = "Health"; // its name in scene files, the Inspector and scripts
+    float hp = 100;                                 // defaults are what Add Component gives you
+    float regenPerSecond = 2;
+
+    void fields(eng::Fields& f) {
+        f("hp", hp, {.min = 0, .max = 100, .tip = "Dies at 0"});
+        f("regenPerSecond", regenPerSecond);
+    }
+};
+ENGINE_COMPONENT(Health);
+```
+
+Build, then in the editor: select an entity > Add Component > **Game (C++)** > Health. The fields
+appear in the Inspector (`regenPerSecond` shows as "Regen Per Second"), save with the level, undo,
+copy and paste like everything else. The one `fields()` list drives all of that.
+
+Field types: `bool`, `int32_t`, `float`, `std::string`, `Vector2`, `Vector3`, `Color`,
+`eng::EntityRef` and enums. `FieldInfo` options: `.min/.max` (a slider), `.speed` (drag speed),
+`.tip` (tooltip), `.names` (enum value names: saved by name, shown as a dropdown). A struct with no
+fields is a tag (`struct Enemy { kName; void fields(eng::Fields&) {} }`).
+
+### 3. A system
+
+A system is a function the engine calls during Play, in a phase:
+
+```cpp
+void regenerate(eng::game::Context& ctx) {
+    for (auto [e, h] : ctx.registry().view<Health>().each())
+        h.hp = std::min(100.0f, h.hp + h.regenPerSecond * ctx.dt);
+}
+ENGINE_SYSTEM("Regenerate", Tick, regenerate);
+```
+
+| Phase | When | Use it for |
+|---|---|---|
+| `Start` | Play starts (scene loaded, before scripts start) | setting up, spawning, resetting your own state |
+| `Tick` | every game tick (Script Rate), before scripts | gameplay: input, movement, rules. Same input frame as scripts |
+| `PhysicsStep` | after each physics step (Physics Rate) | reacting to physics every step; no input here |
+| `Frame` | once per rendered frame | presentation only: camera smoothing, effects |
+| `Stop` | Play stops | cleanup |
+
+`ctx` has `scene`, `registry()`, `input`, `dt` (seconds this call covers) and `ownerOf(e)`. Systems in
+a phase run by `ENGINE_SYSTEM_ORDERED(name, phase, order, fn)` (lower first), then by name. A system
+that throws is logged and switched off until the next Play, so a bug can't take the editor down (a
+crash still can: use the Debug build and Rider's debugger).
+
+### 4. Input, per player
+
+Bind actions in Project Settings > Game > Input (keys, mouse, gamepads), then ask for them by name, for the
+player who controls the entity:
+
+```cpp
+void jump(eng::game::Context& ctx) {
+    for (auto [e, j] : ctx.registry().view<Jumper>().each())
+        if (ctx.input.pressed("jump", ctx.ownerOf(e))) j.wantsJump = true;
+    // input.value("forward", p) is 0..1 (analog on sticks); input.down / released too
+}
+```
+
+Every entity belongs to a player: its own **Owner** component (Add Component > Owner, "Player 1-4"),
+or the nearest one above it in the hierarchy. An entity with no Owner is shared: `ctx.ownerOf(e)` is
+`eng::kAnyPlayer`, and asking for its input hears any player. Project Settings > Game > Players > **Local
+Players** sets how many play on one machine; gamepads are handed out automatically (and again when one
+is plugged in or out): one player gets everything, several get a gamepad each, with the keyboard and
+mouse on player one. `Input::setDevices` hands out devices yourself. Never call raylib's
+`IsKeyDown` in game code: the engine's input is per tick and per player, so taps aren't missed and,
+later, a network layer can feed in remote players' input.
+
+### 5. Pointing at other entities
+
+Store an `eng::EntityRef`, never an `entt::entity`: refs survive saving, undo and Play/Stop, and in a
+prefab copy they point at the copy's own entities. Pick the target in the Inspector or drag it in
+from the Hierarchy.
+
+```cpp
+struct Follow {
+    static constexpr const char* kName = "Follow";
+    eng::EntityRef target;
+    float speed = 3;
+    void fields(eng::Fields& f) { f("target", target); f("speed", speed); }
+};
+
+const entt::entity t = ctx.scene.find(follow.target.id); // entt::null if it's gone: always check
+```
+
+### 6. Moving, spawning, destroying
+
+- **Moving:** change `TransformComponent` (local to the parent) or use
+  `eng::hierarchy::setWorldPosition(reg, e, p)` / `hierarchy::worldPose(reg, e)`. An entity with a
+  static or kinematic body: call `ctx.scene.syncBodyToTransform(e)` after moving it. Dynamic bodies
+  belong to physics: push them with `ctx.scene.physics()` instead of setting their position.
+- **Spawning:** `eng::scene_io::spawn(ctx.scene, "Ball")` instantiates `prefabs/Ball.prefab.json`
+  (fresh ids), or `ctx.scene.create("Name")` for an empty entity.
+- **Destroying:** `ctx.scene.destroy(e)` (takes everything attached under it). Not while iterating a
+  view of something it has: collect first, destroy after the loop.
+- **Interpolation:** change things in `Tick`/`PhysicsStep` and they're drawn smoothly between ticks.
+
+### 7. Talking to Swag
+
+Scripts see your components by name:
+
+```swag
+if me.hasComponent("Health") then
+    me.writeField("Health", "hp", me.readField("Health", "hp") - 10)
+me.addComponent("Health")          // defaults
+target is me.readField("Follow", "target")   // EntityRef fields read and write as devices
+```
+
+A common split: C++ owns the data and the heavy systems, scripts do the one-off behaviour of a level.
+
+### 8. Rules that keep it working
+
+- **Game state changes only in `Tick`, `PhysicsStep`, `Start` and `Stop`.** `Frame` only presents.
+  That's what makes the game behave the same at any frame rate, and what replays and networking need.
+- **No hidden global state.** Play/Stop puts the scene back, not your `static` variables: keep state
+  in components (or reset it in a `Start` system).
+- **Names are your save format.** Renaming a component's `kName` turns old saved data into an unknown
+  component (kept, not loaded); renaming a field drops its saved value back to the default. Adding
+  fields is always safe: old levels just get the default.
+- **Entities can vanish.** Check `ctx.registry().valid(e)` / `scene.find(...)` before using one you
+  didn't just get from a view.
+- `projects/Demo/code/Gameplay.cpp` is a complete small example (Spin, Follow).
 
 ## Shipping
 

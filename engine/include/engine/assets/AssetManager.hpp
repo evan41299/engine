@@ -1,5 +1,7 @@
 #pragma once
 #include <array>
+#include "engine/render/Lods.hpp"
+#include "engine/core/FileNames.hpp"
 #include <compare>
 #include <cstdint>
 #include <filesystem>
@@ -109,11 +111,17 @@ public:
     [[nodiscard]] const std::vector<std::string>& modelKeys() const noexcept { return models_.keys(); }
     [[nodiscard]] const std::filesystem::path& root() const noexcept { return root_; }
 
+    /// The model's LOD chain (Lods.hpp), built the first time it's asked for: read from the project's
+    /// .engine/cache/lod when the file and its settings haven't changed, else generated and cached.
+    [[nodiscard]] const LodChain& lods(ModelHandle h) const;
+
 private:
     std::filesystem::path root_;
+    mutable files::CaseFix caseFix_; // path() stays const: the cache is an implementation detail
     uint32_t generation_ = 0;
     detail::AssetCache<Model> models_;
     detail::AssetCache<Texture2D> textures_;
+    mutable std::unordered_map<uint32_t, LodChain> lods_; // by model handle: a cache, so const access builds it
 };
 
 } // namespace eng

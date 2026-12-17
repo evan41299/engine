@@ -227,7 +227,7 @@ void surface(SurfaceInput i, inout Surface s) {
 
 std::string postTemplate() {
     return R"(// A post effect: return each pixel's color. source(uv) reads the image so far (display
-// colors, after tonemapping); uniforms are parameters, edited in Project Settings > Post Processing.
+// colors, after tonemapping); uniforms are parameters, edited in Project Settings > Rendering > Post Processing.
 // Also available: resolution, renderResolution, time, pixel(). See engine:shaders/post.fs.
 // Add a line `// @stage(output)` to run at window resolution instead of render resolution.
 

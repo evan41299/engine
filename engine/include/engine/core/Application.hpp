@@ -11,6 +11,7 @@
 #include "engine/core/Events.hpp"
 #include "engine/core/Input.hpp"
 #include "engine/core/Layer.hpp"
+#include "engine/core/Watchdog.hpp"
 #include "engine/render/MaterialLibrary.hpp"
 #include "engine/ui/ImGuiLayer.hpp"
 
@@ -34,10 +35,12 @@ struct AppConfig {
     std::filesystem::path assetRoot = defaultAssetRoot();
     int exitAfterFrames = 0;          // > 0: quit after this many frames (smoke tests, captures)
     std::filesystem::path screenshot; // with exitAfterFrames: save the last frame (UI included) here
+    bool safeMode = false;            // --safe / ENGINE_SAFE=1: GI, contact shadows and GPU timers off, small shadow map
 };
 
-/// Takes `--frames N` and `--screenshot file.png` out of the command line into `cfg` (a screenshot
-/// alone means 120 frames in). Returns the other arguments.
+/// Takes `--frames N`, `--screenshot file.png` and `--safe` out of the command line into `cfg` (a
+/// screenshot alone means 120 frames in; ENGINE_SAFE=1 in the environment means --safe too).
+/// Returns the other arguments.
 std::vector<std::string> takeCaptureArgs(int argc, char** argv, AppConfig& cfg);
 
 /// RAII window: opened first, closed last.
@@ -52,6 +55,8 @@ public:
 class Application {
 public:
     explicit Application(AppConfig cfg = {});
+    /// Started with --safe: callers configure rendering through safeSettings().
+    [[nodiscard]] bool safeMode() const noexcept { return cfg_.safeMode; }
     ~Application();
     Application(const Application&) = delete;
     Application& operator=(const Application&) = delete;
@@ -94,6 +99,7 @@ private:
     // Declaration order = init order; destruction runs in reverse, so layers die first
     // and the window last. A throwing subsystem still closes the window.
     AppConfig cfg_;
+    Watchdog watchdog_; // first up, last down: a frozen start or shutdown is logged too
     Jobs jobs_; // before everything that may step physics on it; stopped after the layers are gone
     Window window_;
     ImGuiLayer imgui_;

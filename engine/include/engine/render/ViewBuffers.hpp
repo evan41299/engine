@@ -7,6 +7,7 @@
 
 #include "engine/render/Environment.hpp"
 #include "engine/render/GIFrame.hpp"
+#include <swaggi/settings.h>
 
 namespace eng {
 
@@ -34,6 +35,11 @@ public:
     /// One GI lookup per 2x2 pixels from the prepass (content/shaders/gi_resolve.fs): `view` and
     /// `projection` are the matrices the prepass drew with. Call outside any render target.
     bool resolveGI(const GIFrame& gi, const Environment& env, const Matrix& view, const Matrix& projection, Vector3 eye, Vector3 forward);
+    /// Contact shadows from the prepass: SwaGI's GTAO (swaggi_gtao.fs) then its depth-aware blur, both
+    /// reading our G-buffer through include/gtao_gbuffer.glsl. Call outside any render target.
+    bool resolveContactShadows(const SwagGI::AOSettings& settings, const Matrix& view, const Matrix& projection);
+    [[nodiscard]] AOFrame aoFrame() const noexcept { return {ao_.texture.id, aoScale_, aoMultiBounce_}; }
+
     [[nodiscard]] GIBuffer giBuffer() const noexcept { return {{half_.texture.id, extra_[0], extra_[1]}, gbuffer_.texture.id}; }
     // G-buffer: rgb = 0.5 + 0.5 world normal, a = view depth (0 = nothing drawn); depth shared with the scene target.
 
@@ -41,9 +47,21 @@ public:
 
 private:
     void compile();
+    struct Pass { // a full-screen shader built from SwaGI's file with our G-buffer adapter, hot reloaded
+        Shader shader{};
+        std::vector<std::filesystem::path> files;
+        std::vector<std::filesystem::file_time_type> stamps;
+        bool tried = false;
+    };
+    void build(Pass& pass, const char* swaggiFile);
+    bool ready(Pass& pass, const char* swaggiFile);
 
     MaterialLibrary& materials_;
-    RenderTexture2D gbuffer_{}, half_{};
+    RenderTexture2D gbuffer_{}, half_{}, aoRaw_{}, ao_{};
+    Pass gtao_, blur_;
+    int aoScale_ = 1;
+    bool aoMultiBounce_ = true;
+    double nextAOPoll_ = 0;
     unsigned depth_ = 0;
     std::array<unsigned, 2> extra_{}; // half_'s second and third color targets
     Shader shader_{};

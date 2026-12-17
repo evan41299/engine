@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency: # a newer push to the same branch cancels the older run
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false # a Windows-only failure shouldn't hide whether Linux is fine
+      matrix:
+        include:
+          - { name: Linux (GCC),    os: ubuntu-24.04, werror: ON }
+          - { name: Windows (MSVC), os: windows-2022, werror: OFF } # flip to ON once MSVC's /W4 output is clean
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Linux packages (raylib's X11/GL headers, mold)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mold \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev
+
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Compiler cache
+        if: runner.os == 'Linux' # MSVC's /Zi PDBs can't be cached by ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ matrix.os }}
+
+      - name: Configure
+        run: cmake --preset debug -DENGINE_WERROR=${{ matrix.werror }}
+
+      - name: Build
+        run: cmake --build --preset debug -- -k 0 # keep going: report every failing file at once
+
+      - name: Test
+        run: ctest --preset debug

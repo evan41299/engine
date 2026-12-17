@@ -1,9 +1,17 @@
+#include "../ui/NumberFields.hpp"
+#include "engine/render/Lods.hpp"
 #include "panels/Panels.hpp"
+#include "../FieldInspector.hpp"
+#include "../PropertyEdit.hpp"
+#include "../NameCheck.hpp"
+#include <engine/core/Platform.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <initializer_list>
+#include <optional>
+#include <span>
 #include <utility>
 
 #include <imgui.h>
@@ -16,6 +24,7 @@
 #include <engine/scene/Scene.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
+#include "AssetPicker.hpp"
 #include "Assets.hpp"
 
 namespace panels {
@@ -23,20 +32,6 @@ namespace panels {
 namespace {
 
 using namespace eng;
-
-/// Accepts an asset dragged from the Content Browser onto the last item, if it's of `kind`.
-/// Returns its path relative to assets/, or empty.
-std::string acceptAsset(std::initializer_list<AssetKind> kinds) {
-    std::string result;
-    if (!ImGui::BeginDragDropTarget()) return result;
-    if (const ImGuiPayload* p = ImGui::GetDragDropPayload(); p && p->IsDataType(kAssetPayload)) {
-        const std::string path = static_cast<const char*>(p->Data);
-        if (std::ranges::find(kinds, kindOf(path, false)) != kinds.end())
-            if (ImGui::AcceptDragDropPayload(kAssetPayload)) result = path;
-    }
-    ImGui::EndDragDropTarget();
-    return result;
-}
 
 constexpr std::array kBodyTypes{"Static", "Kinematic", "Dynamic"};
 constexpr std::array kShapes{"Box", "Sphere", "Capsule"};
@@ -49,12 +44,15 @@ bool enumCombo(const char* label, E& value, const std::array<const char*, N>& na
     return changed;
 }
 
-/// Collapsible section with a remove button. Returns true if the body was edited.
-/// `edit` returns whether anything changed; removing this component also sets `removed`.
+/// Collapsible section with a remove button, over every selected entity (`sel`, the primary first:
+/// its values are shown and edited, and what changes goes to the others; see PropertyEdit.hpp).
+/// Drawn only when all of them have the component. `edit` returns whether anything changed;
+/// removing it (from all) also sets `removed`.
 template <class C, class Edit>
-bool section(entt::registry& reg, entt::entity e, bool removable, Edit&& edit, bool& removed) {
-    auto* c = reg.try_get<C>(e);
-    if (!c) return false;
+bool section(Scene& scene, std::span<const entt::entity> sel, bool removable, Edit&& edit, bool& removed) {
+    auto& reg = scene.registry();
+    auto* c = reg.try_get<C>(sel.front());
+    if (!c || !std::ranges::all_of(sel, [&](entt::entity x) { return reg.all_of<C>(x); })) return false;
     ImGui::PushID(C::kName);
     const bool open = ImGui::CollapsingHeader(C::kName, ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
     bool removeThis = false;
@@ -62,46 +60,46 @@ bool section(entt::registry& reg, entt::entity e, bool removable, Edit&& edit, b
         ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight());
         removeThis = ImGui::SmallButton("x");
     }
-    const bool changed = open && !removeThis && edit(*c);
+    bool changed = false;
+    if (open && !removeThis) {
+        editor::ComponentEdit ce(scene, C::kName, sel);
+        changed = ce.finish(edit(*c));
+    }
     ImGui::PopID();
     if (removeThis) {
-        reg.remove<C>(e);
+        for (const entt::entity x : sel) reg.remove<C>(x);
         removed = true;
     }
     return changed;
 }
 
 bool editTransform(TransformComponent& t) {
-    bool changed = ImGui::DragFloat3("Position", &t.position.x, 0.05f);
-    Vector3 euler = Vector3Scale(QuaternionToEuler(t.rotation), RAD2DEG);
-    if (ImGui::DragFloat3("Rotation", &euler.x, 0.5f)) {
+    bool changed = editor::property("position", [&] { return ui::DragFloat3("Position", &t.position.x, 0.05f); });
+    changed |= editor::property("rotation", [&] {
+        Vector3 euler = Vector3Scale(QuaternionToEuler(t.rotation), RAD2DEG);
+        if (!ui::DragFloat3("Rotation", &euler.x, 0.5f)) return false;
         t.rotation = QuaternionFromEuler(euler.x * DEG2RAD, euler.y * DEG2RAD, euler.z * DEG2RAD);
-        changed = true;
-    }
-    changed |= ImGui::DragFloat3("Scale", &t.scale.x, 0.02f, 0.01f, 1000.0f);
+        return true;
+    });
+    changed |= editor::property("scale", [&] { return ui::DragFloat3("Scale", &t.scale.x, 0.02f, 0.01f, 1000.0f); });
     return changed;
 }
 
-std::string acceptAsset(AssetKind kind) { return acceptAsset({kind}); }
-
 using eng::material::prettyName; // "jumpHeight" -> "Jump Height"
 
+bool materialSlot(EditorContext& ctx, AssetManager& assets, MeshRenderer& mr);
+
 /// Material slot: name, drop target, Edit (Material panel) and Clear.
-bool editMaterial(EditorContext& ctx, MeshRenderer& mr) {
+bool editMaterial(EditorContext& ctx, AssetManager& assets, MeshRenderer& mr) {
+    return editor::property("material", [&] { return materialSlot(ctx, assets, mr); });
+}
+
+bool materialSlot(EditorContext& ctx, AssetManager& assets, MeshRenderer& mr) {
     bool changed = false;
-    const std::string shown = mr.material.empty() ? "MasterLit (defaults)" : mr.material;
+    static constexpr AssetKind kMaterials[]{AssetKind::MaterialInstance, AssetKind::MasterMaterial};
     const float buttons = ImGui::CalcTextSize("EditX").x + ImGui::GetStyle().FramePadding.x * 4 + ImGui::GetStyle().ItemSpacing.x * 2;
     ImGui::SetNextItemWidth(ImGui::CalcItemWidth() - buttons);
-    ImGui::BeginDisabled();
-    std::string text = shown;
-    ImGui::InputText("##material", &text, ImGuiInputTextFlags_ReadOnly);
-    ImGui::EndDisabled();
-    if (const std::string dropped = acceptAsset({AssetKind::MaterialInstance, AssetKind::MasterMaterial}); !dropped.empty()) {
-        mr.material = dropped;
-        changed = true;
-    }
-    ImGui::SetItemTooltip("Drop a material instance (.mat.json) or material from the Content Browser here.\n"
-                          "You can also drop one onto the object in the viewport.");
+    changed |= editor::assetField("##material", mr.material, {.kinds = kMaterials, .none = "MasterLit (defaults)"}, assets);
     ImGui::SameLine();
     if (ImGui::SmallButton("Edit")) ctx.editMaterial(mr.material.empty() ? std::string(material::kDefaultMaterial) : mr.material);
     ImGui::SameLine();
@@ -119,56 +117,67 @@ bool editMaterial(EditorContext& ctx, MeshRenderer& mr) {
 
 bool editMesh(EditorContext& ctx, AssetManager& assets, MeshRenderer& mr) {
     bool changed = false;
-    const std::string current{assets.key(mr.model)};
-    if (ImGui::BeginCombo("Model", current.c_str())) {
-        for (std::string_view key : AssetManager::kBuiltinModels)
-            if (ImGui::Selectable(key.data(), key == current)) { mr.model = assets.model(key); changed = true; }
-        for (const std::string& key : assets.modelKeys())
-            if (!key.starts_with("builtin:") && ImGui::Selectable(key.c_str(), key == current)) {
-                mr.model = assets.model(key);
-                changed = true;
-            }
-        ImGui::EndCombo();
+    static constexpr AssetKind kModels[]{AssetKind::Model3D};
+    changed |= editor::property("model", [&] {
+        std::string current{assets.key(mr.model)};
+        if (!editor::assetField("Model", current, {.kinds = kModels, .extras = AssetManager::kBuiltinModels}, assets)) return false;
+        mr.model = assets.model(current.empty() ? std::string_view("builtin:cube") : std::string_view(current));
+        return true;
+    });
+    if (const LodChain& lods = assets.lods(mr.model); lods.count() > 0) { // built on first look (then cached)
+        std::string line = lods.count() > 1 ? "LODs:" : "No LODs:";
+        for (const int t : lods.triangles) line += ' ' + std::to_string(t) + (&t == &lods.triangles.back() ? " triangles" : " /");
+        ImGui::TextDisabled("%s", line.c_str());
+        ImGui::SetItemTooltip("Simplified levels, made automatically (Project Settings > Rendering > Meshes).\n"
+                              "Per model: <model>.lod.json beside it ({\"enabled\": false}, \"levels\", \"reduction\", \"error\", \"minTriangles\").\n"
+                              "Small meshes (under minTriangles) and skinned ones get none.");
     }
-    if (const std::string dropped = acceptAsset(AssetKind::Model3D); !dropped.empty()) {
-        mr.model = assets.model(dropped);
-        changed = true;
-    }
-    ImGui::SetItemTooltip("Drop a model from the Content Browser here");
-    float c[4] = {mr.tint.r / 255.0f, mr.tint.g / 255.0f, mr.tint.b / 255.0f, mr.tint.a / 255.0f};
-    if (ImGui::ColorEdit4("Tint", c)) {
+    changed |= editor::property("tint", [&] {
+        float c[4] = {mr.tint.r / 255.0f, mr.tint.g / 255.0f, mr.tint.b / 255.0f, mr.tint.a / 255.0f};
+        if (!ImGui::ColorEdit4("Tint", c, ImGuiColorEditFlags_NoOptions)) return false; // right-click is the property menu
         mr.tint = ColorFromNormalized({c[0], c[1], c[2], c[3]});
-        changed = true;
-    }
-    changed |= editMaterial(ctx, mr);
-    changed |= ImGui::Checkbox("Static", &mr.isStatic);
+        return true;
+    });
+    changed |= editMaterial(ctx, assets, mr);
+    changed |= editor::property("static", [&] { return ImGui::Checkbox("Static", &mr.isStatic); });
     ImGui::SetItemTooltip("It never moves at runtime: walls, floors, props that stay put.\n"
                           "Static meshes are what global illumination bounces light off.");
+    changed |= editor::property("castShadow", [&] { return ImGui::Checkbox("Cast Shadow", &mr.castShadow); });
+    ImGui::SetItemTooltip("In the shadow maps (cascades and far shadows) and, in Blob Shadows mode, as a blob.\n"
+                          "Off for things that shouldn't: floors, decals, glow cards, distant backdrops");
+    changed |= editor::property("visibleTo", [&] {
+        int vis = static_cast<int>(mr.visibleTo);
+        if (!ImGui::Combo("Visible To", &vis, "Everyone\0Owner only\0Others only\0")) return false;
+        mr.visibleTo = static_cast<Visibility>(vis);
+        return true;
+    });
+    ImGui::SetItemTooltip("Split screen: which players' views draw it, by its Owner (inherited).\n"
+                          "Owner only: a marker for one player. Others only: your own first-person body. Shadows stay");
     return changed;
 }
 
 bool editBody(RigidBody& rb) {
-    bool changed = enumCombo("Type", rb.type, kBodyTypes);
-    changed |= ImGui::DragFloat("Density", &rb.density, 0.05f, 0.0f, 1000.0f);
-    changed |= ImGui::SliderFloat("Friction", &rb.friction, 0.0f, 1.0f);
-    changed |= ImGui::SliderFloat("Restitution", &rb.restitution, 0.0f, 1.0f);
-    changed |= ImGui::Checkbox("Lock Rotation", &rb.lockRotation);
+    bool changed = editor::property("type", [&] { return enumCombo("Type", rb.type, kBodyTypes); });
+    changed |= editor::property("density", [&] { return ui::DragFloat("Density", &rb.density, 0.05f, 0.0f, 1000.0f); });
+    changed |= editor::property("friction", [&] { return ui::SliderFloat("Friction", &rb.friction, 0.0f, 1.0f); });
+    changed |= editor::property("restitution", [&] { return ui::SliderFloat("Restitution", &rb.restitution, 0.0f, 1.0f); });
+    changed |= editor::property("lockRotation", [&] { return ImGui::Checkbox("Lock Rotation", &rb.lockRotation); });
     ImGui::SetItemTooltip("Collisions never tip it over: for players and characters");
     return changed;
 }
 
 bool editCollider(Collider& col) {
-    bool changed = enumCombo("Shape", col.shape, kShapes);
+    bool changed = editor::property("shape", [&] { return enumCombo("Shape", col.shape, kShapes); });
     if (col.shape == ColliderShape::Box) {
-        changed |= ImGui::DragFloat3("Half Extents", &col.halfExtents.x, 0.01f, 0.01f, 1000.0f);
+        changed |= editor::property("halfExtents", [&] { return ui::DragFloat3("Half Extents", &col.halfExtents.x, 0.01f, 0.01f, 1000.0f); });
     } else {
-        changed |= ImGui::DragFloat("Radius", &col.radius, 0.01f, 0.01f, 1000.0f);
+        changed |= editor::property("radius", [&] { return ui::DragFloat("Radius", &col.radius, 0.01f, 0.01f, 1000.0f); });
         if (col.shape == ColliderShape::Capsule) {
-            changed |= ImGui::DragFloat("Half Height", &col.halfExtents.y, 0.01f, 0.01f, 1000.0f);
+            changed |= editor::property("halfExtents", [&] { return ui::DragFloat("Half Height", &col.halfExtents.y, 0.01f, 0.01f, 1000.0f); });
             ImGui::SetItemTooltip("Center to the top of the cap (a 1.8 m character: 0.9). Best shape for characters.");
         }
     }
-    changed |= ImGui::Checkbox("Trigger", &col.trigger);
+    changed |= editor::property("trigger", [&] { return ImGui::Checkbox("Trigger", &col.trigger); });
     if (col.trigger) ImGui::TextDisabled("Overlaps fire `when me.enter` / `when me.exit`");
     return changed;
 }
@@ -181,20 +190,20 @@ bool argWidget(const char* label, const ScriptArgInfo& a, ScriptValue& v) {
     if (auto* b = std::get_if<bool>(&v)) return ImGui::Checkbox(label, b);
     if (auto* i = std::get_if<int64_t>(&v)) {
         int x = static_cast<int>(*i);
-        const bool ch = a.hasRange() ? ImGui::SliderInt(label, &x, static_cast<int>(a.min), static_cast<int>(a.max)) : ImGui::DragInt(label, &x);
+        const bool ch = a.hasRange() ? ui::SliderInt(label, &x, static_cast<int>(a.min), static_cast<int>(a.max)) : ui::DragInt(label, &x);
         *i = x;
         return ch;
     }
     if (auto* d = std::get_if<double>(&v)) {
         float x = static_cast<float>(*d);
-        const bool ch = a.hasRange() ? ImGui::SliderFloat(label, &x, a.min, a.max) : ImGui::DragFloat(label, &x, 0.05f);
+        const bool ch = a.hasRange() ? ui::SliderFloat(label, &x, a.min, a.max) : ui::DragFloat(label, &x, 0.05f);
         *d = x;
         return ch;
     }
     if (auto* str = std::get_if<std::string>(&v)) return ImGui::InputText(label, str);
     if (auto* c = std::get_if<Color>(&v)) {
         float f[4] = {c->r / 255.0f, c->g / 255.0f, c->b / 255.0f, c->a / 255.0f};
-        if (!ImGui::ColorEdit4(label, f)) return false;
+        if (!ImGui::ColorEdit4(label, f, ImGuiColorEditFlags_NoOptions)) return false;
         *c = ColorFromNormalized({f[0], f[1], f[2], f[3]});
         return true;
     }
@@ -240,16 +249,19 @@ bool editArgs(ScriptSystem& scripts, entt::entity e, Script& s) {
     return changed;
 }
 
-bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
+bool editScript(ScriptSystem& scripts, AssetManager& assets, entt::entity e, Script& s) {
     bool changed = false;
-    if (ImGui::BeginCombo("File", s.path.empty() ? "(none)" : s.path.c_str())) {
-        for (const std::string& file : scripts.listScripts())
-            if (ImGui::Selectable(file.c_str(), file == s.path)) {
-                s.path = file;
-                changed = true;
-            }
-        ImGui::EndCombo();
-    }
+    // Script paths are relative to assets/scripts; asset keys are relative to assets/.
+    static constexpr AssetKind kScripts[]{AssetKind::Script};
+    constexpr std::string_view kDir = "scripts/";
+    std::string key = s.path.empty() ? std::string() : std::string(kDir) + s.path;
+    const float newWidth = ImGui::CalcTextSize("New").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetNextItemWidth(ImGui::CalcItemWidth() - newWidth);
+    changed |= editor::property("path", [&] {
+        if (!editor::assetField("##file", key, {.kinds = kScripts, .engineContent = false, .none = "(none)", .under = kDir}, assets, s.path)) return false;
+        s.path = key.empty() ? std::string() : key.substr(kDir.size());
+        return true;
+    });
     ImGui::SameLine();
     if (ImGui::SmallButton("New")) {
         ImGui::OpenPopup("New script");
@@ -259,12 +271,16 @@ bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
     if (ImGui::BeginPopup("New script")) {
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         bool create = ImGui::InputText("Name", &newScriptName, ImGuiInputTextFlags_EnterReturnsTrue);
+        const bool nameOk = editor::portableName(newScriptName);
+        ImGui::BeginDisabled(!nameOk);
         create |= ImGui::Button("Create");
+        ImGui::EndDisabled();
+        create &= nameOk;
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
         if (create) {
             if (const auto path = templates::newScript(scripts.scriptRoot(), newScriptName); !path.empty()) {
-                s.path = std::filesystem::relative(path, scripts.scriptRoot()).generic_string();
+                s.path = eng::utf8Generic(std::filesystem::relative(path, scripts.scriptRoot()));
                 editRequest = path;
                 changed = true;
             }
@@ -272,12 +288,6 @@ bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
         }
         ImGui::EndPopup();
     }
-    // Script paths are relative to assets/scripts; the browser hands out paths relative to assets/.
-    if (const std::string dropped = acceptAsset(AssetKind::Script); dropped.starts_with("scripts/")) {
-        s.path = dropped.substr(std::string_view("scripts/").size());
-        changed = true;
-    }
-    ImGui::SetItemTooltip("Drop a .swag from the Content Browser here (scripts live in assets/scripts)");
     if (!s.path.empty()) {
         ImGui::SameLine();
         if (ImGui::SmallButton("Edit")) editRequest = scripts.scriptRoot() / s.path;
@@ -285,36 +295,111 @@ bool editScript(ScriptSystem& scripts, entt::entity e, Script& s) {
     changed |= editArgs(scripts, e, s);
     if (const std::string name = scripts.deviceName(e); !name.empty())
         ImGui::TextDisabled("Other scripts call this entity: %s", name.c_str());
-    ImGui::TextDisabled("Files live in %s", scripts.scriptRoot().c_str());
+    ImGui::TextDisabled("Files live in %s", eng::utf8(scripts.scriptRoot()).c_str());
     return changed;
 }
 
 bool editArm(CameraArm& a) {
-    bool changed = ImGui::DragFloat3("Pivot Offset", &a.offset.x, 0.02f);
+    bool changed = editor::property("offset", [&] { return ui::DragFloat3("Pivot Offset", &a.offset.x, 0.02f); });
     ImGui::SetItemTooltip("Point on the parent the arm hangs from (head height), relative to the parent");
-    changed |= ImGui::SliderFloat("Length", &a.length, 0.0f, 30.0f, "%.2f m");
-    changed |= ImGui::SliderFloat("Yaw", &a.yaw, -180.0f, 180.0f, "%.0f deg");
-    changed |= ImGui::SliderFloat("Pitch", &a.pitch, -89.0f, 89.0f, "%.0f deg");
-    changed |= ImGui::Checkbox("Turn With Parent", &a.followParentYaw);
+    changed |= editor::property("length", [&] { return ui::SliderFloat("Length", &a.length, 0.0f, 30.0f, "%.2f m"); });
+    changed |= editor::property("yaw", [&] { return ui::SliderFloat("Yaw", &a.yaw, -180.0f, 180.0f, "%.0f deg"); });
+    changed |= editor::property("pitch", [&] { return ui::SliderFloat("Pitch", &a.pitch, -89.0f, 89.0f, "%.0f deg"); });
+    changed |= editor::property("followParentYaw", [&] { return ImGui::Checkbox("Turn With Parent", &a.followParentYaw); });
     ImGui::SetItemTooltip("Off: the character can turn without swinging the camera (third person)");
-    changed |= ImGui::SliderFloat("Lag", &a.lag, 0.0f, 40.0f, a.lag == 0.0f ? "rigid" : "%.1f");
+    changed |= editor::property("lag", [&] { return ui::SliderFloat("Lag", &a.lag, 0.0f, 40.0f, a.lag == 0.0f ? "rigid" : "%.1f"); });
     ImGui::SetItemTooltip("How quickly the camera catches up: lower = floatier");
-    changed |= ImGui::Checkbox("Collide", &a.collide);
+    changed |= editor::property("collide", [&] { return ImGui::Checkbox("Collide", &a.collide); });
     ImGui::SameLine();
-    changed |= ImGui::SliderFloat("##probe", &a.probeRadius, 0.05f, 1.0f, "probe %.2f m");
+    changed |= editor::property("probeRadius", [&] { return ui::SliderFloat("##probe", &a.probeRadius, 0.05f, 1.0f, "probe %.2f m"); });
     ImGui::TextDisabled("Moves the camera during Play; the orange line shows where.");
     return changed;
 }
 
-bool editCamera(CameraComponent& c) {
-    bool changed = ImGui::SliderFloat("FOV", &c.fov, 10.0f, 120.0f);
-    changed |= ImGui::Checkbox("Primary", &c.primary);
+bool editOwner(Owner& o) {
+    int player = o.player + 1;
+    const bool changed = editor::property("player", [&] { return ui::SliderInt("Player", &player, 1, kMaxPlayers); });
+    ImGui::SetItemTooltip("Who controls this and everything attached under it: its scripts read this player's input,\n"
+                          "its HUD goes in their view and its camera is their view. Without one: shared by everyone");
+    o.player = static_cast<PlayerId>(player - 1);
     return changed;
 }
 
+bool editPlayerStart(PlayerStart& s) {
+    int player = s.player == kAnyPlayer ? 0 : s.player + 1;
+    const bool changed = editor::property("player", [&] { return ui::SliderInt("For Player", &player, 0, kMaxPlayers, player == 0 ? "anyone" : "%d"); });
+    ImGui::SetItemTooltip("Where a joining player's character appears (World Settings > Player Prefab). Facing: this entity's -Z");
+    s.player = player == 0 ? kAnyPlayer : static_cast<PlayerId>(player - 1);
+    return changed;
+}
+
+bool editReflection(PlanarReflection& r) {
+    bool changed = editor::property("strength", [&] { return ui::SliderFloat("Strength", &r.strength, 0.0f, 1.0f, "%.2f"); });
+    ImGui::SetItemTooltip("How much of the plain sky reflection the mirrored scene replaces");
+    changed |= editor::property("distortion", [&] { return ui::SliderFloat("Distortion", &r.distortion, 0.0f, 0.2f, "%.3f"); });
+    ImGui::SetItemTooltip("How much bumpy materials (Bump Strength) ripple the reflection: water");
+    ImGui::TextDisabled("Mirrors on its top side (local +Y). Sharpness = the material's roughness.");
+    ImGui::TextDisabled("Project Settings > Rendering > Planar Reflections turns them on.");
+    return changed;
+}
+
+bool editCamera(CameraComponent& c) {
+    bool changed = editor::property("fov", [&] { return ui::SliderFloat("FOV", &c.fov, 10.0f, 120.0f); });
+    changed |= editor::property("primary", [&] { return ImGui::Checkbox("Primary", &c.primary); });
+    return changed;
+}
+
+/// C++ game components (game/Registry.hpp), drawn from their fields() lists, and components this
+/// editor doesn't have the C++ for (kept as they are).
+void gameComponents(Scene& scene, std::span<const entt::entity> sel) {
+    auto& reg = scene.registry();
+    const entt::entity e = sel.front();
+    std::optional<const game::ComponentType*> removeType;
+    for (const game::ComponentType& type : game::registry().components()) {
+        void* c = type.get(reg, e);
+        if (!c || !std::ranges::all_of(sel, [&](entt::entity x) { return type.get(reg, x) != nullptr; })) continue;
+        ImGui::PushID(type.name.c_str());
+        const bool open = ImGui::CollapsingHeader(type.name.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
+        ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight());
+        if (ImGui::SmallButton("x")) {
+            removeType = &type;
+        } else if (open) {
+            editor::ComponentEdit ce(scene, type.name, sel);
+            ce.finish(editor::drawFields(type, c, scene));
+        }
+        ImGui::PopID();
+    }
+    if (removeType)
+        for (const entt::entity x : sel) (*removeType)->remove(reg, x);
+    if (sel.size() > 1) return; // not-built-in components: one entity at a time
+
+    auto* unknown = reg.try_get<UnknownComponents>(e);
+    if (!unknown) return;
+    std::optional<std::string> forget;
+    for (const auto& [name, text] : unknown->json) {
+        ImGui::PushID(name.c_str());
+        const bool open = ImGui::CollapsingHeader((name + " (not built in)").c_str(), ImGuiTreeNodeFlags_AllowOverlap);
+        ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight());
+        if (ImGui::SmallButton("x")) forget = name;
+        ImGui::SetItemTooltip("Remove it from this entity for good");
+        if (open) {
+            ImGui::TextWrapped("This component's C++ isn't built into this editor, so it can't be edited or run here. "
+                               "It's kept unchanged when you save.");
+            ImGui::TextDisabled("%s", text.c_str());
+        }
+        ImGui::PopID();
+    }
+    if (forget) {
+        unknown->json.erase(*forget);
+        if (unknown->json.empty()) reg.remove<UnknownComponents>(e);
+    }
+}
+
 template <class C>
-void addItem(entt::registry& reg, entt::entity e, auto&& make) {
-    if (!reg.all_of<C>(e) && ImGui::MenuItem(C::kName)) reg.emplace<C>(e, make());
+void addItem(entt::registry& reg, std::span<const entt::entity> sel, auto&& make) {
+    if (std::ranges::all_of(sel, [&](entt::entity x) { return reg.all_of<C>(x); }) || !ImGui::MenuItem(C::kName)) return;
+    for (const entt::entity x : sel)
+        if (!reg.all_of<C>(x)) reg.emplace<C>(x, make());
 }
 
 } // namespace
@@ -327,44 +412,80 @@ void inspector(EditorContext& ctx, bool* open) {
 
 void inspectorContents(EditorContext& ctx) {
     Scene& scene = ctx.scene;
-    const entt::entity e = ctx.selected;
     auto& reg = scene.registry();
+    ctx.selection.prune(reg);
+    const entt::entity e = ctx.selection.primary();
     if (!reg.valid(e)) {
         ImGui::TextDisabled("Select an entity");
         return;
     }
+    // Every selected entity, the primary first: sections show its values and edits go to all.
+    std::vector<entt::entity> sel{e};
+    for (const entt::entity x : ctx.selection.all())
+        if (x != e) sel.push_back(x);
+    const bool many = sel.size() > 1;
 
-    if (auto* tag = reg.try_get<Tag>(e)) ImGui::InputText("Name", &tag->name);
-    if (const entt::entity parent = hierarchy::parentOf(reg, e); parent != entt::null) {
+    if (many) {
+        const auto* tag = reg.try_get<Tag>(e);
+        ImGui::Text("%zu entities", sel.size());
+        ImGui::TextDisabled("Showing %s's values; edits change all of them. \"--\": they differ.", tag ? tag->name.c_str() : "the last picked");
+        ImGui::TextDisabled("Components they don't all have are hidden.");
+    } else if (auto* tag = reg.try_get<Tag>(e)) {
+        ImGui::InputText("Name", &tag->name);
+    }
+    if (const auto* id = many ? nullptr : reg.try_get<EntityId>(e)) {
+        const std::string text = id->str();
+        ImGui::TextDisabled("Id %s", text.c_str());
+        if (ImGui::IsItemClicked()) ImGui::SetClipboardText(text.c_str());
+        ImGui::SetItemTooltip("Permanent: the same after saving, undo and Play. Scripts: me.id, world.find(id). Click to copy");
+    }
+    if (const entt::entity parent = many ? entt::null : hierarchy::parentOf(reg, e); parent != entt::null) {
         const auto* ptag = reg.try_get<Tag>(parent);
         ImGui::TextDisabled("Attached to %s: Transform is relative to it", ptag ? ptag->name.c_str() : "?");
         ImGui::SameLine();
-        if (ImGui::SmallButton("Select")) ctx.selected = parent;
+        if (ImGui::SmallButton("Select")) ctx.selection.set(parent);
     }
 
     bool removed = false, physicsDirty = false;
-    physicsDirty |= section<TransformComponent>(reg, e, false, editTransform, removed);
-    section<MeshRenderer>(reg, e, true, [&](MeshRenderer& mr) { return editMesh(ctx, scene.assets(), mr); }, removed);
-    physicsDirty |= section<RigidBody>(reg, e, true, editBody, removed);
-    physicsDirty |= section<Collider>(reg, e, true, editCollider, removed);
-    if (section<Script>(reg, e, true, [&](Script& sc) { return editScript(ctx.scripts, e, sc); }, removed) || removed)
+    physicsDirty |= section<TransformComponent>(scene, sel, false, editTransform, removed);
+    section<MeshRenderer>(scene, sel, true, [&](MeshRenderer& mr) { return editMesh(ctx, scene.assets(), mr); }, removed);
+    physicsDirty |= section<RigidBody>(scene, sel, true, editBody, removed);
+    physicsDirty |= section<Collider>(scene, sel, true, editCollider, removed);
+    if (section<Script>(scene, sel, true, [&](Script& sc) { return editScript(ctx.scripts, scene.assets(), e, sc); }, removed) || removed)
         if (!ctx.scripts.running()) ctx.scripts.validate(scene); // report errors as soon as a script is picked
-    section<CameraComponent>(reg, e, true, editCamera, removed);
-    section<CameraArm>(reg, e, true, editArm, removed);
+    section<CameraComponent>(scene, sel, true, editCamera, removed);
+    section<CameraArm>(scene, sel, true, editArm, removed);
+    section<Owner>(scene, sel, true, editOwner, removed);
+    section<PlayerStart>(scene, sel, true, editPlayerStart, removed);
+    section<PlanarReflection>(scene, sel, true, editReflection, removed);
+    gameComponents(scene, sel);
     if (!editRequest.empty()) ctx.openCode(std::exchange(editRequest, {}), 0);
 
-    // Any physics-relevant edit while simulating rebuilds the body from current data.
-    if ((physicsDirty || removed) && reg.all_of<PhysicsBody>(e)) scene.invalidateBody(e);
+    // Any physics-relevant edit while simulating rebuilds the bodies from current data.
+    if (physicsDirty || removed)
+        for (const entt::entity x : sel)
+            if (reg.all_of<PhysicsBody>(x)) scene.invalidateBody(x);
 
     ImGui::Separator();
     if (ImGui::Button("Add Component", {-1, 0})) ImGui::OpenPopup("add");
-    if (ImGui::BeginPopup("add")) {
-        addItem<MeshRenderer>(reg, e, [&] { return MeshRenderer{scene.assets().model("builtin:cube"), WHITE, {}, false}; });
-        addItem<RigidBody>(reg, e, [] { return RigidBody{}; });
-        addItem<Collider>(reg, e, [] { return Collider{}; });
-        addItem<Script>(reg, e, [] { return Script{}; });
-        addItem<CameraComponent>(reg, e, [] { return CameraComponent{}; });
-        addItem<CameraArm>(reg, e, [] { return CameraArm{}; });
+    if (ImGui::BeginPopup("add")) { // to every selected entity that doesn't have it yet
+        addItem<MeshRenderer>(reg, sel, [&] { return MeshRenderer{scene.assets().model("builtin:cube"), WHITE, {}, false}; });
+        addItem<RigidBody>(reg, sel, [] { return RigidBody{}; });
+        addItem<Collider>(reg, sel, [] { return Collider{}; });
+        addItem<Script>(reg, sel, [] { return Script{}; });
+        addItem<CameraComponent>(reg, sel, [] { return CameraComponent{}; });
+        addItem<CameraArm>(reg, sel, [] { return CameraArm{}; });
+        addItem<Owner>(reg, sel, [] { return Owner{}; });
+        addItem<PlayerStart>(reg, sel, [] { return PlayerStart{}; });
+        addItem<PlanarReflection>(reg, sel, [] { return PlanarReflection{}; });
+        bool first = true;
+        for (const game::ComponentType& type : game::registry().components()) {
+            if (std::ranges::all_of(sel, [&](entt::entity x) { return type.get(reg, x) != nullptr; })) continue;
+            if (std::exchange(first, false)) ImGui::SeparatorText("Game (C++)");
+            if (ImGui::MenuItem(type.name.c_str()))
+                for (const entt::entity x : sel)
+                    if (!type.get(reg, x)) type.emplace(reg, x);
+        }
         ImGui::EndPopup();
     }
 }

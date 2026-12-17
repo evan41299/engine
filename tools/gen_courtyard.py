@@ -159,7 +159,15 @@ ents.append({"MeshRenderer": {"material": "materials/Player.mat.json", "model": 
 ents.append({"Camera": {"fov": 75.0, "primary": True}, "Parent": pi, "Tag": "Camera",
              "Transform": {"position": [0, 0.7, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]}})
 
-scene = {"version": 1, "world": {"sky": {"cloudCover": 0.25, "cloudSpeed": 1.0, "date": [2026, 6, 21], "drivesLight": True,
+# Scene format 2: every entity has a permanent id and parents are named by id. Ids are derived from the
+# entity's position in this list, so regenerating the level keeps them (scripts may store them).
+ids = [f"{0xc0a7000000000000 + i:016x}" for i in range(len(ents))]
+for i, e in enumerate(ents):
+    e["Id"] = ids[i]
+    if "Parent" in e:
+        e["Parent"] = ids[e["Parent"]]
+
+scene = {"version": 2, "world": {"sky": {"cloudCover": 0.25, "cloudSpeed": 1.0, "date": [2026, 6, 21], "drivesLight": True,
          "enabled": True, "latitude": 37.77, "longitude": -122.42, "sunSize": 1.0, "timeOfDay": 15.5,
          "timeRunning": False, "timeScale": 60.0, "utcOffset": -7.0}}, "entities": ents}
 json.dump(scene, open(sys.argv[1], "w"), indent=1)

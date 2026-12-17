@@ -2,6 +2,8 @@
 // Private to the script module: includes Swag's standalone shim (global TArray/FString/TEXT/check).
 #include <filesystem>
 
+#include "engine/core/FileNames.hpp"
+
 #include <SwagFileSystem.h>
 
 namespace eng {
@@ -16,7 +18,10 @@ public:
     explicit ScriptFileSystem(std::filesystem::path root);
 
     [[nodiscard]] const std::filesystem::path& root() const noexcept { return root_; }
-    void setRoot(std::filesystem::path root) { root_ = std::move(root); }
+    void setRoot(std::filesystem::path root) {
+        root_ = std::move(root);
+        caseFix_.clear();
+    }
 
     /// In-game path -> real path. False (with OutError) if the path is unsafe. Reads fall back to the
     /// engine's library folder for /lib/...; writes always go to the project.
@@ -34,6 +39,7 @@ public:
 
 private:
     std::filesystem::path root_;
+    mutable eng::files::CaseFix caseFix_;
     std::filesystem::path engine_; // content/swag: holds lib/
 };
 

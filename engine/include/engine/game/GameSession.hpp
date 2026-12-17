@@ -1,0 +1,67 @@
+#pragma once
+#include <array>
+#include <deque>
+
+#include <entt/entity/entity.hpp>
+
+#include "engine/core/Players.hpp"
+#include "engine/game/Registry.hpp"
+
+namespace eng {
+
+class AudioEngine;
+class GameView;
+class Input;
+class Scene;
+class ScriptSystem;
+struct ProjectSettings;
+
+/// Play, the same in the editor and the shipped game: what runs in which order, and local players
+/// coming and going.
+///
+///   start()        players from Project Settings, C++ Start systems, scripts start
+///   fixedUpdate()  physics step -> PhysicsStep systems -> each game tick (Script Rate):
+///                  input step, one pending join, Tick systems, scripts
+///   frame()        Frame systems (presentation)
+///   stop()         Stop systems, scripts stop
+///
+/// Every player joins, the starting ones on the first ticks: the level's player prefab (World
+/// Settings) spawns at a PlayerStart, owned by them; Join systems run (ctx.player); scripts get
+/// `when world.playerJoined` (world.joined says who). One join per tick, so that's never ambiguous.
+class GameSession {
+public:
+    GameSession(Scene& scene, ScriptSystem& scripts, Input& input);
+
+    void start(const ProjectSettings& settings);
+    void fixedUpdate(float dt);
+    void frame(float dt);
+    void stop();
+    [[nodiscard]] bool running() const noexcept { return running_; }
+
+    /// After the game was drawn: each view's size for the scripts' HUD (hud.width/height) and, with
+    /// `audio`, where the game is heard from (one listener per view).
+    void viewsDrawn(const GameView& view, int width, int height, AudioEngine* audio);
+
+    /// The character spawned for a player (entt::null: none, or it was destroyed).
+    [[nodiscard]] entt::entity character(PlayerId p) const;
+
+    /// Places a player's character at the PlayerStart meant for them: one for exactly that player,
+    /// else a free "anyone" one, else any; false if the level has none. Used by joins; exposed for tools.
+    bool placeAtStart(entt::entity character, PlayerId p);
+
+private:
+    void join(PlayerId p);
+    void run(game::Phase phase, float dt, PlayerId player = kAnyPlayer);
+
+    Scene& scene_;
+    ScriptSystem& scripts_;
+    Input& input_;
+    bool running_ = false;
+    float tickDt_ = 1.0f / 60.0f;
+    float clock_ = 0.0f;
+    std::deque<PlayerId> pending_;
+    std::array<EntityId, kMaxPlayers> characters_{};
+    std::vector<EntityId> usedStarts_;
+};
+
+} // namespace eng

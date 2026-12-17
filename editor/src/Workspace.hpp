@@ -32,6 +32,8 @@ public:
         bool codeWhitespace = false;
         bool codeMiniMap = true;
         bool codeLight = false;
+        bool pickerEngineContent = false; // asset pickers also list the engine's own content
+        std::string settingsPage;          // Project Settings' selected category
         bool operator==(const Prefs&) const = default;
     };
 

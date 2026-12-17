@@ -60,6 +60,9 @@ public:
 
     /// Frees the worker, its probes and the atlas (GI turned off).
     void release();
+    /// Split screen with players far apart: `ways` GIs update at once, so each re-lights 1/ways of
+    /// the probes a frame and together they cost about one. 1 = the full budget (single player).
+    void setBudgetShare(int ways) noexcept { share_ = ways < 1 ? 1 : ways; }
 
 private:
     void upload(const GIPacked& packed);
@@ -73,6 +76,7 @@ private:
     Texture2D atlas_{};
     GIFrame frame_;
     uint64_t uploaded_ = 0, geometryHash_ = 0;
+    int share_ = 1, appliedShare_ = 1;
     double nextGeometryCheck_ = 0, lastUpdate_ = -1;
     struct SkyKey {
         uint64_t capture = 0;

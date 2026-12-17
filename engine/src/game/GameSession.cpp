@@ -1,0 +1,119 @@
+#include "engine/game/GameSession.hpp"
+
+#include <algorithm>
+
+#include "engine/audio/AudioEngine.hpp"
+#include "engine/core/Input.hpp"
+#include "engine/core/Profiler.hpp"
+#include "engine/project/Project.hpp"
+#include "engine/render/GameView.hpp"
+#include "engine/scene/Components.hpp"
+#include "engine/scene/Hierarchy.hpp"
+#include "engine/scene/Scene.hpp"
+#include "engine/scene/SceneSerializer.hpp"
+#include "engine/script/ScriptSystem.hpp"
+
+namespace eng {
+
+GameSession::GameSession(Scene& scene, ScriptSystem& scripts, Input& input) : scene_(scene), scripts_(scripts), input_(input) {}
+
+void GameSession::run(game::Phase phase, float dt, PlayerId player) {
+    game::Context ctx{scene_, input_, dt, player};
+    game::run(phase, ctx);
+}
+
+void GameSession::start(const ProjectSettings& settings) {
+    running_ = true;
+    tickDt_ = 1.0f / static_cast<float>(std::max(1, settings.scriptRate));
+    clock_ = 0.0f;
+    characters_ = {};
+    usedStarts_.clear();
+    input_.setPlayers(settings.localPlayers);
+    input_.autoDevices();
+    input_.setJoining(settings.maxPlayers);
+    (void)input_.takeJoins(); // nothing from before Play
+    pending_.clear();
+    for (int p = 0; p < settings.localPlayers; ++p) pending_.push_back(static_cast<PlayerId>(p));
+    run(game::Phase::Start, 0.0f);
+    scripts_.start(scene_);
+}
+
+void GameSession::stop() {
+    if (!running_) return;
+    run(game::Phase::Stop, 0.0f);
+    scripts_.stop();
+    input_.setJoining(0);
+    running_ = false;
+}
+
+void GameSession::fixedUpdate(float dt) {
+    scene_.fixedUpdate(dt); // physics step + transform sync
+    if (!running_) return;
+    run(game::Phase::PhysicsStep, dt);
+    scripts_.collectPhysicsEvents(); // physics events wait for the next game tick
+    clock_ += dt;
+    for (int i = 0; i < 8 && clock_ >= tickDt_; ++i) {
+        input_.beginStep(); // this tick's InputFrames: C++ systems and scripts read the same ones
+        for (const PlayerId p : input_.takeJoins()) pending_.push_back(p);
+        if (!pending_.empty()) {
+            join(pending_.front());
+            pending_.pop_front();
+        }
+        run(game::Phase::Tick, tickDt_); // C++ systems first...
+        scripts_.fixedUpdate(tickDt_);   // ...then physics events -> scripts, and scripts tick
+        clock_ -= tickDt_;
+    }
+    clock_ = std::min(clock_, tickDt_); // never build up a backlog
+}
+
+void GameSession::frame(float dt) {
+    if (running_) run(game::Phase::Frame, dt);
+}
+
+void GameSession::join(PlayerId p) {
+    ENG_PROFILE("Player Joined");
+    if (const std::string& prefab = scene_.world().playerPrefab; !prefab.empty()) {
+        const entt::entity e = scene_io::spawn(scene_, prefab);
+        if (e != entt::null) {
+            scene_.registry().emplace_or_replace<Owner>(e, p);
+            placeAtStart(e, p);
+            characters_[p] = scene_.idOf(e);
+        }
+    }
+    run(game::Phase::Join, 0.0f, p);
+    scripts_.playerJoined(p);
+}
+
+bool GameSession::placeAtStart(entt::entity character, PlayerId p) {
+    auto& reg = scene_.registry();
+    entt::entity exact = entt::null, anyone = entt::null, fallback = entt::null;
+    for (auto [e, start] : reg.view<const PlayerStart>().each()) {
+        const EntityId id = scene_.idOf(e);
+        if (start.player == p && exact == entt::null) exact = e;
+        if (start.player == kAnyPlayer && anyone == entt::null && !std::ranges::contains(usedStarts_, id)) anyone = e;
+        if (fallback == entt::null || entt::to_integral(e) < entt::to_integral(fallback)) fallback = e;
+    }
+    const entt::entity start = exact != entt::null ? exact : anyone != entt::null ? anyone : fallback;
+    if (start == entt::null) return false;
+    usedStarts_.push_back(scene_.idOf(start));
+    const auto pose = hierarchy::worldPose(reg, start);
+    auto& t = reg.get<TransformComponent>(character); // a spawned root: local = world
+    t.position = pose.position;
+    t.rotation = pose.rotation;
+    return true;
+}
+
+void GameSession::viewsDrawn(const GameView& view, int width, int height, AudioEngine* audio) {
+    scripts_.setScreenSize(width, height);
+    std::array<Camera3D, kMaxPlayers> cameras{};
+    size_t n = 0;
+    for (const GameViewport& v : view.views()) {
+        if (v.player < kMaxPlayers && view.views().size() > 1) scripts_.setViewSize(v.player, static_cast<int>(v.rect.width), static_cast<int>(v.rect.height));
+        cameras[n++] = v.camera;
+    }
+    if (audio) audio->setListeners({cameras.data(), n});
+}
+
+entt::entity GameSession::character(PlayerId p) const { return p < kMaxPlayers ? scene_.find(characters_[p]) : entt::entity{entt::null}; }
+
+} // namespace eng

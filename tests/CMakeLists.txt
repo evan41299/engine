@@ -49,6 +49,12 @@ if(ENGINE_RENDER_TESTS)
     add_executable(render_tests render_test.cpp)
     target_link_libraries(render_tests PRIVATE eng::engine eng::warnings)
     add_test(NAME render_tests COMMAND render_tests)
+
+    # Editor tools on a scene: selection, multi-entity property edits, drop to surface, box select.
+    add_executable(editor_tests editor_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/PropertyEdit.cpp ${PROJECT_SOURCE_DIR}/editor/src/ViewportTools.cpp)
+    target_include_directories(editor_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
+    target_link_libraries(editor_tests PRIVATE eng::engine deps_imgui nlohmann_json::nlohmann_json eng::warnings)
+    add_test(NAME editor_tests COMMAND editor_tests)
 endif()
 
 # Editor number fields (drag / click to type / Enter keeps typing), with simulated ImGui input.
@@ -56,3 +62,9 @@ add_executable(number_fields_tests number_fields_test.cpp ${PROJECT_SOURCE_DIR}/
 target_include_directories(number_fields_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
 target_link_libraries(number_fields_tests PRIVATE deps_imgui eng::warnings)
 add_test(NAME number_fields_tests COMMAND number_fields_tests)
+
+# Command palette: fuzzy matching and keyboard use, with simulated ImGui input.
+add_executable(palette_tests palette_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/CommandPalette.cpp)
+target_include_directories(palette_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
+target_link_libraries(palette_tests PRIVATE deps_imgui eng::warnings)
+add_test(NAME palette_tests COMMAND palette_tests)

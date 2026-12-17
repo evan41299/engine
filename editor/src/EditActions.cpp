@@ -1,6 +1,9 @@
 #include "EditActions.hpp"
 
+#include <algorithm>
+
 #include <raylib.h>
+#include <raymath.h>
 
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
@@ -55,17 +58,30 @@ void EditActions::redo() {
 }
 
 void EditActions::restore(const std::string& state) {
-    // Handles change on reload, EntityIds don't: the selection follows its id.
-    const EntityId selected = ctx_.scene.idOf(ctx_.selected);
+    // Handles change on reload, EntityIds don't: the selection follows its ids (primary last).
+    std::vector<EntityId> ids;
+    for (const entt::entity e : ctx_.selection.all()) ids.push_back(ctx_.scene.idOf(e));
     scene_io::fromJson(ctx_.scene, state);
-    ctx_.selected = ctx_.scene.find(selected);
+    ctx_.selection.clear();
+    for (const EntityId id : ids) ctx_.selection.add(ctx_.scene.find(id));
     ctx_.scripts.validate(ctx_.scene);
 }
 
-bool EditActions::hasSelection() const { return ctx_.scene.registry().valid(ctx_.selected); }
+std::vector<entt::entity> EditActions::roots() const {
+    const auto& reg = ctx_.scene.registry();
+    return ctx_.selection.roots([&](entt::entity a, entt::entity e) { return reg.valid(a) && reg.valid(e) && hierarchy::isAncestor(reg, a, e); });
+}
+
+bool EditActions::hasSelection() const {
+    const auto& reg = ctx_.scene.registry();
+    return std::ranges::any_of(ctx_.selection.all(), [&](entt::entity e) { return reg.valid(e); });
+}
 
 void EditActions::copy() {
-    if (hasSelection()) SetClipboardText(scene_io::entityToJson(ctx_.scene, ctx_.selected).c_str());
+    if (!hasSelection()) return;
+    ctx_.selection.prune(ctx_.scene.registry());
+    const auto list = roots();
+    SetClipboardText(scene_io::entitiesToJson(ctx_.scene, list).c_str());
 }
 
 void EditActions::cut() {
@@ -74,30 +90,59 @@ void EditActions::cut() {
 }
 
 void EditActions::paste() {
-    if (const char* text = GetClipboardText(); text && *text == '{') pasteText(text, entt::null);
-}
-
-void EditActions::duplicate() {
-    if (!hasSelection()) return;
-    const entt::entity parent = hierarchy::parentOf(ctx_.scene.registry(), ctx_.selected);
-    pasteText(scene_io::entityToJson(ctx_.scene, ctx_.selected), parent); // a copy next to the original
-}
-
-void EditActions::pasteText(const std::string& json, entt::entity parent) {
+    const char* text = GetClipboardText();
+    if (!text || *text != '{') return;
     try {
-        const entt::entity e = scene_io::instantiate(ctx_.scene, json);
-        if (parent != entt::null) ctx_.scene.registry().emplace<Parent>(e, parent); // local pose copied as-is
-        if (auto* t = ctx_.scene.registry().try_get<TransformComponent>(e)) t->position.x += 1.0f; // visibly a copy
-        ctx_.selected = e;
+        const auto made = scene_io::instantiateAll(ctx_.scene, text);
+        for (const entt::entity e : made)
+            if (auto* t = ctx_.scene.registry().try_get<TransformComponent>(e)) t->position.x += 1.0f; // visibly a copy
+        ctx_.selection.setAll(made);
         commit();
     } catch (const std::exception&) {
         // Clipboard held text that isn't an entity: nothing to paste.
     }
 }
 
+void EditActions::duplicate(bool offset) {
+    if (!hasSelection()) return;
+    auto& reg = ctx_.scene.registry();
+    ctx_.selection.prune(reg);
+    std::vector<entt::entity> made;
+    for (const entt::entity root : roots()) { // one at a time: each copy keeps its own parent
+        const entt::entity copy = scene_io::instantiate(ctx_.scene, scene_io::entityToJson(ctx_.scene, root));
+        if (const entt::entity parent = hierarchy::parentOf(reg, root); parent != entt::null) reg.emplace<Parent>(copy, parent); // local pose copied as-is
+        if (auto* t = reg.try_get<TransformComponent>(copy); t && offset) t->position.x += 1.0f;
+        made.push_back(copy);
+    }
+    ctx_.selection.setAll(made);
+    commit();
+}
+
 void EditActions::remove() {
     if (!hasSelection()) return;
-    ctx_.scene.destroy(ctx_.selected);
-    ctx_.selected = entt::null;
+    for (const entt::entity e : roots())
+        if (ctx_.scene.registry().valid(e)) ctx_.scene.destroy(e);
+    ctx_.selection.clear();
+    commit();
+}
+
+void EditActions::group() {
+    if (!hasSelection() || !editing()) return;
+    auto& reg = ctx_.scene.registry();
+    ctx_.selection.prune(reg);
+    const auto list = roots();
+    Vector3 centre{};
+    for (const entt::entity e : list) centre = Vector3Add(centre, hierarchy::worldPose(reg, e).position);
+    centre = Vector3Scale(centre, 1.0f / static_cast<float>(list.size()));
+    const entt::entity shared = hierarchy::parentOf(reg, list.front());
+    const bool same = std::ranges::all_of(list, [&](entt::entity e) { return hierarchy::parentOf(reg, e) == shared; });
+    const entt::entity g = ctx_.scene.create("Group");
+    if (same && shared != entt::null) hierarchy::attach(reg, g, shared);
+    hierarchy::setWorldPosition(reg, g, centre);
+    for (const entt::entity e : list) {
+        hierarchy::attach(reg, e, g); // keeps its world pose
+        if (reg.all_of<PhysicsBody>(e)) ctx_.scene.invalidateBody(e);
+    }
+    ctx_.selection.set(g);
     commit();
 }

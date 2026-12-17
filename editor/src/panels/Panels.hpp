@@ -7,6 +7,8 @@
 
 #include <entt/entity/entity.hpp>
 
+#include "../Selection.hpp"
+
 namespace eng {
 class Scene;
 class ScriptSystem;
@@ -19,7 +21,8 @@ class EditActions;
 struct EditorContext {
     eng::Scene& scene;
     eng::ScriptSystem& scripts;
-    entt::entity selected = entt::null;
+    Selection selection;
+    entt::entity renaming = entt::null; // F2: the Hierarchy shows a name field for it
     std::filesystem::path prefabDir;
     EditActions* actions = nullptr;
 

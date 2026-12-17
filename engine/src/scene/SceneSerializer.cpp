@@ -1,6 +1,7 @@
 #include "engine/scene/SceneSerializer.hpp"
 #include "engine/core/Platform.hpp"
 
+#include <optional>
 #include <algorithm>
 #include <fstream>
 #include <sstream>
@@ -449,6 +450,98 @@ entt::entity instantiate(Scene& scene, std::string_view text) {
     const auto made = readEntities(scene, Codec{scene.assets()}, doc.value("entities", json::array()), true);
     if (made.empty()) throw std::runtime_error("prefab has no entities");
     return made.front(); // the root: subtree() lists it first
+}
+
+std::string entitiesToJson(const Scene& scene, std::span<const entt::entity> entities) {
+    const auto& reg = scene.registry();
+    std::vector<entt::entity> list;
+    std::unordered_set<entt::entity> taken;
+    for (const entt::entity root : entities) {
+        if (!reg.valid(root)) continue;
+        // Under another listed entity: it's copied with that one (its own subtree once).
+        if (std::ranges::any_of(entities, [&](entt::entity o) { return o != root && reg.valid(o) && hierarchy::isAncestor(reg, o, root); })) continue;
+        for (const entt::entity e : hierarchy::subtree(reg, root))
+            if (taken.insert(e).second) list.push_back(e);
+    }
+    const Codec codec{const_cast<AssetManager&>(scene.assets())};
+    return json{{"version", kVersion}, {"entities", writeEntities(reg, codec, list)}}.dump(2);
+}
+
+std::vector<entt::entity> instantiateAll(Scene& scene, std::string_view text) {
+    const json doc = parseCurrent(text, "prefab");
+    const json list = doc.value("entities", json::array());
+    const auto made = readEntities(scene, Codec{scene.assets()}, list, true);
+    std::vector<entt::entity> roots;
+    for (size_t i = 0; i < made.size(); ++i)
+        if (!list[i].contains("Parent") || !scene.registry().all_of<Parent>(made[i])) roots.push_back(made[i]);
+    return roots;
+}
+
+namespace {
+
+/// Calls `fn(component, isBuiltin)`-style handlers for the component called `name` on `e`:
+/// the built-in ones through the Codec, C++ game components through their fields().
+template <class... C>
+std::optional<json> writeOne(const entt::registry& reg, entt::entity e, std::string_view name, const Codec& codec, ComponentList<C...>) {
+    std::optional<json> out;
+    ([&] { if (!out && name == C::kName) if (const auto* c = reg.try_get<C>(e)) out = codec.write(*c); }(), ...);
+    if (out) return out;
+    if (const game::ComponentType* type = game::registry().component(std::string(name)))
+        if (void* c = type->get(const_cast<entt::registry&>(reg), e)) {
+            FieldWriter w;
+            type->fields(c, w);
+            return std::move(w.out);
+        }
+    return std::nullopt;
+}
+
+template <class... C>
+bool readOne(entt::registry& reg, entt::entity e, std::string_view name, const json& j, const Codec& codec, ComponentList<C...>) {
+    bool done = false;
+    ([&] { if (!done && name == C::kName) if (auto* c = reg.try_get<C>(e)) codec.read(j, *c), done = true; }(), ...);
+    if (done) return true;
+    if (const game::ComponentType* type = game::registry().component(std::string(name)))
+        if (void* c = type->get(reg, e)) {
+            FieldReader r(j);
+            type->fields(c, r);
+            return true;
+        }
+    return false;
+}
+
+template <class... C>
+std::optional<json> writeDefault(std::string_view name, const Codec& codec, ComponentList<C...>) {
+    std::optional<json> out;
+    ([&] { if (!out && name == C::kName) out = codec.write(C{}); }(), ...);
+    return out;
+}
+
+} // namespace
+
+std::string componentToJson(const Scene& scene, entt::entity e, std::string_view name) {
+    if (!scene.registry().valid(e)) return {};
+    const auto j = writeOne(scene.registry(), e, name, Codec{const_cast<AssetManager&>(scene.assets())}, SerializedComponents{});
+    return j ? j->dump() : std::string{};
+}
+
+bool componentFromJson(Scene& scene, entt::entity e, std::string_view name, std::string_view text) {
+    const json j = json::parse(text, nullptr, false);
+    if (!j.is_object() || !scene.registry().valid(e)) return false;
+    return readOne(scene.registry(), e, name, j, Codec{scene.assets()}, SerializedComponents{});
+}
+
+std::string defaultComponentJson(const Scene& scene, std::string_view name) {
+    const Codec codec{const_cast<AssetManager&>(scene.assets())};
+    if (auto j = writeDefault(name, codec, SerializedComponents{})) return j->dump();
+    if (const game::ComponentType* type = game::registry().component(std::string(name))) { // a scratch registry holds a default one
+        entt::registry scratch;
+        const entt::entity e = scratch.create();
+        type->emplace(scratch, e);
+        FieldWriter w;
+        type->fields(type->get(scratch, e), w);
+        return w.out.dump();
+    }
+    return {};
 }
 
 entt::entity spawn(Scene& scene, std::string_view prefab) {

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <unordered_set>
 
 #include <imgui.h>
 #include <ImGuizmo.h>
@@ -54,9 +55,18 @@ entt::entity pick(const Scene& scene, const Camera3D& cam, Vector2 local, int w,
     return hit;
 }
 
-void gizmo(Scene& scene, entt::entity sel, const Camera3D& cam, Vector2 origin, Vector2 size, const GizmoSettings& s, const void* id) {
+namespace {
+
+std::vector<entt::entity> rootsOf(const entt::registry& reg, const Selection& sel) {
+    return sel.roots([&](entt::entity a, entt::entity e) { return reg.valid(a) && reg.valid(e) && hierarchy::isAncestor(reg, a, e); });
+}
+
+} // namespace
+
+void gizmo(Scene& scene, Selection& selection, const Camera3D& cam, Vector2 origin, Vector2 size, const GizmoSettings& s, const void* id,
+           const std::function<void()>& onStart) {
     auto& reg = scene.registry();
-    if (!reg.all_of<TransformComponent>(sel)) return;
+    if (!reg.all_of<TransformComponent>(selection.primary())) return;
     ImGuizmo::PushID(id);
     ImGuizmo::SetOrthographic(false);
     ImGuizmo::SetDrawlist();
@@ -64,17 +74,133 @@ void gizmo(Scene& scene, entt::entity sel, const Camera3D& cam, Vector2 origin, 
 
     const float16 view = MatrixToFloatV(GetCameraMatrix(cam));
     const float16 proj = MatrixToFloatV(MatrixPerspective(cam.fovy * DEG2RAD, size.x / size.y, 0.01, 1000.0));
-    float16 model = MatrixToFloatV(hierarchy::worldMatrix(reg, sel)); // the gizmo works in world space
+    const Matrix before = hierarchy::worldMatrix(reg, selection.primary());
+    float16 model = MatrixToFloatV(before); // the gizmo works in world space
 
     const auto op = static_cast<ImGuizmo::OPERATION>(s.op);
     const float step = op == ImGuizmo::ROTATE ? s.snapRotate : op == ImGuizmo::SCALE ? s.snapScale : s.snapMove;
     const float snap[3] = {step, step, step};
     const bool snapping = s.snap != ctrlDown(); // Ctrl inverts the toolbar setting
-    if (ImGuizmo::Manipulate(view.v, proj.v, op, s.world ? ImGuizmo::WORLD : ImGuizmo::LOCAL, model.v, nullptr, snapping ? snap : nullptr)) {
-        hierarchy::setWorldMatrix(reg, sel, fromFloatV(model.v)); // back to relative-to-parent
-        if (reg.all_of<PhysicsBody>(sel)) scene.invalidateBody(sel); // shape may have changed: rebuild
+    const bool wasUsing = ImGuizmo::IsUsing();
+    const bool moved = ImGuizmo::Manipulate(view.v, proj.v, op, s.world ? ImGuizmo::WORLD : ImGuizmo::LOCAL, model.v, nullptr, snapping ? snap : nullptr);
+    if (!wasUsing && ImGuizmo::IsUsing() && onStart) onStart(); // may swap the selection for copies in the same places
+    if (moved) {
+        // The primary's change as a world-space step, applied to every selected tree (about the primary).
+        const Matrix after = fromFloatV(model.v);
+        const Matrix delta = MatrixMultiply(MatrixInvert(before), after);
+        const entt::entity pivot = selection.primary();
+        for (const entt::entity e : rootsOf(reg, selection)) {
+            if (!reg.all_of<TransformComponent>(e)) continue;
+            hierarchy::setWorldMatrix(reg, e, e == pivot ? after : MatrixMultiply(hierarchy::worldMatrix(reg, e), delta)); // back to relative-to-parent
+            if (reg.all_of<PhysicsBody>(e)) scene.invalidateBody(e); // shape may have changed: rebuild
+        }
     }
     ImGuizmo::PopID();
+}
+
+BoundingBox worldBounds(const Scene& scene, entt::entity e) {
+    const auto& reg = scene.registry();
+    const auto* mr = reg.try_get<MeshRenderer>(e);
+    const Model* model = mr ? scene.assets().get(mr->model) : nullptr;
+    if (!model || model->meshCount == 0) {
+        const Vector3 at = hierarchy::worldPose(reg, e).position, half = Vector3Scale(kHelperSize, 0.5f);
+        return {Vector3Subtract(at, half), Vector3Add(at, half)};
+    }
+    const Matrix world = MatrixMultiply(model->transform, hierarchy::worldMatrix(reg, e));
+    BoundingBox out{{FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
+    for (int i = 0; i < model->meshCount; ++i) {
+        const BoundingBox b = GetMeshBoundingBox(model->meshes[i]);
+        for (int k = 0; k < 8; ++k) { // the 8 corners through the matrix
+            const Vector3 p = Vector3Transform({k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z}, world);
+            out.min = Vector3Min(out.min, p);
+            out.max = Vector3Max(out.max, p);
+        }
+    }
+    return out;
+}
+
+int dropToSurface(Scene& scene, const Selection& selection) {
+    auto& reg = scene.registry();
+    const auto roots = rootsOf(reg, selection);
+    std::unordered_set<entt::entity> moving; // never lands on itself or on what moves with it
+    for (const entt::entity r : roots)
+        for (const entt::entity e : hierarchy::subtree(reg, r)) moving.insert(e);
+    int dropped = 0;
+    for (const entt::entity root : roots) {
+        if (!reg.all_of<TransformComponent>(root)) continue;
+        BoundingBox box{{FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
+        for (const entt::entity e : hierarchy::subtree(reg, root)) {
+            const BoundingBox b = worldBounds(scene, e);
+            box = {Vector3Min(box.min, b.min), Vector3Max(box.max, b.max)};
+        }
+        // Down from the middle of its bounds: the first surface under its centre.
+        const Vector3 centre = Vector3Scale(Vector3Add(box.min, box.max), 0.5f);
+        const Ray ray{centre, {0, -1, 0}};
+        float best = FLT_MAX;
+        for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each()) {
+            if (moving.contains(e)) continue;
+            const Model* m = scene.assets().get(mr.model);
+            if (!m) continue;
+            const Matrix world = MatrixMultiply(m->transform, hierarchy::worldMatrix(reg, e));
+            for (int i = 0; i < m->meshCount; ++i)
+                if (const RayCollision rc = GetRayCollisionMesh(ray, m->meshes[i], world); rc.hit && rc.distance < best) best = rc.distance;
+        }
+        if (best == FLT_MAX) continue;
+        const float drop = (centre.y - best) - box.min.y; // where its bottom goes, relative to now
+        if (std::fabs(drop) < 1e-5f) continue;
+        Vector3 p = hierarchy::worldPose(reg, root).position;
+        p.y += drop;
+        hierarchy::setWorldPosition(reg, root, p);
+        if (reg.all_of<PhysicsBody>(root)) scene.invalidateBody(root);
+        ++dropped;
+    }
+    return dropped;
+}
+
+bool Picker::update(const Scene& scene, Selection& selection, const Camera3D& cam, Vector2 origin, Vector2 size, bool hovered) {
+    const ImGuiIO& io = ImGui::GetIO();
+    const Vector2 mouse{io.MousePos.x - origin.x, io.MousePos.y - origin.y};
+    const bool gizmo = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
+    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !gizmo) {
+        const entt::entity hit = pick(scene, cam, mouse, static_cast<int>(size.x), static_cast<int>(size.y));
+        if (io.KeyCtrl) {
+            if (hit != entt::null) selection.toggle(hit);
+        } else if (io.KeyShift) {
+            selection.add(hit);
+        } else {
+            selection.set(hit); // empty space: nothing
+        }
+        down_ = true;
+        additive_ = io.KeyCtrl || io.KeyShift;
+        start_ = mouse;
+    }
+    if (down_ && !boxing_ && ImGui::IsMouseDragging(ImGuiMouseButton_Left) && !ImGuizmo::IsUsing()) boxing_ = true;
+    if (boxing_) {
+        const ImVec2 a{origin.x + std::min(start_.x, mouse.x), origin.y + std::min(start_.y, mouse.y)};
+        const ImVec2 b{origin.x + std::max(start_.x, mouse.x), origin.y + std::max(start_.y, mouse.y)};
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(a, b, IM_COL32(255, 200, 40, 30));
+        dl->AddRect(a, b, IM_COL32(255, 200, 40, 200));
+    }
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        if (boxing_) { // everything whose bounds' centre is inside the box (and in front of the camera)
+            const float x0 = std::min(start_.x, mouse.x), x1 = std::max(start_.x, mouse.x), y0 = std::min(start_.y, mouse.y), y1 = std::max(start_.y, mouse.y);
+            const Vector3 forward = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
+            const auto& reg = scene.registry();
+            std::vector<entt::entity> inside;
+            for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<Inactive>).each()) {
+                const BoundingBox b = worldBounds(scene, e);
+                const Vector3 c = Vector3Scale(Vector3Add(b.min, b.max), 0.5f);
+                if (Vector3DotProduct(Vector3Subtract(c, cam.position), forward) <= 0.0f) continue;
+                const Vector2 p = GetWorldToScreenEx(c, cam, static_cast<int>(size.x), static_cast<int>(size.y));
+                if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) inside.push_back(e);
+            }
+            if (!additive_) selection.clear();
+            for (const entt::entity e : inside) selection.add(e);
+        }
+        down_ = boxing_ = false;
+    }
+    return boxing_;
 }
 
 void drawSelectionBox(const Scene& scene, entt::entity e, Color color) {
@@ -92,7 +218,7 @@ void drawSelectionBox(const Scene& scene, entt::entity e, Color color) {
     rlPopMatrix();
 }
 
-void drawHelpers(const Scene& scene, entt::entity selected) {
+void drawHelpers(const Scene& scene, const Selection& selection) {
     const auto& reg = scene.registry();
     // Entities you can't otherwise see (spawners, cameras) get a small box; cameras a facing line.
     for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer>).each()) {
@@ -107,14 +233,17 @@ void drawHelpers(const Scene& scene, entt::entity selected) {
         DrawSphereWires(p.pivot, 0.06f, 4, 6, ORANGE);
         DrawCubeWiresV(p.position, Vector3Scale(kHelperSize, 0.6f), ORANGE);
     }
-    if (!reg.valid(selected)) return;
-    // Attachments of the selection: a line from each child to its parent.
-    for (const entt::entity e : hierarchy::subtree(reg, selected))
-        if (const entt::entity p = hierarchy::parentOf(reg, e); p != entt::null)
-            DrawLine3D(hierarchy::worldPose(reg, e).position, hierarchy::worldPose(reg, p).position, ORANGE);
-    // Selection: a box around it, and dimmer ones around what's attached under it.
-    for (const entt::entity x : hierarchy::subtree(reg, selected))
-        drawSelectionBox(scene, x, x == selected ? Color{255, 200, 40, 255} : Color{255, 170, 40, 110});
+    for (const entt::entity selected : selection.all()) {
+        if (!reg.valid(selected)) continue;
+        // Attachments of the selection: a line from each child to its parent.
+        for (const entt::entity e : hierarchy::subtree(reg, selected))
+            if (const entt::entity p = hierarchy::parentOf(reg, e); p != entt::null)
+                DrawLine3D(hierarchy::worldPose(reg, e).position, hierarchy::worldPose(reg, p).position, ORANGE);
+        // A box around it (the primary brightest), dimmer ones around what's attached under it.
+        const Color own = selected == selection.primary() ? Color{255, 200, 40, 255} : Color{255, 215, 120, 200};
+        for (const entt::entity x : hierarchy::subtree(reg, selected))
+            if (x == selected || !selection.contains(x)) drawSelectionBox(scene, x, x == selected ? own : Color{255, 170, 40, 110});
+    }
 }
 
 } // namespace viewport

@@ -332,7 +332,7 @@ turn it off under **View > Custom Title Bar** to get the normal OS frame back.
 | Menu | What's there |
 |---|---|
 | File | Save (Ctrl+S), Reload From Disk, New Demo Scene, Quit (Ctrl+Q, asks about unsaved changes) |
-| Edit | Undo/Redo (Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z), Cut/Copy/Paste (system clipboard), Duplicate (Ctrl+D), Delete, Select None (Esc), Focus (F) |
+| Edit | Undo/Redo (Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z), Cut/Copy/Paste (system clipboard), Duplicate (Ctrl+D), Delete, Rename (F2), Group (Ctrl+G), Drop to Surface (End), Select All (Ctrl+A), Select None (Esc), Focus (F), Command Palette (Ctrl+P) |
 | View | Game camera in Play, gizmo world/local, snap, custom title bar |
 | Window | Show/hide each panel; Reset Layout |
 | Layout | Save Layout As..., switch between saved layouts, delete them, Reset to Default |
@@ -342,12 +342,39 @@ Play/Stop (F5), Pause (F6), Step one physics tick (F7), and Game camera.
 
 | Input | Action |
 |---|---|
-| LMB | Select (viewport) |
+| LMB | Select (viewport). **Ctrl+click** adds or removes, **Shift+click** adds |
+| LMB drag on the viewport | Box select: everything whose middle is inside (Shift/Ctrl add to the selection) |
+| **Alt+drag the gizmo** | Duplicate and move the copies (the originals stay) |
+| End | Drop the selection onto the surface under it |
+| Ctrl+G | Group: attach the selection under a new empty entity at its centre |
+| F2 / double-click in the Hierarchy | Rename in place (Enter keeps it, Esc cancels) |
+| Ctrl+P | Command palette (below) |
 | RMB + WASD/QE | Fly (Shift faster, wheel = speed) |
 | Alt+LMB, MMB, wheel | Orbit, pan, zoom |
 | Ctrl while dragging a gizmo | Flip snapping |
 | Drag a number field | Change it (Shift 10x faster, Alt 100x finer); sliders keep to their range |
 | Click a number field (no drag), or double-click | Type a value. **Enter** applies it and keeps the field selected for typing again; Tab moves to the next field, Esc cancels |
+
+**Selecting several things.** In the Hierarchy, Ctrl+click adds or removes and Shift+click selects
+the rows between; in the viewport, Ctrl/Shift+click or drag a box. The last one picked is the
+*primary*: the gizmo sits on it and moves everything selected with it (rotating and scaling about
+it), and the Inspector shows its values. Edits in the Inspector go to every selected entity (only
+what you changed: dragging Position's Y sets everyone's Y and leaves their X and Z); fields where
+they differ show "--"; components they don't all have are hidden. Copy, paste, duplicate, delete,
+drag-to-attach in the Hierarchy and Add Component work on the whole selection.
+
+**Properties.** Right-click any Inspector property for **Reset to Default**, **Copy** and **Paste**
+(a value copied from one entity pastes onto others of the same kind). A mark in the left margin
+shows values that aren't the default; click it to reset. Works for C++ components too.
+
+**Command palette (Ctrl+P, or Edit > Command Palette).** One search box for every editor action
+(with its shortcut), every entity in the scene (select and frame it), every asset (open it: scenes,
+prefabs, materials, scripts and shaders; models are placed) and every Project Settings page. Type a
+few letters in order ("dts" finds Drop to Surface), Up/Down, Enter. A prefix narrows it: `>`
+actions, `@` entities, `/` assets, `#` settings.
+
+**Content Browser.** Click a file to select it: F2 renames, Delete deletes (to the project's trash),
+Enter opens.
 
 **Play** focuses the viewport and hides the mouse for the game; **Esc stops Play**. Ctrl+S during
 Play saves the level as it was before Play (and keeps playing). **Shift+F1 frees the mouse to edit

@@ -542,8 +542,49 @@ void assetCatalog() {
     fs::remove_all(root);
 }
 
+/// What the editor's multi-select builds on: several trees in one clipboard document, one
+/// component read and written as JSON, and a component's defaults.
+void editorPieces() {
+    AssetManager assets{{}};
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const entt::entity a = scene.create("A"), b = scene.create("B"), kid = scene.create("Kid"), lone = scene.create("Lone");
+    reg.emplace<Parent>(kid, a);
+    reg.get<TransformComponent>(b).position = {1, 2, 3};
+
+    // a's subtree, b, and kid again (it's under a: copied once, with a).
+    const std::vector<entt::entity> picked{a, b, kid};
+    const std::string doc = scene_io::entitiesToJson(scene, picked);
+    check(json::parse(doc)["entities"].size() == 3, "copying several entities writes each tree once (a child picked with its parent isn't doubled)");
+    const auto roots = scene_io::instantiateAll(scene, doc);
+    check(roots.size() == 2 && reg.get<Tag>(roots[0]).name == "A" && reg.get<Tag>(roots[1]).name == "B" &&
+              hierarchy::subtree(reg, roots[0]).size() == 2 && reg.get<TransformComponent>(roots[1]).position.y == 2.0f,
+          "pasting them makes every tree again, roots in order");
+    check(scene.idOf(roots[1]) != scene.idOf(b), "...with fresh ids");
+    check(scene_io::instantiateAll(scene, scene_io::entityToJson(scene, lone)).size() == 1, "a single entity's copy pastes the same way");
+
+    // One component as JSON.
+    const std::string t = scene_io::componentToJson(scene, b, "Transform");
+    check(json::parse(t)["position"] == json::parse("[1.0, 2.0, 3.0]"), "a component reads out as its saved JSON");
+    json j = json::parse(t);
+    j["position"][1] = 9.0;
+    check(scene_io::componentFromJson(scene, lone, "Transform", j.dump()) && reg.get<TransformComponent>(lone).position.y == 9.0f &&
+              reg.get<TransformComponent>(lone).position.x == 1.0f,
+          "...and writes back into another entity");
+    check(!scene_io::componentFromJson(scene, lone, "RigidBody", "{}") && scene_io::componentToJson(scene, lone, "RigidBody").empty(),
+          "an entity without the component is left alone");
+    check(json::parse(scene_io::defaultComponentJson(scene, "RigidBody"))["friction"].is_number() &&
+              scene_io::defaultComponentJson(scene, "NoSuchThing").empty(),
+          "defaults come from a fresh component");
+    reg.emplace<Probe>(lone).count = 5;
+    check(json::parse(scene_io::componentToJson(scene, lone, "Probe"))["count"] == 5 &&
+              scene_io::componentFromJson(scene, lone, "Probe", R"({"count": 8})") && reg.get<Probe>(lone).count == 8,
+          "C++ game components work the same way");
+}
+
 int main() {
     ids();
+    editorPieces();
     assetCatalog();
     roundTrip();
     upgrades();

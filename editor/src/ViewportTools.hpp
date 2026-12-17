@@ -1,6 +1,11 @@
 #pragma once
+#include <functional>
+#include <optional>
+
 #include <entt/entity/registry.hpp>
 #include <raylib.h>
+
+#include "Selection.hpp"
 
 namespace eng {
 class Scene;
@@ -26,13 +31,35 @@ struct GizmoSettings {
 
 /// The entity under a point of a w x h viewport, or entt::null.
 [[nodiscard]] entt::entity pick(const eng::Scene& scene, const Camera3D& cam, Vector2 local, int w, int h);
-/// Draws the gizmo for `selected` over the viewport rect and applies drags (world space, written
-/// back relative to the parent). `id` keeps several viewports' gizmos apart.
-void gizmo(eng::Scene& scene, entt::entity selected, const Camera3D& cam, Vector2 origin, Vector2 size,
-           const GizmoSettings& s, const void* id);
+/// Draws the gizmo on the selection's primary over the viewport rect and moves the whole selection
+/// with it (each selected tree once, about the primary; written back relative to parents). `onStart`
+/// runs as a drag begins, before anything moves: Alt+drag duplicates there (the selection becomes
+/// the copies, which the drag then moves). `id` keeps several viewports' gizmos apart.
+void gizmo(eng::Scene& scene, Selection& selection, const Camera3D& cam, Vector2 origin, Vector2 size, const GizmoSettings& s,
+           const void* id, const std::function<void()>& onStart = {});
+
+/// Mouse selection in a viewport: click picks (Ctrl+click toggles, Shift+click adds, empty space
+/// clears), dragging from anywhere but the gizmo draws a box that selects what's inside it (Shift
+/// or Ctrl add to the selection). Alt+drag is the camera's, and never starts either.
+class Picker {
+public:
+    /// After the viewport's image and gizmo are drawn. `hovered`: the image is under the mouse and
+    /// no overlay is. Returns true while a box is being dragged (the camera should leave the mouse alone).
+    bool update(const eng::Scene& scene, Selection& selection, const Camera3D& cam, Vector2 origin, Vector2 size, bool hovered);
+
+private:
+    bool down_ = false, boxing_ = false, additive_ = false;
+    Vector2 start_{};
+};
+
+/// World bounding box of an entity's meshes (its helper box without any), in world space.
+[[nodiscard]] BoundingBox worldBounds(const eng::Scene& scene, entt::entity e);
+/// End: moves each selected tree straight down until it rests on the first surface (a mesh) under
+/// its centre. Things with nothing under them stay. Returns how many moved.
+int dropToSurface(eng::Scene& scene, const Selection& selection);
 /// Boxes for mesh-less entities, camera facing lines, camera arms, attachment lines and a box
-/// around the selection (and everything attached under it). Call inside BeginMode3D.
-void drawHelpers(const eng::Scene& scene, entt::entity selected);
+/// around everything selected (the primary brightest; dimmer ones for what's attached under it). Call inside BeginMode3D.
+void drawHelpers(const eng::Scene& scene, const Selection& selection);
 /// Wire box around an entity's meshes, following its rotation and scale (its helper box if it has none).
 void drawSelectionBox(const eng::Scene& scene, entt::entity e, Color color);
 

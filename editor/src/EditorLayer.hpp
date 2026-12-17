@@ -18,12 +18,14 @@
 
 #include "EditActions.hpp"
 #include "EditorCamera.hpp"
+#include "ViewportTools.hpp"
 #include "WindowChrome.hpp"
 #include "Workspace.hpp"
 #include "panels/CodeEditor.hpp"
 #include "PrefabEditor.hpp"
 #include "RenderSettingsUI.hpp"
 #include "SettingsPages.hpp"
+#include "CommandPalette.hpp"
 #include "panels/MaterialPanel.hpp"
 #include "panels/ProfilerPanel.hpp"
 #include "panels/ContentBrowser.hpp"
@@ -88,6 +90,14 @@ private:
     void viewportDrop(Vector2 origin);
     void drawGizmo(Vector2 origin, Vector2 size);
     [[nodiscard]] entt::entity hitTest(Vector2 local) const; // entity under a viewport point
+    viewport::Picker picker_;
+    void focusSelection();  // F: the camera frames everything selected
+    void selectAll();       // Ctrl+A
+    void renameSelection(); // F2: a name field in the Hierarchy
+    void dropSelection();   // End: onto the surface below
+    editor::CommandPalette palette_; // Ctrl+P
+    void paletteItems(std::vector<editor::PaletteItem>& out); // EditorPalette.cpp
+    bool gizmoHot_ = false, boxSelecting_ = false; // last frame: the mouse is the gizmo's / a selection box's
     void drawStats();
     [[nodiscard]] std::string windowTitle() const;
 

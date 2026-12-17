@@ -1,7 +1,9 @@
 #pragma once
 #include <filesystem>
 #include <string>
+#include <span>
 #include <string_view>
+#include <vector>
 
 #include <entt/entity/fwd.hpp>
 
@@ -27,6 +29,22 @@ bool save(const Scene& scene, const std::filesystem::path& file);
 /// Creates the entity (tree) from entityToJson output; returns the root, unattached.
 /// Throws std::runtime_error on malformed input.
 entt::entity instantiate(Scene& scene, std::string_view text);
+/// Several entities (each with everything attached under it) in one document, for copying a
+/// multi-selection. An entity attached under another in the list goes along with that one.
+[[nodiscard]] std::string entitiesToJson(const Scene& scene, std::span<const entt::entity> entities);
+/// Creates every tree of an entitiesToJson (or entityToJson) document; returns their roots, in order.
+/// Throws std::runtime_error on malformed input.
+std::vector<entt::entity> instantiateAll(Scene& scene, std::string_view text);
+
+// --- One component as JSON: the editor's multi-edit, per-property reset and copy/paste ---------
+// `name` is the component's file name (Transform, MeshRenderer, a C++ component's name...).
+/// The component as it's saved, or "" when the entity doesn't have it (or there's no such component).
+[[nodiscard]] std::string componentToJson(const Scene& scene, entt::entity e, std::string_view name);
+/// Overwrites the entity's component from JSON (keys missing from it keep their values). False if
+/// the entity doesn't have the component or the JSON isn't an object.
+bool componentFromJson(Scene& scene, entt::entity e, std::string_view name, std::string_view text);
+/// A freshly added component's JSON: what "Reset to Default" goes back to. "" for unknown names.
+[[nodiscard]] std::string defaultComponentJson(const Scene& scene, std::string_view name);
 bool savePrefab(const Scene& scene, entt::entity e, const std::filesystem::path& file);
 /// A new instance of assets/prefabs/<name>.prefab.json (the file is read once, and again after it
 /// changes): the root, or entt::null (logged) when there's no such prefab or it doesn't parse.

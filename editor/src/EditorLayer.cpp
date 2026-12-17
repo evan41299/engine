@@ -61,7 +61,7 @@ void EditorLayer::onAttach(Application& app) {
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}});
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
     ctx_->openScene = [this](const std::filesystem::path& f) { openScene(f); };
@@ -118,7 +118,7 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     code_.closeAll(); // the user already chose what to do with unsaved tabs (guard)
     prefab_->close();
     scene_->clear(); // every asset handle is about to become invalid
-    ctx_->selected = entt::null;
+    ctx_->selection.clear();
     app_->assets().setRoot(project->assets());
     scripts_->setAssetRoot(project->assets());
     browser_.setRoot(project->assets(), project->scratch() / "trash");
@@ -166,7 +166,7 @@ void EditorLayer::openScene(const std::filesystem::path& file) {
 
 void EditorLayer::loadScene(const std::filesystem::path& file) {
     if (playing()) stop();
-    ctx_->selected = entt::null;
+    ctx_->selection.clear();
     if (!scene_io::load(*scene_, file)) {
         TraceLog(LOG_ERROR, "EDITOR: couldn't load scene %s", eng::utf8(file).c_str());
         return;
@@ -178,7 +178,7 @@ void EditorLayer::loadScene(const std::filesystem::path& file) {
 
 void EditorLayer::newScene() {
     if (playing()) stop();
-    ctx_->selected = entt::null;
+    ctx_->selection.clear();
     scene_io::fromJson(*scene_, templates::kScene);
     scenePath_.clear(); // untitled until Save As
     actions_->reset(false);
@@ -274,9 +274,9 @@ void EditorLayer::stop() {
     scene_->setSkyClock(skyClockAtPlay_); // the sky goes back with the rest of the level
     scene_->setSimulating(false);
     paused_ = false;
-    const EntityId selected = scene_->idOf(ctx_->selected); // handles change on reload, ids don't
+    const EntityId selected = scene_->idOf(ctx_->selection.primary()); // handles change on reload, ids don't
     scene_io::fromJson(*scene_, snapshot_);
-    ctx_->selected = scene_->find(selected);
+    ctx_->selection.set(scene_->find(selected));
     scripts_->validate(*scene_);
 }
 
@@ -311,7 +311,7 @@ void EditorLayer::saveAs(const std::string& name) {
 void EditorLayer::reload() {
     if (scenePath_.empty()) return;
     if (playing()) stop();
-    ctx_->selected = entt::null;
+    ctx_->selection.clear();
     if (!scene_io::load(*scene_, scenePath_)) TraceLog(LOG_WARNING, "EDITOR: couldn't reload %s", eng::utf8(scenePath_).c_str());
     actions_->reset(true);
     scripts_->validate(*scene_);
@@ -380,7 +380,7 @@ void EditorLayer::placeAsset(const std::string& asset, Vector3 at) {
     default: return;
     }
     scene_->registry().get<TransformComponent>(e).position = at;
-    ctx_->selected = e;
+    ctx_->selection.set(e);
     actions_->commit();
 }
 
@@ -399,7 +399,7 @@ void EditorLayer::onUpdate(float dt) {
     scripts_->pollHotReload(dt);
     if (playing() && !paused_) session_->frame(dt); // presentation-only C++ systems
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
-    if (!gameCamActive_) camera_.update(viewportHovered_, dt);
+    if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_, dt); // Alt+drag on the gizmo duplicates, not orbits
     // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
     if (scene_->skyPreview() && !playing()) scene_->advanceSky(dt);
     shortcuts();
@@ -422,16 +422,22 @@ void EditorLayer::shortcuts() {
     // Typing: keys belong to the field / code. The prefab editor handles its own keys.
     if (ImGui::GetIO().WantTextInput || code_.focused() || prefab_->focused()) return;
     const bool ctrl = ctrlDown();
+    if (ctrl && IsKeyPressed(KEY_P)) palette_.open();
     if (ctrl && IsKeyPressed(KEY_S)) save();
     if (ctrl && IsKeyPressed(KEY_Q)) requestClose();
     if (ctrl && IsKeyPressed(KEY_Z)) shiftDown() ? actions_->redo() : actions_->undo();
     if (ctrl && IsKeyPressed(KEY_Y)) actions_->redo();
+    if (browser_.focused()) return; // its keys (F2, Delete, Enter) are for files
     if (ctrl && IsKeyPressed(KEY_C)) actions_->copy();
     if (ctrl && IsKeyPressed(KEY_X)) actions_->cut();
     if (ctrl && IsKeyPressed(KEY_V)) actions_->paste();
     if (ctrl && IsKeyPressed(KEY_D)) actions_->duplicate();
     if (IsKeyPressed(KEY_DELETE)) actions_->remove();
-    if (IsKeyPressed(KEY_ESCAPE)) ctx_->selected = entt::null;
+    if (IsKeyPressed(KEY_ESCAPE)) ctx_->selection.clear();
+    if (ctrl && IsKeyPressed(KEY_G)) actions_->group();
+    if (ctrl && IsKeyPressed(KEY_A)) selectAll();
+    if (IsKeyPressed(KEY_F2)) renameSelection();
+    if (IsKeyPressed(KEY_END)) dropSelection();
 
     if (!viewportHovered_ || camera_.capturingMouse() || ctrl) return;
     if (IsKeyPressed(KEY_G)) workspace_->prefs().showGizmos = !workspace_->prefs().showGizmos; // works in Play too
@@ -441,9 +447,35 @@ void EditorLayer::shortcuts() {
     if (IsKeyPressed(KEY_W)) gizmoOp_ = ImGuizmo::TRANSLATE;
     if (IsKeyPressed(KEY_E)) gizmoOp_ = ImGuizmo::ROTATE;
     if (IsKeyPressed(KEY_R)) gizmoOp_ = ImGuizmo::SCALE;
-    if (IsKeyPressed(KEY_F))
-        if (const auto* t = scene_->registry().try_get<TransformComponent>(ctx_->selected))
-            camera_.focus(t->position, Vector3Length(t->scale) * 0.5f);
+    if (IsKeyPressed(KEY_F)) focusSelection();
+}
+
+void EditorLayer::focusSelection() {
+    const auto& reg = scene_->registry();
+    BoundingBox box{{FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
+    for (const entt::entity e : ctx_->selection.all())
+        if (reg.valid(e)) {
+            const BoundingBox b = viewport::worldBounds(*scene_, e);
+            box = {Vector3Min(box.min, b.min), Vector3Max(box.max, b.max)};
+        }
+    if (box.min.x > box.max.x) return;
+    camera_.focus(Vector3Scale(Vector3Add(box.min, box.max), 0.5f), std::max(Vector3Distance(box.min, box.max) * 0.5f, 0.5f));
+}
+
+void EditorLayer::selectAll() {
+    ctx_->selection.clear();
+    for (auto [e, tag] : scene_->registry().view<const Tag>().each()) ctx_->selection.add(e);
+}
+
+void EditorLayer::renameSelection() {
+    if (ctx_->selection.size() != 1 || !scene_->registry().valid(ctx_->selection.primary())) return;
+    ctx_->renaming = ctx_->selection.primary();
+    *workspace_->open(Workspace::Hierarchy) = true;
+    ImGui::SetWindowFocus(Workspace::kWindow[Workspace::Hierarchy]);
+}
+
+void EditorLayer::dropSelection() {
+    if (viewport::dropToSurface(*scene_, ctx_->selection) > 0) actions_->commit();
 }
 
 void EditorLayer::onRender(float alpha) {
@@ -461,7 +493,7 @@ void EditorLayer::onRender(float alpha) {
         viewportImage_ = gameView_->render(
             *scene_, blend, viewportW_, viewportH_, app_->input().players(),
             [this](std::optional<PlayerId> only, int, int) { drawHud(scripts_->hud(), only); },
-            gizmos ? std::function<void()>([this] { viewport::drawHelpers(*scene_, ctx_->selected); }) : std::function<void()>{});
+            gizmos ? std::function<void()>([this] { viewport::drawHelpers(*scene_, ctx_->selection); }) : std::function<void()>{});
         renderCam_ = gameView_->views().front().camera; // picking and drops use the first view
         session_->viewsDrawn(*gameView_, viewportW_, viewportH_, &app_->audio());
         return;
@@ -473,7 +505,7 @@ void EditorLayer::onRender(float alpha) {
     if (gizmos)
         overlays.world = [this] {
             if (!gameCamActive_) DrawGrid(40, 1.0f);
-            viewport::drawHelpers(*scene_, ctx_->selected);
+            viewport::drawHelpers(*scene_, ctx_->selection);
         };
     if (playing())
         overlays.screen = [this] {
@@ -507,14 +539,14 @@ void EditorLayer::viewportDrop(Vector2 origin) {
             if (const entt::entity e = hitTest(local); e != entt::null)
                 if (auto* mr = scene_->registry().try_get<MeshRenderer>(e)) {
                     mr->material = asset;
-                    ctx_->selected = e;
+                    ctx_->selection.set(e);
                     actions_->commit();
                 }
             break;
         case AssetKind::Script: // onto an entity: give it that script
             if (const entt::entity e = hitTest(local); e != entt::null && asset.starts_with("scripts/")) {
                 scene_->registry().emplace_or_replace<Script>(e, asset.substr(std::string_view("scripts/").size()));
-                ctx_->selected = e;
+                ctx_->selection.set(e);
                 actions_->commit();
                 scripts_->validate(*scene_);
             }
@@ -530,7 +562,8 @@ entt::entity EditorLayer::hitTest(Vector2 local) const { return viewport::pick(*
 void EditorLayer::drawGizmo(Vector2 origin, Vector2 size) {
     const Workspace::Prefs& p = workspace_->prefs();
     if (!editingView() || !p.showGizmos) return;
-    viewport::gizmo(*scene_, ctx_->selected, renderCam_, origin, size, {gizmoOp_, p.gizmoWorld, p.snap, p.snapMove, p.snapRotate, p.snapScale}, this);
+    viewport::gizmo(*scene_, ctx_->selection, renderCam_, origin, size, {gizmoOp_, p.gizmoWorld, p.snap, p.snapMove, p.snapRotate, p.snapScale}, this,
+                    [this] { if (ImGui::GetIO().KeyAlt) actions_->duplicate(false); }); // Alt+drag: move copies, leave the originals
 }
 
 void EditorLayer::drawViewport() {
@@ -576,10 +609,8 @@ void EditorLayer::drawViewport() {
                 ImGui::TextColored({1, 0.85f, 0.4f, 1}, "Editing live: click to select, W/E/R gizmos");
             }
 
-            const ImGuiIO& io = ImGui::GetIO();
-            if (imageHovered && !overOverlay && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !ImGuizmo::IsOver() &&
-                !ImGuizmo::IsUsing() && editingView())
-                ctx_->selected = hitTest({io.MousePos.x - min.x, io.MousePos.y - min.y});
+            if (editingView()) boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay);
+            gizmoHot_ = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
         }
         viewportHovered_ = ImGui::IsWindowHovered();
         if (mouseCaptured_) viewportHovered_ = true; // the hidden cursor is "in" the game
@@ -627,11 +658,17 @@ void EditorLayer::menuBar() {
         if (ImGui::MenuItem("Paste", "Ctrl+V")) edit.paste();
         if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, sel)) edit.duplicate();
         if (ImGui::MenuItem("Delete", "Del", false, sel)) edit.remove();
+        if (ImGui::MenuItem("Rename", "F2", false, ctx_->selection.size() == 1)) renameSelection();
+        if (ImGui::MenuItem("Group", "Ctrl+G", false, sel)) edit.group();
+        if (ImGui::MenuItem("Drop to Surface", "End", false, sel)) dropSelection();
+        ImGui::SetItemTooltip("Move the selection straight down onto whatever is under it");
         ImGui::Separator();
-        if (ImGui::MenuItem("Select None", "Esc", false, sel)) ctx_->selected = entt::null;
-        if (ImGui::MenuItem("Focus Selection", "F", false, sel))
-            if (const auto* t = scene_->registry().try_get<TransformComponent>(ctx_->selected))
-                camera_.focus(t->position, Vector3Length(t->scale) * 0.5f);
+        if (ImGui::MenuItem("Select All", "Ctrl+A")) selectAll();
+        if (ImGui::MenuItem("Select None", "Esc", false, sel)) ctx_->selection.clear();
+        if (ImGui::MenuItem("Focus Selection", "F", false, sel)) focusSelection();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Command Palette...", "Ctrl+P")) palette_.open();
+        ImGui::SetItemTooltip("Search actions, entities, assets and settings pages, and run or open one");
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
@@ -1101,6 +1138,7 @@ void EditorLayer::onImGui() {
 
     workspace_->popups();
     popups();
+    palette_.draw([this](std::vector<editor::PaletteItem>& items) { paletteItems(items); });
     chrome_.edges();
 
     // An edit is "done" when the mouse or Enter/Tab is released: record it as one undo step.

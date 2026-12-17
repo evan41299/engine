@@ -213,8 +213,8 @@ void ContentBrowser::itemMenu(EditorContext& ctx, const Item& item) {
     if (ImGui::MenuItem("Copy Path")) SetClipboardText(relative(item.path).c_str());
     if (!inEngine(item.path)) { // engine content is shared by every project: no renaming it away
         ImGui::Separator();
-        if (ImGui::MenuItem("Rename...")) ask(Ask::Rename, item.path);
-        if (ImGui::MenuItem("Delete...")) ask(Ask::Delete, item.path);
+        if (ImGui::MenuItem("Rename...", "F2")) ask(Ask::Rename, item.path);
+        if (ImGui::MenuItem("Delete...", "Del")) ask(Ask::Delete, item.path);
     }
     ImGui::EndPopup();
 }
@@ -238,6 +238,7 @@ void ContentBrowser::drawTiles(EditorContext& ctx) {
 
         ImGui::InvisibleButton("##tile", size);
         const bool hovered = ImGui::IsItemHovered();
+        if (ImGui::IsItemClicked() || ImGui::IsItemClicked(ImGuiMouseButton_Right)) selected_ = item.path;
         if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) toOpen = &item;
         if (hovered) ImGui::SetTooltip("%s", relative(item.path).c_str());
 
@@ -251,6 +252,7 @@ void ContentBrowser::drawTiles(EditorContext& ctx) {
 
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 a = ImGui::GetItemRectMin();
+        if (item.path == selected_) dl->AddRectFilled(a, {a.x + size.x, a.y + size.y}, ImGui::GetColorU32(ImGuiCol_Header), 4.0f);
         if (hovered) dl->AddRectFilled(a, {a.x + size.x, a.y + size.y}, ImGui::GetColorU32(ImGuiCol_HeaderHovered), 4.0f);
         const float pad = 10.0f;
         const ImVec2 iconA{a.x + pad, a.y + pad}, iconB{a.x + kTile - pad, a.y + kTile - pad};
@@ -264,6 +266,15 @@ void ContentBrowser::drawTiles(EditorContext& ctx) {
         ImGui::PopID();
     }
     if (items_.empty()) ImGui::TextDisabled(filter_[0] ? "Nothing matches" : "Empty folder: right-click to create, or drop files on the window");
+    // Keys on the selected tile while the browser has focus (and no field is being typed in).
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput && !selected_.empty()) {
+        const auto it = std::ranges::find_if(items_, [&](const Item& i) { return i.path == selected_; });
+        if (it != items_.end()) {
+            if (ImGui::IsKeyPressed(ImGuiKey_F2, false) && !inEngine(it->path)) ask(Ask::Rename, it->path);
+            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !inEngine(it->path)) ask(Ask::Delete, it->path);
+            if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) toOpen = &*it;
+        }
+    }
     if (toOpen) open(ctx, *toOpen); // after the loop: opening a folder rescans items_
 
     if (ImGui::BeginPopupContextWindow("##folderMenu", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
@@ -407,8 +418,10 @@ void ContentBrowser::importFiles(const std::vector<std::string>& paths) {
 }
 
 void ContentBrowser::draw(EditorContext& ctx, bool* open) {
+    focused_ = false;
     if (!*open) return;
     if (!ImGui::Begin("Content Browser", open)) return ImGui::End();
+    focused_ = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     if (root_.empty()) {
         ImGui::TextDisabled("No project open");
         return ImGui::End();

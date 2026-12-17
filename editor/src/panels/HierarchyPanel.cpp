@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <imgui.h>
+#include <imgui_stdlib.h>
 
 #include <engine/core/Platform.hpp>
 #include <engine/scene/Components.hpp>
@@ -36,18 +37,18 @@ entt::entity spawnPrimitive(Scene& scene, const char* name, std::string_view mod
 
 void createMenu(EditorContext& ctx) {
     Scene& scene = ctx.scene;
-    const entt::entity before = ctx.selected;
-    if (ImGui::MenuItem("Empty Entity")) ctx.selected = scene.create();
-    if (ImGui::MenuItem("Cube")) ctx.selected = spawnPrimitive(scene, "Cube", "builtin:cube", ColliderShape::Box);
-    if (ImGui::MenuItem("Sphere")) ctx.selected = spawnPrimitive(scene, "Sphere", "builtin:sphere", ColliderShape::Sphere);
+    const entt::entity before = ctx.selection.primary();
+    if (ImGui::MenuItem("Empty Entity")) ctx.selection.set(scene.create());
+    if (ImGui::MenuItem("Cube")) ctx.selection.set(spawnPrimitive(scene, "Cube", "builtin:cube", ColliderShape::Box));
+    if (ImGui::MenuItem("Sphere")) ctx.selection.set(spawnPrimitive(scene, "Sphere", "builtin:sphere", ColliderShape::Sphere));
     if (ImGui::MenuItem("Camera")) {
-        ctx.selected = scene.create("Camera");
-        auto& t = scene.registry().get<TransformComponent>(ctx.selected);
+        ctx.selection.set(scene.create("Camera"));
+        auto& t = scene.registry().get<TransformComponent>(ctx.selection.primary());
         t.position = {0, 6, 14};
         t.rotation = QuaternionFromEuler(-20.0f * DEG2RAD, 0, 0);
-        scene.registry().emplace<CameraComponent>(ctx.selected);
+        scene.registry().emplace<CameraComponent>(ctx.selection.primary());
     }
-    if (ctx.selected != before) ctx.actions->commit();
+    if (ctx.selection.primary() != before) ctx.actions->commit();
 }
 
 std::string fileSafe(std::string_view name) {
@@ -66,9 +67,15 @@ void hierarchy(EditorContext& ctx, bool* open) {
 
 void hierarchyContents(EditorContext& ctx) {
     auto& reg = ctx.scene.registry();
-    enum class Action { None, Copy, Duplicate, Delete } action = Action::None;
-    std::pair<entt::entity, entt::entity> reparent{entt::null, entt::null}; // child, new parent
-    bool doReparent = false;
+    Selection& sel = ctx.selection;
+    sel.prune(reg);
+    enum class Action { None, Copy, Duplicate, Group, Delete } action = Action::None;
+    std::vector<entt::entity> attachList; // entities dropped onto...
+    entt::entity attachTo = entt::null;   // ...this one (null: detach)
+    bool doAttach = false;
+    std::vector<entt::entity> order; // rows top to bottom, for Shift+click ranges
+    entt::entity clicked = entt::null;
+    bool clickedShift = false, clickedCtrl = false;
 
     // One pass to find everyone's children (the tree is drawn from this, not by scanning per node).
     std::unordered_map<entt::entity, std::vector<entt::entity>> children;
@@ -80,54 +87,98 @@ void hierarchyContents(EditorContext& ctx) {
     const auto byId = [](entt::entity e) { return entt::to_integral(e); };
     std::ranges::sort(roots, {}, byId);
     for (auto& [p, list] : children) std::ranges::sort(list, {}, byId);
+    const auto selectionRoots = [&] {
+        return sel.roots([&](entt::entity a, entt::entity e) { return hierarchy::isAncestor(reg, a, e); });
+    };
 
-    // Drag an entity onto another to attach it; onto empty space to detach.
+    // Drag entities onto another to attach them; onto empty space to detach.
     const auto acceptEntity = [&](entt::entity target) {
         if (!ImGui::BeginDragDropTarget()) return;
         if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload(kEntityPayload)) {
-            reparent = {*static_cast<const entt::entity*>(pl->Data), target};
-            doReparent = true;
+            const auto* list = static_cast<const entt::entity*>(pl->Data);
+            attachList.assign(list, list + pl->DataSize / static_cast<int>(sizeof(entt::entity)));
+            attachTo = target;
+            doAttach = true;
         }
         ImGui::EndDragDropTarget();
     };
 
+    static std::string renameText;
+    static entt::entity renameFor = entt::null;
     const std::function<void(entt::entity)> node = [&](entt::entity e) {
-        const auto& tag = reg.get<Tag>(e);
+        auto& tag = reg.get<Tag>(e);
         const auto it = children.find(e);
         const bool leaf = it == children.end();
+        order.push_back(e);
         ImGui::PushID(static_cast<int>(entt::to_integral(e)));
         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen |
                                    ImGuiTreeNodeFlags_DrawLinesToNodes;
         if (leaf) flags |= ImGuiTreeNodeFlags_Leaf;
-        if (e == ctx.selected) flags |= ImGuiTreeNodeFlags_Selected;
-        if (ctx.scene.registry().valid(ctx.selected) && hierarchy::isAncestor(reg, e, ctx.selected)) ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+        if (sel.contains(e)) flags |= ImGuiTreeNodeFlags_Selected;
+        if (reg.valid(sel.primary()) && hierarchy::isAncestor(reg, e, sel.primary())) ImGui::SetNextItemOpen(true, ImGuiCond_Once);
         const char* icon = reg.all_of<Script>(e) ? "[S] " : reg.all_of<CameraComponent>(e) ? "[C] " : "";
-        const bool opened = ImGui::TreeNodeEx("##node", flags, "%s%s", icon, tag.name.c_str());
-        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) ctx.selected = e;
+        const bool renaming = ctx.renaming == e;
+        const bool opened = renaming ? ImGui::TreeNodeEx("##node", flags, "%s", icon) : ImGui::TreeNodeEx("##node", flags, "%s%s", icon, tag.name.c_str());
+        const ImGuiIO& io = ImGui::GetIO();
+        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+            // A plain click on a selected row waits for the release: it may be the start of dragging them all.
+            if (io.KeyCtrl || io.KeyShift || !sel.contains(e)) clicked = e, clickedShift = io.KeyShift, clickedCtrl = io.KeyCtrl;
+        }
+        if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && io.MouseDragMaxDistanceSqr[0] < io.MouseDragThreshold * io.MouseDragThreshold &&
+            !io.KeyCtrl && !io.KeyShift && sel.contains(e) && sel.size() > 1 && !ImGui::IsItemToggledOpen())
+            clicked = e;
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) ctx.renaming = e;
 
         if (ImGui::BeginDragDropSource()) {
-            ImGui::SetDragDropPayload(kEntityPayload, &e, sizeof e);
-            ImGui::Text("Attach %s to...", tag.name.c_str());
+            std::vector<entt::entity> dragged = sel.contains(e) ? selectionRoots() : std::vector<entt::entity>{e};
+            ImGui::SetDragDropPayload(kEntityPayload, dragged.data(), dragged.size() * sizeof(entt::entity));
+            if (dragged.size() > 1) ImGui::Text("Attach %zu entities to...", dragged.size());
+            else ImGui::Text("Attach %s to...", tag.name.c_str());
             ImGui::EndDragDropSource();
         }
         acceptEntity(e);
 
         if (ImGui::BeginPopupContextItem()) {
-            ctx.selected = e;
+            if (!sel.contains(e)) sel.set(e); // right-click outside the selection: just this one
+            const bool many = sel.size() > 1;
+            if (ImGui::MenuItem("Rename", "F2", false, !many)) ctx.renaming = e;
             if (ImGui::MenuItem("Copy", "Ctrl+C")) action = Action::Copy;
             if (ImGui::MenuItem("Duplicate", "Ctrl+D")) action = Action::Duplicate;
-            if (ImGui::MenuItem("Detach from Parent", nullptr, false, hierarchy::parentOf(reg, e) != entt::null)) {
-                reparent = {e, entt::null};
-                doReparent = true;
+            if (ImGui::MenuItem("Group", "Ctrl+G")) action = Action::Group;
+            ImGui::SetItemTooltip("Attach the selection under a new empty entity at its centre");
+            const auto list = selectionRoots();
+            if (ImGui::MenuItem("Detach from Parent", nullptr, false,
+                                std::ranges::any_of(list, [&](entt::entity x) { return hierarchy::parentOf(reg, x) != entt::null; }))) {
+                attachList = list;
+                attachTo = entt::null;
+                doAttach = true;
             }
             const size_t count = hierarchy::subtree(reg, e).size();
-            if (ImGui::MenuItem(count > 1 ? "Save as Prefab (with children)" : "Save as Prefab")) {
+            if (ImGui::MenuItem(count > 1 ? "Save as Prefab (with children)" : "Save as Prefab", nullptr, false, !many)) {
                 const auto file = ctx.prefabDir / (fileSafe(tag.name) + ".prefab.json");
                 if (scene_io::savePrefab(ctx.scene, e, file)) TraceLog(LOG_INFO, "EDITOR: saved prefab %s (%zu entities)", eng::utf8(file).c_str(), count);
             }
             ImGui::Separator();
-            if (ImGui::MenuItem(count > 1 ? "Delete (with children)" : "Delete", "Del")) action = Action::Delete;
+            const char* del = many ? "Delete Selected" : count > 1 ? "Delete (with children)" : "Delete";
+            if (ImGui::MenuItem(del, "Del")) action = Action::Delete;
             ImGui::EndPopup();
+        }
+        if (renaming) { // F2 / double-click: type the new name in place; Enter or clicking away keeps it, Esc doesn't
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (renameFor != e) {
+                renameFor = e;
+                renameText = tag.name;
+                ImGui::SetKeyboardFocusHere();
+            }
+            ImGui::InputText("##rename", &renameText, ImGuiInputTextFlags_AutoSelectAll);
+            if (ImGui::IsItemDeactivated()) {
+                if (!ImGui::IsKeyPressed(ImGuiKey_Escape) && !renameText.empty() && renameText != tag.name) {
+                    tag.name = renameText;
+                    ctx.actions->commit();
+                }
+                ctx.renaming = renameFor = entt::null;
+            }
         }
         if (opened) {
             if (!leaf)
@@ -137,13 +188,32 @@ void hierarchyContents(EditorContext& ctx) {
         ImGui::PopID();
     };
     for (const entt::entity e : roots) node(e);
+    if (ctx.renaming != entt::null && std::ranges::find(order, ctx.renaming) == order.end()) ctx.renaming = renameFor = entt::null; // gone
 
-    // The rest of the panel: drop here to detach, right-click to create.
+    // Clicks: Ctrl toggles, Shift selects the rows between (Ctrl+Shift adds them), otherwise just it.
+    if (clicked != entt::null) {
+        if (clickedShift && sel.primary() != entt::null) {
+            const auto a = std::ranges::find(order, sel.primary()), b = std::ranges::find(order, clicked);
+            if (a != order.end() && b != order.end()) {
+                if (!clickedCtrl) sel.clear();
+                const auto [lo, hi] = std::minmax(a, b);
+                for (auto r = lo; r <= hi; ++r) sel.add(*r);
+                sel.add(clicked); // stays the primary
+            }
+        } else if (clickedCtrl) {
+            sel.toggle(clicked);
+        } else {
+            sel.set(clicked);
+        }
+    }
+
+    // The rest of the panel: drop here to detach, click to select nothing, right-click to create.
     const ImVec2 rest = ImGui::GetContentRegionAvail();
     ImGui::InvisibleButton("##empty", {std::max(rest.x, 1.0f), std::max(rest.y, ImGui::GetFrameHeight())});
-    if (ImGui::IsItemClicked()) ctx.selected = entt::null;
+    if (ImGui::IsItemClicked()) sel.clear();
     acceptEntity(entt::null);
-    ImGui::SetItemTooltip("Drop here to detach. Drag an entity onto another to attach it (e.g. a camera onto the player).");
+    ImGui::SetItemTooltip("Drop here to detach. Drag an entity onto another to attach it (e.g. a camera onto the player).\n"
+                          "Ctrl+click adds or removes, Shift+click selects a range. F2 or double-click renames.");
 
     if (ImGui::BeginPopupContextWindow("##create", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
         createMenu(ctx);
@@ -151,18 +221,27 @@ void hierarchyContents(EditorContext& ctx) {
     }
 
     // Deferred: never add or destroy entities while iterating the view.
-    if (doReparent && reg.valid(reparent.first)) {
-        if (hierarchy::attach(reg, reparent.first, reparent.second)) {
-            if (reg.all_of<PhysicsBody>(reparent.first)) ctx.scene.invalidateBody(reparent.first);
-            ctx.selected = reparent.first;
+    if (doAttach) {
+        bool any = false, refused = false;
+        for (const entt::entity e : attachList) {
+            if (!reg.valid(e) || e == attachTo) continue;
+            if (hierarchy::attach(reg, e, attachTo)) {
+                if (reg.all_of<PhysicsBody>(e)) ctx.scene.invalidateBody(e);
+                any = true;
+            } else {
+                refused = true;
+            }
+        }
+        if (refused) TraceLog(LOG_WARNING, "EDITOR: can't attach an entity to itself or to something attached under it");
+        if (any) {
+            sel.setAll(attachList);
             ctx.actions->commit();
-        } else {
-            TraceLog(LOG_WARNING, "EDITOR: can't attach an entity to itself or to something attached under it");
         }
     }
     switch (action) {
     case Action::Copy: ctx.actions->copy(); break;
     case Action::Duplicate: ctx.actions->duplicate(); break;
+    case Action::Group: ctx.actions->group(); break;
     case Action::Delete: ctx.actions->remove(); break;
     case Action::None: break;
     }

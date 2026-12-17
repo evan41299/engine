@@ -10,6 +10,9 @@ add_executable(editor
     src/AssetCatalog.cpp
     src/AssetPicker.cpp
     src/SettingsPages.cpp
+    src/CommandPalette.cpp
+    src/EditorPalette.cpp
+    src/PropertyEdit.cpp
     src/ui/NumberFields.cpp
     src/ParamWidgets.cpp
     src/RenderSettingsUI.cpp
@@ -26,6 +29,6 @@ add_executable(editor
     src/panels/SettingsPanel.cpp
     src/panels/ProfilerPanel.cpp)
 target_include_directories(editor PRIVATE src)
-target_link_libraries(editor PRIVATE eng::engine eng::game eng::warnings)
+target_link_libraries(editor PRIVATE eng::engine eng::game nlohmann_json::nlohmann_json eng::warnings)
 target_precompile_headers(editor PRIVATE <imgui.h> <entt/entity/registry.hpp> <raylib.h> <raymath.h>)
 set_target_properties(editor PROPERTIES ENABLE_EXPORTS ON) # -rdynamic: function names in crash stack traces

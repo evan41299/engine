@@ -109,13 +109,14 @@ bool slider(const char* label, ImGuiDataType type, void* v, int components, cons
     ImGui::PopStyleColor(3);
 
     split.SetCurrentChannel(dl, 0); // frame and bar, under the text
+    const bool mixed = (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_MixedValue) != 0;
     const bool hoveredAny = ImGui::IsItemHovered(), activeAny = ImGui::IsItemActive();
     for (int c = 0; c < components; ++c) {
         const ImRect& r = frames[c];
         const bool hot = components == 1 ? hoveredAny : ImGui::IsMouseHoveringRect(r.Min, r.Max);
         const ImU32 bg = ImGui::GetColorU32(typing[c] || (activeAny && hot) ? ImGuiCol_FrameBgActive : hot ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg);
         dl->AddRectFilled(r.Min, r.Max, bg, style.FrameRounding);
-        if (typing[c]) continue;
+        if (typing[c] || mixed) continue; // several entities that disagree: no bar for one of them
         const float f = fraction(type, static_cast<const char*>(v) + size * static_cast<size_t>(c), min, max, flags);
         if (f > 0.0f) {
             const ImVec2 inner{r.Min.x + 1.0f, r.Min.y + 1.0f};

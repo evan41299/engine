@@ -42,7 +42,7 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus",
     "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce",
     "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane",
-    "blobCount", "blobCenter", "blobSize", "blobParams", "blobDir", "lodFade"};
+    "blobCount", "blobCenter", "blobSize", "blobParams", "blobDir", "lodFade", "viewMode", "lodLevel"};
 enum Global {
     ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
     ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
@@ -50,7 +50,7 @@ enum Global {
     GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
     SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, AOEnabled, AOBuffer, AOScale, AOMultiBounce,
     ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
-    BlobCount, BlobCenter, BlobSize, BlobParams, BlobDir, LodFade, GlobalEnd
+    BlobCount, BlobCenter, BlobSize, BlobParams, BlobDir, LodFade, ViewModeG, LodLevel, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -360,7 +360,7 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     ao_ = {};
     reflection_ = {};
     blobs_.count = 0;
-    lodFade_ = 0.0f;
+    lodFade_ = lodLevel_ = 0.0f;
     ++reflectionSerial_;
     pointCount_ = 0;
     hdr_ = false;
@@ -532,6 +532,7 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
         }
         const int hdr = hdr_ ? 1 : 0;
         set(HdrOutput, &hdr, SHADER_UNIFORM_INT);
+        set(ViewModeG, &viewMode_, SHADER_UNIFORM_INT);
         if (shadows_.count > 0) {
             const int tiles = shadows_.count + shadows_.far; // the far map is the tile after the cascades
             if (p->globals[ShadowAtlas] >= 0) SetShaderValueV(p->shader, p->globals[ShadowAtlas], shadows_.atlas.data(), SHADER_UNIFORM_VEC4, tiles);
@@ -586,6 +587,10 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
     if (p->boundLodFade != lodFade_ || p->boundFrame != frame_) { // also on a new frame: the program may have been rebuilt
         if (p->globals[LodFade] >= 0) SetShaderValue(p->shader, p->globals[LodFade], &lodFade_, SHADER_UNIFORM_FLOAT);
         p->boundLodFade = lodFade_;
+    }
+    if (p->boundLodLevel != lodLevel_ || p->boundFrame != frame_) {
+        if (p->globals[LodLevel] >= 0) SetShaderValue(p->shader, p->globals[LodLevel], &lodLevel_, SHADER_UNIFORM_FLOAT);
+        p->boundLodLevel = lodLevel_;
     }
     if (p->boundReflection != reflectionSerial_) {
         const int on = reflection_.active() ? 1 : 0;

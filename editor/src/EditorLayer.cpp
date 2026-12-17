@@ -440,6 +440,10 @@ void EditorLayer::shortcuts() {
     if (ImGui::GetIO().WantTextInput || code_.focused() || prefab_->focused()) return;
     const bool ctrl = ctrlDown();
     if (ctrl && IsKeyPressed(KEY_P)) palette_.open();
+    if (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT)) // view modes, Unreal's keys
+        for (const auto& [key, mode] : {std::pair{KEY_TWO, eng::ViewMode::Wireframe}, std::pair{KEY_THREE, eng::ViewMode::Unlit},
+                                        std::pair{KEY_FOUR, eng::ViewMode::Lit}, std::pair{KEY_SIX, eng::ViewMode::LightingOnly}})
+            if (IsKeyPressed(key)) workspace_->prefs().viewMode = eng::viewModeInfo(mode).name;
     if (ctrl && IsKeyPressed(KEY_S)) save();
     if (ctrl && IsKeyPressed(KEY_Q)) requestClose();
     if (ctrl && IsKeyPressed(KEY_Z)) shiftDown() ? actions_->redo() : actions_->undo();
@@ -465,6 +469,96 @@ void EditorLayer::shortcuts() {
     if (IsKeyPressed(KEY_E)) gizmoOp_ = ImGuizmo::ROTATE;
     if (IsKeyPressed(KEY_R)) gizmoOp_ = ImGuizmo::SCALE;
     if (IsKeyPressed(KEY_F)) focusSelection();
+}
+
+const char* viewModeShortcut(eng::ViewMode m) {
+    switch (m) { // Unreal's
+    case eng::ViewMode::Wireframe: return "Alt+2";
+    case eng::ViewMode::Unlit: return "Alt+3";
+    case eng::ViewMode::Lit: return "Alt+4";
+    case eng::ViewMode::LightingOnly: return "Alt+6";
+    default: return nullptr;
+    }
+}
+
+eng::ViewOptions EditorLayer::viewOptions() const {
+    const Workspace::Prefs& p = workspace_->prefs();
+    return {eng::viewModeNamed(p.viewMode), p.showStaticMeshes, p.showMovableMeshes, p.showSky, p.showFog, p.showShadows, p.showGI,
+            p.showContactShadows, p.showReflections, p.showPostProcessing};
+}
+
+viewport::OverlayFlags EditorLayer::overlayFlags() const {
+    const Workspace::Prefs& p = workspace_->prefs();
+    return {p.showHelpers, p.showCameraArms, p.showSelection, p.showCollision, p.showBounds};
+}
+
+// The viewport's View Mode and Show buttons and their menus. True while the mouse is over them or a
+// menu is open (so clicks there don't select in the scene).
+bool EditorLayer::viewMenus() {
+    Workspace::Prefs& p = workspace_->prefs();
+    const eng::ViewMode current = eng::viewModeNamed(p.viewMode);
+    bool hot = false;
+    const auto button = [&](const char* label, const char* popup, bool highlighted) {
+        if (highlighted) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        else ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(20, 20, 24, 190));
+        if (ImGui::Button(label)) ImGui::OpenPopup(popup);
+        ImGui::PopStyleColor();
+        hot |= ImGui::IsItemHovered();
+    };
+    char label[64];
+    std::snprintf(label, sizeof label, "%s  v###viewmode", eng::viewModeInfo(current).name);
+    button(label, "##viewmode", current != eng::ViewMode::Lit); // highlighted: not the normal image
+    ImGui::SetItemTooltip("View Mode: what the viewport shows. Lit is the normal image.\nAlt+4 Lit, Alt+3 Unlit, Alt+2 Wireframe, Alt+6 Lighting Only (as in Unreal)");
+    if (ImGui::BeginPopup("##viewmode")) {
+        hot = true;
+        const char* group = "";
+        for (const eng::ViewModeInfo& m : eng::kViewModes) {
+            if (std::strcmp(group, m.group) != 0) {
+                group = m.group;
+                ImGui::SeparatorText(group);
+            }
+            if (ImGui::MenuItem(m.name, viewModeShortcut(m.mode), m.mode == current)) p.viewMode = m.name;
+            ImGui::SetItemTooltip("%s", m.tip);
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::SameLine();
+    const bool allShown = p.showStaticMeshes && p.showMovableMeshes && p.showSky && p.showFog && p.showShadows && p.showGI &&
+                          p.showContactShadows && p.showReflections && p.showPostProcessing;
+    button("Show  v###show", "##show", !allShown); // highlighted: something's hidden
+    ImGui::SetItemTooltip("Show: what this viewport draws. Doesn't change the level or Project Settings");
+    if (ImGui::BeginPopup("##show")) {
+        hot = true;
+        const auto flag = [](const char* name, bool& on, const char* tip) {
+            ImGui::MenuItem(name, nullptr, &on);
+            ImGui::SetItemTooltip("%s", tip);
+        };
+        ImGui::SeparatorText("Meshes");
+        flag("Static Meshes", p.showStaticMeshes, "Meshes marked Static (walls, floors, props that never move)");
+        flag("Movable Meshes", p.showMovableMeshes, "Every other mesh");
+        ImGui::SeparatorText("Lighting & Effects");
+        flag("Sky", p.showSky, "The sky backdrop (its light still counts)");
+        flag("Fog", p.showFog, "World Settings' fog");
+        flag("Shadows", p.showShadows, "Cascaded or blob shadows");
+        flag("Global Illumination", p.showGI, "Bounced light (when it's on in Project Settings)");
+        flag("Contact Shadows", p.showContactShadows, "Ambient occlusion in creases (when it's on)");
+        flag("Planar Reflections", p.showReflections, "Mirror-like reflections (when they're on)");
+        flag("Post Processing", p.showPostProcessing, "Tonemapping, bloom and the project's effects");
+        ImGui::SeparatorText("Editor");
+        flag("Grid", p.showGrid, "The ground grid");
+        flag("Helpers", p.showHelpers, "Boxes for things with no mesh: cameras, spawn points, empties");
+        flag("Camera Arms", p.showCameraArms, "Where each arm holds its camera");
+        flag("Selection", p.showSelection, "Boxes around what's selected");
+        flag("Collision", p.showCollision, "Colliders as physics sees them: green moving, blue static, yellow triggers");
+        flag("Bounds", p.showBounds, "Every mesh's bounding box");
+        ImGui::Separator();
+        if (ImGui::MenuItem("Show Everything")) {
+            p.showStaticMeshes = p.showMovableMeshes = p.showSky = p.showFog = p.showShadows = p.showGI = p.showContactShadows = p.showReflections =
+                p.showPostProcessing = p.showGrid = p.showHelpers = p.showCameraArms = p.showSelection = true;
+        }
+        ImGui::EndPopup();
+    }
+    return hot || ImGui::IsPopupOpen("##viewmode") || ImGui::IsPopupOpen("##show");
 }
 
 void EditorLayer::focusSelection() {
@@ -504,13 +598,17 @@ void EditorLayer::onRender(float alpha) {
     renderCam_ = camera_.camera();
     gameCamActive_ = false;
     const bool gizmos = editingView() && workspace_->prefs().showGizmos;
+    const eng::ViewOptions view = viewOptions(); // View Mode and Show menus: this viewport only
+    pipeline_->setView(view);
+    gameView_->setView(view);
+    const viewport::OverlayFlags flags = overlayFlags();
     // Play through the game's cameras: every local player's view (split screen), HUDs, listeners.
     if (playing() && workspace_->prefs().gameCamera && primaryCamera(*scene_, blend)) {
         gameCamActive_ = true;
         viewportImage_ = gameView_->render(
             *scene_, blend, viewportW_, viewportH_, app_->input().players(),
             [this](std::optional<PlayerId> only, int, int) { drawHud(scripts_->hud(), only); },
-            gizmos ? std::function<void()>([this] { viewport::drawHelpers(*scene_, ctx_->selection); }) : std::function<void()>{});
+            gizmos ? std::function<void()>([this, flags] { viewport::drawHelpers(*scene_, ctx_->selection, flags); }) : std::function<void()>{});
         renderCam_ = gameView_->views().front().camera; // picking and drops use the first view
         session_->viewsDrawn(*gameView_, viewportW_, viewportH_, &app_->audio());
         return;
@@ -520,9 +618,9 @@ void EditorLayer::onRender(float alpha) {
     // go in after post processing (not tonemapped or dithered) but still behind geometry.
     RenderPipeline::Overlays overlays;
     if (gizmos)
-        overlays.world = [this] {
-            if (!gameCamActive_) DrawGrid(40, 1.0f);
-            viewport::drawHelpers(*scene_, ctx_->selection);
+        overlays.world = [this, flags] {
+            if (!gameCamActive_ && workspace_->prefs().showGrid) DrawGrid(40, 1.0f);
+            viewport::drawHelpers(*scene_, ctx_->selection, flags);
         };
     if (playing())
         overlays.screen = [this] {
@@ -617,9 +715,13 @@ void EditorLayer::drawViewport() {
                 overOverlay = m.x >= at.x - 4 && m.x <= at.x + 246 && m.y >= at.y - 3 && m.y <= at.y + ImGui::GetFrameHeight() + 3;
             }
 
+            // View Mode and Show menus, top-left (like Unreal's).
+            ImGui::SetCursorScreenPos({min.x + 8.0f, min.y + 6.0f});
+            overOverlay |= viewMenus();
+
             // Mouse freed during Play: you're editing live; a button (or Shift+F1) hands it back.
             if (playing() && !mouseCaptured_) {
-                ImGui::SetCursorScreenPos({min.x + 8.0f, min.y + 6.0f});
+                ImGui::SetCursorScreenPos({min.x + 8.0f, min.y + 12.0f + ImGui::GetFrameHeight()});
                 if (ImGui::Button("Back to game (Shift+F1)")) setMouseCaptured(true);
                 overOverlay |= ImGui::IsItemHovered();
                 ImGui::SameLine();

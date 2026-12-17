@@ -3,6 +3,7 @@
 // Built with -DENGINE_RENDER_TESTS=ON.
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <algorithm>
 #include <chrono>
 #include <optional>
@@ -32,6 +33,7 @@
 #include <engine/render/BlobShadows.hpp>
 #include <engine/render/Reflections.hpp>
 #include <engine/render/Lods.hpp>
+#include <engine/render/ViewMode.hpp>
 #include <engine/assets/AssetManager.hpp>
 #include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/SceneSerializer.hpp>
@@ -1039,6 +1041,101 @@ void instancing(AssetManager& assets, MaterialLibrary& materials) {
     check(pipeline.stats().scene.instancedDrawCalls == 0, "groups smaller than Minimum Group draw one by one");
 }
 
+/// Debug view modes and show flags: each mode shows what it says on a floor with a box casting a
+/// shadow, and the flags leave things out of this view only.
+void viewModes(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().environment.lightDir = {1.0f, -0.6f, 0.5f}; // low: the box's shadow runs long towards +x +z (to the camera)
+    auto& reg = scene.registry();
+    const entt::entity floor = scene.create("Floor");
+    reg.get<TransformComponent>(floor).position = {0, -0.5f, 0};
+    reg.get<TransformComponent>(floor).scale = {30, 1, 30};
+    reg.emplace<MeshRenderer>(floor, MeshRenderer{assets.model("builtin:cube"), Color{200, 60, 60, 255}, "", true});
+    const entt::entity box = scene.create("Box");
+    reg.get<TransformComponent>(box).position = {0, 1.5f, 0};
+    reg.get<TransformComponent>(box).scale = {2, 3, 2};
+    reg.emplace<MeshRenderer>(box, MeshRenderer{assets.model("builtin:cube"), WHITE, "", false});
+
+    ProjectSettings settings;
+    settings.lighting.method = Illumination::CascadedShadows;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    constexpr int kW = 320, kH = 180;
+    const Camera3D cam{{8, 9, 12}, {0, 0.5f, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    const auto shot = [&](ViewOptions v) {
+        pipeline.setView(v);
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        const auto* p = static_cast<const unsigned char*>(img.data);
+        std::vector<unsigned char> out(p, p + kW * kH * 4);
+        UnloadImage(img);
+        return out;
+    };
+    // Points to read: lit floor near the camera, floor inside the box's shadow (the top's shadow lands
+    // near (5, 0, 2.5): (3, 0, 1.5) is well inside the band), the box's top, the floor far away.
+    const auto at = [&](Vector3 world) {
+        const Vector2 s = GetWorldToScreenEx(world, cam, kW, kH);
+        return (static_cast<size_t>(kH - 1 - static_cast<int>(s.y)) * kW + static_cast<size_t>(s.x)) * 4; // images come back flipped
+    };
+    const Vector3 inShadow{3.0f, 0.0f, 1.5f};
+    const size_t nearFloor = at({3.5f, 0, 5.0f}), shade = at(inShadow), top = at({0, 3.0f, 0}), farFloor = at({-12, 0, -12});
+    const auto grey = [](const std::vector<unsigned char>& px, size_t i) { return (px[i] + px[i + 1] + px[i + 2]) / 3; };
+
+    std::vector<std::vector<unsigned char>> images;
+    bool noMagenta = true;
+    for (const ViewModeInfo& m : kViewModes) {
+        images.push_back(shot({.mode = m.mode}));
+        const auto& px = images.back();
+        for (size_t i = 0; i < px.size(); i += 4)
+            noMagenta &= !(px[i] > 240 && px[i + 1] < 15 && px[i + 2] > 240);
+    }
+    if (const char* dir = std::getenv("ENGINE_TEST_SHOTS")) // a look at every mode: ENGINE_TEST_SHOTS=<folder>
+        for (size_t m = 0; m < images.size(); ++m) {
+            Image im{images[m].data(), kW, kH, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+            Image flipped = ImageCopy(im);
+            ImageFlipVertical(&flipped);
+            ExportImage(flipped, TextFormat("%s/view_%02zu.png", dir, m));
+            UnloadImage(flipped);
+        }
+    const auto& lit = images[static_cast<size_t>(ViewMode::Lit)];
+    const auto& img = [&](ViewMode m) -> const std::vector<unsigned char>& { return images[static_cast<size_t>(m)]; };
+    bool allDiffer = true;
+    for (size_t i = 1; i < images.size(); ++i) allDiffer &= images[i] != lit;
+    check(noMagenta && allDiffer, "every view mode compiles and shows something of its own");
+    pipeline.setView({});
+    check(shot({}) == lit, "back to Lit: the same image as before");
+
+    const auto& n = img(ViewMode::Normals);
+    std::printf("     normals floor %d %d %d, top %d %d %d\n", n[nearFloor], n[nearFloor + 1], n[nearFloor + 2], n[top], n[top + 1], n[top + 2]);
+    check(std::abs(n[nearFloor] - 128) < 6 && n[nearFloor + 1] > 250 && std::abs(n[nearFloor + 2] - 128) < 6, "World Normals: the floor faces up (128, 255, 128)");
+    const auto& d = img(ViewMode::Depth);
+    check(grey(d, nearFloor) < grey(d, farFloor), "Depth: farther is lighter");
+    const auto& sh = img(ViewMode::Shadows);
+    std::printf("     shadows: lit floor %d, under the box's shadow %d\n", grey(sh, nearFloor), grey(sh, shade));
+    check(grey(sh, nearFloor) > 230 && grey(sh, shade) < 40, "Shadows: white in the sun, black in the box's shadow");
+    const auto& bc = img(ViewMode::BaseColor);
+    check(bc[nearFloor] > 140 && bc[nearFloor + 1] < 70 && bc[nearFloor + 2] < 70, "Base Color: the floor's red, unlit");
+    const auto& ro = img(ViewMode::Roughness);
+    check(std::abs(grey(ro, nearFloor) - grey(ro, top)) < 4, "Roughness: one value for one material");
+    const auto& w = img(ViewMode::Wireframe);
+    size_t background = 0;
+    for (size_t i = 0; i < w.size(); i += 4) background += w[i] == 18 && w[i + 1] == 18 && w[i + 2] == 22;
+    std::printf("     wireframe: %.0f%% background\n", 100.0 * static_cast<double>(background) / (kW * kH));
+    check(background > kW * kH / 2, "Wireframe: lines on a dark background (mostly background)");
+    const auto& lod = img(ViewMode::LodColoration);
+    check(lod[top] > 200 && lod[top + 1] > 200 && lod[top + 2] > 200, "LOD Coloration: a close cube draws LOD0 (white)");
+
+    // Show flags: this view only.
+    const auto noStatic = shot({.staticMeshes = false});
+    check(noStatic[nearFloor] != lit[nearFloor] && noStatic[top] == lit[top], "hiding static meshes removes the (static) floor, not the box");
+    const auto noShadows = shot({.shadows = false});
+    std::printf("     lit floor in the shadow spot: %d with shadows, %d without\n", grey(lit, shade), grey(noShadows, shade));
+    check(grey(noShadows, shade) > grey(lit, shade) + 20, "the Shadows flag turns shadows off in this view");
+    pipeline.setView({});
+    check(shot({}) == lit, "...and on again: the same image");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -1059,6 +1156,7 @@ int main() {
         farShadows(assets, materials);
         lods(materials);
         instancing(assets, materials);
+        viewModes(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

@@ -5,13 +5,14 @@
 #ifdef INSTANCED
 layout(location = 10) in mat4 instanceModel;
 layout(location = 14) in vec4 instanceTint;
-layout(location = 15) in vec4 instanceData; // x: LOD fade
+layout(location = 15) in vec4 instanceData; // x: LOD fade, y: LOD level
 flat out vec4 vTint;
 flat out float vLodFade;
+flat out float vLodLevel; // for the LOD Coloration view
 mat4 modelMatrix() { return instanceModel; }
 mat3 normalMatrix() { return transpose(inverse(mat3(instanceModel))); }
 vec4 clipPosition(vec3 p) { return mvp * (instanceModel * vec4(p, 1.0)); }
-void passInstance() { vTint = instanceTint; vLodFade = instanceData.x; }
+void passInstance() { vTint = instanceTint; vLodFade = instanceData.x; vLodLevel = instanceData.y; }
 #else
 mat4 modelMatrix() { return matModel; }
 mat3 normalMatrix() { return mat3(matNormal); }

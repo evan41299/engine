@@ -100,7 +100,7 @@ RenderPipeline& GameView::pipeline(size_t view, bool split) {
     // Full pipelines (GI on) unless split views go without GI. A view that only borrows another's GI
     // never starts a GI worker of its own (they start on the first update), so that costs nothing.
     const bool full = !split || settings_.splitScreenGI;
-    if (full && view == 0 && single_) return *single_;
+    if (full && view == 0 && single_) return *single_; // its view options are its owner's
     while (owned_.size() <= view) {
         owned_.push_back(std::make_unique<RenderPipeline>(materials_));
         ownedMode_.push_back(0);
@@ -112,6 +112,7 @@ RenderPipeline& GameView::pipeline(size_t view, bool split) {
         owned_[view]->configure(s);
         ownedMode_[view] = mode;
     }
+    owned_[view]->setView(view_);
     return *owned_[view];
 }
 

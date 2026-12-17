@@ -383,6 +383,20 @@ around what's attached under it), move them with the gizmo (W/E/R), change anyth
 running but doesn't get input until you press Shift+F1 again or "Back to game".
 Turn capturing off under View > Capture Mouse in Play.
 
+**View Mode and Show (top-left of the viewport).** Like Unreal's. **View Mode** shows one part of
+the picture instead of the finished image: Lit (normal), Unlit, Wireframe; *Lighting*: Lighting
+Only (all the light on plain grey), Global Illumination (bounced and sky light only), Reflections,
+Shadows (white where the sun reaches, black in shadow), Ambient Occlusion; *Buffers*: Base Color,
+Roughness, Metallic, Emissive, World Normals, Depth; *Optimization*: LOD Coloration (white LOD0, red
+1, green 2, blue 3, yellow 4+) and Instancing (green = drawn instanced). Alt+4 Lit, Alt+3 Unlit,
+Alt+2 Wireframe, Alt+6 Lighting Only, as in Unreal; the palette (Ctrl+P) lists them all. Debug
+modes skip post processing, so they show raw values. **Show** turns things off in this viewport
+only (never in the level or Project Settings): static and movable meshes, sky, fog, shadows, GI,
+contact shadows, planar reflections, post processing; and the editor's own drawing: grid, helpers,
+camera arms, selection, **Collision** (colliders as physics builds them: green moving, blue static,
+yellow triggers) and **Bounds**. The buttons light up when you're not seeing the normal image.
+Both are remembered per user. Code: `engine/render/ViewMode.hpp`, `content/shaders/include/debugview.glsl`.
+
 **Console (Window > Console).** Two tabs: **Scripts** (prints, warnings and errors from scripts;
 click one with a file and line to open the script there) and **Log** (everything the engine logs,
 with Open Log File). When something goes wrong, the menu bar shows **"N script errors"** (red) and

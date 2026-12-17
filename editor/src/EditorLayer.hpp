@@ -35,6 +35,9 @@
 
 namespace eng { class Application; }
 
+/// A view mode's keyboard shortcut (Unreal's Alt+number), or null.
+const char* viewModeShortcut(eng::ViewMode m);
+
 class EditorLayer final : public eng::Layer {
 public:
     /// `project`: a project folder or project.json to open; otherwise the most recent one, else Demo.
@@ -93,6 +96,9 @@ private:
     [[nodiscard]] entt::entity hitTest(Vector2 local) const; // entity under a viewport point
     viewport::Picker picker_;
     void focusSelection();  // F: the camera frames everything selected
+    [[nodiscard]] eng::ViewOptions viewOptions() const;         // the View Mode and Show menus' choices
+    [[nodiscard]] viewport::OverlayFlags overlayFlags() const;  // the editor part of Show
+    bool viewMenus();                                           // draws them (top-left of the viewport)
     void selectAll();       // Ctrl+A
     void renameSelection(); // F2: a name field in the Hierarchy
     void dropSelection();   // End: onto the surface below

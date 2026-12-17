@@ -134,7 +134,20 @@ vec3 envBrdf(vec3 f0, float roughness, float NoV) {
 
 vec3 hemisphere(vec3 dir) { return mix(ambientGround, ambientSky, dir.y * 0.5 + 0.5); }
 
-vec3 shade(Surface s, SurfaceInput i) {
+// The parts of a surface's light, before they're added up: the debug view modes show them one at a
+// time (include/debugview.glsl); shade() adds them up.
+struct ShadeTerms {
+    vec3 direct;           // sun/moon + point lights, shadowed
+    vec3 diffuseIndirect;  // incoming bounced/sky light (irradiance / pi)
+    vec3 aoDiffuse;        // contact shadows on it (multi-bounce tinted)
+    vec3 reflected;        // sky / planar reflection radiance
+    vec3 specularIndirect; // what of it the surface reflects
+    vec3 diffuseColor;
+    float sunVisible;      // 1 lit, 0 in shadow (cascades/blobs); 0 facing away from the sun
+    float ao;
+};
+
+ShadeTerms shadeTerms(Surface s, SurfaceInput i) {
     vec3 n = normalize(s.normal);
     vec3 v = i.viewDir;
     vec3 l = -lightDir;
@@ -185,9 +198,22 @@ vec3 shade(Surface s, SurfaceInput i) {
     vec3 aoDiffuse = aoMultiBounce != 0 ? swaggiMultiBounceAO(ao, diffuseColor) : vec3(ao);
     vec3 reflected = hemisphere(reflect(-v, n)) * skyVisible;
     if (reflectionEnabled != 0) reflected = planarReflection(i.worldPos, n, rough, reflected);
-    vec3 ambient = diffuseColor * diffuseIndirect * aoDiffuse
-                 + envBrdf(f0, rough, NoV) * reflected * ao;
-    return direct + ambient * s.occlusion + s.emissive;
+    ShadeTerms t;
+    t.direct = direct;
+    t.diffuseIndirect = diffuseIndirect;
+    t.aoDiffuse = aoDiffuse;
+    t.reflected = reflected;
+    t.specularIndirect = envBrdf(f0, rough, NoV) * reflected * ao;
+    t.diffuseColor = diffuseColor;
+    t.sunVisible = NoL > 0.0 ? shadow : 0.0;
+    t.ao = ao;
+    return t;
+}
+
+vec3 shade(Surface s, SurfaceInput i) {
+    ShadeTerms t = shadeTerms(s, i);
+    vec3 ambient = t.diffuseColor * t.diffuseIndirect * t.aoDiffuse + t.specularIndirect;
+    return t.direct + ambient * s.occlusion + s.emissive;
 }
 
 vec3 applyFog(vec3 color, float dist) {

@@ -21,12 +21,12 @@ struct InstancingSettings {
 struct Instance {
     float model[16];    // column-major, as GL reads a mat4 (raylib's Matrix struct is laid out by rows)
     float tint[4];      // MeshRenderer tint, 0..1 sRGB (colDiffuse in ordinary draws)
-    float data[4];      // x: LOD cross-fade (LodSelect.hpp)
+    float data[4];      // x: LOD cross-fade (LodSelect.hpp), y: LOD level (the LOD Coloration view)
 
-    [[nodiscard]] static Instance make(const Matrix& m, Color tint = WHITE, float lodFade = 0.0f) noexcept {
+    [[nodiscard]] static Instance make(const Matrix& m, Color tint = WHITE, float lodFade = 0.0f, int lodLevel = 0) noexcept {
         return {{m.m0, m.m1, m.m2, m.m3, m.m4, m.m5, m.m6, m.m7, m.m8, m.m9, m.m10, m.m11, m.m12, m.m13, m.m14, m.m15},
                 {tint.r / 255.0f, tint.g / 255.0f, tint.b / 255.0f, tint.a / 255.0f},
-                {lodFade, 0.0f, 0.0f, 0.0f}};
+                {lodFade, static_cast<float>(lodLevel), 0.0f, 0.0f}};
     }
     [[nodiscard]] Matrix matrix() const noexcept {
         const float* v = model;

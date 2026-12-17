@@ -64,7 +64,17 @@ private:
 int dropToSurface(eng::Scene& scene, const Selection& selection);
 /// Boxes for mesh-less entities, camera facing lines, camera arms, attachment lines and a box
 /// around everything selected (the primary brightest; dimmer ones for what's attached under it). Call inside BeginMode3D.
-void drawHelpers(const eng::Scene& scene, const Selection& selection);
+/// What drawHelpers draws (the viewport's Show menu, editor part).
+struct OverlayFlags {
+    bool helpers = true;    // boxes for entities with no mesh (cameras, spawn points, empties)
+    bool cameraArms = true; // where an arm holds its camera
+    bool selection = true;  // boxes around the selection, lines to parents
+    bool collision = false; // colliders as physics builds them (green solid, blue static, yellow trigger)
+    bool bounds = false;    // every mesh's bounding box
+};
+void drawHelpers(const eng::Scene& scene, const Selection& selection, const OverlayFlags& flags = {});
+/// Collider shapes, scaled and placed the way physics builds them (Scene::createBodies).
+void drawCollision(const eng::Scene& scene);
 /// Wire box around an entity's meshes, following its rotation and scale (its helper box if it has none).
 void drawSelectionBox(const eng::Scene& scene, entt::entity e, Color color);
 

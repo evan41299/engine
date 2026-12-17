@@ -9,6 +9,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <filesystem>
+#include <fstream>
 
 #include <raylib.h>
 #include <raymath.h>
@@ -29,6 +31,8 @@
 #include <engine/core/Log.hpp>
 #include <engine/render/BlobShadows.hpp>
 #include <engine/render/Reflections.hpp>
+#include <engine/render/Lods.hpp>
+#include <engine/assets/AssetManager.hpp>
 #include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/render/SkyCapture.hpp>
@@ -841,6 +845,126 @@ void farShadows(AssetManager& assets, MaterialLibrary& materials) {
     check(redraws() == r0 + 3, "then it's cached again");
 }
 
+/// A UV sphere as an OBJ file (what modelling tools export): `rings` x `sectors`, radius 1.
+void writeSphereObj(const std::filesystem::path& file, int rings, int sectors) {
+    std::ofstream out(file);
+    for (int r = 0; r <= rings; ++r)
+        for (int s = 0; s <= sectors; ++s) {
+            const float th = static_cast<float>(r) / static_cast<float>(rings) * PI, ph = static_cast<float>(s) / static_cast<float>(sectors) * 2.0f * PI;
+            const float x = std::sin(th) * std::cos(ph), y = std::cos(th), z = std::sin(th) * std::sin(ph);
+            out << "v " << x << ' ' << y << ' ' << z << "\nvn " << x << ' ' << y << ' ' << z << "\nvt " << static_cast<float>(s) / static_cast<float>(sectors)
+                << ' ' << 1.0f - static_cast<float>(r) / static_cast<float>(rings) << '\n';
+        }
+    const auto at = [&](int r, int s) { return r * (sectors + 1) + s + 1; };
+    const auto tri = [&](int a, int b, int c) { out << "f " << a << '/' << a << '/' << a << ' ' << b << '/' << b << '/' << b << ' ' << c << '/' << c << '/' << c << '\n'; };
+    for (int r = 0; r < rings; ++r)
+        for (int s = 0; s < sectors; ++s) {
+            if (r > 0) tri(at(r, s), at(r, s + 1), at(r + 1, s));
+            if (r < rings - 1) tri(at(r, s + 1), at(r + 1, s + 1), at(r + 1, s));
+        }
+}
+
+/// LODs: chains made once and cached on disk, per-model overrides, levels by size on screen with a
+/// cross-fade, images that match where the difference is under a pixel, GI tracing LOD1.
+void lods(MaterialLibrary& materials) {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "lod_render_test";
+    fs::remove_all(root);
+    fs::create_directories(root / "assets");
+    writeSphereObj(root / "assets" / "ball.obj", 48, 72); // ~6.8k triangles
+    writeSphereObj(root / "assets" / "plain.obj", 48, 72);
+    std::ofstream(root / "assets" / "plain.obj.lod.json") << R"({"enabled": false})";
+
+    {
+        AssetManager assets(root / "assets");
+        const ModelHandle ball = assets.model("ball.obj");
+        const LodChain& chain = assets.lods(ball);
+        std::printf("     ball.obj LODs:");
+        for (int i = 0; i < chain.count(); ++i) std::printf(" %d tris (err %.4f)", chain.triangles[static_cast<size_t>(i)], chain.errors[static_cast<size_t>(i)]);
+        std::printf("\n");
+        check(chain.count() == 4 && chain.triangles[3] < chain.triangles[0] / 6, "an OBJ sphere gets 3 simplified levels (about 1/2, 1/4, 1/8)");
+        check(std::ranges::is_sorted(chain.errors) && chain.errors[1] > 0.0f, "...each straying a little further from the original");
+        check(&assets.lods(ball) == &chain, "built once, then served from memory");
+        check(assets.lods(assets.model("plain.obj")).count() == 1, "<model>.lod.json can turn LODs off for a model");
+        std::error_code ec;
+        check(std::ranges::distance(fs::directory_iterator(root / ".engine" / "cache" / "lod", ec), fs::directory_iterator{}) == 1,
+              "the chain is cached on disk (one file per model that has LODs)");
+    }
+    {
+        AssetManager again(root / "assets"); // a new session: from the cache file
+        const auto t0 = std::chrono::steady_clock::now();
+        const LodChain& chain = again.lods(again.model("ball.obj"));
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("     second session: chain from the cache in %.1f ms\n", ms);
+        check(chain.count() == 4, "the next session reads the cached chain");
+    }
+
+    AssetManager assets(root / "assets");
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    const entt::entity e = scene.create("Ball");
+    scene.registry().emplace<MeshRenderer>(e, MeshRenderer{assets.model("ball.obj"), WHITE, "", true});
+    const LodChain& chain = assets.lods(assets.model("ball.obj"));
+
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    settings.lighting.method = Illumination::None;
+    settings.lod.fade = 0.0f;
+    RenderPipeline pipeline(materials);
+    constexpr int kW = 320, kH = 180;
+    const auto shot = [&](float distance, bool lodOn) {
+        settings.lod.enabled = lodOn;
+        pipeline.configure(settings);
+        const Camera3D cam{{0, 0, distance}, {0, 0, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        const auto* px = static_cast<const unsigned char*>(img.data);
+        std::vector<unsigned char> out(px, px + kW * kH * 4);
+        UnloadImage(img);
+        return out;
+    };
+    const auto level = [&] {
+        const auto& l = pipeline.stats().scene.lodLevels;
+        return static_cast<int>(std::ranges::find_if(l, [](uint32_t c) { return c > 0; }) - l.begin());
+    };
+    // Share of pixels that differ visibly: a level within a pixel of LOD0 only moves edge pixels.
+    const auto diff = [](const std::vector<unsigned char>& a, const std::vector<unsigned char>& b) {
+        size_t off = 0;
+        for (size_t i = 0; i < a.size(); i += 4)
+            off += std::abs(a[i] - b[i]) + std::abs(a[i + 1] - b[i + 1]) + std::abs(a[i + 2] - b[i + 2]) > 24 ? 1 : 0;
+        return 100.0 * static_cast<double>(off) / static_cast<double>(a.size() / 4);
+    };
+    const auto close = shot(1.3f, true);
+    const int closeLevel = level();
+    const auto closeRef = shot(1.3f, false);
+    const auto mid = shot(4.0f, true);
+    const int midLevel = level();
+    const auto midRef = shot(4.0f, false);
+    const auto far = shot(60.0f, true);
+    const int farLevel = level();
+    const auto farRef = shot(60.0f, false);
+    std::printf("     levels at 1.3 / 4 / 60 m: %d / %d / %d; pixels off vs LOD0: %.2f%% / %.2f%% / %.2f%%\n", closeLevel, midLevel, farLevel,
+                diff(close, closeRef), diff(mid, midRef), diff(far, farRef));
+    check(closeLevel == 0 && midLevel > 0 && farLevel == chain.count() - 1, "close up LOD0, further out simpler levels, far away the coarsest");
+    check(diff(close, closeRef) == 0.0, "close up the image is exactly LOD0's");
+    check(diff(mid, midRef) < 1.0 && diff(far, farRef) < 1.0, "simplified levels only move a few edge pixels");
+
+    // A switch cross-fades: both levels draw (dithered) for `fade` seconds, then only the new one.
+    settings.lod.fade = 0.5f;
+    (void)shot(1.3f, true);
+    (void)shot(60.0f, true);
+    const uint32_t fading = pipeline.stats().scene.lodFading;
+    for (int i = 0; i < 12; ++i) { // ~0.6 s of frames (dt is capped per frame, so a hitch doesn't skip the fade)
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        (void)shot(60.0f, true);
+    }
+    std::printf("     fading after the jump: %u, after 0.5 s: %u\n", fading, pipeline.stats().scene.lodFading);
+    check(fading == 1 && pipeline.stats().scene.lodFading == 0, "a switch cross-fades for a moment, then settles");
+
+    const auto statics = collectStaticGeometry(scene, materials);
+    check(statics.size() == 1 && statics[0].indices.size() / 3 == static_cast<size_t>(chain.triangles[1]), "GI traces LOD1 (about half the triangles)");
+    fs::remove_all(root);
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -859,6 +983,7 @@ int main() {
         planarReflections(assets, materials);
         blobShadows(assets, materials);
         farShadows(assets, materials);
+        lods(materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

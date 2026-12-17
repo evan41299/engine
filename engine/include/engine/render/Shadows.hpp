@@ -59,6 +59,7 @@ public:
         const Model* model;
         Matrix transform; // includes the model's own transform
         bool isStatic = false; // only these go in the (cached) far map
+        const Model* farModel = nullptr; // what the far map draws (a coarse LOD); null: `model`
     };
 
     ShadowRenderer() = default;

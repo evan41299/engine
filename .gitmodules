@@ -7,3 +7,6 @@
 [submodule "extern/swaggi"]
 	path = extern/swaggi
 	url = https://github.com/evan41299/SwaGI.git
+[submodule "extern/meshoptimizer"]
+	path = extern/meshoptimizer
+	url = https://github.com/zeux/meshoptimizer

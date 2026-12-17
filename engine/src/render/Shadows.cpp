@@ -97,7 +97,7 @@ void ShadowRenderer::drawInto(const Cascade& cs, Vector4 tile, int res, bool sta
         const Vector3 d = Vector3Subtract(p.center, cs.center);
         const float reach = cs.radius + p.radius;
         if (std::fabs(Vector3DotProduct(d, right)) > reach || std::fabs(Vector3DotProduct(d, up)) > reach) continue;
-        const Model& m = *p.caster->model;
+        const Model& m = staticOnly && p.caster->farModel ? *p.caster->farModel : *p.caster->model;
         for (int k = 0; k < m.meshCount; ++k) DrawMesh(m.meshes[k], material_, p.caster->transform);
         drawCalls_ += static_cast<uint32_t>(m.meshCount);
     }

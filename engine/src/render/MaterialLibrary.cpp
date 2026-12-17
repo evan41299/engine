@@ -41,7 +41,7 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus",
     "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce",
     "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane",
-    "blobCount", "blobCenter", "blobSize", "blobParams", "blobDir"};
+    "blobCount", "blobCenter", "blobSize", "blobParams", "blobDir", "lodFade"};
 enum Global {
     ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
     ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
@@ -49,7 +49,7 @@ enum Global {
     GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
     SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, AOEnabled, AOBuffer, AOScale, AOMultiBounce,
     ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
-    BlobCount, BlobCenter, BlobSize, BlobParams, BlobDir, GlobalEnd
+    BlobCount, BlobCenter, BlobSize, BlobParams, BlobDir, LodFade, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -352,6 +352,7 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     ao_ = {};
     reflection_ = {};
     blobs_.count = 0;
+    lodFade_ = 0.0f;
     ++reflectionSerial_;
     pointCount_ = 0;
     hdr_ = false;
@@ -547,6 +548,10 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint) 
             set(GINormals, &kGINormalUnit, SHADER_UNIFORM_INT);
         }
         p->boundFrame = frame_;
+    }
+    if (p->boundLodFade != lodFade_ || p->boundFrame != frame_) { // also on a new frame: the program may have been rebuilt
+        if (p->globals[LodFade] >= 0) SetShaderValue(p->shader, p->globals[LodFade], &lodFade_, SHADER_UNIFORM_FLOAT);
+        p->boundLodFade = lodFade_;
     }
     if (p->boundReflection != reflectionSerial_) {
         const int on = reflection_.active() ? 1 : 0;

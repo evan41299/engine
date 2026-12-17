@@ -7,8 +7,10 @@ in float vDepth;
 out vec4 finalColor;
 
 #include "include/gbuffer.glsl"
+#include "include/lod.glsl"
 
 void main() {
+    lodDither();
     vec3 n = normalize(gl_FrontFacing ? vNormal : -vNormal);
     finalColor = vec4(gbufEncodeNormal(n), 0.0, vDepth);
 }

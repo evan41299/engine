@@ -26,6 +26,13 @@ target_include_directories(engine_shadertools PUBLIC include)
 target_compile_features(engine_shadertools PUBLIC cxx_std_23)
 target_link_libraries(engine_shadertools PRIVATE eng::warnings)
 
+# --- eng::lod: LOD chain generation on plain arrays (meshoptimizer), no raylib (unit-testable headless) ---
+add_library(engine_lod STATIC src/render/LodBuild.cpp)
+add_library(eng::lod ALIAS engine_lod)
+target_include_directories(engine_lod PUBLIC include)
+target_compile_features(engine_lod PUBLIC cxx_std_23)
+target_link_libraries(engine_lod PRIVATE meshoptimizer eng::warnings)
+
 # --- eng::engine: core, assets, scene/ECS, rendering, UI, audio ---------------
 add_library(engine STATIC
     src/core/Application.cpp
@@ -50,6 +57,7 @@ add_library(engine STATIC
     src/render/GameView.cpp
     src/render/Hud.cpp
     src/render/GlExt.cpp
+    src/render/Lods.cpp
     src/render/Reflections.cpp
     src/render/Sky.cpp
     src/render/SceneRenderer.cpp
@@ -81,7 +89,7 @@ target_include_directories(engine PUBLIC include PRIVATE src)
 
 # PUBLIC = types that appear in include/ (raylib math, EnTT registry, ImGui for layers).
 target_link_libraries(engine
-    PUBLIC  eng::physics eng::jobs eng::gi eng::shadertools raylib deps::imgui EnTT::EnTT
+    PUBLIC  eng::physics eng::jobs eng::gi eng::shadertools eng::lod raylib deps::imgui EnTT::EnTT
     PRIVATE nlohmann_json::nlohmann_json swag::core eng::warnings)
 
 # Development fallback when no project is given: the engine repo's own Demo project.

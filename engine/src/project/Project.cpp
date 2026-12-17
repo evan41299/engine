@@ -247,6 +247,11 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             for (size_t i = 0; i < kAntiAliasingNames.size(); ++i)
                 if (kAntiAliasingNames[i] == aa) s.antiAliasing = static_cast<AntiAliasing>(i);
             s.depthPrepass = it->value("depthPrepass", s.depthPrepass);
+            if (const auto l = it->find("lod"); l != it->end() && l->is_object()) {
+                s.lod.enabled = l->value("enabled", s.lod.enabled);
+                s.lod.pixelError = std::clamp(l->value("pixelError", s.lod.pixelError), 0.1f, 50.0f);
+                s.lod.fade = std::clamp(l->value("fade", s.lod.fade), 0.0f, 2.0f);
+            }
             if (const auto l = it->find("lighting"); l != it->end() && l->is_object()) {
                 LightingSettings& lt = s.lighting;
                 lt.method = illuminationFrom(l->value("method", std::string(toString(lt.method)))).value_or(lt.method);
@@ -299,6 +304,7 @@ bool Project::save(std::string* error) const {
                    {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
                    {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen},
                    {"antiAliasing", kAntiAliasingNames[static_cast<size_t>(s.antiAliasing)]}, {"depthPrepass", s.depthPrepass},
+                   {"lod", {{"enabled", s.lod.enabled}, {"pixelError", s.lod.pixelError}, {"fade", s.lod.fade}}},
                    {"lighting",
                     {{"method", toString(s.lighting.method)},
                      {"shadows",

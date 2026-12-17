@@ -19,6 +19,7 @@ RenderPipeline::~RenderPipeline() {
 void RenderPipeline::configure(const ProjectSettings& s) {
     renderer_.setLighting(s.lighting);
     renderer_.setDepthPrepass(s.depthPrepass);
+    renderer_.setLod(s.lod);
     post_.setSettings(s.post);
     resolution_ = s.resolution;
 }
@@ -30,6 +31,7 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     const bool post = post_.settings().enabled;
     {
         ENG_PROFILE_GPU("Lighting Passes");
+        renderer_.setViewHeight(h);
         renderer_.prepare(scene, alpha, camera, static_cast<float>(w) / static_cast<float>(h));
         renderer_.renderReflections(scene, camera, w, h);
     }

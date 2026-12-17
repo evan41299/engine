@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 
+#include "engine/render/LodSelect.hpp"
 #include "engine/core/InputMap.hpp"
 #include "engine/core/Players.hpp"
 #include "engine/render/Lighting.hpp"
@@ -34,6 +35,7 @@ struct ProjectSettings {
     Resolution resolution;                    // what the 3D view (and post effects) render at, and the upscale filter
     AntiAliasing antiAliasing = AntiAliasing::Off;
     bool depthPrepass = true; // draw depth first so the lit shader runs once per pixel (no overdraw)
+    LodSettings lod;          // simplified mesh levels, by size on screen
     int maxFps = 0;                           // 0 = unlimited
     bool vsync = false;
     // The shipped game's window

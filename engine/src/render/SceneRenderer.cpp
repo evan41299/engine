@@ -1,3 +1,4 @@
+#include <chrono>
 #include "engine/render/SceneRenderer.hpp"
 #include "engine/render/ShaderBuild.hpp"
 
@@ -98,12 +99,20 @@ void SceneRenderer::drawDepth() {
     if (!depthShader_.id) return;
     ENG_PROFILE("Depth Draws"); // the first draw is where a driver really compiles the shader
     depthMaterial_.shader = depthShader_;
+    const int fadeLoc = GetShaderLocation(depthShader_, "lodFade");
+    float fade = 0.0f;
+    if (fadeLoc >= 0) SetShaderValue(depthShader_, fadeLoc, &fade, SHADER_UNIFORM_FLOAT);
     const std::string* last = nullptr;
     bool opaque = true;
     for (const Draw& d : draws_) { // sorted by material: one lookup per material
         if (!d.visible) continue;
         if (!last || *last != d.renderer->material) last = &d.renderer->material, opaque = materials_.opaque(*last);
         if (!opaque) continue;
+        if (fadeLoc >= 0 && d.lodFade != fade) { // the same pixels the lit pass will keep
+            fade = d.lodFade;
+            rlDrawRenderBatchActive();
+            SetShaderValue(depthShader_, fadeLoc, &fade, SHADER_UNIFORM_FLOAT);
+        }
         for (int i = 0; i < d.model->meshCount; ++i) DrawMesh(d.model->meshes[i], depthMaterial_, d.transform);
     }
     rlDrawRenderBatchActive();
@@ -147,16 +156,18 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     ENG_PROFILE("Collect Draws");
     draws_.clear();
     for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each())
-        if (const Model* src = assets.get(mr.model))
-            draws_.push_back({&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha)), true, e});
+        if (const Model* src = assets.get(mr.model)) {
+            Draw& d = draws_.emplace_back(Draw{&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha)), true, e});
+            d.base = src;
+        }
     // Frustum culling: a mesh whose world box is outside any plane of the view isn't drawn (or prepassed).
     {
         const Frustum planes = frustumOf(MatrixMultiply(MatrixLookAt(view.position, view.target, view.up),
                                                         MatrixPerspective(view.fovy * DEG2RAD, aspect, RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR)));
         culled_ = 0;
         for (Draw& d : draws_) {
-            auto [it, fresh] = bounds_.try_emplace(d.model);
-            if (fresh) it->second = GetModelBoundingBox(*d.model);
+            auto [it, fresh] = bounds_.try_emplace(d.base);
+            if (fresh) it->second = GetModelBoundingBox(*d.base);
             const BoundingBox& b = it->second;
             const Vector3 c = Vector3Scale(Vector3Add(b.min, b.max), 0.5f), e = Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f);
             const Matrix& m = d.transform; // world box: centre + |matrix| * extent
@@ -177,6 +188,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
             d.inMirrors = d.renderer->visibleTo == Visibility::Others || mine;
             if (d.visible) d.visible = d.renderer->visibleTo == Visibility::Owner ? mine : !mine;
         }
+    selectLods(scene, view);
     // Grouped by material so each instance's parameters are uploaded once per frame.
     std::ranges::sort(draws_, {}, [](const Draw& d) -> const std::string& { return d.renderer->material; });
     collectReflectors(scene, view);
@@ -199,13 +211,70 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         if (env_.lightIntensity <= 0.0f) break; // nothing to block
         ENG_PROFILE_GPU("Shadow Maps");
         casters_.clear();
-        for (const Draw& d : draws_)
-            if (d.renderer->castShadow) casters_.push_back({d.model, d.transform, d.renderer->isStatic});
+        for (const Draw& d : draws_) // a level coarser than the view's (shadows are softer than surfaces); the far map: the coarsest
+            if (d.renderer->castShadow && !d.fadingOut) casters_.push_back({d.coarse(), d.transform, d.renderer->isStatic, d.coarse(true)});
         const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
         shadowed_ = shadows_.render(casters_, view, aspect, env_.lightDir, lighting_.shadows, read).count > 0;
         break;
     }
     }
+}
+
+void SceneRenderer::selectLods(const Scene& scene, const Camera3D& view) {
+    lodFading_ = 0;
+    lodLevels_.fill(0);
+    if (!lod_.enabled) {
+        for (const Draw& d : draws_) lodLevels_[0] += d.visible ? 1 : 0;
+        return;
+    }
+    ENG_PROFILE("Select LODs");
+    // Wall clock, not GetTime(): that needs a window, and fades must also run in tools and tests.
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const float dt = lodClock_ < 0.0 ? 0.0f : static_cast<float>(std::clamp(now - lodClock_, 0.0, 0.1));
+    lodClock_ = now;
+    ++lodFrame_;
+    const auto& assets = scene.assets();
+    const size_t count = draws_.size();
+    for (size_t i = 0; i < count; ++i) {
+        Draw& d = draws_[i];
+        const LodChain& chain = assets.lods(d.renderer->model);
+        d.chain = &chain;
+        if (chain.count() <= 1) {
+            lodLevels_[0] += d.visible ? 1 : 0;
+            continue;
+        }
+        // Errors are in model units: through the object's scale, then onto the screen at its distance.
+        const Matrix& m = d.transform;
+        const float scale = std::sqrt(std::max({m.m0 * m.m0 + m.m1 * m.m1 + m.m2 * m.m2, m.m4 * m.m4 + m.m5 * m.m5 + m.m6 * m.m6,
+                                                m.m8 * m.m8 + m.m9 * m.m9 + m.m10 * m.m10}));
+        const float radius = Vector3Length(d.extent);
+        const float dist = std::max(Vector3Distance(view.position, d.center) - radius, 0.0f); // nearest point of its bounds
+        const float ppu = pixelsPerUnit(dist, view.fovy, static_cast<float>(viewHeight_)) * scale;
+        LodState& st = lodState_[d.entity];
+        st.seen = lodFrame_;
+        const int want = pickLod(chain.errors, ppu, lod_.pixelError, st.level);
+        if (st.level < 0) {
+            st.level = want, st.t = 1.0f; // first sight: no fade
+        } else if (want != st.level) {
+            st.from = st.level, st.level = want;
+            st.t = lod_.fade > 0.0f && d.visible ? 0.0f : 1.0f; // off screen: just switch
+        }
+        if (st.t < 1.0f) st.t = std::min(1.0f, st.t + dt / std::max(lod_.fade, 1e-3f));
+        d.lod = st.level;
+        d.model = &chain.level(st.level);
+        lodLevels_[static_cast<size_t>(std::min(st.level, 7))] += d.visible ? 1 : 0;
+        if (st.t < 1.0f && d.visible) { // both levels, each keeping its half of the dither
+            d.lodFade = lodFadeIn(st.t);
+            Draw out = d;
+            out.model = &chain.level(st.from);
+            out.lod = st.from;
+            out.lodFade = lodFadeOut(st.t);
+            out.fadingOut = true;
+            draws_.push_back(out); // d is a reference into draws_: not used past here
+            ++lodFading_;
+        }
+    }
+    if (lodFrame_ % 256 == 0) std::erase_if(lodState_, [&](const auto& kv) { return lodFrame_ - kv.second.seen > 256; }); // gone entities
 }
 
 void SceneRenderer::gatherBlobs(const Camera3D& view) {
@@ -216,7 +285,7 @@ void SceneRenderer::gatherBlobs(const Camera3D& view) {
     // stack in the shader (the darkest wins), so an object made of several meshes isn't extra dark.
     std::vector<std::pair<float, BoundingBox>> near;
     for (const Draw& d : draws_) {
-        if (!d.renderer->castShadow || std::max(d.extent.x, d.extent.z) * 2.0f > bs.maxSize || d.extent.y <= 0.0f) continue;
+        if (!d.renderer->castShadow || d.fadingOut || std::max(d.extent.x, d.extent.z) * 2.0f > bs.maxSize || d.extent.y <= 0.0f) continue;
         const BoundingBox box{Vector3Subtract(d.center, d.extent), Vector3Add(d.center, d.extent)};
         const float dist = Vector3Distance(view.position, Vector3Clamp(view.position, box.min, box.max));
         if (dist <= bs.distance) near.emplace_back(dist, box);
@@ -240,10 +309,10 @@ void SceneRenderer::collectReflectors(const Scene& scene, const Camera3D& view) 
     if (!lighting_.reflections.enabled) return;
     const auto& reg = scene.registry();
     for (Draw& d : draws_) {
-        const auto* pr = reg.try_get<PlanarReflection>(d.entity);
+        const auto* pr = d.fadingOut ? nullptr : reg.try_get<PlanarReflection>(d.entity);
         if (!pr) continue;
         // The mesh's top (local +Y at the top of its bounds), and +Y through the world matrix: y = z x x.
-        const BoundingBox& b = bounds_[d.model];
+        const BoundingBox& b = bounds_[d.base];
         const Matrix& m = d.transform;
         const Vector3 top = Vector3Transform({(b.min.x + b.max.x) * 0.5f, b.max.y, (b.min.z + b.max.z) * 0.5f}, m);
         const Vector3 n = Vector3Normalize(Vector3CrossProduct({m.m8, m.m9, m.m10}, {m.m0, m.m1, m.m2}));
@@ -344,11 +413,12 @@ void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, siz
     if (gi().frame().active()) materials_.setGI(gi().frame()); // per pixel: there's no prepass here
     materials_.setPointLights(pointLights_);
     for (const Draw& d : draws_) {
-        if (d.reflector == static_cast<int>(index) || !d.inMirrors || !inside(planes, d.center, d.extent)) continue;
+        if (d.reflector == static_cast<int>(index) || d.fadingOut || !d.inMirrors || !inside(planes, d.center, d.extent)) continue;
         if (r.plane.distance(d.center) + std::max({d.extent.x, d.extent.y, d.extent.z}) * 1.8f < 0.0f) continue; // wholly under it
         const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
-        for (int i = 0; i < d.model->meshCount; ++i) DrawMesh(d.model->meshes[i], material, d.transform);
-        reflectionDraws_ += static_cast<uint32_t>(d.model->meshCount);
+        const Model& m = *d.coarse(); // reflections are blurred and smaller: a level coarser
+        for (int i = 0; i < m.meshCount; ++i) DrawMesh(m.meshes[i], material, d.transform);
+        reflectionDraws_ += static_cast<uint32_t>(m.meshCount);
     }
     rlDrawRenderBatchActive();
     EndMode3D();
@@ -391,14 +461,18 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
                                             ? &reflections_[static_cast<size_t>(d.reflector)].frame
                                             : nullptr;
         materials_.setReflection(mirror);
+        materials_.setLodFade(d.lodFade);
         const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
         for (int i = 0; i < d.model->meshCount; ++i) DrawMesh(d.model->meshes[i], material, d.transform);
         stats.drawCalls += static_cast<uint32_t>(d.model->meshCount);
     }
+    materials_.setLodFade(0.0f);
     stats.shadowDrawCalls = shadowed_ ? shadows_.drawCalls() : 0;
     stats.culled = culled_;
     stats.reflections = reflectionCount_;
     stats.blobs = static_cast<uint32_t>(blobs_.count);
+    stats.lodFading = lodFading_;
+    stats.lodLevels = lodLevels_;
     stats.farShadowRedraws = shadows_.farRedraws();
     stats.reflectionDrawCalls = reflectionDraws_;
     return stats;

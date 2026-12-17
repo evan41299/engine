@@ -23,6 +23,11 @@ target_link_libraries(core_tests PRIVATE raylib eng::shadertools swaggi::swaggi 
 add_test(NAME core_tests COMMAND core_tests)
 
 # Physics on the job system: matches single-threaded bit for bit, rebuilds, spreads over threads.
+# LOD chains (meshoptimizer) on plain arrays: levels, error budgets, attributes, cache format.
+add_executable(lod_tests lod_test.cpp)
+target_link_libraries(lod_tests PRIVATE eng::lod eng::warnings)
+add_test(NAME lod_tests COMMAND lod_tests)
+
 add_executable(jobs_tests jobs_test.cpp)
 target_link_libraries(jobs_tests PRIVATE eng::jobs eng::physics eng::warnings)
 add_test(NAME jobs_tests COMMAND jobs_tests)

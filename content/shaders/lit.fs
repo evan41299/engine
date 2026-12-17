@@ -3,6 +3,7 @@
 // fogs and tonemaps it (or leaves tonemapping to the post chain). Errors in a material are reported against the material's own file.
 #include "include/surface.glsl"
 #include "include/lighting.glsl"
+#include "include/lod.glsl"
 
 in vec3 vWorldPos;
 in vec3 vLocalPos;
@@ -17,6 +18,7 @@ out vec4 finalColor;
 #pragma material
 
 void main() {
+    lodDither();
     SurfaceInput i;
     i.worldPos = vWorldPos;
     i.localPos = vLocalPos;

@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <unordered_map>
@@ -13,6 +15,8 @@
 #include "engine/render/GlobalIllumination.hpp"
 #include "engine/render/Lighting.hpp"
 #include "engine/render/PointLights.hpp"
+#include "engine/render/LodSelect.hpp"
+#include "engine/render/Lods.hpp"
 #include "engine/render/Reflections.hpp"
 #include "engine/render/Shadows.hpp"
 #include "engine/render/Sky.hpp"
@@ -29,6 +33,8 @@ struct RenderStats {
     uint32_t culled = 0; // meshes outside the view (still cast shadows)
     uint32_t reflections = 0; // planar reflections rendered
     uint32_t blobs = 0;       // blob shadows cast
+    uint32_t lodFading = 0;   // meshes cross-fading between LOD levels this frame
+    std::array<uint32_t, 8> lodLevels{}; // visible meshes drawn at each level
     uint32_t farShadowRedraws = 0; // times the cached far shadow map has been redrawn (ever)
     uint32_t reflectionDrawCalls = 0;
 };
@@ -110,6 +116,9 @@ public:
     /// Whose view this is: MeshRenderer::visibleTo hides meshes from it. kAnyPlayer (default: the
     /// editor, a shared screen) draws everything.
     void setViewer(PlayerId player) noexcept { viewer_ = player; }
+    /// Level-of-detail switching (LodSettings) and the view's height in pixels it measures against.
+    void setLod(const LodSettings& lod) noexcept { lod_ = lod; }
+    void setViewHeight(int pixels) noexcept { viewHeight_ = std::max(pixels, 1); }
 
 private:
     struct Draw {
@@ -121,7 +130,22 @@ private:
         Vector3 center{}, extent{}; // world bounding box
         bool inMirrors = true;      // shown in this viewer's reflections (their own "others only" body is)
         int reflector = -1;         // index into reflections_ when it's a PlanarReflection mesh
+        const Model* base = nullptr;   // LOD0 (bounds, reflector planes); `model` is the level drawn
+        const LodChain* chain = nullptr;
+        int lod = 0;
+        float lodFade = 0.0f;       // dither threshold while cross-fading (LodSelect.hpp), 0 = whole
+        bool fadingOut = false;     // the outgoing level's extra draw: not a caster, blob or reflector
+        /// The level shadows and reflections use: one coarser (`farthest`: the coarsest).
+        [[nodiscard]] const Model* coarse(bool farthest = false) const noexcept {
+            return chain && chain->count() > 1 ? &chain->level(farthest ? chain->count() - 1 : lod + 1) : model;
+        }
     };
+    struct LodState {
+        int level = -1, from = -1;
+        float t = 1.0f;       // fade progress 0..1
+        uint64_t seen = 0;    // last frame this entity was drawn
+    };
+    void selectLods(const Scene& scene, const Camera3D& view);
     struct Reflection {
         Plane plane;
         BoundingBox box{};          // world bounds of its meshes
@@ -160,6 +184,13 @@ private:
     uint32_t culled_ = 0;
     std::vector<ShadowRenderer::Caster> casters_;  // ditto
     BlobFrame blobs_;                              // Illumination::BlobShadows, this frame
+    LodSettings lod_;
+    int viewHeight_ = 1080;
+    std::unordered_map<entt::entity, LodState> lodState_; // per view (each view has its own renderer)
+    uint64_t lodFrame_ = 0;
+    double lodClock_ = -1.0;
+    uint32_t lodFading_ = 0;
+    std::array<uint32_t, 8> lodLevels_{};
     std::vector<Reflection> reflections_;          // this frame's planes
     std::vector<RenderTexture2D> reflectionTargets_; // one per rendered reflection, reused
     std::unordered_map<int64_t, int> reflectionLevels_; // plane -> size level last frame (hysteresis)

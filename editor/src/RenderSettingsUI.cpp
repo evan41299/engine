@@ -82,6 +82,20 @@ bool RenderSettingsUI::resolution(ProjectSettings& s) {
     done |= ImGui::Checkbox("Depth Prepass", &s.depthPrepass);
     ImGui::SetItemTooltip("Draw every opaque mesh's depth first, so the lit shader (shadows, GI) runs only for the surface\n"
                           "you see in each pixel instead of everything behind it too. Costs a second, cheap draw per mesh.");
+    ImGui::SeparatorText("Level of Detail");
+    done |= ImGui::Checkbox("Simplified Levels (LODs)", &s.lod.enabled);
+    ImGui::SetItemTooltip("Models get simplified copies (about 1/2, 1/4, 1/8 of the triangles, made automatically and cached),\n"
+                          "drawn when the difference can't be seen. Shadows and reflections use a level coarser; GI always uses LOD1.\n"
+                          "Per model: <model>.lod.json beside it ({\"enabled\": false}, \"levels\", \"reduction\", \"error\").");
+    if (s.lod.enabled) {
+        ImGui::SliderFloat("Pixel Error", &s.lod.pixelError, 0.25f, 8.0f, "%.2f px", ImGuiSliderFlags_Logarithmic);
+        done |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SetItemTooltip("A simpler level is used while its shape differs from the original by less than this many pixels.\n"
+                              "Higher = switches sooner (faster, more visible); 1 is about invisible.");
+        ImGui::SliderFloat("Cross-fade", &s.lod.fade, 0.0f, 1.0f, "%.2f s");
+        done |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SetItemTooltip("Seconds a switch dissolves over (0 = instant)");
+    }
     return done;
 }
 

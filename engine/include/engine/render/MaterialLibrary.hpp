@@ -22,7 +22,7 @@
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 57;
+inline constexpr size_t kGlobalCount = 58;
 
 /// Unbinds the texture units materials keep their engine textures on (7..9, 12..15: GI, AO,
 /// reflections). Call before rendering into a target one of them may be: sampling a texture while
@@ -48,6 +48,7 @@ struct MaterialProgram {
     std::array<int, kGlobalCount> globals{};
     const void* boundInstance = nullptr;
     uint64_t boundRevision = 0, boundFrame = 0, boundReflection = 0;
+    float boundLodFade = 0.0f;
 };
 
 /// Parameter overrides of a material (a .mat.json, or an implicit one for a bare material).
@@ -130,6 +131,8 @@ public:
     void setGIBuffer(const GIBuffer& buffer) noexcept;
     /// This view's point lights (the first kMaxPointLights).
     void setPointLights(const std::vector<PointLight>& lights) noexcept;
+    /// The LOD cross-fade dither for the next binds (LodSelect.hpp): 0 draws every pixel. Per draw.
+    void setLodFade(float fade) noexcept { lodFade_ = fade; }
     /// Blob shadows for this frame (Illumination::BlobShadows). Cleared by beginFrame.
     void setBlobShadows(const BlobFrame& blobs) noexcept;
     /// The planar reflection the next binds draw with (null: none, the sky reflection). Per draw: set it
@@ -178,6 +181,7 @@ private:
     AOFrame ao_;
     ReflectionFrame reflection_;
     BlobFrame blobs_;
+    float lodFade_ = 0.0f;
     uint64_t reflectionSerial_ = 1; // bumps whenever reflection_ changes: programs re-upload it
     int pointCount_ = 0;
     std::array<Vector4, kMaxPointLights> pointPos_{}, pointColor_{}; // xyz + radius, rgb + range

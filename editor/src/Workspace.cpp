@@ -81,6 +81,8 @@ const PrefField kPrefFields[] = {
     {"ShowSelection", &P::showSelection},
     {"ShowCollision", &P::showCollision},
     {"ShowBounds", &P::showBounds},
+    {"DebugOverlay", &P::debugOverlay},
+    {"HiddenDebugChannels", nullptr, nullptr, &P::hiddenDebugChannels},
     {"Snap", &P::snap},
     {"SnapMove", nullptr, &P::snapMove},
     {"SnapRotate", nullptr, &P::snapRotate},

@@ -224,36 +224,8 @@ void drawSelectionBox(const Scene& scene, entt::entity e, Color color) {
     rlPopMatrix();
 }
 
-void drawCollision(const Scene& scene) {
-    const auto& reg = scene.registry();
-    for (auto [e, col] : reg.view<const Collider>(entt::exclude<Inactive>).each()) {
-        const auto pose = hierarchy::worldPose(reg, e);
-        const auto* body = reg.try_get<RigidBody>(e);
-        const Color c = col.trigger ? Color{255, 220, 60, 255} : !body || body->type == BodyType::Static ? Color{90, 170, 255, 255} : Color{80, 255, 120, 255};
-        const Vector3 s = pose.scale;
-        if (col.shape == ColliderShape::Box) {
-            // In the body's own frame: rotate the unit cube's wires with the pose.
-            rlPushMatrix();
-            rlTranslatef(pose.position.x, pose.position.y, pose.position.z);
-            Vector3 axis;
-            float angle;
-            QuaternionToAxisAngle(pose.rotation, &axis, &angle);
-            rlRotatef(angle * RAD2DEG, axis.x, axis.y, axis.z);
-            DrawCubeWiresV({0, 0, 0}, Vector3Scale(Vector3Multiply(col.halfExtents, s), 2.0f), c);
-            rlPopMatrix();
-        } else if (col.shape == ColliderShape::Capsule) { // as Scene and PhysicsWorld build it
-            const float r = col.radius * std::max(s.x, s.z), half = std::max(col.halfExtents.y * s.y - r, 0.001f);
-            const Vector3 up = Vector3RotateByQuaternion({0, half, 0}, pose.rotation);
-            DrawCapsuleWires(Vector3Subtract(pose.position, up), Vector3Add(pose.position, up), r, 8, 4, c);
-        } else {
-            DrawSphereWires(pose.position, col.radius * std::max({s.x, s.y, s.z}), 8, 12, c);
-        }
-    }
-}
-
 void drawHelpers(const Scene& scene, const Selection& selection, const OverlayFlags& flags) {
     const auto& reg = scene.registry();
-    if (flags.collision) drawCollision(scene);
     if (flags.bounds)
         for (auto [e, mr] : reg.view<const MeshRenderer>(entt::exclude<Inactive>).each()) DrawBoundingBox(worldBounds(scene, e), Color{200, 200, 200, 120});
     // Entities you can't otherwise see (spawners, cameras) get a small box; cameras a facing line.

@@ -3,6 +3,7 @@
 #include <raymath.h>
 
 #include "engine/core/Profiler.hpp"
+#include "engine/debug/DebugDraw.hpp"
 #include "engine/project/Project.hpp"
 #include "engine/render/MaterialParams.hpp"
 #include "engine/scene/Scene.hpp"
@@ -117,14 +118,20 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
         ENG_PROFILE_GPU("Post Processing");
         image = &post_.runRender(static_cast<float>(GetTime()), renderer_.environment().exposure);
     }
-    if (overlays.world || overlays.screen) {
+    // Debug drawing goes in after post processing too: its colours stay exact (not tonemapped).
+    const ViewOptions& view = renderer_.view();
+    const bool debugShapes = DebugDraw::kEnabled && view.debugDrawing && scene.debug().size() > 0;
+    if (overlays.world || overlays.screen || debugShapes || view.collision) {
         ENG_PROFILE_GPU("Overlays");
         BeginTextureMode(*image);
-        if (overlays.world) {
+        if (overlays.world || debugShapes || view.collision) {
             BeginMode3D(camera);
-            overlays.world();
+            if (view.collision) drawCollision(scene);
+            if (debugShapes) scene.debug().draw(view.hiddenChannels);
+            if (overlays.world) overlays.world();
             EndMode3D();
         }
+        if (debugShapes) scene.debug().drawText(camera, w, h, view.hiddenChannels);
         if (overlays.screen) overlays.screen();
         EndTextureMode();
     }

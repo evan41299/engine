@@ -9,7 +9,7 @@
     },
     { "name": "debug",     "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" } },
     { "name": "relwithdebinfo", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" } },
-    { "name": "release",   "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON" } },
+    { "name": "release",   "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON", "ENGINE_DEV_TOOLS": "OFF" } },
     { "name": "debug-asan","inherits": "debug", "cacheVariables": { "ENGINE_SANITIZE": "ON" } }
   ],
   "buildPresets": [

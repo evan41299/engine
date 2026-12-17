@@ -63,6 +63,16 @@ public:
         scripts_->pollHotReload(dt); // handy when run from the build folder against the source assets
         session_->frame(dt);
         if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
+#if ENG_DEV_TOOLS
+        // Dev builds: Shift+F2 shows the debug overlay (debug drawing, "Debug only" meshes, collision),
+        // like the editor's. Release builds (ENGINE_DEV_TOOLS=OFF) have no overlay at all.
+        if ((IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)) && IsKeyPressed(KEY_F2)) {
+            debugOverlay_ = !debugOverlay_;
+            ViewOptions v;
+            v.collision = v.debugDrawing = v.debugMeshes = debugOverlay_;
+            view_->setView(v);
+        }
+#endif
         app_->setTimeScale(scene_->timeScale()); // time.scale from scripts (the day/night cycle runs in the scene's fixed step)
     }
 
@@ -96,6 +106,7 @@ public:
     }
 
 private:
+    bool debugOverlay_ = false; // Shift+F2 (dev builds)
     std::filesystem::path scenePath_;
     ProjectSettings settings_;
     std::unique_ptr<Scene> scene_;

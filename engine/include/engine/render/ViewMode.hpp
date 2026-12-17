@@ -4,6 +4,8 @@
 // finished image, and leave kinds of meshes or lighting features out. Nothing here is saved
 // with the project: it's how you look at the level, not the level.
 #include <array>
+#include <string>
+#include <vector>
 #include <string_view>
 
 namespace eng {
@@ -77,6 +79,11 @@ struct ViewOptions {
     bool contactShadows = true;
     bool reflections = true; // planar
     bool postProcessing = true;
+    // Debugging (the debug overlay, Shift+F2 in Play; the editor while not playing)
+    bool collision = false;    // colliders as physics builds them
+    bool debugDrawing = false; // scene.debug() shapes (C++ and scripts' debug.*)
+    bool debugMeshes = false;  // MeshRenderers whose Visible To is "Debug only"
+    std::vector<std::string> hiddenChannels = {}; // debug drawing channels left out
 
     bool operator==(const ViewOptions&) const = default;
     /// Debug modes show raw values: no post processing (tonemapping, bloom) on top of them.

@@ -233,7 +233,8 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     ENG_PROFILE("Collect Draws");
     draws_.clear();
     for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each())
-        if (const Model* src = assets.get(mr.model); src && (mr.isStatic ? view_.staticMeshes : view_.movableMeshes)) { // Show flags
+        if (const Model* src = assets.get(mr.model);
+            src && (mr.isStatic ? view_.staticMeshes : view_.movableMeshes) && (mr.visibleTo != Visibility::Debug || view_.debugMeshes)) { // Show flags
             Draw& d = draws_.emplace_back(Draw{&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha)), true, e});
             d.base = src;
         }
@@ -260,7 +261,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     // Mirrors show the viewer's world: their own "others only" body too, nobody else's "owner only" things.
     if (viewer_ != kAnyPlayer)
         for (Draw& d : draws_) {
-            if (d.renderer->visibleTo == Visibility::Everyone) continue;
+            if (d.renderer->visibleTo == Visibility::Everyone || d.renderer->visibleTo == Visibility::Debug) continue;
             const bool mine = hierarchy::ownerOf(reg, d.entity) == viewer_;
             d.inMirrors = d.renderer->visibleTo == Visibility::Others || mine;
             if (d.visible) d.visible = d.renderer->visibleTo == Visibility::Owner ? mine : !mine;
@@ -294,7 +295,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         ENG_PROFILE_GPU("Shadow Maps");
         casters_.clear();
         for (const Draw& d : draws_) // a level coarser than the view's (shadows are softer than surfaces); the far map: the coarsest
-            if (d.renderer->castShadow && !d.fadingOut) casters_.push_back({d.coarse(), d.transform, d.renderer->isStatic, d.coarse(true)});
+            if (d.renderer->castShadow && !d.fadingOut && d.renderer->visibleTo != Visibility::Debug) casters_.push_back({d.coarse(), d.transform, d.renderer->isStatic, d.coarse(true)});
         const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
         shadowed_ = shadows_.render(casters_, view, aspect, env_.lightDir, lighting_.shadows, read).count > 0;
         break;
@@ -367,7 +368,7 @@ void SceneRenderer::gatherBlobs(const Camera3D& view) {
     // stack in the shader (the darkest wins), so an object made of several meshes isn't extra dark.
     std::vector<std::pair<float, BoundingBox>> near;
     for (const Draw& d : draws_) {
-        if (!d.renderer->castShadow || d.fadingOut || std::max(d.extent.x, d.extent.z) * 2.0f > bs.maxSize || d.extent.y <= 0.0f) continue;
+        if (!d.renderer->castShadow || d.fadingOut || d.renderer->visibleTo == Visibility::Debug || std::max(d.extent.x, d.extent.z) * 2.0f > bs.maxSize || d.extent.y <= 0.0f) continue;
         const BoundingBox box{Vector3Subtract(d.center, d.extent), Vector3Add(d.center, d.extent)};
         const float dist = Vector3Distance(view.position, Vector3Clamp(view.position, box.min, box.max));
         if (dist <= bs.distance) near.emplace_back(dist, box);
@@ -495,7 +496,7 @@ void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, siz
     if (gi().frame().active()) materials_.setGI(gi().frame()); // per pixel: there's no prepass here
     materials_.setPointLights(pointLights_);
     for (const Draw& d : draws_) {
-        if (d.reflector == static_cast<int>(index) || d.fadingOut || !d.inMirrors || !inside(planes, d.center, d.extent)) continue;
+        if (d.reflector == static_cast<int>(index) || d.fadingOut || !d.inMirrors || d.renderer->visibleTo == Visibility::Debug || !inside(planes, d.center, d.extent)) continue;
         if (r.plane.distance(d.center) + std::max({d.extent.x, d.extent.y, d.extent.z}) * 1.8f < 0.0f) continue; // wholly under it
         const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
         const Model& m = *d.coarse(); // reflections are blurred and smaller: a level coarser

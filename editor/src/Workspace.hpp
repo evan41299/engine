@@ -25,6 +25,8 @@ public:
         bool showSky = true, showFog = true, showShadows = true, showGI = true, showContactShadows = true, showReflections = true,
              showPostProcessing = true;
         bool showGrid = true, showHelpers = true, showCameraArms = true, showSelection = true, showCollision = false, showBounds = false;
+        bool debugOverlay = false;       // Shift+F2: debug drawing, "Debug only" meshes, collision during Play
+        std::string hiddenDebugChannels; // "ai,physics": debug drawing channels left out
         bool snap = false;      // Ctrl inverts
         float snapMove = 0.5f, snapRotate = 15.0f, snapScale = 0.1f;
 

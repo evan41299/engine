@@ -52,3 +52,12 @@ jobs:
 
       - name: Test
         run: ctest --preset debug
+
+      # Release builds keep no dev tools (debug drawing, the Shift+F2 overlay): check that the game,
+      # the editor and scripts still build and behave with them compiled out.
+      - name: Build without dev tools (as release)
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S . -B build/nodev -G Ninja -DCMAKE_BUILD_TYPE=Debug -DENGINE_DEV_TOOLS=OFF -DENGINE_WERROR=ON
+          cmake --build build/nodev --target player editor scene_tests -- -k 0
+          ./build/nodev/bin/scene_tests

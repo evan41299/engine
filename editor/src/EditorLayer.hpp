@@ -99,6 +99,7 @@ private:
     [[nodiscard]] eng::ViewOptions viewOptions() const;         // the View Mode and Show menus' choices
     [[nodiscard]] viewport::OverlayFlags overlayFlags() const;  // the editor part of Show
     bool viewMenus();                                           // draws them (top-left of the viewport)
+    void toggleDebugOverlay();                                  // Shift+F2
     void selectAll();       // Ctrl+A
     void renameSelection(); // F2: a name field in the Hierarchy
     void dropSelection();   // End: onto the surface below

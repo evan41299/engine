@@ -51,11 +51,11 @@ std::string lower(std::string_view s) {
 }
 
 // Swag keywords and the global devices can't be entity device names.
-constexpr std::array<std::string_view, 40> kReserved{
+constexpr std::array<std::string_view, 41> kReserved{
     "if", "else", "while", "foreach", "in", "return", "true", "false", "null", "me", "and", "or",
     "not", "is", "are", "then", "do", "arg", "when", "on", "await", "enum", "async", "as",
     "import", "include", "struct", "repeat", "break", "continue", "fn", "function", "until",
-    "input", "world", "audio", "math", "hud", "save", "time"};
+    "input", "world", "audio", "math", "hud", "save", "time", "debug"};
 
 // ---- script args <-> inspector values ----
 ScriptValue fromSwag(const FSwagValue& v) {
@@ -607,7 +607,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     Scene* scene = nullptr;
     bool running = false;
 
-    DeviceClass entityClass, inputClass, worldClass, audioClass, mathClass, hudClass, saveClass, timeClass;
+    DeviceClass entityClass, inputClass, worldClass, audioClass, mathClass, hudClass, saveClass, timeClass, debugClass;
     float tickDt = 1.0f / 60.0f;  // the current script tick's length (time.delta)
     uint64_t ticks = 0;
     double realStart = 0.0;
@@ -658,6 +658,8 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     std::vector<HudCommand> hudBuild, hudShown;      // drawn this step / last complete step
     PlayerId joined = kAnyPlayer;                    // the last player to join (world.joined)
     std::optional<PlayerId> hudTarget;               // hud.player: set by the running script, cleared at its next tick
+    DebugStyle debugStyle;                           // debug.duration / channel / onTop: one script's tick
+    std::string debugChannel;                        // what debugStyle.channel points at
     int screenW = 1280, screenH = 720;                             // the whole picture (shared HUD)
     std::array<std::array<int, 2>, kMaxPlayers> viewSize{};         // each player's view; 0 = the whole picture
     [[nodiscard]] std::array<int, 2> hudSize(PlayerId p) const {
@@ -951,19 +953,23 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           });
 
     E.add("getName", {}, "text", "Device name", [](Call& c) { return c.retString(c.sys.nameOf.at(c.self)); });
-    E.add("getVisibleTo", {}, "text", "Which players' views draw its mesh: \"everyone\", \"owner\" (only its player) or \"others\" (all but its player)",
+    E.add("getVisibleTo", {}, "text", "Which views draw its mesh: \"everyone\", \"owner\" (only its player), \"others\" (all but its player) or \"debug\" (debug views only)",
           [](Call& c) {
               const auto* mr = c.reg().try_get<MeshRenderer>(c.self);
               if (!mr) return c.fail("This entity has no MeshRenderer");
-              return c.retString(mr->visibleTo == Visibility::Owner ? "owner" : mr->visibleTo == Visibility::Others ? "others" : "everyone");
+              return c.retString(mr->visibleTo == Visibility::Owner    ? "owner"
+                                 : mr->visibleTo == Visibility::Others ? "others"
+                                 : mr->visibleTo == Visibility::Debug  ? "debug"
+                                                                       : "everyone");
           });
     E.add("setVisibleTo", {Param("who", S)}, "", "",
           [](Call& c) {
               auto* mr = c.reg().try_get<MeshRenderer>(c.self);
               if (!mr) return c.fail("This entity has no MeshRenderer");
               const std::string& w = c.str(0);
-              if (w != "everyone" && w != "owner" && w != "others") return c.fail("visibleTo is \"everyone\", \"owner\" or \"others\"");
-              mr->visibleTo = w == "owner" ? Visibility::Owner : w == "others" ? Visibility::Others : Visibility::Everyone;
+              if (w != "everyone" && w != "owner" && w != "others" && w != "debug")
+                  return c.fail("visibleTo is \"everyone\", \"owner\", \"others\" or \"debug\"");
+              mr->visibleTo = w == "owner" ? Visibility::Owner : w == "others" ? Visibility::Others : w == "debug" ? Visibility::Debug : Visibility::Everyone;
               return c.ok();
           });
     E.add("getPlayer", {}, "int", "Which player controls this (1..4): its own Owner or the nearest above it. 0: shared (everyone)",
@@ -1347,8 +1353,48 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     T.add("setScale", {Param("scale", F)}, "", "", [](Call& c) { c.sys.scene->setTimeScale(std::clamp(c.num(0), 0.0f, 10.0f)); return c.ok(); });
     T.add("getFps", {}, "float", "Frames drawn per second", [](Call& c) { return c.retFloat(static_cast<float>(GetFPS())); });
 
+    // ---- debug: shapes in the world, shown by the debug overlay (Shift+F2) and the editor. Immediate
+    // mode like hud: each lasts one tick unless debug.duration says otherwise. Builds without dev
+    // tools (release) accept every call and draw nothing.
+    auto& Dbg = debugClass;
+    static constexpr auto draw = [](Call& c, auto&& fn) { // static: callbacks are plain function pointers
+        c.sys.debugStyle.channel = c.sys.debugChannel;
+        fn(c.sys.scene->debug(), c.sys.debugStyle);
+        return c.ok();
+    };
+    Dbg.add("line", {Param("x1", F), Param("y1", F), Param("z1", F), Param("x2", F), Param("y2", F), Param("z2", F), Param("color", C)}, "",
+          "A line between two points", [](Call& c) {
+              return draw(c, [&](DebugDraw& d, DebugStyle s) { s.color = c.color(6), d.line(c.vec(0), c.vec(3), s); });
+          });
+    Dbg.add("arrow", {Param("x1", F), Param("y1", F), Param("z1", F), Param("x2", F), Param("y2", F), Param("z2", F), Param("color", C)}, "",
+          "An arrow from the first point to the second (a direction, a velocity)", [](Call& c) {
+              return draw(c, [&](DebugDraw& d, DebugStyle s) { s.color = c.color(6), d.arrow(c.vec(0), c.vec(3), s); });
+          });
+    Dbg.add("sphere", {Param("x", F), Param("y", F), Param("z", F), Param("radius", F), Param("color", C)}, "", "A wire sphere (a range, a radius)",
+          [](Call& c) { return draw(c, [&](DebugDraw& d, DebugStyle s) { s.color = c.color(4), d.sphere(c.vec(0), c.num(3), s); }); });
+    Dbg.add("box", {Param("x", F), Param("y", F), Param("z", F), Param("halfX", F), Param("halfY", F), Param("halfZ", F), Param("color", C)}, "",
+          "A wire box: centre and half sizes", [](Call& c) {
+              return draw(c, [&](DebugDraw& d, DebugStyle s) { s.color = c.color(6), d.box(c.vec(0), c.vec(3), s); });
+          });
+    Dbg.add("point", {Param("x", F), Param("y", F), Param("z", F), Param("color", C)}, "", "A small cross at a point",
+          [](Call& c) { return draw(c, [&](DebugDraw& d, DebugStyle s) { s.color = c.color(3), d.point(c.vec(0), s); }); });
+    Dbg.add("text", {Param("text", S), Param("x", F), Param("y", F), Param("z", F), Param("color", C)}, "",
+          "A label at a point in the world, facing the camera (\"hp {hp}\")",
+          [](Call& c) { return draw(c, [&](DebugDraw& d, DebugStyle s) { s.color = c.color(4), d.text(c.vec(1), c.str(0), s); }); });
+    Dbg.add("getDuration", {}, "float", "Seconds the following debug shapes stay (this tick): 0 = one tick, draw them every tick",
+          [](Call& c) { return c.retFloat(c.sys.debugStyle.duration); });
+    Dbg.add("setDuration", {Param("seconds", F)}, "", "", [](Call& c) { c.sys.debugStyle.duration = std::max(c.num(0), 0.0f); return c.ok(); });
+    Dbg.add("getChannel", {}, "text", "Channel of the following debug shapes (this tick): show or hide each in the editor's Show menu",
+          [](Call& c) { return c.retString(c.sys.debugChannel); });
+    Dbg.add("setChannel", {Param("name", S)}, "", "", [](Call& c) { c.sys.debugChannel = c.str(0); return c.ok(); });
+    Dbg.add("getOnTop", {}, "true/false", "Draw the following debug shapes over everything (this tick); else walls hide them",
+          [](Call& c) { return c.retBool(c.sys.debugStyle.onTop); });
+    Dbg.add("setOnTop", {Param("on", EType::Bool)}, "", "", [](Call& c) { c.sys.debugStyle.onTop = c.args[0].B; return c.ok(); });
+    Dbg.add("getAvailable", {}, "true/false", "Whether this build draws debug shapes (false in release builds): skip costly debug work when not",
+          [](Call& c) { return c.retBool(DebugDraw::kEnabled); });
+
     globals = {{"input", &inputClass}, {"world", &worldClass}, {"audio", &audioClass}, {"math", &mathClass},
-               {"hud", &hudClass},     {"save", &saveClass},   {"time", &timeClass}};
+               {"hud", &hudClass},     {"save", &saveClass},   {"time", &timeClass}, {"debug", &debugClass}};
 }
 
 bool ScriptSystem::Impl::CallMethod(FName device, FName method, Args args, FSwagValue& out, FString& err) {
@@ -1507,6 +1553,8 @@ void ScriptSystem::fixedUpdate(float dt) { // the caller has called Input::begin
         s.currentFile = &r.path;
         s.current = e;
         s.hudTarget.reset(); // hud.player lasts for one script's tick
+        s.debugStyle = {};   // so do debug.duration, channel and onTop
+        s.debugChannel.clear();
         ENG_PROFILE_DYNAMIC(r.path); // per script file, summed over its entities
         r.vm->Tick(dt, kBudgetPerStep, s);
         s.instructions += static_cast<uint32_t>(r.vm->InstructionsLastTick());

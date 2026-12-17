@@ -148,7 +148,7 @@ bool editMesh(EditorContext& ctx, AssetManager& assets, MeshRenderer& mr) {
                           "Off for things that shouldn't: floors, decals, glow cards, distant backdrops");
     changed |= editor::property("visibleTo", [&] {
         int vis = static_cast<int>(mr.visibleTo);
-        if (!ImGui::Combo("Visible To", &vis, "Everyone\0Owner only\0Others only\0")) return false;
+        if (!ImGui::Combo("Visible To", &vis, "Everyone\0Owner only\0Others only\0Debug only\0")) return false;
         mr.visibleTo = static_cast<Visibility>(vis);
         return true;
     });

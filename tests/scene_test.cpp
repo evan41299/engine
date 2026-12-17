@@ -23,6 +23,7 @@
 #include <engine/render/SceneRenderer.hpp>
 #include <engine/script/Hud.hpp>
 #include <engine/script/ScriptSystem.hpp>
+#include <engine/debug/DebugDraw.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
@@ -585,8 +586,82 @@ void editorPieces() {
           "C++ game components work the same way");
 }
 
+/// Debug drawing: shapes last one game tick unless given a duration; channels; the `debug` script
+/// device (style lasts one script tick); "Debug only" visibility round-trips and stays out of GI.
+void debugDrawing() {
+    DebugDraw d;
+    if constexpr (DebugDraw::kEnabled) {
+    d.line({0, 0, 0}, {1, 0, 0});
+    d.sphere({0, 0, 0}, 1, {.duration = 0.1f, .channel = "ai"});
+    d.text({0, 1, 0}, "hp 3", {.channel = "combat"});
+    for (int i = 0; i < 40; ++i) d.point({0, 0, 0}, {.channel = TextFormat("ch%d", i)}); // the list grows (reallocates) as shapes come in
+    check(d.size() == 43 && d.channels().size() == 42 && d.channels()[0] == "ai" && d.channels()[41] == "ch39",
+          "shapes are kept, and channels listed as they're used");
+    d.beginStep(1 / 60.0f);
+    check(d.size() == 1, "the next tick: one-tick shapes are gone, timed ones stay");
+    d.clear();
+    d.sphere({0, 0, 0}, 1, {.duration = 0.1f, .channel = "ai"});
+    d.beginStep(1 / 60.0f);
+    for (int i = 0; i < 6; ++i) d.beginStep(1 / 60.0f);
+    check(d.size() == 1, "...for their duration (0.1 s = 6 ticks)");
+    d.beginStep(1 / 60.0f);
+    check(d.size() == 0, "...then go too");
+    for (int i = 0; i < 70000; ++i) d.point({0, 0, 0}, {.duration = 10});
+    check(d.size() <= 65536, "a runaway loop can't keep piling up shapes (the oldest go)");
+    }
+
+    // From a script.
+    const auto dir = std::filesystem::temp_directory_path() / "eng_debug_test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "scripts");
+    std::ofstream(dir / "scripts" / "dbg.swag") << R"(when tick
+    debug.line(0, 0, 0, 1, 2, 3, red)
+    debug.channel = "ai"
+    debug.duration = 2
+    debug.onTop = true
+    debug.arrow(0, 0, 0, 0, 1, 0, green)
+    debug.sphere(me.x, me.y, me.z, 1.5, yellow)
+    debug.box(0, 0, 0, 1, 1, 1, blue)
+    debug.point(1, 1, 1, white)
+    debug.text("speed {me.x}", 0, 2, 0, white)
+    hud.text("available {debug.available} channel {debug.channel}", 0, 0, 10, white)
+    me.visibleTo = "debug"
+)";
+    AssetManager assets{dir};
+    Scene scene(assets);
+    const entt::entity e = scene.create("Bot");
+    scene.registry().emplace<Script>(e, Script{"dbg.swag", {}});
+    scene.registry().emplace<MeshRenderer>(e, MeshRenderer{{}, WHITE, "", true});
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(dir, players, audio);
+    GameSession session(scene, scripts, players);
+    scene.setSimulating(true);
+    session.start(ProjectSettings{});
+    session.fixedUpdate(1.0f / 60.0f); // scripts start
+    session.fixedUpdate(1.0f / 60.0f); // their first tick
+    std::string report;
+    for (const HudCommand& c : scripts.hud()) report = c.text;
+    std::printf("     %zu shapes, channels %zu, \"%s\"; errors %u\n", scene.debug().size(), scene.debug().channels().size(), report.c_str(),
+                scripts.errorCount());
+    check(scripts.errorCount() == 0 && scene.debug().size() == (DebugDraw::kEnabled ? 6u : 0u) &&
+              scene.debug().channels().size() == (DebugDraw::kEnabled ? 1u : 0u),
+          "scripts draw lines, arrows, spheres, boxes, points and labels (debug.channel names them)");
+    check(report == (DebugDraw::kEnabled ? "available true channel ai" : "available false channel ai"), "debug.available says whether this build draws");
+    for (int i = 0; i < 3; ++i) session.fixedUpdate(1.0f / 60.0f);
+    check(scene.debug().size() == (DebugDraw::kEnabled ? 1u + 5u * 4u : 0u),
+          "each tick the one-tick line is replaced and the 2 s shapes pile up (the style resets every tick)");
+    check(scene.registry().get<MeshRenderer>(e).visibleTo == Visibility::Debug, "me.visibleTo = \"debug\"");
+    session.stop();
+
+    const std::string saved = scene_io::toJson(scene);
+    check(saved.find("\"visibleTo\": \"debug\"") != std::string::npos, "\"Debug only\" is saved...");
+    // (Loading it back is in render_tests: meshes need a GL context.)
+}
+
 int main() {
     ids();
+    debugDrawing();
     editorPieces();
     assetCatalog();
     roundTrip();

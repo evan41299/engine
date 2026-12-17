@@ -69,12 +69,10 @@ struct OverlayFlags {
     bool helpers = true;    // boxes for entities with no mesh (cameras, spawn points, empties)
     bool cameraArms = true; // where an arm holds its camera
     bool selection = true;  // boxes around the selection, lines to parents
-    bool collision = false; // colliders as physics builds them (green solid, blue static, yellow trigger)
     bool bounds = false;    // every mesh's bounding box
 };
 void drawHelpers(const eng::Scene& scene, const Selection& selection, const OverlayFlags& flags = {});
-/// Collider shapes, scaled and placed the way physics builds them (Scene::createBodies).
-void drawCollision(const eng::Scene& scene);
+
 /// Wire box around an entity's meshes, following its rotation and scale (its helper box if it has none).
 void drawSelectionBox(const eng::Scene& scene, entt::entity e, Color color);
 

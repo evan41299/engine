@@ -262,6 +262,7 @@ void EditorLayer::play() {
     skyClockAtPlay_ = scene_->skyClock();
     snapshot_ = scene_io::toJson(*scene_);
     playChanges_.start(*scene_); // edits made by hand from here on: Stop offers to keep them
+    scene_->debug().clear();
     editor::PlayChanges::active() = &playChanges_;
     app_->input().setMap(project_.input); // each run starts from the project's bindings, not the last run's input.bind()s
     scripts_->clearMessages();
@@ -278,6 +279,7 @@ void EditorLayer::stop() {
     paused_ = false;
     editor::PlayChanges::active() = nullptr;
     playChanges_.stop();
+    scene_->debug().clear(); // the game's debug drawing ends with it
     std::vector<EntityId> selected; // handles change on reload, ids don't
     for (const entt::entity e : ctx_->selection.all()) selected.push_back(scene_->idOf(e));
     scene_io::fromJson(*scene_, snapshot_); // always back to the level as it was before Play...
@@ -431,6 +433,7 @@ void EditorLayer::shortcuts() {
     // Play: Esc stops (and gives the mouse back); Shift+F1 frees the mouse but keeps playing.
     if (playing() && IsKeyPressed(KEY_ESCAPE)) return stop();
     if (playing() && shiftDown() && IsKeyPressed(KEY_F1)) setMouseCaptured(!mouseCaptured_); // free / take back
+    if (shiftDown() && IsKeyPressed(KEY_F2)) toggleDebugOverlay(); // works with the mouse captured: keep playing
     if (!playing() && IsCursorHidden() && IsKeyPressed(KEY_ESCAPE)) EnableCursor(); // a script locked it
     if (IsKeyPressed(KEY_F5)) playing() ? stop() : play();
     if (IsKeyPressed(KEY_F6) && playing()) paused_ = !paused_;
@@ -457,7 +460,7 @@ void EditorLayer::shortcuts() {
     if (IsKeyPressed(KEY_ESCAPE)) ctx_->selection.clear();
     if (ctrl && IsKeyPressed(KEY_G)) actions_->group();
     if (ctrl && IsKeyPressed(KEY_A)) selectAll();
-    if (IsKeyPressed(KEY_F2)) renameSelection();
+    if (IsKeyPressed(KEY_F2) && !shiftDown()) renameSelection();
     if (IsKeyPressed(KEY_END)) dropSelection();
 
     if (!viewportHovered_ || camera_.capturingMouse() || ctrl) return;
@@ -483,13 +486,28 @@ const char* viewModeShortcut(eng::ViewMode m) {
 
 eng::ViewOptions EditorLayer::viewOptions() const {
     const Workspace::Prefs& p = workspace_->prefs();
-    return {eng::viewModeNamed(p.viewMode), p.showStaticMeshes, p.showMovableMeshes, p.showSky, p.showFog, p.showShadows, p.showGI,
-            p.showContactShadows, p.showReflections, p.showPostProcessing};
+    eng::ViewOptions v{eng::viewModeNamed(p.viewMode), p.showStaticMeshes, p.showMovableMeshes, p.showSky, p.showFog, p.showShadows, p.showGI,
+                       p.showContactShadows, p.showReflections, p.showPostProcessing};
+    // Editing, the editor is a debug view; in Play, what the player sees unless the overlay is on.
+    const bool debug = !playing() || (p.debugOverlay && eng::DebugDraw::kEnabled);
+    v.debugDrawing = v.debugMeshes = debug;
+    v.collision = p.showCollision || (playing() && debug);
+    for (size_t at = 0; at < p.hiddenDebugChannels.size();) { // "ai,physics"
+        const size_t comma = std::min(p.hiddenDebugChannels.find(',', at), p.hiddenDebugChannels.size());
+        if (comma > at) v.hiddenChannels.push_back(p.hiddenDebugChannels.substr(at, comma - at));
+        at = comma + 1;
+    }
+    return v;
+}
+
+void EditorLayer::toggleDebugOverlay() {
+    if (!eng::DebugDraw::kEnabled) return TraceLog(LOG_WARNING, "EDITOR: this build has no dev tools (ENGINE_DEV_TOOLS=OFF): no debug overlay");
+    workspace_->prefs().debugOverlay = !workspace_->prefs().debugOverlay;
 }
 
 viewport::OverlayFlags EditorLayer::overlayFlags() const {
     const Workspace::Prefs& p = workspace_->prefs();
-    return {p.showHelpers, p.showCameraArms, p.showSelection, p.showCollision, p.showBounds};
+    return {p.showHelpers, p.showCameraArms, p.showSelection, p.showBounds};
 }
 
 // The viewport's View Mode and Show buttons and their menus. True while the mouse is over them or a
@@ -549,10 +567,32 @@ bool EditorLayer::viewMenus() {
         flag("Helpers", p.showHelpers, "Boxes for things with no mesh: cameras, spawn points, empties");
         flag("Camera Arms", p.showCameraArms, "Where each arm holds its camera");
         flag("Selection", p.showSelection, "Boxes around what's selected");
-        flag("Collision", p.showCollision, "Colliders as physics sees them: green moving, blue static, yellow triggers");
+        flag("Collision", p.showCollision, "Colliders as physics sees them: green moving, blue static, yellow triggers (the debug overlay shows them too)");
         flag("Bounds", p.showBounds, "Every mesh's bounding box");
+        ImGui::SeparatorText("Debug");
+        ImGui::BeginDisabled(!eng::DebugDraw::kEnabled);
+        if (ImGui::MenuItem("Debug Overlay in Play", "Shift+F2", p.debugOverlay)) toggleDebugOverlay();
+        ImGui::SetItemTooltip("During Play: debug drawing (debug.* from scripts, scene.debug() from C++), \"Debug only\" meshes\n"
+                              "and collision. While editing they always show. Builds without dev tools (release) have none of it.");
+        const auto channels = scene_->debug().channels();
+        if (channels.empty()) ImGui::TextDisabled("  Channels appear here once something draws in one");
+        for (const std::string& ch : channels) { // debug.channel = "ai": on/off by name
+            const std::string key = "," + p.hiddenDebugChannels + ",";
+            bool shown = key.find("," + ch + ",") == std::string::npos;
+            if (ImGui::MenuItem(("  " + ch).c_str(), nullptr, &shown, true)) {
+                std::string list;
+                for (const std::string& other : channels) {
+                    const bool hide = other == ch ? !shown : key.find("," + other + ",") != std::string::npos;
+                    if (hide) list += (list.empty() ? "" : ",") + other;
+                }
+                p.hiddenDebugChannels = list;
+            }
+            ImGui::SetItemTooltip("Debug drawing in channel \"%s\" (debug.channel = \"%s\" in scripts)", ch.c_str(), ch.c_str());
+        }
+        ImGui::EndDisabled();
         ImGui::Separator();
         if (ImGui::MenuItem("Show Everything")) {
+            p.hiddenDebugChannels.clear();
             p.showStaticMeshes = p.showMovableMeshes = p.showSky = p.showFog = p.showShadows = p.showGI = p.showContactShadows = p.showReflections =
                 p.showPostProcessing = p.showGrid = p.showHelpers = p.showCameraArms = p.showSelection = true;
         }
@@ -866,8 +906,15 @@ void EditorLayer::toolBar() {
     ImGui::EndDisabled();
 
     // Right side
-    const float rightW = 150.0f;
+    const float rightW = 300.0f;
     ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 24.0f, ImGui::GetWindowWidth() - rightW));
+    ImGui::BeginDisabled(!eng::DebugDraw::kEnabled);
+    if (ImGui::Checkbox("Debug (Shift+F2)", &p.debugOverlay) && !eng::DebugDraw::kEnabled) p.debugOverlay = false;
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip(eng::DebugDraw::kEnabled ? "The debug overlay during Play: debug drawing, \"Debug only\" meshes and collision.\n"
+                                                     "Shift+F2 toggles it with the mouse still captured: keep playing while you look."
+                                                   : "This build has no dev tools (ENGINE_DEV_TOOLS=OFF)");
+    ImGui::SameLine();
     ImGui::Checkbox("Game camera", &p.gameCamera);
     ImGui::SetItemTooltip("During Play, look through the scene's primary Camera");
     ImGui::End();

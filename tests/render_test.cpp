@@ -34,6 +34,7 @@
 #include <engine/render/Reflections.hpp>
 #include <engine/render/Lods.hpp>
 #include <engine/render/ViewMode.hpp>
+#include <engine/debug/DebugDraw.hpp>
 #include <engine/assets/AssetManager.hpp>
 #include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/SceneSerializer.hpp>
@@ -1136,6 +1137,99 @@ void viewModes(AssetManager& assets, MaterialLibrary& materials) {
     check(shot({}) == lit, "...and on again: the same image");
 }
 
+/// The debug overlay: debug drawing (on top or hidden by walls, channels), "Debug only" meshes (no
+/// shadow, no GI) and collision show only in views that ask for them, after post processing.
+void debugOverlay(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().environment.lightDir = {1.0f, -0.6f, 0.5f};
+    auto& reg = scene.registry();
+    const entt::entity floor = scene.create("Floor");
+    reg.get<TransformComponent>(floor).position = {0, -0.5f, 0};
+    reg.get<TransformComponent>(floor).scale = {30, 1, 30};
+    reg.emplace<MeshRenderer>(floor, MeshRenderer{assets.model("builtin:cube"), GRAY, "", true});
+    const entt::entity marker = scene.create("Marker");
+    reg.get<TransformComponent>(marker).position = {0, 1.5f, 0};
+    reg.get<TransformComponent>(marker).scale = {2, 3, 2};
+    MeshRenderer mr{assets.model("builtin:cube"), Color{255, 0, 255, 255}, "", true};
+    mr.visibleTo = Visibility::Debug;
+    reg.emplace<MeshRenderer>(marker, mr);
+    const entt::entity crate = scene.create("Crate");
+    reg.get<TransformComponent>(crate).position = {-4, 0.5f, 0};
+    reg.emplace<Collider>(crate);
+
+    ProjectSettings settings;
+    settings.lighting.method = Illumination::CascadedShadows;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    constexpr int kW = 320, kH = 180;
+    const Camera3D cam{{8, 9, 12}, {0, 0.5f, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    const auto shot = [&](const ViewOptions& v) {
+        pipeline.setView(v);
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        const auto* p = static_cast<const unsigned char*>(img.data);
+        std::vector<unsigned char> out(p, p + kW * kH * 4);
+        UnloadImage(img);
+        return out;
+    };
+    const auto count = [](const std::vector<unsigned char>& px, Color c) { // pixels of exactly this colour
+        size_t n = 0;
+        for (size_t i = 0; i < px.size(); i += 4) n += px[i] == c.r && px[i + 1] == c.g && px[i + 2] == c.b;
+        return n;
+    };
+    const auto magentaish = [](const std::vector<unsigned char>& px) {
+        size_t n = 0;
+        for (size_t i = 0; i < px.size(); i += 4) n += px[i] > 150 && px[i + 1] < 90 && px[i + 2] > 150;
+        return n;
+    };
+    const auto at = [&](Vector3 world) {
+        const Vector2 s = GetWorldToScreenEx(world, cam, kW, kH);
+        return (static_cast<size_t>(kH - 1 - static_cast<int>(s.y)) * kW + static_cast<size_t>(s.x)) * 4;
+    };
+    ViewOptions game, debug;
+    debug.debugDrawing = debug.debugMeshes = debug.collision = true;
+
+    const Color red{255, 0, 0, 255}, cyan{0, 255, 255, 255}, yellow{255, 255, 0, 255};
+    scene.debug().line({-6, 0.2f, 3}, {6, 0.2f, 3}, {.color = red, .onTop = true});
+    scene.debug().line({0, 1.5f, -6}, {0, 1.5f, -2}, {.color = cyan}); // behind the marker box: hidden by it
+    scene.debug().sphere({3, 1, 4}, 0.7f, {.color = yellow, .channel = "ai"});
+    const auto off = shot(game), on = shot(debug);
+    std::printf("     red line %zu px (overlay off %zu), yellow 'ai' sphere %zu px, magenta marker %zu px (off %zu)\n", count(on, red), count(off, red),
+                count(on, yellow), magentaish(on), magentaish(off));
+    if constexpr (DebugDraw::kEnabled) check(count(off, red) == 0 && count(on, red) > 50, "debug drawing shows only with the overlay, in its exact colour (after post)");
+    else check(count(on, red) == 0, "a build without dev tools draws no debug shapes, overlay or not");
+    check(magentaish(off) == 0 && magentaish(on) > 150, "a Debug only mesh shows only in debug views");
+    debug.hiddenChannels = {"ai"};
+    const auto noAi = shot(debug);
+    check(count(noAi, yellow) == 0 && (count(on, yellow) > 20 || !DebugDraw::kEnabled), "a hidden channel's shapes don't draw");
+    debug.hiddenChannels.clear();
+
+    // The marker in debug view casts no shadow: the floor behind it (along the sun) is as bright as without it.
+    const size_t behind = at({3.0f, 0.0f, 1.5f});
+    reg.get<MeshRenderer>(marker).visibleTo = Visibility::Everyone;
+    const auto solid = shot(game);
+    reg.get<MeshRenderer>(marker).visibleTo = Visibility::Debug;
+    std::printf("     floor behind the marker: %d debug-only, %d as a normal mesh, %d hidden\n", on[behind], solid[behind], off[behind]);
+    check(std::abs(on[behind] - off[behind]) < 4 && solid[behind] + 20 < off[behind], "...and casts no shadow (a normal mesh there would)");
+    check(collectStaticGeometry(scene, materials).size() == 1, "...nor counts as static geometry for GI");
+    Scene loaded(assets);
+    scene_io::fromJson(loaded, scene_io::toJson(scene));
+    bool debugOnly = false;
+    for (auto [x, m] : loaded.registry().view<const MeshRenderer>().each()) debugOnly |= m.visibleTo == Visibility::Debug;
+    check(debugOnly, "\"Debug only\" saves and loads");
+
+    // Collision: blue-ish static collider wires around the crate spot, only when asked.
+    const auto blueish = [](const std::vector<unsigned char>& px) {
+        size_t n = 0;
+        for (size_t i = 0; i < px.size(); i += 4) n += px[i] == 90 && px[i + 1] == 170 && px[i + 2] == 255;
+        return n;
+    };
+    check(blueish(off) == 0 && blueish(on) > 20, "collision draws as physics builds it, only when asked");
+    scene.debug().beginStep(1 / 60.0f);
+    check(count(shot(debug), red) == 0, "one-tick shapes are gone after the next tick");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -1157,6 +1251,7 @@ int main() {
         lods(materials);
         instancing(assets, materials);
         viewModes(assets, materials);
+        debugOverlay(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

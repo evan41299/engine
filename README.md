@@ -697,7 +697,7 @@ hud.player = 0                               // and back to the whole screen
 // A 3D object only one player sees (a waypoint): own it, show it to its owner
 marker is world.spawn("Waypoint")
 marker.player = 2
-marker.visibleTo = "owner"                   // or "others": everyone but its owner
+marker.visibleTo = "owner"                   // or "others": everyone but its owner; "debug": only in debug views
 ```
 
 From a script on a player's own character none of that is needed: its `hud` already draws in its
@@ -907,6 +907,47 @@ tools/        asset pipeline, codegen, scripts
 
 Third-party types (miniaudio, Box3D) stay behind pimpl in `engine/src`, so swapping a
 backend never forces game code to recompile.
+
+## Debugging while playing
+
+**Debug drawing** shows what the game is doing, in the world: from scripts with the `debug` device,
+from C++ with `scene.debug()`. Like `hud`, it's immediate: a shape lasts one game tick, so draw it
+every tick to keep it, or give it a duration (for events: "this ray hit here").
+
+```
+when tick
+    debug.channel = "ai"                       // a name to show or hide it by (Show menu)
+    debug.arrow(me.x, me.y, me.z, target.x, target.y, target.z, yellow)
+    debug.sphere(me.x, me.y, me.z, sightRange, green)
+    debug.text("state {state}", me.x, me.y + 2, me.z, white)
+
+when me.hit
+    debug.duration = 2                         // these stay 2 seconds
+    debug.onTop = true                         // and show through walls
+    debug.point(me.lastHit.x, me.lastHit.y, me.lastHit.z, red)
+```
+
+`debug.line`, `arrow`, `sphere`, `box` (centre and half sizes), `point`, `text`. `debug.duration`,
+`channel` and `onTop` apply to the calls after them, until the script's next tick. `debug.available`
+is false in builds without dev tools: skip expensive debug work then. In C++:
+
+```cpp
+scene.debug().arrow(from, to, {.color = YELLOW, .channel = "ai"});
+scene.debug().box(center, half, rotation, {.duration = 2.0f, .onTop = true});
+```
+
+**The debug overlay: Shift+F2** during Play (or the toolbar's *Debug* box). It shows the debug
+drawing, meshes whose *Visible To* is **Debug only**, and collision, and it works with the mouse
+still captured: keep playing while you look, then Shift+F1 to free the mouse and fix things live.
+While editing (not playing) the editor always shows debug drawing and Debug only meshes. The Show
+menu's Debug section turns channels on and off by name. Debug only meshes suit markers that must
+never show in the game: patrol points, spawn volumes, camera rails. They cast no shadow and don't
+count for GI. The standalone player has the same Shift+F2.
+
+**Release builds have none of it.** CMake `ENGINE_DEV_TOOLS` (on by default, off in the `release`
+preset) compiles every debug drawing call to an empty inline function: nothing stored, nothing
+drawn, no overlay, no key. Scripts' `debug.*` calls still run, doing nothing, so the same game
+code ships unchanged.
 
 ## Build
 

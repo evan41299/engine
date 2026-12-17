@@ -9,6 +9,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 option(ENGINE_BUILD_TESTS "Build tests" ON)
 option(ENGINE_PROFILING "Profiler zones (ENG_PROFILE...) in engine, editor and game" ON)
+option(ENGINE_DEV_TOOLS "Debug drawing and the debug overlay (Shift+F2). Off in the release preset: release builds keep none of it" ON)
 if(ENGINE_BUILD_TESTS)
     enable_testing()
 endif()

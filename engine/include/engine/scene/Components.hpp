@@ -56,6 +56,7 @@ enum class Visibility : uint8_t {
     Everyone,
     Owner,  ///< only its owner's view: a waypoint or marker for one player
     Others, ///< everyone but its owner: your own first-person body, seen by the other players
+    Debug,  ///< only in debug views (the editor, the debug overlay): markers, waypoints, notes. Casts no shadow
 };
 
 struct MeshRenderer {

@@ -1,3 +1,4 @@
+#include "ui/NumberFields.hpp"
 #include "FieldInspector.hpp"
 
 #include <algorithm>
@@ -51,14 +52,14 @@ struct Drawer final : Fields {
                 ImGui::EndCombo();
             }
         } else if (i.max > i.min) {
-            changed |= ImGui::SliderInt(label(n).c_str(), &v, static_cast<int>(i.min), static_cast<int>(i.max));
+            changed |= ui::SliderInt(label(n).c_str(), &v, static_cast<int>(i.min), static_cast<int>(i.max));
         } else {
-            changed |= ImGui::DragInt(label(n).c_str(), &v, speed(i, 0.2f));
+            changed |= ui::DragInt(label(n).c_str(), &v, speed(i, 0.2f));
         }
         after(i);
     }
     void field(const char* n, float& v, const FieldInfo& i) override {
-        changed |= i.max > i.min ? ImGui::SliderFloat(label(n).c_str(), &v, i.min, i.max) : ImGui::DragFloat(label(n).c_str(), &v, speed(i, 0.05f));
+        changed |= i.max > i.min ? ui::SliderFloat(label(n).c_str(), &v, i.min, i.max) : ui::DragFloat(label(n).c_str(), &v, speed(i, 0.05f));
         after(i);
     }
     void field(const char* n, std::string& v, const FieldInfo& i) override {
@@ -66,11 +67,11 @@ struct Drawer final : Fields {
         after(i);
     }
     void field(const char* n, Vector2& v, const FieldInfo& i) override {
-        changed |= ImGui::DragFloat2(label(n).c_str(), &v.x, speed(i, 0.05f), i.min, i.max);
+        changed |= ui::DragFloat2(label(n).c_str(), &v.x, speed(i, 0.05f), i.min, i.max);
         after(i);
     }
     void field(const char* n, Vector3& v, const FieldInfo& i) override {
-        changed |= ImGui::DragFloat3(label(n).c_str(), &v.x, speed(i, 0.05f), i.min, i.max);
+        changed |= ui::DragFloat3(label(n).c_str(), &v.x, speed(i, 0.05f), i.min, i.max);
         after(i);
     }
     void field(const char* n, Color& v, const FieldInfo& i) override {

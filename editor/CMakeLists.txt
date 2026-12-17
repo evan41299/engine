@@ -10,6 +10,7 @@ add_executable(editor
     src/AssetCatalog.cpp
     src/AssetPicker.cpp
     src/SettingsPages.cpp
+    src/ui/NumberFields.cpp
     src/ParamWidgets.cpp
     src/RenderSettingsUI.cpp
     src/InputBindingsUI.cpp

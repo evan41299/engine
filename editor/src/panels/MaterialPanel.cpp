@@ -1,3 +1,4 @@
+#include "../ui/NumberFields.hpp"
 #include "AssetPicker.hpp"
 #include "panels/MaterialPanel.hpp"
 
@@ -166,7 +167,7 @@ void MaterialPanel::drawGI(EditorContext& ctx, eng::MaterialInstance& inst) {
         finished |= ImGui::IsItemDeactivatedAfterEdit();
         changed |= ImGui::ColorEdit3("GI Glow Colour", inst.gi.emissive.data());
         finished |= ImGui::IsItemDeactivatedAfterEdit();
-        changed |= ImGui::SliderFloat("GI Glow Strength", &inst.gi.emissiveStrength, 0.0f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+        changed |= ui::SliderFloat("GI Glow Strength", &inst.gi.emissiveStrength, 0.0f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
         finished |= ImGui::IsItemDeactivatedAfterEdit();
     }
     ImGui::EndDisabled();

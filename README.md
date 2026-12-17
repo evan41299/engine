@@ -346,6 +346,8 @@ Play/Stop (F5), Pause (F6), Step one physics tick (F7), and Game camera.
 | RMB + WASD/QE | Fly (Shift faster, wheel = speed) |
 | Alt+LMB, MMB, wheel | Orbit, pan, zoom |
 | Ctrl while dragging a gizmo | Flip snapping |
+| Drag a number field | Change it (Shift 10x faster, Alt 100x finer); sliders keep to their range |
+| Click a number field (no drag), or double-click | Type a value. **Enter** applies it and keeps the field selected for typing again; Tab moves to the next field, Esc cancels |
 
 **Play** focuses the viewport and hides the mouse for the game; **Esc stops Play**. Ctrl+S during
 Play saves the level as it was before Play (and keeps playing). **Shift+F1 frees the mouse to edit

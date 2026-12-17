@@ -1,3 +1,4 @@
+#include "../ui/NumberFields.hpp"
 #include "panels/ContentBrowser.hpp"
 #include "../NameCheck.hpp"
 #include <engine/core/Platform.hpp>
@@ -165,7 +166,7 @@ void ContentBrowser::drawBar() {
     if (ImGui::InputTextWithHint("##filter", "Search all assets", filter_.data(), filter_.size())) dirty_ = true;
     ImGui::SameLine();
     ImGui::SetNextItemWidth(110.0f);
-    ImGui::SliderFloat("##zoom", &tile_, kTileMin, kTileMax, "Zoom %.0f");
+    ui::SliderFloat("##zoom", &tile_, kTileMin, kTileMax, "Zoom %.0f");
     ImGui::SetItemTooltip("Tile size (or Ctrl + mouse wheel over the files)");
     if (!status_.empty()) {
         ImGui::SameLine();

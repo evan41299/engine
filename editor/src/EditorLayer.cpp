@@ -1,3 +1,4 @@
+#include "ui/NumberFields.hpp"
 #include "AssetPicker.hpp"
 #include "EditorLayer.hpp"
 #include <engine/game/Registry.hpp>
@@ -56,6 +57,7 @@ void EditorLayer::onAttach(Application& app) {
     app_ = &app;
     workspace_ = std::make_unique<Workspace>(); // before the first ImGui frame: loads the saved layout
     editor::bindEngineContentToggle(&workspace_->prefs().pickerEngineContent);
+    ui::configureNumberFields(); // click a number field to type in it (ui/NumberFields.hpp)
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
@@ -687,9 +689,9 @@ void EditorLayer::toolBar() {
     ImGui::SetItemTooltip("Hold Ctrl to flip snapping while dragging");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(70.0f);
-    if (gizmoOp_ == ImGuizmo::ROTATE) ImGui::DragFloat("##snap", &p.snapRotate, 1.0f, 1.0f, 90.0f, "%.0f deg");
-    else if (gizmoOp_ == ImGuizmo::SCALE) ImGui::DragFloat("##snap", &p.snapScale, 0.01f, 0.01f, 10.0f, "%.2f");
-    else ImGui::DragFloat("##snap", &p.snapMove, 0.05f, 0.05f, 100.0f, "%.2f m");
+    if (gizmoOp_ == ImGuizmo::ROTATE) ui::DragFloat("##snap", &p.snapRotate, 1.0f, 1.0f, 90.0f, "%.0f deg");
+    else if (gizmoOp_ == ImGuizmo::SCALE) ui::DragFloat("##snap", &p.snapScale, 0.01f, 0.01f, 10.0f, "%.2f");
+    else ui::DragFloat("##snap", &p.snapMove, 0.05f, 0.05f, 100.0f, "%.2f m");
 
     // Play controls, centred
     const float playW = 220.0f;
@@ -938,17 +940,17 @@ void EditorLayer::buildSettingsPages() {
 
     add("Game", "Simulation", "physics rate sub-steps script tick worker threads jobs", [&s, finished] {
         bool done = false;
-        ImGui::SliderInt("Physics Rate", &s.physicsRate, 15, 240, "%d steps/s");
+        ui::SliderInt("Physics Rate", &s.physicsRate, 15, 240, "%d steps/s");
         done |= finished();
         ImGui::SetItemTooltip("Physics steps per second. Higher = steadier fast objects and stacks, more CPU.");
-        ImGui::SliderInt("Physics Sub-steps", &s.physicsSubSteps, 1, 8);
+        ui::SliderInt("Physics Sub-steps", &s.physicsSubSteps, 1, 8);
         done |= finished();
         ImGui::SetItemTooltip("Solver iterations inside each step: more = stiffer stacks and joints");
-        ImGui::SliderInt("Script Rate", &s.scriptRate, 10, 240, "%d ticks/s");
+        ui::SliderInt("Script Rate", &s.scriptRate, 10, 240, "%d ticks/s");
         done |= finished();
         ImGui::SetItemTooltip("How often `when tick` runs (deltaTime = 1 / rate). Collisions between ticks still arrive.");
         const int autoWorkers = static_cast<int>(Jobs::autoWorkers());
-        ImGui::SliderInt("Worker Threads", &s.workerThreads, -1, std::max(autoWorkers * 2, 4),
+        ui::SliderInt("Worker Threads", &s.workerThreads, -1, std::max(autoWorkers * 2, 4),
                          s.workerThreads < 0 ? TextFormat("auto (%d)", autoWorkers) : s.workerThreads == 0 ? "off (main thread)" : "%d");
         done |= finished();
         ImGui::SetItemTooltip("Threads the physics step is spread over, besides the main thread. Auto = CPU cores - 1, up to 8.\n"
@@ -957,9 +959,9 @@ void EditorLayer::buildSettingsPages() {
     });
     add("Game", "Players", "local players join split screen layout shared gi gamepad keyboard", [&s] {
         bool done = false;
-        if (ImGui::SliderInt("Local Players", &s.localPlayers, 1, kMaxPlayers)) s.maxPlayers = std::max(s.maxPlayers, s.localPlayers), done = true;
+        if (ui::SliderInt("Local Players", &s.localPlayers, 1, kMaxPlayers)) s.maxPlayers = std::max(s.maxPlayers, s.localPlayers), done = true;
         ImGui::SetItemTooltip("Players on one machine when the game starts. Scripts: world.playerCount");
-        if (ImGui::SliderInt("Can Join Up To", &s.maxPlayers, s.localPlayers, kMaxPlayers)) done = true;
+        if (ui::SliderInt("Can Join Up To", &s.maxPlayers, s.localPlayers, kMaxPlayers)) done = true;
         ImGui::SetItemTooltip("During Play, Start on a free gamepad (or Enter on a free keyboard) adds a player, up to this many.\n"
                               "Bind an action called \"join\" (the Input page) to choose other buttons.");
         if (std::max(s.localPlayers, s.maxPlayers) > 1) {
@@ -1000,7 +1002,7 @@ void EditorLayer::buildSettingsPages() {
         if (ImGui::InputInt2("Size", size)) s.windowWidth = std::max(320, size[0]), s.windowHeight = std::max(200, size[1]);
         done |= finished();
         done |= ImGui::Checkbox("Fullscreen", &s.fullscreen);
-        ImGui::SliderInt("Max FPS", &s.maxFps, 0, 360, s.maxFps == 0 ? "unlimited" : "%d");
+        ui::SliderInt("Max FPS", &s.maxFps, 0, 360, s.maxFps == 0 ? "unlimited" : "%d");
         done |= finished();
         done |= ImGui::Checkbox("VSync", &s.vsync);
         ImGui::TextDisabled("These apply to the shipped game (the editor keeps its own).");

@@ -50,3 +50,9 @@ if(ENGINE_RENDER_TESTS)
     target_link_libraries(render_tests PRIVATE eng::engine eng::warnings)
     add_test(NAME render_tests COMMAND render_tests)
 endif()
+
+# Editor number fields (drag / click to type / Enter keeps typing), with simulated ImGui input.
+add_executable(number_fields_tests number_fields_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/ui/NumberFields.cpp)
+target_include_directories(number_fields_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
+target_link_libraries(number_fields_tests PRIVATE deps_imgui eng::warnings)
+add_test(NAME number_fields_tests COMMAND number_fields_tests)

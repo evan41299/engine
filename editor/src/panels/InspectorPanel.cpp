@@ -1,3 +1,4 @@
+#include "../ui/NumberFields.hpp"
 #include "engine/render/Lods.hpp"
 #include "panels/Panels.hpp"
 #include "../FieldInspector.hpp"
@@ -64,13 +65,13 @@ bool section(entt::registry& reg, entt::entity e, bool removable, Edit&& edit, b
 }
 
 bool editTransform(TransformComponent& t) {
-    bool changed = ImGui::DragFloat3("Position", &t.position.x, 0.05f);
+    bool changed = ui::DragFloat3("Position", &t.position.x, 0.05f);
     Vector3 euler = Vector3Scale(QuaternionToEuler(t.rotation), RAD2DEG);
-    if (ImGui::DragFloat3("Rotation", &euler.x, 0.5f)) {
+    if (ui::DragFloat3("Rotation", &euler.x, 0.5f)) {
         t.rotation = QuaternionFromEuler(euler.x * DEG2RAD, euler.y * DEG2RAD, euler.z * DEG2RAD);
         changed = true;
     }
-    changed |= ImGui::DragFloat3("Scale", &t.scale.x, 0.02f, 0.01f, 1000.0f);
+    changed |= ui::DragFloat3("Scale", &t.scale.x, 0.02f, 0.01f, 1000.0f);
     return changed;
 }
 
@@ -135,9 +136,9 @@ bool editMesh(EditorContext& ctx, AssetManager& assets, MeshRenderer& mr) {
 
 bool editBody(RigidBody& rb) {
     bool changed = enumCombo("Type", rb.type, kBodyTypes);
-    changed |= ImGui::DragFloat("Density", &rb.density, 0.05f, 0.0f, 1000.0f);
-    changed |= ImGui::SliderFloat("Friction", &rb.friction, 0.0f, 1.0f);
-    changed |= ImGui::SliderFloat("Restitution", &rb.restitution, 0.0f, 1.0f);
+    changed |= ui::DragFloat("Density", &rb.density, 0.05f, 0.0f, 1000.0f);
+    changed |= ui::SliderFloat("Friction", &rb.friction, 0.0f, 1.0f);
+    changed |= ui::SliderFloat("Restitution", &rb.restitution, 0.0f, 1.0f);
     changed |= ImGui::Checkbox("Lock Rotation", &rb.lockRotation);
     ImGui::SetItemTooltip("Collisions never tip it over: for players and characters");
     return changed;
@@ -146,11 +147,11 @@ bool editBody(RigidBody& rb) {
 bool editCollider(Collider& col) {
     bool changed = enumCombo("Shape", col.shape, kShapes);
     if (col.shape == ColliderShape::Box) {
-        changed |= ImGui::DragFloat3("Half Extents", &col.halfExtents.x, 0.01f, 0.01f, 1000.0f);
+        changed |= ui::DragFloat3("Half Extents", &col.halfExtents.x, 0.01f, 0.01f, 1000.0f);
     } else {
-        changed |= ImGui::DragFloat("Radius", &col.radius, 0.01f, 0.01f, 1000.0f);
+        changed |= ui::DragFloat("Radius", &col.radius, 0.01f, 0.01f, 1000.0f);
         if (col.shape == ColliderShape::Capsule) {
-            changed |= ImGui::DragFloat("Half Height", &col.halfExtents.y, 0.01f, 0.01f, 1000.0f);
+            changed |= ui::DragFloat("Half Height", &col.halfExtents.y, 0.01f, 0.01f, 1000.0f);
             ImGui::SetItemTooltip("Center to the top of the cap (a 1.8 m character: 0.9). Best shape for characters.");
         }
     }
@@ -167,13 +168,13 @@ bool argWidget(const char* label, const ScriptArgInfo& a, ScriptValue& v) {
     if (auto* b = std::get_if<bool>(&v)) return ImGui::Checkbox(label, b);
     if (auto* i = std::get_if<int64_t>(&v)) {
         int x = static_cast<int>(*i);
-        const bool ch = a.hasRange() ? ImGui::SliderInt(label, &x, static_cast<int>(a.min), static_cast<int>(a.max)) : ImGui::DragInt(label, &x);
+        const bool ch = a.hasRange() ? ui::SliderInt(label, &x, static_cast<int>(a.min), static_cast<int>(a.max)) : ui::DragInt(label, &x);
         *i = x;
         return ch;
     }
     if (auto* d = std::get_if<double>(&v)) {
         float x = static_cast<float>(*d);
-        const bool ch = a.hasRange() ? ImGui::SliderFloat(label, &x, a.min, a.max) : ImGui::DragFloat(label, &x, 0.05f);
+        const bool ch = a.hasRange() ? ui::SliderFloat(label, &x, a.min, a.max) : ui::DragFloat(label, &x, 0.05f);
         *d = x;
         return ch;
     }
@@ -276,25 +277,25 @@ bool editScript(ScriptSystem& scripts, AssetManager& assets, entt::entity e, Scr
 }
 
 bool editArm(CameraArm& a) {
-    bool changed = ImGui::DragFloat3("Pivot Offset", &a.offset.x, 0.02f);
+    bool changed = ui::DragFloat3("Pivot Offset", &a.offset.x, 0.02f);
     ImGui::SetItemTooltip("Point on the parent the arm hangs from (head height), relative to the parent");
-    changed |= ImGui::SliderFloat("Length", &a.length, 0.0f, 30.0f, "%.2f m");
-    changed |= ImGui::SliderFloat("Yaw", &a.yaw, -180.0f, 180.0f, "%.0f deg");
-    changed |= ImGui::SliderFloat("Pitch", &a.pitch, -89.0f, 89.0f, "%.0f deg");
+    changed |= ui::SliderFloat("Length", &a.length, 0.0f, 30.0f, "%.2f m");
+    changed |= ui::SliderFloat("Yaw", &a.yaw, -180.0f, 180.0f, "%.0f deg");
+    changed |= ui::SliderFloat("Pitch", &a.pitch, -89.0f, 89.0f, "%.0f deg");
     changed |= ImGui::Checkbox("Turn With Parent", &a.followParentYaw);
     ImGui::SetItemTooltip("Off: the character can turn without swinging the camera (third person)");
-    changed |= ImGui::SliderFloat("Lag", &a.lag, 0.0f, 40.0f, a.lag == 0.0f ? "rigid" : "%.1f");
+    changed |= ui::SliderFloat("Lag", &a.lag, 0.0f, 40.0f, a.lag == 0.0f ? "rigid" : "%.1f");
     ImGui::SetItemTooltip("How quickly the camera catches up: lower = floatier");
     changed |= ImGui::Checkbox("Collide", &a.collide);
     ImGui::SameLine();
-    changed |= ImGui::SliderFloat("##probe", &a.probeRadius, 0.05f, 1.0f, "probe %.2f m");
+    changed |= ui::SliderFloat("##probe", &a.probeRadius, 0.05f, 1.0f, "probe %.2f m");
     ImGui::TextDisabled("Moves the camera during Play; the orange line shows where.");
     return changed;
 }
 
 bool editOwner(Owner& o) {
     int player = o.player + 1;
-    const bool changed = ImGui::SliderInt("Player", &player, 1, kMaxPlayers);
+    const bool changed = ui::SliderInt("Player", &player, 1, kMaxPlayers);
     ImGui::SetItemTooltip("Who controls this and everything attached under it: its scripts read this player's input,\n"
                           "its HUD goes in their view and its camera is their view. Without one: shared by everyone");
     o.player = static_cast<PlayerId>(player - 1);
@@ -303,16 +304,16 @@ bool editOwner(Owner& o) {
 
 bool editPlayerStart(PlayerStart& s) {
     int player = s.player == kAnyPlayer ? 0 : s.player + 1;
-    const bool changed = ImGui::SliderInt("For Player", &player, 0, kMaxPlayers, player == 0 ? "anyone" : "%d");
+    const bool changed = ui::SliderInt("For Player", &player, 0, kMaxPlayers, player == 0 ? "anyone" : "%d");
     ImGui::SetItemTooltip("Where a joining player's character appears (World Settings > Player Prefab). Facing: this entity's -Z");
     s.player = player == 0 ? kAnyPlayer : static_cast<PlayerId>(player - 1);
     return changed;
 }
 
 bool editReflection(PlanarReflection& r) {
-    bool changed = ImGui::SliderFloat("Strength", &r.strength, 0.0f, 1.0f, "%.2f");
+    bool changed = ui::SliderFloat("Strength", &r.strength, 0.0f, 1.0f, "%.2f");
     ImGui::SetItemTooltip("How much of the plain sky reflection the mirrored scene replaces");
-    changed |= ImGui::SliderFloat("Distortion", &r.distortion, 0.0f, 0.2f, "%.3f");
+    changed |= ui::SliderFloat("Distortion", &r.distortion, 0.0f, 0.2f, "%.3f");
     ImGui::SetItemTooltip("How much bumpy materials (Bump Strength) ripple the reflection: water");
     ImGui::TextDisabled("Mirrors on its top side (local +Y). Sharpness = the material's roughness.");
     ImGui::TextDisabled("Project Settings > Rendering > Planar Reflections turns them on.");
@@ -320,7 +321,7 @@ bool editReflection(PlanarReflection& r) {
 }
 
 bool editCamera(CameraComponent& c) {
-    bool changed = ImGui::SliderFloat("FOV", &c.fov, 10.0f, 120.0f);
+    bool changed = ui::SliderFloat("FOV", &c.fov, 10.0f, 120.0f);
     changed |= ImGui::Checkbox("Primary", &c.primary);
     return changed;
 }

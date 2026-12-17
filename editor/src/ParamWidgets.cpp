@@ -1,3 +1,4 @@
+#include "ui/NumberFields.hpp"
 #include "ParamWidgets.hpp"
 
 #include <algorithm>
@@ -20,7 +21,7 @@ int paramWidget(const ParamDesc& d, ParamValue& v, eng::AssetManager& assets) {
     bool changed = false;
     switch (d.type) {
     case ParamType::Float:
-        changed = d.hasRange() ? ImGui::SliderFloat(label, &v.v[0], d.min, d.max) : ImGui::DragFloat(label, &v.v[0], 0.01f);
+        changed = d.hasRange() ? ui::SliderFloat(label, &v.v[0], d.min, d.max) : ui::DragFloat(label, &v.v[0], 0.01f);
         break;
     case ParamType::Int: {
         int i = static_cast<int>(std::lround(v.v[0]));
@@ -34,7 +35,7 @@ int paramWidget(const ParamDesc& d, ParamValue& v, eng::AssetManager& assets) {
             v.v[0] = static_cast<float>(i);
             return changed ? 2 : 0;
         }
-        changed = d.hasRange() ? ImGui::SliderInt(label, &i, static_cast<int>(d.min), static_cast<int>(d.max)) : ImGui::DragInt(label, &i);
+        changed = d.hasRange() ? ui::SliderInt(label, &i, static_cast<int>(d.min), static_cast<int>(d.max)) : ui::DragInt(label, &i);
         v.v[0] = static_cast<float>(i);
         break;
     }
@@ -45,15 +46,15 @@ int paramWidget(const ParamDesc& d, ParamValue& v, eng::AssetManager& assets) {
         return 2;
     }
     case ParamType::Vec2:
-        changed = d.hasRange() ? ImGui::SliderFloat2(label, v.v.data(), d.min, d.max) : ImGui::DragFloat2(label, v.v.data(), 0.01f);
+        changed = d.hasRange() ? ui::SliderFloat2(label, v.v.data(), d.min, d.max) : ui::DragFloat2(label, v.v.data(), 0.01f);
         break;
     case ParamType::Vec3:
         changed = d.color ? ImGui::ColorEdit3(label, v.v.data(), ImGuiColorEditFlags_Float)
-                          : (d.hasRange() ? ImGui::SliderFloat3(label, v.v.data(), d.min, d.max) : ImGui::DragFloat3(label, v.v.data(), 0.01f));
+                          : (d.hasRange() ? ui::SliderFloat3(label, v.v.data(), d.min, d.max) : ui::DragFloat3(label, v.v.data(), 0.01f));
         break;
     case ParamType::Vec4:
         changed = d.color ? ImGui::ColorEdit4(label, v.v.data(), ImGuiColorEditFlags_Float | ImGuiColorEditFlags_AlphaBar)
-                          : (d.hasRange() ? ImGui::SliderFloat4(label, v.v.data(), d.min, d.max) : ImGui::DragFloat4(label, v.v.data(), 0.01f));
+                          : (d.hasRange() ? ui::SliderFloat4(label, v.v.data(), d.min, d.max) : ui::DragFloat4(label, v.v.data(), 0.01f));
         break;
     case ParamType::Texture: {
         // Thumbnail (or the default's name): click to search for an image, or drop one on it.

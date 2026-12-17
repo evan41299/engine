@@ -27,6 +27,9 @@ public:
         bool showGrid = true, showHelpers = true, showCameraArms = true, showSelection = true, showCollision = false, showBounds = false;
         bool debugOverlay = false;       // Shift+F2: debug drawing, "Debug only" meshes, collision during Play
         std::string hiddenDebugChannels; // "ai,physics": debug drawing channels left out
+        // Package Game (this machine's build tools; empty = the platform's default)
+        std::string packageCMake, packageGenerator, packageCompiler, packageOutput, packageEngineSource;
+        bool packageShipping = true;
         bool snap = false;      // Ctrl inverts
         float snapMove = 0.5f, snapRotate = 15.0f, snapScale = 0.1f;
 

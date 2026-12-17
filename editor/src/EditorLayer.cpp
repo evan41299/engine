@@ -975,6 +975,8 @@ void EditorLayer::fileMenu() {
         project_.save();
     }
     ImGui::SetItemTooltip("The scene the game opens with (now: %s)", project_.startupScene.c_str());
+    if (ImGui::MenuItem("Package Game...", nullptr, packageOpen_)) packageOpen_ = true;
+    ImGui::SetItemTooltip("Build the game into a folder that runs without the editor");
     if (ImGui::MenuItem("New Demo Scene"))
         guard([this] {
             newScene();
@@ -1337,6 +1339,7 @@ void EditorLayer::onImGui() {
     drawStats();
     profiler_.draw(workspace_->open(Workspace::Profiler));
     drawProjectSettings();
+    drawPackageWindow();
 
     workspace_->popups();
     popups();

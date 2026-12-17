@@ -875,6 +875,20 @@ A common split: C++ owns the data and the heavy systems, scripts do the one-off 
 
 ## Shipping
 
+**From the editor: File > Package Game.** It checks your build tools (CMake, the build system,
+the C++ compiler) and preselects each platform's defaults: Visual Studio 2022 with MSVC on Windows,
+Ninja with GCC on Linux (Makefiles without Ninja), Ninja with Apple Clang on Mac. You can point it at
+another CMake or pick another generator or compiler (Clang). Pick **Shipping** (what players get:
+optimized, no dev tools) or **Development** (optimized, with debug drawing and Shift+F2, for
+playtests) and press Package: the game lands in `<project>/Packaged/<platform>/<Game>/` (or the
+folder you set) with the build's output streaming in the window; Cancel stops it. The project's C++
+(`code/`) is compiled in, which is why it needs a compiler. The first package builds the engine
+(a few minutes); later ones only rebuild what changed (the build is kept in `<project>/.engine/build`).
+It reuses the libraries the editor's build already downloaded, so it works offline. Your tool
+choices are remembered per machine.
+
+**From a terminal**, the same thing:
+
 ```bash
 cmake --preset release -DENGINE_PROJECT=/path/to/MyGame   # default: projects/Demo
 cmake --build --preset release --target dist

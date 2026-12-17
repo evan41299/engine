@@ -10,6 +10,9 @@ add_executable(editor
     src/AssetCatalog.cpp
     src/AssetPicker.cpp
     src/SettingsPages.cpp
+    src/Process.cpp
+    src/Packager.cpp
+    src/PackageWindow.cpp
     src/CommandPalette.cpp
     src/PlayChanges.cpp
     src/EditorPalette.cpp
@@ -41,3 +44,9 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${SWAGGI_SHADER_DIR} $<TARGET_FILE_DIR:editor>/content/swaggi
         VERBATIM)
 endif()
+
+# Package Game runs CMake on the engine's source: where it is, the CMake that built this editor (when
+# there's none on PATH), and the libraries this build already downloaded (no downloads when packaging).
+target_compile_definitions(editor PRIVATE ENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}" ENGINE_CMAKE_COMMAND="${CMAKE_COMMAND}"
+                                          ENGINE_DEP_SOURCES="${ENGINE_DEP_SOURCE_LIST}")
+set_source_files_properties(src/Process.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON) # <windows.h> and raylib don't mix

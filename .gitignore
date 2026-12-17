@@ -14,5 +14,6 @@ imgui.ini
 *.dwo
 *.tmp
 
-# per-project editor scratch (trash, caches)
+# per-project editor scratch (trash, caches, package builds) and packaged games
 projects/*/.engine/
+projects/*/Packaged/

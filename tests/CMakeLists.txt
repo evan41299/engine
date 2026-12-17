@@ -69,3 +69,11 @@ add_executable(palette_tests palette_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/C
 target_include_directories(palette_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
 target_link_libraries(palette_tests PRIVATE deps_imgui eng::warnings)
 add_test(NAME palette_tests COMMAND palette_tests)
+
+# Package Game: running tools, the packaging plan, progress (ENGINE_TEST_PACKAGE=1: a real package).
+add_executable(packager_tests packager_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/Process.cpp ${PROJECT_SOURCE_DIR}/editor/src/Packager.cpp)
+target_include_directories(packager_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
+target_link_libraries(packager_tests PRIVATE eng::engine eng::warnings)
+target_compile_definitions(packager_tests PRIVATE ENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}" ENGINE_CMAKE_COMMAND="${CMAKE_COMMAND}"
+                                                  ENGINE_DEP_SOURCES="${ENGINE_DEP_SOURCE_LIST}")
+add_test(NAME packager_tests COMMAND packager_tests)

@@ -261,6 +261,8 @@ void EditorLayer::play() {
     if (workspace_->prefs().captureMouse) setMouseCaptured(true);
     skyClockAtPlay_ = scene_->skyClock();
     snapshot_ = scene_io::toJson(*scene_);
+    playChanges_.start(*scene_); // edits made by hand from here on: Stop offers to keep them
+    editor::PlayChanges::active() = &playChanges_;
     app_->input().setMap(project_.input); // each run starts from the project's bindings, not the last run's input.bind()s
     scripts_->clearMessages();
     paused_ = false;
@@ -274,10 +276,25 @@ void EditorLayer::stop() {
     scene_->setSkyClock(skyClockAtPlay_); // the sky goes back with the rest of the level
     scene_->setSimulating(false);
     paused_ = false;
-    const EntityId selected = scene_->idOf(ctx_->selection.primary()); // handles change on reload, ids don't
-    scene_io::fromJson(*scene_, snapshot_);
-    ctx_->selection.set(scene_->find(selected));
+    editor::PlayChanges::active() = nullptr;
+    playChanges_.stop();
+    std::vector<EntityId> selected; // handles change on reload, ids don't
+    for (const entt::entity e : ctx_->selection.all()) selected.push_back(scene_->idOf(e));
+    scene_io::fromJson(*scene_, snapshot_); // always back to the level as it was before Play...
+    ctx_->selection.clear();
+    for (const EntityId id : selected) ctx_->selection.add(scene_->find(id));
     scripts_->validate(*scene_);
+    if (!playChanges_.empty()) openPopup_ = Popup::KeepPlayChanges; // ...then the edits made during it, if wanted
+}
+
+void EditorLayer::keepPlayChanges(bool keep) {
+    if (keep) {
+        const int applied = playChanges_.apply(*scene_);
+        for (auto [ent, body] : scene_->registry().view<PhysicsBody>().each()) scene_->invalidateBody(ent);
+        actions_->commit(); // one undo step: Ctrl+Z takes them back out
+        TraceLog(LOG_INFO, "EDITOR: kept %d edit%s made during Play", applied, applied == 1 ? "" : "s");
+    }
+    playChanges_.clear();
 }
 
 void EditorLayer::save() {
@@ -440,7 +457,7 @@ void EditorLayer::shortcuts() {
     if (IsKeyPressed(KEY_END)) dropSelection();
 
     if (!viewportHovered_ || camera_.capturingMouse() || ctrl) return;
-    if (IsKeyPressed(KEY_G)) workspace_->prefs().showGizmos = !workspace_->prefs().showGizmos; // works in Play too
+    if (IsKeyPressed(KEY_G)) workspace_->prefs().showGizmos = !workspace_->prefs().showGizmos, gizmosAuto_ = false; // works in Play too
 
     // Tool keys only while the viewport has the mouse (not while flying, or while the game has the mouse).
     if (playing() && mouseCaptured_) return;
@@ -609,7 +626,15 @@ void EditorLayer::drawViewport() {
                 ImGui::TextColored({1, 0.85f, 0.4f, 1}, "Editing live: click to select, W/E/R gizmos");
             }
 
-            if (editingView()) boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay);
+            if (editingView()) {
+                boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay);
+                // Picking something brings hidden gizmos back (also in Play); clicking nothing / the sky
+                // hides them again if that's how they came back. G keeps them either way.
+                bool& shown = workspace_->prefs().showGizmos;
+                if (gizmosAuto_ && !shown) gizmosAuto_ = false; // turned off by hand meanwhile
+                if (picker_.picked() == viewport::Picker::Picked::Something && !shown) shown = gizmosAuto_ = true;
+                if (picker_.picked() == viewport::Picker::Picked::Nothing && gizmosAuto_) shown = gizmosAuto_ = false;
+            }
             gizmoHot_ = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
         }
         viewportHovered_ = ImGui::IsWindowHovered();
@@ -840,7 +865,7 @@ void EditorLayer::fileMenu() {
 }
 
 void EditorLayer::popups() {
-    static constexpr const char* kTitle[] = {"", "Unsaved Changes", "Save Scene As", "New Project", "Open Project", "Project Settings"};
+    static constexpr const char* kTitle[] = {"", "Unsaved Changes", "Save Scene As", "New Project", "Open Project", "Project Settings", "Keep Play Changes?"};
     if (openPopup_ != Popup::None) {
         ImGui::OpenPopup(kTitle[static_cast<int>(openPopup_)]);
         openPopup_ = Popup::None;
@@ -849,6 +874,33 @@ void EditorLayer::popups() {
     auto modal = [](Popup p) { return ImGui::BeginPopupModal(kTitle[static_cast<int>(p)], nullptr, ImGuiWindowFlags_AlwaysAutoResize); };
     auto focusFirst = [] { if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(); };
     auto error = [this] { if (!popupError_.empty()) ImGui::TextColored({1.0f, 0.45f, 0.4f, 1}, "%s", popupError_.c_str()); };
+
+    if (modal(Popup::KeepPlayChanges)) { // Stop, after edits made during Play: Enter = the project's default
+        const bool def = project_.settings.keepPlayChanges;
+        ImGui::Text("Keep the changes you made during Play?");
+        ImGui::TextDisabled("%s", playChanges_.summary().c_str());
+        ImGui::TextDisabled("Only your own edits (Inspector, gizmo, End, renames), as you left them; not what the game did.");
+        ImGui::Spacing();
+        const auto choice = [&](const char* label, bool keep) {
+            if (keep == def) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+            const bool pressed = ImGui::Button(label, {ImGui::GetFontSize() * 9, 0});
+            if (keep == def) ImGui::PopStyleColor(), ImGui::SetItemDefaultFocus();
+            return pressed;
+        };
+        std::optional<bool> answer;
+        if (choice(def ? "Keep (Enter)" : "Keep", true)) answer = true;
+        ImGui::SameLine();
+        if (choice(def ? "Discard (Esc)" : "Discard (Enter)", false)) answer = false;
+        if (!ImGui::IsWindowAppearing()) { // not the Esc that stopped Play
+            if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) answer = def;
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) answer = false;
+        }
+        if (answer) {
+            ImGui::CloseCurrentPopup();
+            keepPlayChanges(*answer);
+        }
+        ImGui::EndPopup();
+    }
 
     if (modal(Popup::Discard)) {
         const bool scene = actions_->dirty(), scripts = guardScripts_ && (code_.hasUnsaved() || prefab_->hasUnsaved());
@@ -986,6 +1038,9 @@ void EditorLayer::buildSettingsPages() {
         ui::SliderInt("Script Rate", &s.scriptRate, 10, 240, "%d ticks/s");
         done |= finished();
         ImGui::SetItemTooltip("How often `when tick` runs (deltaTime = 1 / rate). Collisions between ticks still arrive.");
+        done |= ImGui::Checkbox("Keep Play Changes by Default", &s.keepPlayChanges);
+        ImGui::SetItemTooltip("When Play stops after you edited things during it (Inspector, gizmo, End, renames), the editor\n"
+                              "asks whether to keep those edits. This is what Enter answers; Esc always discards.");
         const int autoWorkers = static_cast<int>(Jobs::autoWorkers());
         ui::SliderInt("Worker Threads", &s.workerThreads, -1, std::max(autoWorkers * 2, 4),
                          s.workerThreads < 0 ? TextFormat("auto (%d)", autoWorkers) : s.workerThreads == 0 ? "off (main thread)" : "%d");

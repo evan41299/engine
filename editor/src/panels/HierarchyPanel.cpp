@@ -2,6 +2,7 @@
 
 #include "Assets.hpp"
 #include "EditActions.hpp"
+#include "PlayChanges.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -175,6 +176,7 @@ void hierarchyContents(EditorContext& ctx) {
             if (ImGui::IsItemDeactivated()) {
                 if (!ImGui::IsKeyPressed(ImGuiKey_Escape) && !renameText.empty() && renameText != tag.name) {
                     tag.name = renameText;
+                    editor::noteEdit(e, Tag::kName);
                     ctx.actions->commit();
                 }
                 ctx.renaming = renameFor = entt::null;

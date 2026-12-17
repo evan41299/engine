@@ -26,6 +26,7 @@
 #include "RenderSettingsUI.hpp"
 #include "SettingsPages.hpp"
 #include "CommandPalette.hpp"
+#include "PlayChanges.hpp"
 #include "panels/MaterialPanel.hpp"
 #include "panels/ProfilerPanel.hpp"
 #include "panels/ContentBrowser.hpp"
@@ -97,7 +98,10 @@ private:
     void dropSelection();   // End: onto the surface below
     editor::CommandPalette palette_; // Ctrl+P
     void paletteItems(std::vector<editor::PaletteItem>& out); // EditorPalette.cpp
-    bool gizmoHot_ = false, boxSelecting_ = false; // last frame: the mouse is the gizmo's / a selection box's
+    bool gizmoHot_ = false, boxSelecting_ = false;
+    bool gizmosAuto_ = false;           // gizmos are showing because a click picked something (a click on nothing hides them)
+    editor::PlayChanges playChanges_;   // edits made during Play
+    void keepPlayChanges(bool keep);    // the Stop prompt's answer // last frame: the mouse is the gizmo's / a selection box's
     void drawStats();
     [[nodiscard]] std::string windowTitle() const;
 
@@ -149,7 +153,7 @@ private:
     bool guardScripts_ = false;          // that prompt also covers unsaved code tabs
 
     // popups (opened from menus; drawn in popups())
-    enum class Popup { None, Discard, SaveAs, NewProject, OpenProject, ProjectSettings };
+    enum class Popup { None, Discard, SaveAs, NewProject, OpenProject, ProjectSettings, KeepPlayChanges };
     Popup openPopup_ = Popup::None;
     std::array<char, 256> text1_{}, text2_{};
     std::string popupError_;

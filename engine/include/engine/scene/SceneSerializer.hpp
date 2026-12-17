@@ -41,7 +41,7 @@ std::vector<entt::entity> instantiateAll(Scene& scene, std::string_view text);
 /// The component as it's saved, or "" when the entity doesn't have it (or there's no such component).
 [[nodiscard]] std::string componentToJson(const Scene& scene, entt::entity e, std::string_view name);
 /// Overwrites the entity's component from JSON (keys missing from it keep their values). False if
-/// the entity doesn't have the component or the JSON isn't an object.
+/// the entity doesn't have the component or the JSON doesn't fit it.
 bool componentFromJson(Scene& scene, entt::entity e, std::string_view name, std::string_view text);
 /// A freshly added component's JSON: what "Reset to Default" goes back to. "" for unknown names.
 [[nodiscard]] std::string defaultComponentJson(const Scene& scene, std::string_view name);

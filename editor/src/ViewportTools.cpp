@@ -1,4 +1,5 @@
 #include "ViewportTools.hpp"
+#include "PlayChanges.hpp"
 
 #include <algorithm>
 #include <cfloat>
@@ -92,6 +93,7 @@ void gizmo(Scene& scene, Selection& selection, const Camera3D& cam, Vector2 orig
         for (const entt::entity e : rootsOf(reg, selection)) {
             if (!reg.all_of<TransformComponent>(e)) continue;
             hierarchy::setWorldMatrix(reg, e, e == pivot ? after : MatrixMultiply(hierarchy::worldMatrix(reg, e), delta)); // back to relative-to-parent
+            editor::noteEdit(e, TransformComponent::kName);
             if (reg.all_of<PhysicsBody>(e)) scene.invalidateBody(e); // shape may have changed: rebuild
         }
     }
@@ -152,6 +154,7 @@ int dropToSurface(Scene& scene, const Selection& selection) {
         p.y += drop;
         hierarchy::setWorldPosition(reg, root, p);
         if (reg.all_of<PhysicsBody>(root)) scene.invalidateBody(root);
+        editor::noteEdit(root, TransformComponent::kName);
         ++dropped;
     }
     return dropped;
@@ -161,8 +164,10 @@ bool Picker::update(const Scene& scene, Selection& selection, const Camera3D& ca
     const ImGuiIO& io = ImGui::GetIO();
     const Vector2 mouse{io.MousePos.x - origin.x, io.MousePos.y - origin.y};
     const bool gizmo = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
+    picked_ = Picked::None;
     if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !gizmo) {
         const entt::entity hit = pick(scene, cam, mouse, static_cast<int>(size.x), static_cast<int>(size.y));
+        picked_ = hit != entt::null ? Picked::Something : Picked::Nothing;
         if (io.KeyCtrl) {
             if (hit != entt::null) selection.toggle(hit);
         } else if (io.KeyShift) {
@@ -197,6 +202,7 @@ bool Picker::update(const Scene& scene, Selection& selection, const Camera3D& ca
             }
             if (!additive_) selection.clear();
             for (const entt::entity e : inside) selection.add(e);
+            if (!inside.empty()) picked_ = Picked::Something;
         }
         down_ = boxing_ = false;
     }

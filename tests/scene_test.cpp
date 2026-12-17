@@ -573,6 +573,9 @@ void editorPieces() {
           "...and writes back into another entity");
     check(!scene_io::componentFromJson(scene, lone, "RigidBody", "{}") && scene_io::componentToJson(scene, lone, "RigidBody").empty(),
           "an entity without the component is left alone");
+    check(scene_io::componentFromJson(scene, lone, "Tag", R"("Renamed")") && reg.get<Tag>(lone).name == "Renamed" &&
+              !scene_io::componentFromJson(scene, lone, "Tag", R"({"x": 1})") && reg.get<Tag>(lone).name == "Renamed",
+          "a name (Tag) round-trips; JSON of the wrong shape changes nothing");
     check(json::parse(scene_io::defaultComponentJson(scene, "RigidBody"))["friction"].is_number() &&
               scene_io::defaultComponentJson(scene, "NoSuchThing").empty(),
           "defaults come from a fresh component");

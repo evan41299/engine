@@ -17,6 +17,7 @@
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 
+#include "PlayChanges.hpp"
 #include "PropertyEdit.hpp"
 #include "Selection.hpp"
 #include "ViewportTools.hpp"
@@ -109,6 +110,45 @@ void multiEdit(AssetManager& assets) {
     check(std::fabs(reg.get<RigidBody>(crates[2]).restitution - 0.7f) < 1e-6f, "Copy on one entity, Paste on others");
 }
 
+void playChanges(AssetManager& assets) {
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const entt::entity crate = scene.create("Crate"), door = scene.create("Door");
+    reg.emplace<RigidBody>(crate).friction = 0.3f;
+    const std::string before = scene_io::toJson(scene); // what Play snapshots
+
+    editor::PlayChanges changes;
+    changes.start(scene);
+    editor::PlayChanges::active() = &changes;
+    {
+        editor::ComponentEdit edit(scene, "RigidBody", std::vector{crate});
+        reg.get<RigidBody>(crate).friction = 0.8f; // an Inspector edit during Play
+        edit.finish(true);
+    }
+    reg.get<TransformComponent>(crate).position = {0, 5, 0}; // a gizmo drag...
+    editor::noteEdit(crate, "Transform");
+    reg.get<TransformComponent>(crate).position = {0, 1, 0}; // ...then the game moves it (not kept)
+    reg.get<TransformComponent>(door).position = {9, 9, 9};  // the game moving something nobody edited
+    reg.get<Tag>(door).name = "Front Door";
+    editor::noteEdit(door, "Tag");
+    editor::PlayChanges::active() = nullptr;
+    changes.stop();
+    editor::noteEdit(crate, "Collider"); // after Play: not recorded
+    std::printf("     summary: %s\n", changes.summary().c_str());
+    check(changes.size() == 3, "edits made during Play are recorded (one entry per edited component)");
+    check(changes.summary().find("Crate (RigidBody, Transform)") != std::string::npos && changes.summary().find("Front Door (Tag)") != std::string::npos,
+          "...and listed for the prompt");
+
+    scene_io::fromJson(scene, before); // Stop: back to before Play
+    const entt::entity c = scene.find(scene.idOf(crate)), d = scene.find(scene.idOf(door));
+    check(reg.get<RigidBody>(c).friction == 0.3f, "Stop restores the level first");
+    check(changes.apply(scene) == 3, "Keep writes them back");
+    check(reg.get<RigidBody>(c).friction == 0.8f && reg.get<TransformComponent>(c).position.y == 5.0f,
+          "...as they were right after the edit (not where the game moved them afterwards)");
+    check(reg.get<Tag>(d).name == "Front Door" && reg.get<TransformComponent>(d).position.x == 0.0f,
+          "what the game changed by itself isn't kept");
+}
+
 void viewportTools(AssetManager& assets) {
     Scene scene(assets);
     auto& reg = scene.registry();
@@ -174,6 +214,22 @@ void viewportTools(AssetManager& assets) {
     check(picked.size() == 1 && picked.contains(box), "dragging a box selects what's inside it");
     drag({cupAt.x - 4, cupAt.y - 4}, {cupAt.x + 4, cupAt.y + 4}, true); // tight: the table's centre is just below the cup's
     check(picked.size() == 2 && picked.contains(box) && picked.contains(cup), "Shift+drag adds to the selection");
+
+    // What the editor uses to bring gizmos back on a pick and hide them on a click into the sky.
+    const auto click = [&](Vector2 at) {
+        io.AddMousePosEvent(at.x, at.y);
+        frame();
+        io.AddMouseButtonEvent(0, true);
+        frame();
+        const auto result = picker.picked();
+        io.AddMouseButtonEvent(0, false);
+        frame();
+        return result;
+    };
+    check(click(boxAt) == viewport::Picker::Picked::Something && picked.size() == 1, "a click on an object reports a pick");
+    check(click({400, 20}) == viewport::Picker::Picked::Nothing && picked.empty(), "a click on the sky reports nothing (and selects nothing)");
+    frame();
+    check(picker.picked() == viewport::Picker::Picked::None, "frames without a click report neither");
 }
 
 } // namespace
@@ -195,6 +251,7 @@ int main() {
         selection();
         changes();
         multiEdit(assets);
+        playChanges(assets);
         viewportTools(assets);
         ImGui::DestroyContext();
     }

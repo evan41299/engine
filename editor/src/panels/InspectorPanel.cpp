@@ -2,6 +2,7 @@
 #include "engine/render/Lods.hpp"
 #include "panels/Panels.hpp"
 #include "../FieldInspector.hpp"
+#include "../PlayChanges.hpp"
 #include "../PropertyEdit.hpp"
 #include "../NameCheck.hpp"
 #include <engine/core/Platform.hpp>
@@ -431,7 +432,7 @@ void inspectorContents(EditorContext& ctx) {
         ImGui::TextDisabled("Showing %s's values; edits change all of them. \"--\": they differ.", tag ? tag->name.c_str() : "the last picked");
         ImGui::TextDisabled("Components they don't all have are hidden.");
     } else if (auto* tag = reg.try_get<Tag>(e)) {
-        ImGui::InputText("Name", &tag->name);
+        if (ImGui::InputText("Name", &tag->name)) editor::noteEdit(e, Tag::kName);
     }
     if (const auto* id = many ? nullptr : reg.try_get<EntityId>(e)) {
         const std::string text = id->str();

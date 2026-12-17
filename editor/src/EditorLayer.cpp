@@ -489,7 +489,7 @@ eng::ViewOptions EditorLayer::viewOptions() const {
     eng::ViewOptions v{eng::viewModeNamed(p.viewMode), p.showStaticMeshes, p.showMovableMeshes, p.showSky, p.showFog, p.showShadows, p.showGI,
                        p.showContactShadows, p.showReflections, p.showPostProcessing};
     // Editing, the editor is a debug view; in Play, what the player sees unless the overlay is on.
-    const bool debug = !playing() || (p.debugOverlay && eng::DebugDraw::kEnabled);
+    const bool debug = playing() ? p.debugOverlay && eng::DebugDraw::kEnabled : p.showGizmos; // G (game view) hides them while editing too
     v.debugDrawing = v.debugMeshes = debug;
     v.collision = p.showCollision || (playing() && debug);
     for (size_t at = 0; at < p.hiddenDebugChannels.size();) { // "ai,physics"

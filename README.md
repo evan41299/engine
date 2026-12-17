@@ -887,6 +887,11 @@ project's startup scene (or a project folder passed as the first argument). F11 
 `--frames N` quits after N frames and `--screenshot shot.png` saves the last one (the editor takes
 them too): smoke tests and store screenshots.
 
+A release build is lean: no debug drawing or overlay (`ENGINE_DEV_TOOLS` is off), link-time
+optimization, no console window on Windows, and none of the build machine's folders inside (it
+only runs as a packaged game, from the `content/` and `project.json` beside it). The Demo packages
+to about 8 MB. Build it on each OS you ship for (Windows from Windows, Linux from Linux).
+
 ## Layout
 
 ```

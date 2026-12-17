@@ -123,15 +123,20 @@ int main(int argc, char** argv) {
     eng::log::init(eng::log::defaultFile(ENGINE_GAME_ID));
 
     // A project folder on the command line, else project.json beside the executable (shipped),
-    // else the project this player was configured for (development).
+    // else (development builds only) the project this player was configured for.
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path beside = GetApplicationDirectory();
     eng::AppConfig capture;
     const auto args = eng::takeCaptureArgs(argc, argv, capture); // --frames N --screenshot file.png
+#ifdef ENGINE_PLAYER_PROJECT
+    const fs::path fallback = ENGINE_PLAYER_PROJECT;
+#else
+    const fs::path fallback = beside; // a release build runs only as a packaged game
+#endif
     const fs::path where = !args.empty()                                    ? fs::path(args.front())
                            : fs::exists(beside / eng::Project::kFileName, ec) ? beside
-                                                                           : fs::path(ENGINE_PLAYER_PROJECT);
+                                                                           : fallback;
     std::string error;
     const auto project = eng::Project::load(where, &error);
     if (!project) {

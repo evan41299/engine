@@ -33,3 +33,11 @@ target_include_directories(editor PRIVATE src)
 target_link_libraries(editor PRIVATE eng::engine eng::game nlohmann_json::nlohmann_json eng::warnings)
 target_precompile_headers(editor PRIVATE <imgui.h> <entt/entity/registry.hpp> <raylib.h> <raymath.h>)
 set_target_properties(editor PROPERTIES ENABLE_EXPORTS ON) # -rdynamic: function names in crash stack traces
+
+# Release builds of the engine don't know where the repo's content/ is: give the editor its own copy.
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    add_custom_command(TARGET editor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/content $<TARGET_FILE_DIR:editor>/content
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${SWAGGI_SHADER_DIR} $<TARGET_FILE_DIR:editor>/content/swaggi
+        VERBATIM)
+endif()

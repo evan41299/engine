@@ -383,6 +383,12 @@ around what's attached under it), move them with the gizmo (W/E/R), change anyth
 running but doesn't get input until you press Shift+F1 again or "Back to game".
 Turn capturing off under View > Capture Mouse in Play.
 
+**Console (Window > Console).** Two tabs: **Scripts** (prints, warnings and errors from scripts;
+click one with a file and line to open the script there) and **Log** (everything the engine logs,
+with Open Log File). When something goes wrong, the menu bar shows **"N script errors"** (red) and
+**"N log errors"** (yellow, new since you last looked at the Log tab): click either to open the
+Console on that tab, scrolled to the first error.
+
 **Keeping edits made during Play.** Stop always puts the level back as it was before Play. If you
 edited things by hand while playing (Inspector properties, the gizmo, End, renames), a prompt lists
 them and asks whether to keep them: **Enter** gives the project's default (Keep, unless Project

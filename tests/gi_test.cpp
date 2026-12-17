@@ -130,6 +130,35 @@ void staysOffTheMainThread() {
     check(w.stats().onWorker, "the update job runs on a worker even when the main thread helps while waiting");
 }
 
+/// Project Settings > Worker Threads restarts the job threads while GI may be updating in the
+/// background: the restart has to let that update finish first, and GI keeps working after it
+/// (with more threads, fewer, or none).
+void workerCountChangesMidUpdate() {
+    Jobs jobs;
+    jobs.start(3);
+    GIWorker w(config()), serial(config()); // `serial` never has threads: what w must still match
+    w.setJobs(&jobs);
+    for (GIWorker* g : {&w, &serial}) {
+        g->setStatic(courtyard());
+        g->setLights({sun()});
+    }
+    int frame = 0;
+    const auto step = [&](bool restartMidway, uint32_t n) {
+        const Vec3 focus{std::sin(static_cast<float>(frame++) * 0.4f) * 3, 1.5f, 0};
+        w.start(1 / 60.0f, focus); // an update in flight...
+        serial.start(1 / 60.0f, focus);
+        if (restartMidway) jobs.start(n); // ...when the count changes
+        w.finish();
+        serial.finish();
+    };
+    for (const uint32_t n : {1u, 0u, 4u, 2u, 0u, 3u}) {
+        step(true, n);
+        step(false, n); // and the next update runs on the new threads (or none)
+    }
+    check(w.packed().atlas == serial.packed().atlas && w.packed().version == serial.packed().version,
+          "changing the worker count during a GI update is safe, and GI carries on exactly (6 changes, down to none and back)");
+}
+
 void sunBouncesUnderTheRoof() {
     GIWorker w(config());
     w.setStatic(courtyard());
@@ -368,6 +397,7 @@ int main(int argc, char** argv) {
     halfFloats();
     serialMatchesJobs();
     staysOffTheMainThread();
+    workerCountChangesMidUpdate();
     sunBouncesUnderTheRoof();
     emittersLightAndFollow();
     movingEmittersDontStarve();

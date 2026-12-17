@@ -61,7 +61,7 @@ void EditorLayer::onAttach(Application& app) {
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}});
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
     ctx_->openScene = [this](const std::filesystem::path& f) { openScene(f); };
@@ -718,10 +718,7 @@ void EditorLayer::menuBar() {
     if (ImGui::MenuItem("Settings", nullptr, *workspace_->open(Workspace::Settings)))
         *workspace_->open(Workspace::Settings) = !*workspace_->open(Workspace::Settings);
 
-    if (const uint32_t errors = scripts_->errorCount()) {
-        ImGui::SameLine();
-        ImGui::TextColored({1.0f, 0.45f, 0.4f, 1}, "  %u script error%s", errors, errors == 1 ? "" : "s");
-    }
+    panels::consoleAlerts(*ctx_, workspace_->open(Workspace::Console)); // "N script errors" / "N log errors": click to see them
     if (chrome_.titleBar(windowTitle().c_str())) requestClose();
     ImGui::EndMainMenuBar();
 }
@@ -987,7 +984,8 @@ void EditorLayer::popups() {
 void EditorLayer::applyProjectSettings() {
     const ProjectSettings& s = project_.settings;
     app_->setFixedDt(1.0f / static_cast<float>(s.physicsRate));
-    app_->setWorkerThreads(s.workerThreads); // physics picks it up at the next Play
+    // Restarting the threads waits for their work: once the slider is let go, not every step of a drag.
+    if (!ImGui::IsAnyItemActive()) app_->setWorkerThreads(s.workerThreads); // physics picks it up at the next Play
     scene_->setSubSteps(s.physicsSubSteps);
     const ProjectSettings render = app_->safeMode() ? safeSettings(s) : s; // --safe: never written back to project.json
     pipeline_->configure(render);

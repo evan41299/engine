@@ -30,6 +30,8 @@ void init(const std::filesystem::path& file);
 [[nodiscard]] std::vector<Entry> recent();
 /// Increments whenever an entry is added: cheap change detection for UIs.
 [[nodiscard]] uint64_t revision();
+/// How many entries of `level` were logged since start (not bounded like recent()).
+[[nodiscard]] uint64_t count(Level level);
 
 /// While alive, also collects every message logged on this thread (raylib's included), e.g. a
 /// shader compiler's errors from LoadShaderFromMemory. Captures nest.

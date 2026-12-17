@@ -54,7 +54,15 @@ GIWorker::GIWorker(const SwagGI::GIConfig& config) {
     grid_.occlude = [this](SwagGI::Vec3 a, SwagGI::Vec3 b) { return built_ && scene_.occluded(a, b); };
 }
 
-GIWorker::~GIWorker() { finish(); }
+GIWorker::~GIWorker() { setJobs(nullptr); }
+
+void GIWorker::setJobs(Jobs* jobs) {
+    if (jobs == jobs_) return;
+    finish();
+    if (jobs_) jobs_->removeDrain(drain_);
+    jobs_ = jobs;
+    drain_ = jobs_ ? jobs_->addDrain([this] { finish(); }) : 0;
+}
 
 bool GIWorker::configure(const SwagGI::GIConfig& config) {
     finish();
@@ -220,6 +228,10 @@ void GIWorker::dispatchRoot() {
 
 void GIWorker::finish() {
     if (!started_) return;
+    if (!jobs_ || !jobs_->running()) { // can't happen through Jobs (it drains first); never wait on stopped threads
+        started_ = false;
+        return;
+    }
     joining_.store(true, std::memory_order_release); // from here this thread may run the update itself
     jobs_->scheduler().wait(group_);
     started_ = false;

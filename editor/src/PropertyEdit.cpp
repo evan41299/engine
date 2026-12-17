@@ -1,5 +1,7 @@
 #include "PropertyEdit.hpp"
 
+#include "PlayChanges.hpp"
+
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -67,6 +69,8 @@ ComponentEdit::ComponentEdit(eng::Scene& scene, std::string name, std::span<cons
 ComponentEdit::~ComponentEdit() { current = outer_; }
 
 bool ComponentEdit::finish(bool edited) {
+    if (edited || applied_)
+        for (const entt::entity e : entities_) noteEdit(e, name_); // during Play: Stop offers to keep it
     if (applied_) return true;
     if (!edited || entities_.size() < 2) return edited;
     const json after = parseOr(eng::scene_io::componentToJson(scene_, entities_.front(), name_));

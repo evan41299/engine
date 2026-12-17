@@ -383,6 +383,17 @@ around what's attached under it), move them with the gizmo (W/E/R), change anyth
 running but doesn't get input until you press Shift+F1 again or "Back to game".
 Turn capturing off under View > Capture Mouse in Play.
 
+**Keeping edits made during Play.** Stop always puts the level back as it was before Play. If you
+edited things by hand while playing (Inspector properties, the gizmo, End, renames), a prompt lists
+them and asks whether to keep them: **Enter** gives the project's default (Keep, unless Project
+Settings > Game > Simulation > *Keep Play Changes by Default* is off), **Esc** discards. Each edit
+is kept as you left it, not where the game moved it afterwards, and what the game changed by itself
+is never kept. Keeping is one undo step. (Entities created or deleted during Play aren't carried over.)
+
+**Gizmos come back on a click.** With gizmos hidden (G), clicking an object in the viewport (in
+Play too, once the mouse is free) shows them again; clicking empty space or the sky hides them
+again. Pressing G decides for good either way.
+
 **Project Settings** (File > Project Settings, or Window): name and startup scene; physics rate and
 sub-steps; script rate (`when tick` runs at its own rate, and collisions between ticks still arrive);
 resolution (a scale of the window, or a fixed pixel height like 240, with a smooth or pixelated

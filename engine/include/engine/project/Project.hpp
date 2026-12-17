@@ -26,6 +26,7 @@ struct ProjectSettings {
     int physicsRate = 60;    // physics steps per second
     int physicsSubSteps = 4; // solver sub-steps per physics step (more = stiffer stacks, slower)
     int scriptRate = 60;     // script ticks per second (`when tick`, deltaTime)
+    bool keepPlayChanges = true; // editor: what Enter answers when Play stops after edits made during it
     int workerThreads = -1;  // job threads physics steps on: -1 = auto (cores - 1, up to 8), 0 = main thread only
     int localPlayers = 1;    // players on this machine at the start (split screen); gamepads are handed out automatically
     int maxPlayers = 1;      // more can join during Play (Start on a free gamepad, Enter on a free keyboard) up to this

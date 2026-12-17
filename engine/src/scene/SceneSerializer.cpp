@@ -525,9 +525,13 @@ std::string componentToJson(const Scene& scene, entt::entity e, std::string_view
 }
 
 bool componentFromJson(Scene& scene, entt::entity e, std::string_view name, std::string_view text) {
-    const json j = json::parse(text, nullptr, false);
-    if (!j.is_object() || !scene.registry().valid(e)) return false;
-    return readOne(scene.registry(), e, name, j, Codec{scene.assets()}, SerializedComponents{});
+    const json j = json::parse(text, nullptr, false); // most are objects; Tag is just its name
+    if (j.is_discarded() || !scene.registry().valid(e)) return false;
+    try {
+        return readOne(scene.registry(), e, name, j, Codec{scene.assets()}, SerializedComponents{});
+    } catch (const json::exception&) { // the wrong shape for this component
+        return false;
+    }
 }
 
 std::string defaultComponentJson(const Scene& scene, std::string_view name) {

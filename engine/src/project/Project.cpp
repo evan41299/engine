@@ -229,6 +229,7 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             s.physicsRate = std::clamp(it->value("physicsRate", s.physicsRate), 10, 1000);
             s.physicsSubSteps = std::clamp(it->value("physicsSubSteps", s.physicsSubSteps), 1, 16);
             s.scriptRate = std::clamp(it->value("scriptRate", s.scriptRate), 1, 1000);
+            s.keepPlayChanges = it->value("keepPlayChanges", s.keepPlayChanges);
             s.workerThreads = std::clamp(it->value("workerThreads", s.workerThreads), -1, 64);
             s.localPlayers = std::clamp(it->value("localPlayers", s.localPlayers), 1, kMaxPlayers);
             s.maxPlayers = std::clamp(it->value("maxPlayers", s.maxPlayers), s.localPlayers, kMaxPlayers);
@@ -302,7 +303,7 @@ bool Project::save(std::string* error) const {
                  {"startupScene", startupScene},
                  {"input", writeInput(input)},
                  {"settings",
-                  {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate}, {"workerThreads", s.workerThreads}, {"localPlayers", s.localPlayers}, {"maxPlayers", s.maxPlayers},
+                  {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate}, {"keepPlayChanges", s.keepPlayChanges}, {"workerThreads", s.workerThreads}, {"localPlayers", s.localPlayers}, {"maxPlayers", s.maxPlayers},
                    {"splitScreen", s.splitScreen}, {"splitScreenGI", s.splitScreenGI}, {"splitLayout", s.splitLayout == SplitLayout::Stacked ? "stacked" : "sideBySide"},
                    {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated},
                    {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},

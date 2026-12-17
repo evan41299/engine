@@ -46,8 +46,13 @@ public:
     /// After the viewport's image and gizmo are drawn. `hovered`: the image is under the mouse and
     /// no overlay is. Returns true while a box is being dragged (the camera should leave the mouse alone).
     bool update(const eng::Scene& scene, Selection& selection, const Camera3D& cam, Vector2 origin, Vector2 size, bool hovered);
+    /// What this frame's update picked: something (a click on an object, or a box around some), or
+    /// nothing (a click on empty space or the sky). None when there was no pick this frame.
+    enum class Picked { None, Something, Nothing };
+    [[nodiscard]] Picked picked() const noexcept { return picked_; }
 
 private:
+    Picked picked_ = Picked::None;
     bool down_ = false, boxing_ = false, additive_ = false;
     Vector2 start_{};
 };

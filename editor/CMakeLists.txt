@@ -11,6 +11,7 @@ add_executable(editor
     src/AssetPicker.cpp
     src/SettingsPages.cpp
     src/CommandPalette.cpp
+    src/PlayChanges.cpp
     src/EditorPalette.cpp
     src/PropertyEdit.cpp
     src/ui/NumberFields.cpp

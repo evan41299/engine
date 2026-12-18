@@ -30,6 +30,7 @@ struct BodyDesc {
     float friction = 0.6f;
     float restitution = 0.0f;
     bool sensor = false;   // trigger volume: reports overlaps, doesn't collide
+    bool contactEvents = false; // report when it starts touching something (contactsBegan): only bodies someone listens to
     bool lockRotation = false; // collisions never turn it
     uint32_t userData = 0; // typically the owning entity
 };
@@ -95,6 +96,9 @@ public:
     [[nodiscard]] Vec3f velocity(BodyId id) const noexcept;
     [[nodiscard]] float mass(BodyId id) const noexcept;
     void setVelocity(BodyId id, Vec3f v) noexcept;
+    /// Report (or stop reporting) when this body starts touching something: contactsBegan. Off by default,
+    /// so the crates stacked on a floor cost nothing; a contact is reported when either body has it on.
+    void setContactEvents(BodyId id, bool on) noexcept;
 
     /// Closest hit along origin -> origin + translation (sensors are ignored).
     [[nodiscard]] std::optional<RayHit> raycast(Vec3f origin, Vec3f translation) const noexcept;

@@ -92,38 +92,41 @@ struct Drawer final : Fields {
     }
     /// A combo of the scene's entities by name, and a drop target for one dragged from the Hierarchy.
     void field(const char* n, EntityRef& v, const FieldInfo& i) override { changed |= property(n, [&] { return refField(n, v, i); }); }
-    bool refField(const char* n, EntityRef& v, const FieldInfo& i) {
-        bool edited = false;
-        const auto& reg = scene.registry();
-        const entt::entity target = scene.find(v.id);
-        const auto nameOf = [&](entt::entity e) {
-            const auto* tag = reg.try_get<Tag>(e);
-            return tag ? tag->name : std::string("?");
-        };
-        const std::string shown = !v ? std::string("None") : target == entt::null ? "Missing (" + v.id.str() + ")" : nameOf(target);
-        if (ImGui::BeginCombo(label(n).c_str(), shown.c_str())) {
-            if (ImGui::Selectable("None", !v)) v = {}, edited = true;
-            for (auto [e, id] : reg.view<const EntityId>().each()) {
-                ImGui::PushID(static_cast<int>(entt::to_integral(e)));
-                if (ImGui::Selectable(nameOf(e).c_str(), id == v.id)) v.id = id, edited = true;
-                ImGui::PopID();
-            }
-            ImGui::EndCombo();
-        }
-        if (ImGui::BeginDragDropTarget()) {
-            if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload(kEntityPayload); p && p->DataSize >= static_cast<int>(sizeof(entt::entity))) {
-                const entt::entity dropped = *static_cast<const entt::entity*>(p->Data);
-                if (const EntityId id = scene.idOf(dropped)) v.id = id, edited = true;
-            }
-            ImGui::EndDragDropTarget();
-        }
-        if (i.tip) ImGui::SetItemTooltip("%s", i.tip);
-        else ImGui::SetItemTooltip("Pick an entity, or drag one here from the Hierarchy");
-        return edited;
-    }
+    bool refField(const char* n, EntityRef& v, const FieldInfo& i) { return entityPicker(label(n).c_str(), v, scene, {}, i.tip); }
 };
 
 } // namespace
+
+bool entityPicker(const char* label, EntityRef& v, const Scene& scene, const std::function<bool(entt::entity)>& allowed, const char* tooltip) {
+    bool edited = false;
+    const auto& reg = scene.registry();
+    const entt::entity target = scene.find(v.id);
+    const auto nameOf = [&](entt::entity e) {
+        const auto* tag = reg.try_get<Tag>(e);
+        return tag ? tag->name : std::string("?");
+    };
+    const std::string shown = !v ? std::string("None") : target == entt::null ? "Missing (" + v.id.str() + ")" : nameOf(target);
+    if (ImGui::BeginCombo(label, shown.c_str())) {
+        if (ImGui::Selectable("None", !v)) v = {}, edited = true;
+        for (auto [e, id] : reg.view<const EntityId>().each()) {
+            if (allowed && !allowed(e)) continue;
+            ImGui::PushID(static_cast<int>(entt::to_integral(e)));
+            if (ImGui::Selectable(nameOf(e).c_str(), id == v.id)) v.id = id, edited = true;
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload(kEntityPayload); p && p->DataSize >= static_cast<int>(sizeof(entt::entity))) {
+            const entt::entity dropped = *static_cast<const entt::entity*>(p->Data);
+            if (const EntityId id = scene.idOf(dropped); id && (!allowed || allowed(dropped))) v.id = id, edited = true;
+        }
+        ImGui::EndDragDropTarget();
+    }
+    if (tooltip) ImGui::SetItemTooltip("%s", tooltip);
+    else ImGui::SetItemTooltip("Pick an entity, or drag one here from the Hierarchy");
+    return edited;
+}
 
 bool drawFields(const game::ComponentType& type, void* component, const Scene& scene) {
     Drawer d(scene);

@@ -10,14 +10,7 @@
 
 namespace eng {
 
-/// A component field that points at another entity. Stored as its EntityId, so it survives saves,
-/// undo and Play; Scene::find(ref.id) gets the entity. Inside a prefab, references to the prefab's
-/// own entities are re-pointed at each instance's copies.
-struct EntityRef {
-    EntityId id;
-    [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(id); }
-    friend bool operator==(EntityRef, EntityRef) = default;
-};
+// EntityRef (a field that points at another entity) is in engine/scene/EntityId.hpp.
 
 /// How a field shows in the Inspector. All optional: `f("speed", speed, {.min = 0, .max = 20, .tip = "m/s"})`.
 struct FieldInfo {

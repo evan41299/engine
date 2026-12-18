@@ -14,6 +14,7 @@
 #include <regex>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <entt/core/hashed_string.hpp>
 #include <nlohmann/json.hpp>
@@ -50,13 +51,6 @@ std::string lower(std::string_view s) {
     return r;
 }
 
-// Swag keywords and the global devices can't be entity device names.
-constexpr std::array<std::string_view, 41> kReserved{
-    "if", "else", "while", "foreach", "in", "return", "true", "false", "null", "me", "and", "or",
-    "not", "is", "are", "then", "do", "arg", "when", "on", "await", "enum", "async", "as",
-    "import", "include", "struct", "repeat", "break", "continue", "fn", "function", "until",
-    "input", "world", "audio", "math", "hud", "save", "time", "debug"};
-
 // ---- script args <-> inspector values ----
 ScriptValue fromSwag(const FSwagValue& v) {
     switch (v.Type) {
@@ -69,6 +63,7 @@ ScriptValue fromSwag(const FSwagValue& v) {
         return Color{static_cast<unsigned char>(c >> 24), static_cast<unsigned char>(c >> 16), static_cast<unsigned char>(c >> 8),
                      static_cast<unsigned char>(c)};
     }
+    case FSwagValue::EType::Device: return EntityRef{}; // a device arg's default: none
     default: return false;
     }
 }
@@ -87,6 +82,8 @@ std::optional<FSwagValue> toSwag(const ScriptValue& v, FSwagValue::EType type) {
     }
     if (type == T::String) if (const auto* str = std::get_if<std::string>(&v)) return FSwagValue::MakeString(FString(*str));
     if (type == T::Color) if (const Color* c = std::get_if<Color>(&v)) return FSwagValue::MakeColor(c->r, c->g, c->b, c->a);
+    if (type == T::Device)
+        if (const EntityRef* r = std::get_if<EntityRef>(&v)) return *r ? FSwagValue::MakeHandle(r->id.value) : FSwagValue();
     return std::nullopt;
 }
 
@@ -260,14 +257,11 @@ void annotateArgs(const std::string& source, std::vector<ScriptArgInfo>& args) {
     }
 }
 
-bool reserved(std::string_view lowerName) { return std::ranges::find(kReserved, lowerName) != kReserved.end(); }
-
-/// Entity names can hold anything; device names must be identifiers.
-std::string sanitize(std::string_view name) {
+/// "door_heavy" / "Door-Heavy" / "doorheavy" -> "doorheavy": how script type names are compared.
+std::string typeKey(std::string_view name) {
     std::string r;
-    r.reserve(name.size());
-    for (const char c : name) r += (std::isalnum(static_cast<unsigned char>(c)) || c == '_') ? c : '_';
-    if (r.empty() || std::isdigit(static_cast<unsigned char>(r[0]))) r.insert(r.begin(), '_');
+    for (const char c : name)
+        if (std::isalnum(static_cast<unsigned char>(c))) r += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return r;
 }
 
@@ -325,39 +319,87 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
 
     Impl(const fs::path& assetRoot, Input& in, AudioEngine& au);
 
-    // ---- ISwagSchema ----------------------------------------------------------------------
-    bool HasDevice(FName device) const override { return classOf(lower(device.S)) != nullptr; }
+    // ---- ISwagSchema --------------------------------------------------------------------------
+    // Named devices are the global ones (world, input...). Entities are handle devices (their EntityId):
+    // scripts get them from `me`, entity args, events, queries and find(), never by a name in the code.
+    bool HasDevice(FName device) const override { return globalClass(lower(device.S)) != nullptr; }
 
     void DeviceNames(TArray<FName>& out) const override {
         for (const auto& [name, cls] : globals) out.Add(FName(name.c_str()));
-        for (const auto& [e, name] : nameOf) out.Add(FName(name.c_str()));
     }
 
     int32 MethodArity(FName device, FName method) const override {
-        const DeviceClass* cls = classOf(lower(device.S));
+        const DeviceClass* cls = globalClass(lower(device.S));
         const Method* m = cls ? cls->find(lower(method.S)) : nullptr;
         return m ? m->info.Params.Num() : INDEX_NONE;
     }
 
     void MethodNames(FName device, TArray<FName>& out) const override {
-        if (const DeviceClass* cls = classOf(lower(device.S)))
+        if (const DeviceClass* cls = globalClass(lower(device.S)))
             for (const Method& m : cls->methods) out.Add(m.info.Name);
     }
 
     bool DescribeMethod(FName device, FName method, FSwagFunctionInfo& outInfo) const override {
-        const DeviceClass* cls = classOf(lower(device.S));
+        const DeviceClass* cls = globalClass(lower(device.S));
         const Method* m = cls ? cls->find(lower(method.S)) : nullptr;
         if (m) outInfo = m->info;
         return m != nullptr;
     }
 
-    // ---- ISwagHost --------------------------------------------------------------------------
-    bool CallMethod(FName device, FName method, Args args, FSwagValue& out, FString& err) override;
+    /// Entity: what every entity has (built-ins and physics events). World: the world device's events.
+    /// Anything else is a script's type, named after its file (door.swag is Door): its functions and
+    /// events, plus everything an Entity has.
+    bool DescribeType(FName type, FSwagTypeInfo& out) const override {
+        const std::string key = typeKey(type.S);
+        if (key == "entity") return out = entityInfo(), true;
+        if (key == "world") return out = worldInfo(), true;
+        const std::string path = scriptOfType(key);
+        if (path.empty()) return false;
+        out = interfaceOf(path);
+        const FSwagTypeInfo base = entityInfo();
+        out.Functions.Append(base.Functions); // the script's own come first: they're what a call on it runs
+        out.Events.Append(base.Events);
+        return true;
+    }
+    FName DeviceType(FName device) const override { return lower(device.S) == "world" ? FName("World") : NAME_None; }
+    FName SelfType() const override { return FName("Entity"); }
+    bool HasClosedTypes() const override { return true; }
 
-    bool IsDeviceAlive(FName device) const override {
-        entt::entity e = entt::null;
-        const DeviceClass* cls = classOf(lower(device.S), &e);
-        return cls && (e == entt::null || (scene && scene->registry().valid(e)));
+    // ---- ISwagHost ----------------------------------------------------------------------------
+    bool CallMethod(FName device, FName method, Args args, FSwagValue& out, FString& err) override;
+    bool CallHandle(uint64 handle, FName method, Args args, FSwagValue& out, FString& err) override;
+
+    bool IsDeviceAlive(FName device) const override { return globalClass(lower(device.S)) != nullptr; }
+    bool IsHandleAlive(uint64 handle) const override { return entityOfHandle(handle) != entt::null; }
+    FString DescribeHandle(uint64 handle) const override {
+        const entt::entity e = entityOfHandle(handle);
+        const Tag* tag = e == entt::null ? nullptr : scene->registry().try_get<Tag>(e);
+        return FString(tag ? tag->name : std::string("(gone)"));
+    }
+
+    /// find("Camera"): a global device, else the first entity with that name (a search: keep what it gives).
+    FSwagValue FindDevice(const FString& name) override {
+        if (globalClass(lower(name.S))) return FSwagValue::MakeDevice(FName(name.S.c_str()));
+        if (!scene) return {};
+        const std::string want = lower(name.S);
+        for (auto [e, tag] : scene->registry().view<const Tag>().each())
+            if (lower(tag.name) == want) return deviceValue(e);
+        return {};
+    }
+
+    bool EmitEvent(const FSwagValue& device, FName event, Args args, FString&) override {
+        dispatch(device, event, args);
+        return true;
+    }
+
+    /// `when me.enter(Player p)`: is it an entity running player.swag? (Entity: any entity.)
+    bool IsDeviceOfType(const FSwagValue& device, FName type) const override {
+        const entt::entity e = entityOfHandle(device.GetHandle());
+        if (e == entt::null) return false;
+        const std::string want = typeKey(type.S);
+        if (want == "entity") return true;
+        const Script* script = scene->registry().try_get<Script>(e);
+        return script && typeKey(fs::path(script->path).stem().string()) == want;
     }
 
     void Print(const FString& text) override { report(ScriptMessage::Kind::Print, text.S, 0); }
@@ -367,46 +409,104 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     }
 
     // ---- devices ------------------------------------------------------------------------------
-    const DeviceClass* classOf(const std::string& lowerName, entt::entity* outEntity = nullptr) const {
-        if (const auto g = globals.find(lowerName); g != globals.end()) return g->second;
-        if (const auto it = byName.find(lowerName); it != byName.end()) {
-            if (outEntity) *outEntity = it->second;
-            return &entityClass;
+    const DeviceClass* globalClass(const std::string& lowerName) const {
+        const auto g = globals.find(lowerName);
+        return g == globals.end() ? nullptr : g->second;
+    }
+
+    /// Built-in methods on a device: argument checks (FSwagNativeDevices' rules), then the method.
+    bool callClass(const DeviceClass& cls, entt::entity self, const std::string& shown, FName method, Args args, FSwagValue& out, FString& err);
+
+    [[nodiscard]] static FSwagTypeInfo infoOf(const DeviceClass& cls) {
+        FSwagTypeInfo t;
+        for (const Method& m : cls.methods) t.Functions.Add(m.info);
+        return t;
+    }
+    [[nodiscard]] static FSwagEventInfo event(const char* name, std::initializer_list<std::pair<const char*, const char*>> params) {
+        FSwagEventInfo e;
+        e.Name = FName(name);
+        for (const auto& [n, type] : params) {
+            FSwagParamInfo p;
+            p.Name = FName(n);
+            p.TypeName = type;
+            p.Type = std::string_view(type) == "int" ? EType::Int : EType::Null;
+            e.Params.Add(p);
         }
-        return nullptr;
+        return e;
+    }
+    [[nodiscard]] FSwagTypeInfo entityInfo() const {
+        FSwagTypeInfo t = infoOf(entityClass);
+        t.Events.Add(event("hit", {{"other", "Entity"}}));   // started touching something (RigidBody + Collider)
+        t.Events.Add(event("enter", {{"other", "Entity"}})); // something came into its trigger, or it came into one
+        t.Events.Add(event("exit", {{"other", "Entity"}}));
+        return t;
+    }
+    [[nodiscard]] FSwagTypeInfo worldInfo() const {
+        FSwagTypeInfo t = infoOf(worldClass);
+        t.Events.Add(event("playerJoined", {{"player", "int"}}));
+        return t;
     }
 
-    void registerDevice(entt::entity e, std::string_view tagName) {
-        const std::string base = sanitize(tagName);
-        std::string name = base;
-        for (int n = 2; byName.contains(lower(name)) || reserved(lower(name)); ++n) name = base + "_" + std::to_string(n);
-        byName.emplace(lower(name), e);
-        nameOf.emplace(e, std::move(name));
+    // ---- script types: door.swag is Door ----
+    struct Interface {
+        fs::file_time_type stamp{};
+        FSwagTypeInfo info;
+    };
+    mutable std::unordered_map<std::string, Interface> interfaces; // in-game path -> what it offers
+    mutable std::unordered_map<std::string, std::string> typeIndex; // typeKey -> in-game path ("" if two files share it)
+    mutable bool typeIndexBuilt = false;
+
+    void forgetTypes() const {
+        typeIndexBuilt = false;
+        interfaces.clear();
     }
 
-    /// Fresh, deterministic names: entities in id order, so a scene names the same way every run.
-    void rebuildDevices(const entt::registry& reg) {
-        byName.clear();
-        nameOf.clear();
-        auto view = reg.view<const Tag>();
-        std::vector<entt::entity> order(view.begin(), view.end());
-        std::ranges::sort(order, {}, [](entt::entity e) { return entt::to_integral(e); });
-        for (const entt::entity e : order) registerDevice(e, view.get<const Tag>(e).name);
-        devicesDirty = false;
+    /// The script that is type `key`. The index is built from the scripts folder (lib/ holds libraries,
+    /// not types) and rebuilt once when a name isn't found, so a script made a moment ago counts.
+    std::string scriptOfType(const std::string& key) const {
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            if (!typeIndexBuilt || attempt == 1) {
+                typeIndex.clear();
+                std::error_code ec;
+                const fs::path& root = files.root();
+                for (const auto& entry : fs::recursive_directory_iterator(root, ec)) {
+                    if (!entry.is_regular_file() || entry.path().extension() != ".swag") continue;
+                    const std::string rel = eng::utf8Generic(fs::relative(entry.path(), root));
+                    if (rel.starts_with("lib/")) continue;
+                    const auto [it, fresh] = typeIndex.try_emplace(typeKey(entry.path().stem().string()), "/" + rel);
+                    if (!fresh) it->second.clear(); // two scripts with one name: neither is that type
+                }
+                typeIndexBuilt = true;
+            }
+            if (const auto it = typeIndex.find(key); it != typeIndex.end()) return it->second;
+        }
+        return {};
     }
 
-    /// While running: name new entities, forget destroyed ones. Existing names never change.
-    void syncDevices() {
-        if (!devicesDirty) return;
-        const auto& reg = scene->registry();
-        std::erase_if(byName, [&](const auto& kv) { return !reg.valid(kv.second); });
-        std::erase_if(nameOf, [&](const auto& kv) { return !reg.valid(kv.first); });
-        for (auto [e, tag] : reg.view<const Tag>().each())
-            if (!nameOf.contains(e)) registerDevice(e, tag.name);
-        devicesDirty = false;
+    /// What a script offers, from its text (parsed, not compiled: two scripts can use each other). Cached.
+    const FSwagTypeInfo& interfaceOf(const std::string& path) const {
+        fs::path real;
+        std::error_code ec;
+        const auto stamp = files.resolve(view(path), real) ? fs::last_write_time(real, ec) : fs::file_time_type{};
+        Interface& slot = interfaces[path];
+        if (slot.stamp == stamp && stamp != fs::file_time_type{}) return slot.info;
+        slot = {stamp, {}};
+        FString source, err;
+        if (files.Read(view(path), source, err)) {
+            TArray<FSwagDiagnostic> ignored; // its own errors show when it's compiled
+            slot.info = Swag::Interface(Swag::Parse(FStringView(source), FSwagDialect{}, ignored));
+        }
+        return slot.info;
     }
 
-    void markDirty(entt::registry&, entt::entity) { devicesDirty = true; }
+    // ---- entities as handle devices ----
+    [[nodiscard]] FSwagValue deviceValue(entt::entity e) const {
+        const EntityId id = e == entt::null ? EntityId{} : scene->idOf(e);
+        return id ? FSwagValue::MakeHandle(id.value) : FSwagValue();
+    }
+    [[nodiscard]] entt::entity entityOfHandle(uint64 handle) const {
+        return scene && handle ? scene->find(EntityId{handle}) : entt::entity{entt::null};
+    }
 
     /// Player p's character: the top-most entity they own (lowest id on a tie), or null.
     [[nodiscard]] entt::entity characterOf(PlayerId player) {
@@ -421,15 +521,107 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         return best;
     }
 
-    [[nodiscard]] FSwagValue deviceValue(entt::entity e) {
-        syncDevices();
-        const auto it = nameOf.find(e);
-        return it == nameOf.end() ? FSwagValue() : FSwagValue::MakeDevice(FName(it->second.c_str()));
-    }
-
     [[nodiscard]] entt::entity entityOf(uint32_t userData) const {
         const auto e = static_cast<entt::entity>(userData);
         return scene && scene->registry().valid(e) ? e : entt::null;
+    }
+
+    // ---- who listens to what ----
+    // Built from the runners' handlers, so an event goes to the scripts that listen and no others:
+    //   onMe:       `when me.hit` - (entity's handle, event)
+    //   onVariable: `when door.opened` - by event; the runner checks its variable's value itself
+    //   onNamed:    `when world.playerJoined` - "world.playerjoined"
+    //   awaiters:   programs with an `await device.event` somewhere
+    struct MeKey {
+        uint64 handle;
+        uint32 event;
+        bool operator==(const MeKey&) const = default;
+    };
+    struct MeKeyHash {
+        size_t operator()(const MeKey& k) const noexcept { return std::hash<uint64>{}(k.handle * 0x9e3779b97f4a7c15ULL ^ k.event); }
+    };
+    std::unordered_map<MeKey, std::vector<entt::entity>, MeKeyHash> onMe;
+    std::unordered_map<uint32, std::vector<entt::entity>> onVariable;
+    std::unordered_map<std::string, std::vector<entt::entity>> onNamed;
+    std::vector<entt::entity> awaiters;
+    std::vector<entt::entity> order; // runners in entity order: how they tick (deterministic)
+    std::vector<entt::entity> watchesHits; // runners with `when <variable>.hit`: their targets are re-checked each tick
+    bool listenersDirty = true;
+
+    void rebuildListeners() {
+        onMe.clear();
+        onVariable.clear();
+        onNamed.clear();
+        awaiters.clear();
+        order.clear();
+        watchesHits.clear();
+        for (const auto& [e, r] : runners) order.push_back(e);
+        std::ranges::sort(order, {}, [](entt::entity e) { return entt::to_integral(e); });
+        const uint32 hit = SwagNames::Intern(FName("hit"));
+        for (const entt::entity e : order) {
+            const FSwagProgram& p = runners.at(e).vm->GetProgram();
+            const uint64 me = deviceValue(e).GetHandle();
+            for (const FSwagHandler& h : p.Handlers) {
+                if (h.Device.IsNone()) continue; // begin / tick
+                const uint32 ev = SwagNames::Intern(h.Event);
+                if (h.Device == SwagEvents::MeDevice) onMe[{me, ev}].push_back(e);
+                else if (h.Global != INDEX_NONE) {
+                    onVariable[ev].push_back(e);
+                    if (ev == hit && (watchesHits.empty() || watchesHits.back() != e)) watchesHits.push_back(e);
+                } else onNamed[lower(h.Device.S) + "." + lower(h.Event.S)].push_back(e);
+            }
+            if (std::ranges::any_of(p.Code, [](const FSwagInstr& i) { return i.Op == ESwagOp::AwaitEvent && i.B >= 0; })) awaiters.push_back(e);
+        }
+        listenersDirty = false;
+    }
+
+    /// Device announced event, with values: every script listening hears it (each starts its handlers).
+    void dispatch(const FSwagValue& device, FName event, Args args) {
+        if (listenersDirty) rebuildListeners();
+        std::vector<entt::entity> to;
+        const auto add = [&](const std::vector<entt::entity>* list) { if (list) to.insert(to.end(), list->begin(), list->end()); };
+        const uint32 ev = SwagNames::Intern(event);
+        if (device.IsHandle()) {
+            if (const auto it = onMe.find({device.Bits, ev}); it != onMe.end()) add(&it->second);
+            if (const auto it = onVariable.find(ev); it != onVariable.end()) add(&it->second);
+        } else if (const auto it = onNamed.find(lower(device.GetName().S) + "." + lower(event.S)); it != onNamed.end()) {
+            add(&it->second);
+        }
+        add(&awaiters);
+        std::ranges::sort(to, {}, [](entt::entity e) { return entt::to_integral(e); });
+        to.erase(std::unique(to.begin(), to.end()), to.end());
+        for (const entt::entity e : to)
+            if (const auto it = runners.find(e); it != runners.end() && !it->second.vm->HasFailed()) it->second.vm->Emit(device, event, args, *this);
+    }
+
+    /// Bodies report contacts only when someone listens (`when me.hit`, `when door.hit`): ContactEvents
+    /// marks them. Called after runners change, and each tick for scripts watching a variable's hits.
+    std::unordered_set<entt::entity> contactListeners;
+    void refreshContactEvents(bool force) {
+        if (listenersDirty) rebuildListeners(), force = true;
+        if (!force && watchesHits.empty()) return;
+        auto& reg = scene->registry();
+        std::unordered_set<entt::entity> want;
+        const uint32 hit = SwagNames::Intern(FName("hit"));
+        for (const auto& [key, list] : onMe)
+            if (key.event == hit) want.insert(entityOfHandle(key.handle));
+        TArray<FSwagValue> watched;
+        for (const entt::entity e : watchesHits)
+            if (const auto it = runners.find(e); it != runners.end()) it->second.vm->ListenedDevices(FName("hit"), watched);
+        for (const FSwagValue& v : watched) want.insert(entityOfHandle(v.GetHandle()));
+        want.erase(entt::entity{entt::null});
+        if (want == contactListeners) return;
+        const auto set = [&](entt::entity e, bool on) {
+            if (!reg.valid(e)) return;
+            if (on) reg.emplace_or_replace<ContactEvents>(e);
+            else reg.remove<ContactEvents>(e);
+            if (const auto* body = reg.try_get<PhysicsBody>(e)) scene->physics().setContactEvents(body->id, on);
+        };
+        for (const entt::entity e : contactListeners)
+            if (!want.contains(e)) set(e, false);
+        for (const entt::entity e : want)
+            if (!contactListeners.contains(e)) set(e, true);
+        contactListeners = std::move(want);
     }
 
     // ---- compiling ------------------------------------------------------------------------------
@@ -474,7 +666,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         for (int32 i = 0; i < program.Args.Num(); ++i) {
             const FSwagArgSpec& spec = program.Args[i];
             if (const auto it = script->args.find(spec.Name.S); it != script->args.end())
-                if (auto v = toSwag(it->second, spec.Default.Type)) out[i] = std::move(*v);
+                if (auto v = toSwag(it->second, spec.Type)) out[i] = std::move(*v);
         }
         return out;
     }
@@ -489,33 +681,40 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     /// One runner per entity with a Script; drops runners whose entity or script went away.
     void syncRunners() {
         auto& reg = scene->registry();
+        const size_t before = runners.size();
         std::erase_if(runners, [&](const auto& kv) {
             const Script* s = reg.valid(kv.first) ? reg.try_get<Script>(kv.first) : nullptr;
             return !s || s->path != kv.second.rawPath;
         });
-        for (auto [e, script] : reg.view<const Script>(entt::exclude<Inactive>).each()) {
-            if (script.path.empty() || runners.contains(e)) continue;
-            const auto path = gamePath(script.path);
-            if (!path) continue;
-            const Compiled& c = compile(*path);
-            if (!c.program.IsValid()) continue; // errors already reported once (cached)
-            runners.emplace(e, Runner{script.path, *path, makeRunner(c, e)});
-            // Scripts move things at the fixed rate too: interpolate them like physics bodies.
-            if (const auto* t = reg.try_get<TransformComponent>(e)) reg.emplace_or_replace<PreviousPose>(e, t->position, t->rotation);
-        }
+        listenersDirty |= runners.size() != before;
+        for (auto [e, script] : reg.view<const Script>(entt::exclude<Inactive>).each()) ensureRunner(e, script);
+    }
+
+    /// e's runner, made now if it has a Script but none yet (a call can reach an entity spawned this tick).
+    Runner* ensureRunner(entt::entity e, const Script& script) {
+        if (const auto it = runners.find(e); it != runners.end()) return &it->second;
+        if (script.path.empty()) return nullptr;
+        const auto path = gamePath(script.path);
+        if (!path) return nullptr;
+        const Compiled& c = compile(*path);
+        if (!c.program.IsValid()) return nullptr; // errors already reported once (cached)
+        Runner& r = runners.emplace(e, Runner{script.path, *path, makeRunner(c, e)}).first->second;
+        listenersDirty = true;
+        // Scripts move things at the fixed rate too: interpolate them like physics bodies.
+        auto& reg = scene->registry();
+        if (const auto* t = reg.try_get<TransformComponent>(e)) reg.emplace_or_replace<PreviousPose>(e, t->position, t->rotation);
+        return &r;
     }
 
     // ---- gameplay ----------------------------------------------------------------------------
-    void emit(entt::entity e, const char* event) {
-        const auto it = nameOf.find(e);
-        if (it == nameOf.end()) return;
-        const FName device(it->second.c_str()), name(event);
-        for (auto& [_, r] : runners) r.vm->Emit(device, name);
+    void emitPhysics(entt::entity e, entt::entity other, FName event) {
+        const FSwagValue value = deviceValue(other);
+        dispatch(deviceValue(e), event, Args(&value, 1));
     }
 
     struct PendingEvent {
         BodyPair pair;
-        const char* name;
+        FName name;
     };
     std::vector<PendingEvent> pendingEvents; // collected each physics step, sent at the next script tick
     uint64_t collectedStep = ~0ull;
@@ -524,9 +723,10 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         if (!scene || collectedStep == scene->physicsSteps()) return;
         collectedStep = scene->physicsSteps();
         const PhysicsWorld& phys = scene->physics();
-        for (const BodyPair& p : phys.contactsBegan()) pendingEvents.push_back({p, "hit"});
-        for (const BodyPair& p : phys.sensorsEntered()) pendingEvents.push_back({p, "enter"});
-        for (const BodyPair& p : phys.sensorsExited()) pendingEvents.push_back({p, "exit"});
+        static const FName hit("hit"), enter("enter"), exit("exit");
+        for (const BodyPair& p : phys.contactsBegan()) pendingEvents.push_back({p, hit});
+        for (const BodyPair& p : phys.sensorsEntered()) pendingEvents.push_back({p, enter});
+        for (const BodyPair& p : phys.sensorsExited()) pendingEvents.push_back({p, exit});
     }
 
     void emitPhysicsEvents() {
@@ -534,10 +734,10 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         for (const PendingEvent& ev : pendingEvents) {
             const entt::entity a = entityOf(ev.pair.a), b = entityOf(ev.pair.b);
             if (a == entt::null || b == entt::null) continue;
-            lastHit[a] = b;
+            lastHit[a] = b; // me.lastHit (from before events carried who): kept working
             lastHit[b] = a;
-            emit(a, ev.name);
-            emit(b, ev.name);
+            emitPhysics(a, b, ev.name); // `when me.hit(other)`: each side hears about the other
+            emitPhysics(b, a, ev.name);
         }
         pendingEvents.clear();
     }
@@ -574,6 +774,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
                 continue;
             }
             for (const entt::entity x : hierarchy::subtree(reg, e)) runners.erase(x), lastHit.erase(x);
+            listenersDirty = true;
             setActive(e, false);
             pools[pooled->prefab].push_back(e);
         }
@@ -583,7 +784,9 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
             for (const entt::entity x : hierarchy::subtree(scene->registry(), e)) { // children go too
                 runners.erase(x);
                 lastHit.erase(x);
+                contactListeners.erase(x);
             }
+            listenersDirty = true;
             scene->destroy(e);
         }
         toDestroy.clear();
@@ -613,9 +816,6 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     double realStart = 0.0;
     std::unordered_map<std::string, const DeviceClass*> globals;
 
-    std::unordered_map<std::string, entt::entity> byName; // lowercase device name -> entity
-    std::unordered_map<entt::entity, std::string> nameOf; // entity -> device name as shown
-    bool devicesDirty = true;
 
     std::unordered_map<std::string, Compiled> programs; // in-game path -> program
     std::unordered_map<entt::entity, Runner> runners;
@@ -771,9 +971,7 @@ struct ScriptSystem::Impl::Call {
     [[nodiscard]] Color color(int i) const { return colorOf(args[i]); }
     /// A device argument as an entity (null if it isn't one).
     [[nodiscard]] entt::entity entity(int i) const {
-        if (args[i].Type != EType::Device) return entt::null;
-        entt::entity e = entt::null;
-        return sys.classOf(lower(args[i].GetName().S), &e) == &sys.entityClass ? e : entt::entity{entt::null};
+        return args[i].IsHandle() ? sys.entityOfHandle(args[i].Bits) : entt::entity{entt::null};
     }
     [[nodiscard]] CameraArm* arm() const { return reg().try_get<CameraArm>(self); }
     /// The player the running script belongs to: its entity's owner (Owner, inherited down the tree).
@@ -803,6 +1001,40 @@ struct ScriptSystem::Impl::Call {
         return true;
     }
 };
+
+bool ScriptSystem::Impl::callClass(const DeviceClass& cls, entt::entity self, const std::string& shown, FName method, Args args, FSwagValue& out,
+                               FString& err) {
+    const std::string name = lower(method.S);
+    const Method* m = cls.find(name);
+    if (!m && args.IsEmpty()) m = cls.find("get" + name); // me.x -> getX()
+    if (!m) {
+        TArray<FString> known;
+        for (const Method& k : cls.methods) known.Add(k.info.Name.ToString());
+        err = FString::Printf("'%s' doesn't have a function called '%s'%s", shown.c_str(), method.S.c_str(),
+                              Swag::Suggest(method.ToString(), known).S.c_str());
+        return false;
+    }
+    const auto& params = m->info.Params;
+    if (args.Num() != params.Num()) {
+        err = FString::Printf("%s() takes %d argument%s, but got %d", m->info.Name.S.c_str(), params.Num(),
+                              params.Num() == 1 ? "" : "s", args.Num());
+        return false;
+    }
+    std::array<FSwagValue, 8> checked; // no device function takes more than 8 arguments
+    for (int32 i = 0; i < args.Num(); ++i) {
+        const EType want = params[i].Type;
+        if (want == EType::Float && args[i].Type == EType::Int) checked[i] = FSwagValue::MakeFloat(args[i].AsDouble());
+        else if (want == EType::Null || args[i].Type == want) checked[i] = args[i];
+        else {
+            err = FString::Printf("'%s' needs a %s, but got %s", params[i].Name.S.c_str(), SwagBindings::FriendlyType(want),
+                                  args[i].Described().S.c_str());
+            return false;
+        }
+    }
+    out = FSwagValue();
+    Call call{*this, self, Args(checked.data(), args.Num()), out, err};
+    return m->fn(call);
+}
 
 // ---------------------------------------------------------------------------------------------
 ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
@@ -952,7 +1184,10 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
               return c.retFloat(v);
           });
 
-    E.add("getName", {}, "text", "Device name", [](Call& c) { return c.retString(c.sys.nameOf.at(c.self)); });
+    E.add("getName", {}, "text", "Its name (as in the Hierarchy)", [](Call& c) {
+        const auto* tag = c.reg().try_get<Tag>(c.self);
+        return c.retString(tag ? tag->name : std::string());
+    });
     E.add("getVisibleTo", {}, "text", "Which views draw its mesh: \"everyone\", \"owner\" (only its player), \"others\" (all but its player) or \"debug\" (debug views only)",
           [](Call& c) {
               const auto* mr = c.reg().try_get<MeshRenderer>(c.self);
@@ -1398,44 +1633,37 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
 }
 
 bool ScriptSystem::Impl::CallMethod(FName device, FName method, Args args, FSwagValue& out, FString& err) {
-    entt::entity self = entt::null;
-    const DeviceClass* cls = classOf(lower(device.S), &self);
+    const DeviceClass* cls = globalClass(lower(device.S));
     if (!cls) return err = FString::Printf("There's no device called '%s'", device.S.c_str()), false;
-    if (self != entt::null && !scene->registry().valid(self))
-        return err = FString::Printf("'%s' isn't in the scene anymore", device.S.c_str()), false;
+    return callClass(*cls, entt::null, device.S, method, args, out, err);
+}
 
-    const std::string name = lower(method.S);
-    const Method* m = cls->find(name);
-    if (!m && args.IsEmpty()) m = cls->find("get" + name); // me.x -> getX()
-    if (!m) {
-        TArray<FString> known;
-        for (const Method& k : cls->methods) known.Add(k.info.Name.ToString());
-        err = FString::Printf("'%s' doesn't have a function called '%s'%s", device.S.c_str(), method.S.c_str(),
-                              Swag::Suggest(method.ToString(), known).S.c_str());
-        return false;
-    }
-
-    // Same rules as FSwagNativeDevices: exact types, except an int may go where a float is wanted.
-    const auto& params = m->info.Params;
-    if (args.Num() != params.Num()) {
-        err = FString::Printf("%s() takes %d argument%s, but got %d", m->info.Name.S.c_str(), params.Num(),
-                              params.Num() == 1 ? "" : "s", args.Num());
-        return false;
-    }
-    std::array<FSwagValue, 8> checked; // no device function takes more than 8 arguments
-    for (int32 i = 0; i < args.Num(); ++i) {
-        const EType want = params[i].Type;
-        if (want == EType::Float && args[i].Type == EType::Int) checked[i] = FSwagValue::MakeFloat(args[i].AsDouble());
-        else if (want == EType::Null || args[i].Type == want) checked[i] = args[i];
-        else {
-            err = FString::Printf("'%s' needs a %s, but got %s", params[i].Name.S.c_str(), SwagBindings::FriendlyType(want),
-                                  args[i].Described().S.c_str());
-            return false;
+/// door.open(me): a function of the script running on it (its type's), else one every entity has.
+bool ScriptSystem::Impl::CallHandle(uint64 handle, FName method, Args args, FSwagValue& out, FString& err) {
+    const entt::entity e = entityOfHandle(handle);
+    if (e == entt::null) return err = "That entity isn't in the scene (it was destroyed, or its part of the world isn't loaded)", false;
+    auto& reg = scene->registry();
+    const Script* script = reg.try_get<Script>(e);
+    if (Runner* r = script && running && !reg.all_of<Inactive>(e) ? ensureRunner(e, *script) : nullptr) {
+        const FSwagProgram& program = r->vm->GetProgram();
+        FName fn = method;
+        if (program.FindExport(fn) == INDEX_NONE && args.IsEmpty()) fn = FName(("get" + method.S).c_str()); // door.isOpen -> getIsOpen()
+        if (program.FindExport(fn) != INDEX_NONE) {
+            // It runs as itself: its prints and errors are its file's, its input and hud its player's.
+            const std::string* file = currentFile;
+            const entt::entity caller = current;
+            currentFile = &r->path;
+            current = e;
+            FSwagRunner& vm = *r->vm; // the map may grow meanwhile (a spawn's runner); the runner itself stays put
+            const bool ok = vm.Call(fn, args, out, err, *this);
+            currentFile = file;
+            current = caller;
+            if (!ok) err = FString(err.S + " (" + r->path.substr(1) + ")");
+            return ok;
         }
     }
-    out = FSwagValue();
-    Call call{*this, self, Args(checked.data(), args.Num()), out, err};
-    return m->fn(call);
+    const Tag* tag = reg.try_get<Tag>(e);
+    return callClass(entityClass, e, tag ? tag->name : std::string("this entity"), method, args, out, err);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1451,13 +1679,12 @@ void ScriptSystem::start(Scene& scene) {
     s.time = 0.0;
     s.ticks = 0;
     s.realStart = GetTime();
-    s.programs.clear(); // recompile against this scene's devices
+    s.programs.clear(); // recompile: scripts may have changed
     s.prefabCache.clear();
-    s.rebuildDevices(scene.registry());
-    scene.registry().on_construct<Tag>().connect<&Impl::markDirty>(s);
-    scene.registry().on_destroy<Tag>().connect<&Impl::markDirty>(s);
+    s.forgetTypes();
     s.running = true;
     s.syncRunners();
+    s.refreshContactEvents(true);
     s.report(ScriptMessage::Kind::Info, "Started " + std::to_string(s.runners.size()) + " script(s)", 0);
 }
 
@@ -1475,8 +1702,10 @@ void ScriptSystem::stop() {
     s.hudBuild.clear();
     s.hudShown.clear();
     if (s.saveDirty) s.writeSave();
-    s.scene->registry().on_construct<Tag>().disconnect<&Impl::markDirty>(s);
-    s.scene->registry().on_destroy<Tag>().disconnect<&Impl::markDirty>(s);
+    for (const entt::entity e : s.contactListeners)
+        if (s.scene->registry().valid(e)) s.scene->registry().remove<ContactEvents>(e);
+    s.contactListeners.clear();
+    s.listenersDirty = true;
     s.scene = nullptr;
     s.running = false;
 }
@@ -1494,8 +1723,8 @@ void ScriptSystem::playerJoined(PlayerId player) {
     if (!s.running) return;
     s.syncRunners(); // the joining player's character (just spawned) hears it too
     s.joined = player;
-    const FName device("world"), event("playerJoined");
-    for (auto& [_, r] : s.runners) r.vm->Emit(device, event);
+    const FSwagValue number = FSwagValue::MakeInt(player + 1);
+    s.dispatch(FSwagValue::MakeDevice(FName("world")), FName("playerJoined"), Args(&number, 1)); // when world.playerJoined(n)
 }
 
 void ScriptSystem::setViewSize(PlayerId player, int width, int height) noexcept {
@@ -1527,8 +1756,8 @@ void ScriptSystem::setAssetRoot(const fs::path& assetRoot) {
     s.saveLoaded = false;
     s.programs.clear();
     s.prefabCache.clear();
-    s.byName.clear();
-    s.nameOf.clear();
+    s.forgetTypes();
+    s.argCache.clear();
     clearMessages();
 }
 
@@ -1539,16 +1768,21 @@ void ScriptSystem::fixedUpdate(float dt) { // the caller has called Input::begin
     s.time += dt;
     s.instructions = 0;
 
-    s.syncDevices();
+    s.syncRunners();       // new Script components and spawned entities start here (and hear this step's events)
     s.emitPhysicsEvents(); // from the physics step that just ran
-    s.syncRunners();       // new Script components and spawned entities start here
+    s.refreshContactEvents(false);
 
     s.hudBuild.clear();
     s.tickDt = dt;
     ++s.ticks;
     s.scene->registry().clear<HeldForce>(); // forces are re-asked each tick (scripts push every tick they want it)
     const auto& reg = s.scene->registry();
-    for (auto& [e, r] : s.runners) {
+    if (s.listenersDirty) s.rebuildListeners();
+    const std::vector<entt::entity> order = s.order; // a copy: calls may make runners (a spawn's) as it goes
+    for (const entt::entity e : order) {
+        const auto it = s.runners.find(e);
+        if (it == s.runners.end()) continue;
+        Impl::Runner& r = it->second;
         if (r.vm->HasFailed() || reg.all_of<Inactive>(e)) continue; // switched off: paused
         s.currentFile = &r.path;
         s.current = e;
@@ -1570,7 +1804,7 @@ void ScriptSystem::fixedUpdate(float dt) { // the caller has called Input::begin
 void ScriptSystem::validate(const Scene& scene) {
     Impl& s = *impl_;
     if (s.running) return;
-    s.rebuildDevices(scene.registry());
+    s.forgetTypes();
     s.programs.clear();
     for (auto [e, script] : scene.registry().view<const Script>().each()) {
         if (script.path.empty()) continue;
@@ -1664,7 +1898,12 @@ const std::vector<ScriptArgInfo>& ScriptSystem::args(const std::string& raw) {
     const std::string source = ss.str();
     const FSwagCompileResult r = Swag::Compile(FStringView(std::string_view(source)), FSwagDialect{}, s, &s.files, FString(*path));
     if (!r.Program.IsValid()) return slot.args; // errors show in the Console / code editor
-    for (const FSwagArgSpec& spec : r.Program->Args) slot.args.push_back({spec.Name.S, fromSwag(spec.Default), {}, {}, 0, 0});
+    for (const FSwagArgSpec& spec : r.Program->Args) {
+        ScriptArgInfo& a = slot.args.emplace_back();
+        a.name = spec.Name.S;
+        a.value = spec.Type == EType::Device ? ScriptValue{EntityRef{}} : fromSwag(spec.Default);
+        if (spec.Type == EType::Device) a.entityType = spec.TypeName.IsNone() ? "Entity" : spec.TypeName.S;
+    }
     annotateArgs(source, slot.args);
     return slot.args;
 }
@@ -1717,6 +1956,7 @@ void ScriptSystem::pollHotReload(float dt) {
         const auto stamp = fs::last_write_time(real, ec);
         if (!ec && stamp != c.stamp) changed.push_back(path);
     }
+    if (!changed.empty()) s.forgetTypes(); // what the changed scripts offer may have changed
     for (const std::string& path : changed) {
         const auto before = s.programs[path].program;
         const Impl::Compiled& c = s.compile(path, true);
@@ -1728,6 +1968,7 @@ void ScriptSystem::pollHotReload(float dt) {
         if (!s.running) continue;
         for (auto& [e, r] : s.runners)
             if (r.path == path) r.vm = s.makeRunner(c, e); // restart: state resets, `on begin` runs again
+        s.listenersDirty = true;
     }
 }
 
@@ -1740,9 +1981,15 @@ void ScriptSystem::clearMessages() {
 
 uint32_t ScriptSystem::errorCount() const noexcept { return impl_->errors; }
 
-std::string ScriptSystem::deviceName(entt::entity e) const {
-    const auto it = impl_->nameOf.find(e);
-    return it == impl_->nameOf.end() ? std::string{} : it->second;
+std::string ScriptSystem::typeName(std::string_view scriptPath) {
+    std::string out;
+    bool upper = true;
+    for (const char c : fs::path(scriptPath).stem().string()) {
+        if (!std::isalnum(static_cast<unsigned char>(c))) { upper = true; continue; }
+        out += upper ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+        upper = false;
+    }
+    return out;
 }
 
 std::vector<std::string> ScriptSystem::listScripts() const {

@@ -42,6 +42,7 @@ option(ENGINE_RENDER_TESTS "Tests that open a window and render (sky capture, st
 # Entity ids, scene/prefab round trips and format upgrades: links the engine but opens no window.
 add_executable(scene_tests scene_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/AssetCatalog.cpp)
 target_include_directories(scene_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
+target_compile_definitions(scene_tests PRIVATE ENGINE_DEMO_ASSETS="${PROJECT_SOURCE_DIR}/projects/Demo/assets") # its scripts must compile
 target_link_libraries(scene_tests PRIVATE eng::engine nlohmann_json::nlohmann_json eng::warnings)
 add_test(NAME scene_tests COMMAND scene_tests)
 

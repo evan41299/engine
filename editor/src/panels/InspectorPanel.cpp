@@ -179,7 +179,7 @@ bool editCollider(Collider& col) {
         }
     }
     changed |= editor::property("trigger", [&] { return ImGui::Checkbox("Trigger", &col.trigger); });
-    if (col.trigger) ImGui::TextDisabled("Overlaps fire `when me.enter` / `when me.exit`");
+    if (col.trigger) ImGui::TextDisabled("Overlaps fire `when me.enter(other)` / `when me.exit(other)`");
     return changed;
 }
 
@@ -187,7 +187,18 @@ std::string newScriptName;          // the New script popup
 std::filesystem::path editRequest; // set by the Edit and New buttons, handled after the section (needs the context)
 
 /// One widget for a script arg value; true when it changed.
-bool argWidget(const char* label, const ScriptArgInfo& a, ScriptValue& v) {
+bool argWidget(const char* label, const ScriptArgInfo& a, ScriptValue& v, const Scene& scene) {
+    if (auto* ref = std::get_if<EntityRef>(&v)) {
+        // arg Door door: only entities running door.swag (arg Entity x: any entity)
+        const bool any = a.entityType.empty() || a.entityType == "Entity";
+        const auto allowed = [&](entt::entity e) {
+            const auto* script = scene.registry().try_get<Script>(e);
+            return any || (script && ScriptSystem::typeName(script->path) == ScriptSystem::typeName(a.entityType));
+        };
+        const std::string tip = any ? std::string("Any entity: pick one, or drag one here from the Hierarchy")
+                                    : "An entity running a " + a.entityType + " script: pick one, or drag one here from the Hierarchy";
+        return editor::entityPicker(label, *ref, scene, allowed, tip.c_str());
+    }
     if (auto* b = std::get_if<bool>(&v)) return ImGui::Checkbox(label, b);
     if (auto* i = std::get_if<int64_t>(&v)) {
         int x = static_cast<int>(*i);
@@ -213,7 +224,7 @@ bool argWidget(const char* label, const ScriptArgInfo& a, ScriptValue& v) {
 
 /// The script's `arg`s as editable values. Only changed ones are stored (Script::args), so a new
 /// default in the script reaches every entity that didn't override it. Applies live in Play.
-bool editArgs(ScriptSystem& scripts, entt::entity e, Script& s) {
+bool editArgs(ScriptSystem& scripts, const Scene& scene, entt::entity e, Script& s) {
     const auto& args = scripts.args(s.path);
     if (args.empty()) return false;
     ImGui::SeparatorText("Args");
@@ -230,7 +241,7 @@ bool editArgs(ScriptSystem& scripts, entt::entity e, Script& s) {
         }
         const std::string label = a.label.empty() ? prettyName(a.name) : a.label;
         if (overridden) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark));
-        if (argWidget(label.c_str(), a, v)) {
+        if (argWidget(label.c_str(), a, v, scene)) {
             s.args[a.name] = v;
             changed = true;
         }
@@ -250,7 +261,8 @@ bool editArgs(ScriptSystem& scripts, entt::entity e, Script& s) {
     return changed;
 }
 
-bool editScript(ScriptSystem& scripts, AssetManager& assets, entt::entity e, Script& s) {
+bool editScript(ScriptSystem& scripts, Scene& scene, entt::entity e, Script& s) {
+    AssetManager& assets = scene.assets();
     bool changed = false;
     // Script paths are relative to assets/scripts; asset keys are relative to assets/.
     static constexpr AssetKind kScripts[]{AssetKind::Script};
@@ -293,9 +305,12 @@ bool editScript(ScriptSystem& scripts, AssetManager& assets, entt::entity e, Scr
         ImGui::SameLine();
         if (ImGui::SmallButton("Edit")) editRequest = scripts.scriptRoot() / s.path;
     }
-    changed |= editArgs(scripts, e, s);
-    if (const std::string name = scripts.deviceName(e); !name.empty())
-        ImGui::TextDisabled("Other scripts call this entity: %s", name.c_str());
+    changed |= editArgs(scripts, scene, e, s);
+    if (!s.path.empty()) {
+        const std::string type = ScriptSystem::typeName(s.path);
+        ImGui::TextDisabled("This is a %s: other scripts take it as  arg %s name", type.c_str(), type.c_str());
+        ImGui::SetItemTooltip("Then pick this entity for that arg in their inspector, and call its functions: name.someFunction()");
+    }
     ImGui::TextDisabled("Files live in %s", eng::utf8(scripts.scriptRoot()).c_str());
     return changed;
 }
@@ -452,7 +467,7 @@ void inspectorContents(EditorContext& ctx) {
     section<MeshRenderer>(scene, sel, true, [&](MeshRenderer& mr) { return editMesh(ctx, scene.assets(), mr); }, removed);
     physicsDirty |= section<RigidBody>(scene, sel, true, editBody, removed);
     physicsDirty |= section<Collider>(scene, sel, true, editCollider, removed);
-    if (section<Script>(scene, sel, true, [&](Script& sc) { return editScript(ctx.scripts, scene.assets(), e, sc); }, removed) || removed)
+    if (section<Script>(scene, sel, true, [&](Script& sc) { return editScript(ctx.scripts, scene, e, sc); }, removed) || removed)
         if (!ctx.scripts.running()) ctx.scripts.validate(scene); // report errors as soon as a script is picked
     section<CameraComponent>(scene, sel, true, editCamera, removed);
     section<CameraArm>(scene, sel, true, editArm, removed);

@@ -7,8 +7,7 @@ message is ""
 messageFor is 0          // whose view the message shows in (0: everyone's)
 messageTime is 0.0
 
-when world.playerJoined
-    who is world.joined
+when world.playerJoined(who)
     hero is world.player(who)                 // their character: owned by them, so it reads their controls
     if hero != null
         body is hero.findChild("Body")

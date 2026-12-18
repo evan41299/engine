@@ -1,5 +1,6 @@
 #include "engine/physics/PhysicsWorld.hpp"
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -127,6 +128,15 @@ void PhysicsWorld::setGravity(Vec3f g) noexcept {
 
 PhysicsWorld::~PhysicsWorld() { b3DestroyWorld(impl_->world); } // frees all bodies
 
+void PhysicsWorld::setContactEvents(BodyId id, bool on) noexcept {
+    const b3BodyId body = b3LoadBodyId(id);
+    if (!b3Body_IsValid(body)) return;
+    std::array<b3ShapeId, 8> shapes{}; // bodies here have one shape; a few more cost nothing
+    const int n = b3Body_GetShapes(body, shapes.data(), static_cast<int>(shapes.size()));
+    for (int i = 0; i < n; ++i)
+        if (!b3Shape_IsSensor(shapes[static_cast<size_t>(i)])) b3Shape_EnableContactEvents(shapes[static_cast<size_t>(i)], on);
+}
+
 BodyId PhysicsWorld::createBody(const BodyDesc& d) {
     b3BodyDef bd = b3DefaultBodyDef();
     bd.type = static_cast<b3BodyType>(d.type);
@@ -141,7 +151,7 @@ BodyId PhysicsWorld::createBody(const BodyDesc& d) {
     sd.baseMaterial.friction = d.friction;
     sd.baseMaterial.restitution = d.restitution;
     sd.isSensor = d.sensor;
-    sd.enableContactEvents = !d.sensor;
+    sd.enableContactEvents = d.contactEvents && !d.sensor;
     sd.enableSensorEvents = true; // so this shape can be seen by sensors (and report, if it is one)
 
     if (d.shape == ColliderShape::Box) {

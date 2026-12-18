@@ -1,0 +1,28 @@
+// Opens a door when something walks into it. Put this on an entity with a trigger Collider, then pick the
+// door in this entity's inspector (it's a Door arg: only entities running door.swag are offered).
+// Only for one kind of thing? Give the value a type, and the handler only runs for those:
+//     when me.enter(Thirdperson p)        (entities running thirdperson.swag)
+arg Door door            // The door this opens
+arg closeAfter = 4.0     // @range(0,30) Seconds until it closes again (0: stays open)
+
+timeLeft is 0.0
+message is ""
+messageTime is 0.0
+
+when me.enter(other)
+    opener is door?.open(other)                // null if it was already open (or no door is picked)
+    if opener != null
+        print "{opener} opened {door}"
+        timeLeft = closeAfter
+
+when door.opened(by)                           // whoever opened it: this lever or any other script
+    message = "Door opened by {by}"
+    messageTime = 2.0
+
+when tick
+    if messageTime > 0
+        messageTime -= deltaTime
+        hud.text(message, 20, 90, 22, white)
+    if timeLeft > 0
+        timeLeft -= deltaTime
+        if timeLeft <= 0 then door?.close()

@@ -64,6 +64,13 @@ target_include_directories(number_fields_tests PRIVATE ${PROJECT_SOURCE_DIR}/edi
 target_link_libraries(number_fields_tests PRIVATE deps_imgui eng::warnings)
 add_test(NAME number_fields_tests COMMAND number_fields_tests)
 
+# Editor title bar: window buttons, dragging (with lagging input events) and edge resizing, against a fake OS window.
+add_executable(window_chrome_tests window_chrome_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/WindowChrome.cpp)
+target_include_directories(window_chrome_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
+target_include_directories(window_chrome_tests SYSTEM PRIVATE ${ENGINE_GLFW_INCLUDE})
+target_link_libraries(window_chrome_tests PRIVATE deps_imgui raylib eng::warnings)
+add_test(NAME window_chrome_tests COMMAND window_chrome_tests)
+
 # Command palette: fuzzy matching and keyboard use, with simulated ImGui input.
 add_executable(palette_tests palette_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/CommandPalette.cpp)
 target_include_directories(palette_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)

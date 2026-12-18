@@ -72,6 +72,11 @@ if(ENGINE_AUDIO)
 endif()
 
 FetchContent_MakeAvailable(${_deps})
+# raylib builds GLFW into itself; the editor reads live window/cursor positions from it directly.
+# Empty when raylib runs on another platform (SDL, headless): the editor then falls back to raylib's calls.
+if(EXISTS ${raylib_SOURCE_DIR}/src/external/glfw/include/GLFW/glfw3.h)
+    set(ENGINE_GLFW_INCLUDE ${raylib_SOURCE_DIR}/src/external/glfw/include)
+endif()
 
 # imgui + rlImGui ship no CMake; wrap them in one static lib.
 add_library(deps_imgui STATIC

@@ -33,6 +33,7 @@ add_executable(editor
     src/panels/SettingsPanel.cpp
     src/panels/ProfilerPanel.cpp)
 target_include_directories(editor PRIVATE src)
+target_include_directories(editor SYSTEM PRIVATE ${ENGINE_GLFW_INCLUDE}) # raylib's GLFW: live window and cursor positions
 target_link_libraries(editor PRIVATE eng::engine eng::game nlohmann_json::nlohmann_json eng::warnings)
 target_precompile_headers(editor PRIVATE <imgui.h> <entt/entity/registry.hpp> <raylib.h> <raymath.h>)
 set_target_properties(editor PROPERTIES ENABLE_EXPORTS ON) # -rdynamic: function names in crash stack traces

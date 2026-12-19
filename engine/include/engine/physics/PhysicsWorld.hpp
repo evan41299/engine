@@ -89,6 +89,12 @@ public:
 
     [[nodiscard]] BodyId createBody(const BodyDesc& desc);
     void destroyBody(BodyId id) noexcept;
+    /// A static heightfield body (terrain): `count` x `count` samples `spacing` apart, row by row
+    /// along +z, its first sample at `origin`. Heights are quantized to [minHeight, maxHeight]: give
+    /// neighbouring fields the same range and their edges line up exactly. Cells split along the
+    /// diagonal from (x, z+1) to (x+1, z). The samples are copied. Free with destroyBody.
+    [[nodiscard]] BodyId createHeightField(Vec3f origin, int count, float spacing, const float* heights, float minHeight, float maxHeight,
+                                           uint32_t userData, float friction = 0.8f);
     void setTransform(BodyId id, Vec3f position, Quatf rotation) noexcept;
 
     void applyImpulse(BodyId id, Vec3f impulse) noexcept;

@@ -28,6 +28,7 @@
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
+#include "engine/scene/Terrain.hpp"
 #include "engine/scene/SceneSerializer.hpp"
 
 #include "script/Noise.hpp"
@@ -1477,6 +1478,10 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     W.add("getHitNormalX", {}, "float", "Surface direction at the last hit", [](Call& c) { return c.retFloat(c.sys.lastRay.normal.x); });
     W.add("getHitNormalY", {}, "float", "", [](Call& c) { return c.retFloat(c.sys.lastRay.normal.y); });
     W.add("getHitNormalZ", {}, "float", "", [](Call& c) { return c.retFloat(c.sys.lastRay.normal.z); });
+    W.add("didHit", {}, "bool", "Did the last cast hit anything (the terrain too, which isn't an entity: the cast returns null)",
+          [](Call& c) { return c.retBool(c.sys.lastRay.hit); });
+    W.add("groundHeight", {Param("x", F), Param("z", F)}, "float", "Height of the terrain at (x, z) (0 off the terrain or without one)",
+          [](Call& c) { return c.retFloat(c.sys.scene->terrain().height(c.num(0), c.num(1))); });
     W.add("getHitDistance", {}, "float", "How far along the last cast it hit", [](Call& c) { return c.retFloat(c.sys.lastRay.distance); });
     W.add("getHitX", {}, "float", "", [](Call& c) { return c.retFloat(c.sys.lastRay.point.x); });
     W.add("getHitY", {}, "float", "", [](Call& c) { return c.retFloat(c.sys.lastRay.point.y); });

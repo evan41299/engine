@@ -86,6 +86,7 @@ uint64_t staticSignature(std::span<const ShadowRenderer::Caster> casters) {
         if (!c.isStatic) continue;
         mix(&c.model, sizeof c.model);
         mix(&c.transform, sizeof c.transform);
+        mix(&c.revision, sizeof c.revision);
     }
     return h;
 }
@@ -164,7 +165,7 @@ const ShadowFrame& ShadowRenderer::render(std::span<const Caster> casters, const
     // World-space bounding sphere of every caster, once (not per cascade).
     placed_.clear();
     for (const Caster& c : casters) {
-        const Vector4 b = bounds(*c.model);
+        const Vector4 b = c.sphere.w >= 0.0f ? c.sphere : bounds(*c.model);
         const Matrix& t = c.transform;
         const float scale = std::sqrt(std::max({t.m0 * t.m0 + t.m1 * t.m1 + t.m2 * t.m2, t.m4 * t.m4 + t.m5 * t.m5 + t.m6 * t.m6,
                                                 t.m8 * t.m8 + t.m9 * t.m9 + t.m10 * t.m10}));

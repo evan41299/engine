@@ -46,6 +46,11 @@ target_compile_definitions(scene_tests PRIVATE ENGINE_DEMO_ASSETS="${PROJECT_SOU
 target_link_libraries(scene_tests PRIVATE eng::engine nlohmann_json::nlohmann_json eng::warnings)
 add_test(NAME scene_tests COMMAND scene_tests)
 
+# Terrain generation, seams, presets, heightfield collision, world settings and partition streaming: headless.
+add_executable(terrain_tests terrain_test.cpp)
+target_link_libraries(terrain_tests PRIVATE eng::engine eng::warnings)
+add_test(NAME terrain_tests COMMAND terrain_tests)
+
 if(ENGINE_RENDER_TESTS)
     add_executable(render_tests render_test.cpp)
     target_link_libraries(render_tests PRIVATE eng::engine eng::warnings)

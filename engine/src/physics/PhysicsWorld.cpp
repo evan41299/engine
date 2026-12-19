@@ -1,6 +1,7 @@
 #include "engine/physics/PhysicsWorld.hpp"
 
 #include <array>
+#include <unordered_map>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -51,6 +52,7 @@ struct PhysicsWorld::Impl {
     std::vector<BodyMove> moves;
     std::vector<BodyPair> contacts, entered, exited;
     uint32_t bodies = 0;
+    std::unordered_map<BodyId, b3HeightFieldData*> fields; // a heightfield shape's data lives as long as its body
 };
 
 namespace {
@@ -126,7 +128,10 @@ void PhysicsWorld::setGravity(Vec3f g) noexcept {
     b3World_SetGravity(impl_->world, impl_->gravity);
 }
 
-PhysicsWorld::~PhysicsWorld() { b3DestroyWorld(impl_->world); } // frees all bodies
+PhysicsWorld::~PhysicsWorld() {
+    b3DestroyWorld(impl_->world); // frees all bodies
+    for (auto& [id, hf] : impl_->fields) b3DestroyHeightField(hf);
+}
 
 void PhysicsWorld::setContactEvents(BodyId id, bool on) noexcept {
     const b3BodyId body = b3LoadBodyId(id);
@@ -174,6 +179,35 @@ void PhysicsWorld::destroyBody(BodyId id) noexcept {
     if (!b3Body_IsValid(body)) return;
     b3DestroyBody(body);
     --impl_->bodies;
+    if (const auto it = impl_->fields.find(id); it != impl_->fields.end()) {
+        b3DestroyHeightField(it->second);
+        impl_->fields.erase(it);
+    }
+}
+
+BodyId PhysicsWorld::createHeightField(Vec3f origin, int count, float spacing, const float* heights, float minHeight, float maxHeight,
+                                       uint32_t userData, float friction) {
+    b3HeightFieldDef def{};
+    def.heights = const_cast<float*>(heights); // read only (Box3D's struct isn't const)
+    def.scale = {spacing, 1.0f, spacing};
+    def.countX = def.countZ = count;
+    def.globalMinimumHeight = minHeight;
+    def.globalMaximumHeight = maxHeight;
+    b3HeightFieldData* hf = b3CreateHeightField(&def);
+
+    b3BodyDef bd = b3DefaultBodyDef();
+    bd.type = b3_staticBody;
+    bd.position = toB3(origin);
+    bd.userData = packUser(userData);
+    const b3BodyId body = b3CreateBody(impl_->world, &bd);
+    b3ShapeDef sd = b3DefaultShapeDef();
+    sd.baseMaterial.friction = friction;
+    sd.enableSensorEvents = true;
+    b3CreateHeightFieldShape(body, &sd, hf);
+    ++impl_->bodies;
+    const BodyId id = b3StoreBodyId(body);
+    impl_->fields.emplace(id, hf);
+    return id;
 }
 
 void PhysicsWorld::setTransform(BodyId id, Vec3f p, Quatf q) noexcept {

@@ -52,6 +52,8 @@ add_library(engine STATIC
     src/scene/Hierarchy.cpp
     src/scene/Scene.cpp
     src/scene/SceneSerializer.cpp
+    src/scene/Terrain.cpp
+    src/scene/TerrainField.cpp
     src/render/MaterialLibrary.cpp
     src/render/Astronomy.cpp
     src/render/GameView.cpp

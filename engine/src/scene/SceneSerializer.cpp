@@ -49,6 +49,8 @@ NLOHMANN_JSON_SERIALIZE_ENUM(BodyType, {{BodyType::Static, "static"},
                                         {BodyType::Dynamic, "dynamic"}})
 NLOHMANN_JSON_SERIALIZE_ENUM(ColliderShape, {{ColliderShape::Box, "box"}, {ColliderShape::Sphere, "sphere"}, {ColliderShape::Capsule, "capsule"}})
 
+NLOHMANN_JSON_SERIALIZE_ENUM(TerrainLayers::Ground, {{TerrainLayers::Ground::Grass, "grass"}, {TerrainLayers::Ground::Sand, "sand"}})
+
 namespace scene_io {
 namespace {
 
@@ -402,12 +404,35 @@ void readSky(const json& j, SkySettings& s) {
     s.moonBrightness = j.value("moonBrightness", s.moonBrightness);
 }
 
+template <class T> json writeFields(const T& v) {
+    json j = json::object();
+    visitFields(v, [&](const char* name, const auto& field) { j[name] = field; });
+    return j;
+}
+template <class T> void readFields(const json& j, T& v) {
+    if (!j.is_object()) return;
+    visitFields(v, [&](const char* name, auto& field) { field = j.value(name, field); });
+}
+
+json writeTerrain(const TerrainSettings& t) {
+    json j = writeFields(t);
+    j["generator"] = writeFields(t.generator);
+    j["layers"] = writeFields(t.layers);
+    return j;
+}
+void readTerrain(const json& j, TerrainSettings& t) {
+    readFields(j, t);
+    if (const auto it = j.find("generator"); it != j.end()) readFields(*it, t.generator);
+    if (const auto it = j.find("layers"); it != j.end()) readFields(*it, t.layers);
+}
+
 json writeWorld(const WorldSettings& w) {
     const Environment& e = w.environment;
     return {{"sky", writeSky(w.sky)},{"lightDir", e.lightDir},         {"lightColor", e.lightColor}, {"lightIntensity", e.lightIntensity},
             {"ambientSky", e.ambientSky},     {"ambientGround", e.ambientGround}, {"ambientIntensity", e.ambientIntensity},
             {"fogColor", e.fogColor},         {"fogDensity", e.fogDensity}, {"exposure", e.exposure},
-            {"background", w.background},     {"gravity", w.gravity}, {"playerPrefab", w.playerPrefab}};
+            {"background", w.background},     {"gravity", w.gravity}, {"playerPrefab", w.playerPrefab},
+            {"partition", writeFields(w.partition)}, {"terrain", writeTerrain(w.terrain)}};
 }
 
 void readWorld(const json& j, WorldSettings& w) {
@@ -425,6 +450,8 @@ void readWorld(const json& j, WorldSettings& w) {
     w.gravity = j.value("gravity", w.gravity);
     w.playerPrefab = j.value("playerPrefab", w.playerPrefab);
     if (const auto it = j.find("sky"); it != j.end() && it->is_object()) readSky(*it, w.sky);
+    if (const auto it = j.find("partition"); it != j.end()) readFields(*it, w.partition);
+    if (const auto it = j.find("terrain"); it != j.end() && it->is_object()) readTerrain(*it, w.terrain);
 }
 
 

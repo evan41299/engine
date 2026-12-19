@@ -60,6 +60,7 @@ void terrain(EditorContext& ctx, bool* open) {
 
     // ---- Presets ----
     ImGui::SeparatorText("Preset");
+    ImGui::PushID("presets"); // "Canyons" and "Dunes" are sliders below too: same labels, separate IDs
     const auto presets = terrainPresets();
     const float avail = ImGui::GetContentRegionAvail().x, gap = ImGui::GetStyle().ItemSpacing.x;
     const size_t columns = std::clamp(static_cast<size_t>(avail / (ImGui::CalcTextSize("Alpine Valleys").x + 20.0f)), size_t{2}, size_t{4});
@@ -73,6 +74,7 @@ void terrain(EditorContext& ctx, bool* open) {
         if (current) ImGui::PopStyleColor();
         ImGui::SetItemTooltip("%s", std::string(p.description).c_str());
     }
+    ImGui::PopID();
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 110.0f);
     field(d, apply, [&] { return ImGui::InputInt("Seed", &g.seed); }, "The same seed and settings give the same terrain on every machine");
     ImGui::SameLine();

@@ -1,0 +1,31 @@
+// The level's rules, as a logic-only device: it holds the scoreboard and the vault door, listens to
+// the scoreboard's event and opens the vault for whoever reaches the goal. It also greets players.
+
+arg Scoreboard board
+arg Door vault
+arg goal = 3            // @range(1,20) Gems that open the vault
+
+message is ""
+messageTime is 0.0
+
+when world.playerJoined(who)
+    say("Player {who}: step on the plates and switches, collect the gems")
+
+when board.scored(who, total)             // the event carries who scored and the new total
+    if total == goal
+        opener is vault?.open(who)
+        if opener != null then say("{opener} opened the vault!")
+    else if total < goal
+        say("{goal - total} more to open the vault")
+
+when vault.opened(by)                     // any script can listen to any door
+    print "vault opened by {by}"
+
+void say(string text)
+    message = text
+    messageTime = 3.0
+
+when tick
+    if messageTime > 0
+        messageTime -= deltaTime
+        hud.text(message, 20, 60, 22, white)

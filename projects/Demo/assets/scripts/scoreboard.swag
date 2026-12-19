@@ -1,0 +1,19 @@
+// Keeps score. Its score() is called by other scripts (gem.swag) and answers with the new total; it
+// announces every point with an event carrying who scored and the total (announcer.swag listens).
+
+arg goal = 3            // @range(1,20) Points shown as the target
+
+event scored(Entity who, int total)
+
+total is 0
+
+int score(Entity who, int points)
+    total += points
+    emit scored(who, total)
+    return total
+
+int getTotal()          // scoreboard.total
+    return total
+
+when tick
+    hud.text("Gems {total} / {goal}", 20, 20, 26, rgb(120, 220, 255))

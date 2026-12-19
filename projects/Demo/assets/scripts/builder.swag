@@ -1,0 +1,15 @@
+// Steps on it spawn a PlateDoor prefab (a door with its own plate). The plate's `door` arg points at
+// the door inside the prefab, and every copy is wired to its own door: entity args are remapped when
+// a prefab is placed or spawned. Needs a trigger Collider.
+
+arg spacing = 3.5       // @range(1,10) Meters between spawned copies
+arg limit = 4            // @range(1,10) How many it builds
+
+built is 0
+
+when me.enter(Thirdperson player)
+    if built >= limit
+        return
+    copy is world.spawnAt("PlateDoor", me.x - 5 + built * spacing, 0, me.z + 4)
+    built += 1
+    print "{player} built {copy} ({built} of {limit})"

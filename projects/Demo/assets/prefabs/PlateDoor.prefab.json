@@ -1,0 +1,289 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "Id": "03b030aa62a29288",
+      "Tag": "PlateDoor",
+      "Transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "Id": "9383e8dcd9661a51",
+      "Tag": "Door",
+      "Transform": {
+        "position": [
+          0,
+          1.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          2.4,
+          3,
+          0.3
+        ]
+      },
+      "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          110,
+          140,
+          190,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "kinematic"
+      },
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Script": {
+        "path": "door.swag"
+      },
+      "Parent": "03b030aa62a29288"
+    },
+    {
+      "Id": "47678753448be04e",
+      "Tag": "Plate",
+      "Transform": {
+        "position": [
+          0,
+          0.15,
+          2.2
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1.4,
+          0.1,
+          1.4
+        ]
+      },
+      "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          230,
+          190,
+          60,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": true
+      },
+      "Script": {
+        "path": "lever.swag",
+        "args": {
+          "door": {
+            "entity": "9383e8dcd9661a51"
+          },
+          "closeAfter": 3.0
+        }
+      },
+      "Parent": "03b030aa62a29288"
+    },
+    {
+      "Id": "c964fb0708bae0b6",
+      "Tag": "Post",
+      "Transform": {
+        "position": [
+          -1.35,
+          1.6,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          0.3,
+          3.2,
+          0.4
+        ]
+      },
+      "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          150,
+          150,
+          160,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Parent": "03b030aa62a29288"
+    },
+    {
+      "Id": "e99fd26049a89e37",
+      "Tag": "Post",
+      "Transform": {
+        "position": [
+          1.35,
+          1.6,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          0.3,
+          3.2,
+          0.4
+        ]
+      },
+      "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          150,
+          150,
+          160,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Parent": "03b030aa62a29288"
+    },
+    {
+      "Id": "a889d7a67257d17d",
+      "Tag": "Lintel",
+      "Transform": {
+        "position": [
+          0,
+          3.35,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          3.0,
+          0.3,
+          0.4
+        ]
+      },
+      "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          150,
+          150,
+          160,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Parent": "03b030aa62a29288"
+    }
+  ]
+}

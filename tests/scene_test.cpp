@@ -814,9 +814,98 @@ when world.playerJoined(n)
 #endif
 }
 
+#ifdef ENGINE_DEMO_ASSETS
+/// The Demo's Devices scene, played headless: the player walks onto each station and it does its thing.
+void devicesDemo() {
+    const std::filesystem::path src = ENGINE_DEMO_ASSETS, dir = std::filesystem::temp_directory_path() / "eng_devices_demo";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    std::filesystem::copy(src / "scripts", dir / "scripts", std::filesystem::copy_options::recursive);
+    std::filesystem::copy(src / "prefabs", dir / "prefabs", std::filesystem::copy_options::recursive);
+    const auto stripMeshes = [](const std::filesystem::path& file) { // meshes need a window; the rest doesn't
+        json doc = json::parse(std::ifstream(file));
+        for (json& e : doc["entities"]) e.erase("MeshRenderer");
+        return doc;
+    };
+    const std::string prefab = stripMeshes(dir / "prefabs" / "PlateDoor.prefab.json").dump();
+    std::ofstream(dir / "prefabs" / "PlateDoor.prefab.json") << prefab;
+    AssetManager assets{dir};
+    Scene scene(assets);
+    scene_io::fromJson(scene, stripMeshes(src / "scenes" / "Devices.scene.json").dump());
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(dir, players, audio);
+    GameSession session(scene, scripts, players);
+    auto& reg = scene.registry();
+    const auto named = [&](std::string_view name) {
+        for (auto [e, tag] : reg.view<const Tag>().each())
+            if (tag.name == name) return e;
+        return entt::entity{entt::null};
+    };
+    const entt::entity hero = named("ThirdPersonPlayer");
+    for (auto [e, script] : reg.view<const Script>().each()) // scripts color their meshes: give them unloaded ones
+        if (script.path == "switch.swag") reg.emplace<MeshRenderer>(e);
+    const auto walkTo = [&](float x, float z, int steps = 30) {
+        reg.get<TransformComponent>(hero).position = {x, 1.0f, z};
+        scene.syncBodyToTransform(hero);
+        for (int i = 0; i < steps; ++i) session.fixedUpdate(1.0f / 60.0f);
+    };
+    const auto said = [&](std::string_view text) {
+        return std::ranges::any_of(scripts.messages(), [&](const ScriptMessage& m) { return m.text.find(text) != std::string::npos; });
+    };
+    const auto y = [&](std::string_view name) { return reg.get<TransformComponent>(named(name)).position.y; };
+    scene.setSimulating(true);
+    session.start(ProjectSettings{});
+    walkTo(0, 3, 10);
+
+    walkTo(-8, -4, 70);
+    check(said("ThirdPersonPlayer opened Plate Door") && y("Plate Door") > 3.5f, "Devices: the pressure plate opens its door and gets back who did it");
+    walkTo(-1.6f, -4);
+    walkTo(0, 0);
+    check(y("Gate Door") < 2.0f, "Devices: one switch isn't enough for the gate");
+    walkTo(1.6f, -4, 70);
+    check(said("completed the circuit: Gate Door opens") && y("Gate Door") > 3.5f, "Devices: both switches on: the gate hears their events and opens its door");
+    walkTo(-1.6f, -4, 70);
+    check(y("Gate Door") < 2.0f, "Devices: a switch off again closes it");
+
+    walkTo(5.5f, -2.5f);
+    walkTo(8, 0);
+    check(said("picked up Gem 2: 2 so far") && y("Vault Door") < 2.0f, "Devices: gems call board.score() and get the total back");
+    walkTo(10.5f, -2.5f, 70);
+    check(said("vault opened by ThirdPersonPlayer") && y("Vault Door") > 3.5f, "Devices: the announcer hears board.scored(who, total) and opens the vault");
+
+    walkTo(0, 7);
+    walkTo(0, 3, 5);
+    walkTo(0, 7);
+    std::vector<entt::entity> doors, plates;
+    for (auto [e, tag] : reg.view<const Tag>().each())
+        if (reg.all_of<Parent>(e)) {
+            const entt::entity root = hierarchy::parentOf(reg, e);
+            if (reg.get<Tag>(root).name != "PlateDoor") continue;
+            if (tag.name == "Door") doors.push_back(e);
+            if (tag.name == "Plate") plates.push_back(e);
+        }
+    bool wired = plates.size() == 2 && doors.size() == 2;
+    for (const entt::entity p : plates) {
+        const EntityId target = std::get<EntityRef>(reg.get<Script>(p).args.at("door")).id;
+        wired = wired && scene.find(target) != entt::null && hierarchy::parentOf(reg, scene.find(target)) == hierarchy::parentOf(reg, p);
+    }
+    check(wired, "Devices: the builder spawns PlateDoor prefabs, each plate wired to its own door");
+    std::printf("     script errors %u\n", scripts.errorCount());
+    for (const ScriptMessage& m : scripts.messages())
+        if (m.kind != ScriptMessage::Kind::Print) std::printf("     %s:%d %s\n", m.file.c_str(), m.line, m.text.c_str());
+    check(scripts.errorCount() == 0, "Devices: no script errors");
+    session.stop();
+    std::filesystem::remove_all(dir);
+}
+#endif
+
 int main() {
     ids();
     scriptDevices();
+#ifdef ENGINE_DEMO_ASSETS
+    devicesDemo(); // before tests register C++ systems that would run in its session
+#endif
     debugDrawing();
     editorPieces();
     assetCatalog();

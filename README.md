@@ -672,6 +672,20 @@ bodies something listens to report collisions, so stacks of crates nobody watche
 engine works that out from the handlers (`when me.hit`, `when door.hit`), no checkbox needed. Scripts
 run on the 60 Hz physics step, after physics, in entity order.
 
+**See it all working:** open `scenes/Devices.scene.json` in the Demo and press Play. Each station has a
+sign that shows when you walk up to it:
+
+1. **Pressure plate.** `lever.swag` calls `door.open(other)` and gets back who opened it.
+2. **Two switches and a gate.** `switch.swag` reacts only to the player (`when me.enter(Thirdperson
+   player)`) and emits `toggled(state, by)`. `gate.swag` has no mesh. It hears both switches, reads
+   `left.isOn` and opens its door while both are on.
+3. **Gems, a scoreboard and a vault.** Each gem calls `board.score(player, 1)` and gets the total back.
+   The announcer hears `board.scored(who, total)` and opens the vault at the goal.
+4. **Builder.** Stepping on it spawns `PlateDoor` prefabs. Each copy's plate opens its own door, because
+   entity args are remapped when a prefab is placed or spawned.
+
+Click a switch or gem in the editor to see its typed entity pickers.
+
 The language lives in its own repo, [evan41299/Swag](https://github.com/evan41299/Swag), checked out
 here as the `extern/swag` submodule. Language changes go there (with a test), then the engine moves its
 submodule pointer to the new commit.

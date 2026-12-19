@@ -1,0 +1,20 @@
+// An AND gate: the door opens only while both switches are on. A logic-only device: put it on an
+// empty entity and pick the two switches and the door in its inspector (each picker only offers
+// entities running that script). It never polls: it reacts to the switches' events.
+
+arg Switch left
+arg Switch right
+arg Door door
+
+when left.toggled(state, by)
+    update(by)
+
+when right.toggled(state, by)
+    update(by)
+
+void update(Entity by)
+    if left?.isOn and right?.isOn
+        opener is door?.open(by)                  // a call into the door's script, with an answer
+        if opener != null then print "{opener} completed the circuit: {door} opens"
+    else
+        door?.close()

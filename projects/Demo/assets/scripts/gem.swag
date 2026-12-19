@@ -1,0 +1,17 @@
+// A pickup that reports to a scoreboard (picked in the inspector: only Scoreboard entities are offered).
+// The call returns straight away with the new total, so the gem can react to it itself.
+include "tween"
+
+arg Scoreboard board
+arg spin = 90.0         // @range(0,720) Degrees per second
+
+baseY is me.y
+
+when tick
+    me.turn(spin * deltaTime)
+    me.y = baseY + 0.2 * math.sin(world.time * 2.5 + me.x)
+
+when me.enter(Thirdperson player)
+    total is board?.score(player, 1)
+    print "{player} picked up {me}: {total} so far"
+    me.active = false                     // gone (drawn, physics and this script all switch off)

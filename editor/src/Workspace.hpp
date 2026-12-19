@@ -12,7 +12,7 @@
 /// Create after the ImGui context exists and before the first frame; destroy before ImGui shuts down.
 class Workspace {
 public:
-    enum Panel { Viewport, Hierarchy, Inspector, Console, Stats, ContentBrowser, Code, Settings, Material, WorldSettings, Prefab, ProjectSettings, Profiler, PanelCount };
+    enum Panel { Viewport, Hierarchy, Inspector, Console, Stats, ContentBrowser, Code, Settings, Material, WorldSettings, Prefab, ProjectSettings, Profiler, Terrain, PanelCount };
 
     struct Prefs {
         bool customTitleBar = true;
@@ -25,6 +25,7 @@ public:
         bool showSky = true, showFog = true, showShadows = true, showGI = true, showContactShadows = true, showReflections = true,
              showPostProcessing = true;
         bool showGrid = true, showHelpers = true, showCameraArms = true, showSelection = true, showCollision = false, showBounds = false;
+        bool showPartition = false; // the world partition's cells (red: put away right now, during Play)
         bool debugOverlay = false;       // Shift+F2: debug drawing, "Debug only" meshes, collision during Play
         std::string hiddenDebugChannels; // "ai,physics": debug drawing channels left out
         // Package Game (this machine's build tools; empty = the platform's default)
@@ -64,12 +65,12 @@ public:
     /// Window title used for docking: ImGui::Begin must use exactly this string.
     static constexpr std::array<const char*, PanelCount> kWindow{"Viewport", "Hierarchy", "Inspector", "###Console",
                                                                  "Stats", "Content Browser", "Code", "Settings", "Material", "World Settings", "###PrefabEditor", "Project Settings",
-                                                                 "Profiler"};
+                                                                 "Profiler", "Terrain"};
     static constexpr std::array<const char*, PanelCount> kLabel{"Viewport", "Hierarchy", "Inspector", "Console",
                                                                 "Stats", "Content Browser", "Code", "Settings", "Material", "World Settings", "Prefab Editor", "Project Settings",
-                                                                "Profiler"};
+                                                                "Profiler", "Terrain"};
     /// Code opens when you open a file, Settings from the Settings menu, Material when you edit one.
-    static constexpr std::array<bool, PanelCount> kDefaultOpen{true, true, true, true, true, true, false, false, false, true, false, false, false};
+    static constexpr std::array<bool, PanelCount> kDefaultOpen{true, true, true, true, true, true, false, false, false, true, false, false, false, false};
 
     [[nodiscard]] const std::filesystem::path& configDir() const noexcept { return dir_; }
 

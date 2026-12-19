@@ -81,6 +81,7 @@ const PrefField kPrefFields[] = {
     {"ShowSelection", &P::showSelection},
     {"ShowCollision", &P::showCollision},
     {"ShowBounds", &P::showBounds},
+    {"ShowPartition", &P::showPartition},
     {"DebugOverlay", &P::debugOverlay},
     {"HiddenDebugChannels", nullptr, nullptr, &P::hiddenDebugChannels},
     {"PackageCMake", nullptr, nullptr, &P::packageCMake},
@@ -264,6 +265,7 @@ void Workspace::buildDefaultLayout(unsigned int id) {
     ImGui::DockBuilderDockWindow(kWindow[Hierarchy], left);
     ImGui::DockBuilderDockWindow(kWindow[Material], right); // tabbed with the inspector
     ImGui::DockBuilderDockWindow(kWindow[WorldSettings], right);
+    ImGui::DockBuilderDockWindow(kWindow[Terrain], right);
     ImGui::DockBuilderDockWindow(kWindow[Inspector], right); // docked last: the tab in front
     ImGui::DockBuilderDockWindow(kWindow[Console], bottom);
     ImGui::DockBuilderDockWindow(kWindow[ContentBrowser], bottom); // tabbed with the console

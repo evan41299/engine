@@ -31,10 +31,14 @@ bool save(const Scene& scene, const std::filesystem::path& file);
 entt::entity instantiate(Scene& scene, std::string_view text);
 /// Several entities (each with everything attached under it) in one document, for copying a
 /// multi-selection. An entity attached under another in the list goes along with that one.
-[[nodiscard]] std::string entitiesToJson(const Scene& scene, std::span<const entt::entity> entities);
+/// `indent` < 0: compact (in-memory copies such as the world partition's).
+[[nodiscard]] std::string entitiesToJson(const Scene& scene, std::span<const entt::entity> entities, int indent = 2);
 /// Creates every tree of an entitiesToJson (or entityToJson) document; returns their roots, in order.
 /// Throws std::runtime_error on malformed input.
 std::vector<entt::entity> instantiateAll(Scene& scene, std::string_view text);
+/// Like instantiateAll, but the entities come back as themselves: with their saved EntityIds (when
+/// free), so references to them work again (the world partition putting a cell back).
+std::vector<entt::entity> restore(Scene& scene, std::string_view text);
 
 // --- One component as JSON: the editor's multi-edit, per-property reset and copy/paste ---------
 // `name` is the component's file name (Transform, MeshRenderer, a C++ component's name...).

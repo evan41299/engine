@@ -3,6 +3,7 @@
 #include <raylib.h>
 
 #include "engine/render/Environment.hpp"
+#include "engine/scene/TerrainSettings.hpp"
 
 namespace eng {
 
@@ -24,6 +25,24 @@ struct SkySettings {
     float moonBrightness = 1.0f;          // moonlight, the moon disk and the sky and clouds it lights
 };
 
+/// World partition: the level is a grid of cells (the terrain's tiles); during Play, entities in cells
+/// far from every player (or the camera, without players) are put away and come back when someone
+/// nears. In the editor everything stays loaded.
+struct PartitionSettings {
+    bool enabled = false;
+    float cellSize = 256.0f;      // meters: a cell's side (and a terrain tile's)
+    float loadRange = 512.0f;     // cells within this of a streaming source are loaded
+    float unloadMargin = 128.0f;  // ...and stay loaded until this much further (no thrashing at the edge)
+    int cellsPerFrame = 2;        // at most this many cells loaded or unloaded in a frame
+};
+
+template <class T, class F>
+    requires std::is_same_v<std::remove_const_t<T>, PartitionSettings>
+void visitFields(T& p, F&& f) {
+    f("enabled", p.enabled), f("cellSize", p.cellSize), f("loadRange", p.loadRange), f("unloadMargin", p.unloadMargin);
+    f("cellsPerFrame", p.cellsPerFrame);
+}
+
 /// Per-level settings (Unreal's World Settings), saved in the scene file under "world".
 struct WorldSettings {
     SkySettings sky;
@@ -33,6 +52,8 @@ struct WorldSettings {
     /// Spawned for every player who joins during Play (prefabs/<name>.prefab.json), at a PlayerStart,
     /// owned by that player. Empty: the level places its own characters.
     std::string playerPrefab;
+    PartitionSettings partition;
+    TerrainSettings terrain;
 };
 
 } // namespace eng

@@ -15,6 +15,7 @@
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
+#include <engine/scene/Terrain.hpp>
 
 using namespace eng;
 
@@ -147,6 +148,8 @@ int dropToSurface(Scene& scene, const Selection& selection) {
             for (int i = 0; i < m->meshCount; ++i)
                 if (const RayCollision rc = GetRayCollisionMesh(ray, m->meshes[i], world); rc.hit && rc.distance < best) best = rc.distance;
         }
+        if (const auto ground = scene.terrain().raycast(centre, {0, -1, 0}, best == FLT_MAX ? 100000.0f : best)) // the terrain too
+            best = std::min(best, centre.y - ground->y);
         if (best == FLT_MAX) continue;
         const float drop = (centre.y - best) - box.min.y; // where its bottom goes, relative to now
         if (std::fabs(drop) < 1e-5f) continue;
@@ -222,6 +225,37 @@ void drawSelectionBox(const Scene& scene, entt::entity e, Color color) {
     rlMultMatrixf(MatrixToFloatV(MatrixMultiply(model->transform, hierarchy::worldMatrix(reg, e))).v);
     for (int i = 0; i < model->meshCount; ++i) DrawBoundingBox(GetMeshBoundingBox(model->meshes[i]), color);
     rlPopMatrix();
+}
+
+void drawPartition(const Scene& scene, Vector3 eye, std::span<const eng::WorldPartition::Cell> unloaded) {
+    const float cell = std::max(scene.world().partition.cellSize, 1.0f);
+    const Terrain& land = scene.terrain();
+    const auto ground = [&](float x, float z) { return (land.covers(x, z) ? land.height(x, z) : 0.0f) + 0.3f; };
+    constexpr int kAround = 6;          // cells each way from the camera
+    const int cx = static_cast<int>(std::floor(eye.x / cell)), cz = static_cast<int>(std::floor(eye.z / cell));
+    const int pieces = std::clamp(static_cast<int>(cell / 8.0f), 1, 64); // lines follow the ground
+    const auto line = [&](Vector2 a, Vector2 b, Color c) {
+        Vector3 prev{a.x, ground(a.x, a.y), a.y};
+        for (int i = 1; i <= pieces; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(pieces);
+            const float x = a.x + (b.x - a.x) * t, z = a.y + (b.y - a.y) * t;
+            const Vector3 p{x, ground(x, z), z};
+            DrawLine3D(prev, p, c);
+            prev = p;
+        }
+    };
+    const Color grid{120, 200, 255, 140};
+    for (int i = -kAround; i <= kAround + 1; ++i) {
+        const float x = (cx + i) * cell, z = (cz + i) * cell;
+        line({x, (cz - kAround) * cell}, {x, (cz + kAround + 1) * cell}, grid);
+        line({(cx - kAround) * cell, z}, {(cx + kAround + 1) * cell, z}, grid);
+    }
+    const Color away{255, 70, 60, 220};
+    for (const auto& c : unloaded) { // put away right now: crossed out
+        const float x0 = c.x * cell, z0 = c.z * cell, x1 = x0 + cell, z1 = z0 + cell;
+        line({x0, z0}, {x1, z1}, away);
+        line({x1, z0}, {x0, z1}, away);
+    }
 }
 
 void drawHelpers(const Scene& scene, const Selection& selection, const OverlayFlags& flags) {

@@ -15,7 +15,7 @@
 
 namespace eng {
 
-GameSession::GameSession(Scene& scene, ScriptSystem& scripts, Input& input) : scene_(scene), scripts_(scripts), input_(input) {}
+GameSession::GameSession(Scene& scene, ScriptSystem& scripts, Input& input) : scene_(scene), scripts_(scripts), input_(input), partition_(scene) {}
 
 void GameSession::run(game::Phase phase, float dt, PlayerId player) {
     game::Context ctx{scene_, input_, dt, player};
@@ -34,14 +34,26 @@ void GameSession::start(const ProjectSettings& settings) {
     (void)input_.takeJoins(); // nothing from before Play
     pending_.clear();
     for (int p = 0; p < settings.localPlayers; ++p) pending_.push_back(static_cast<PlayerId>(p));
+    partition_.start();
     run(game::Phase::Start, 0.0f);
     scripts_.start(scene_);
+}
+
+std::vector<Vector3> GameSession::streamingSources() const {
+    std::vector<Vector3> out;
+    const auto& reg = scene_.registry();
+    for (const EntityId id : characters_)
+        if (const entt::entity e = scene_.find(id); e != entt::null) out.push_back(hierarchy::worldPose(reg, e).position);
+    if (out.empty())
+        for (auto [e, cam] : reg.view<const CameraComponent>(entt::exclude<Inactive>).each()) out.push_back(hierarchy::worldPose(reg, e).position);
+    return out;
 }
 
 void GameSession::stop() {
     if (!running_) return;
     run(game::Phase::Stop, 0.0f);
     scripts_.stop();
+    partition_.stop(); // the level whole again
     input_.setJoining(0);
     running_ = false;
 }
@@ -60,6 +72,7 @@ void GameSession::fixedUpdate(float dt) {
             join(pending_.front());
             pending_.pop_front();
         }
+        partition_.update(streamingSources(), tickDt_); // before anything this tick looks at the world
         run(game::Phase::Tick, tickDt_); // C++ systems first...
         scripts_.fixedUpdate(tickDt_);   // ...then physics events -> scripts, and scripts tick
         clock_ -= tickDt_;

@@ -61,6 +61,8 @@ public:
         Matrix transform; // includes the model's own transform
         bool isStatic = false; // only these go in the (cached) far map
         const Model* farModel = nullptr; // what the far map draws (a coarse LOD); null: `model`
+        Vector4 sphere{0.0f, 0.0f, 0.0f, -1.0f}; // the model's bounding sphere if known (w >= 0); else measured once per mesh
+        uint64_t revision = 0;                    // bumped when the model's contents change in place (terrain): redraws the far map
     };
 
     ShadowRenderer() = default;

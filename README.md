@@ -624,7 +624,7 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 | entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `rightX/Y/Z`, `upX/Y/Z` (world axes), `localX/Y/Z`, `moveLocal(x,y,z)` (relative to the parent), `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name` (as in the Hierarchy), `id`, `destroy` (`lastHit` still works; `when me.hit(other)` replaces it) |
 | `input` | `down/pressed/released("jump")`, `value("jump")` (0..1: analog for sticks and triggers), `axis("left", "right")` (-1..1), `key("w")`, `bind("jump", "space")` (adds a binding for this run; Project Settings > Game > Input keeps them), `gamepads`. All of it reads the input of the player who owns the entity (`me.player`) |
 | players | `me.player` (1..4: who controls this and what's attached under it, 0 = shared; set it to hand an entity to another player), `me.visibleTo` ("everyone", "owner", "others"), `world.players` (every character, an array), `world.playerCount` (how many; settable), `world.player(n)` (their character), `when world.playerJoined(n)`. See "Local multiplayer" |
-| `world` | `find(id)` (a device from `me.id`, which stays the same across saves and Play), `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
+| `world` | `find(id)` (a device from `me.id`, which stays the same across saves and Play), `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z` (`didHit()` is true for the terrain too, which returns null), `groundHeight(x, z)`, `time` |
 | `audio` | `play("hit.wav")` (from `assets/audio`, the same for everyone), `playAt("hit.wav", x, y, z)` (heard from there by the nearest view). Build with `-DENGINE_AUDIO=ON` |
 | `time` | `time.delta` (this tick's seconds, = `deltaTime`), `time.now` (game seconds since Play), `time.real` (real seconds), `time.ticks`, `time.scale` (1 normal, 0.25 slow motion, 0 frozen: slows physics and scripts together), `time.fps` |
 | physics | `me.push(x,y,z)` force in newtons and `me.accelerate(x,y,z)` in m/s², both held on every physics step until the script's next tick (push every tick you want it), so they behave the same at any frame/physics/script rate; `me.impulse` (instant, mass-aware), `me.addVelocity` (instant, any mass), `me.setVelocity`, `me.jumpTo(height)` (peaks at that many meters whatever the gravity, mass or rates), `me.mass` |
@@ -675,6 +675,41 @@ run on the 60 Hz physics step, after physics, in entity order.
 The language lives in its own repo, [evan41299/Swag](https://github.com/evan41299/Swag), checked out
 here as the `extern/swag` submodule. Language changes go there (with a test), then the engine moves its
 submodule pointer to the new commit.
+
+## Terrain and world partition
+
+A level can have procedural ground: **Window > Terrain** (or World Settings > Terrain > Add Terrain).
+Pick a preset (Hills, Mountains, Canyons, Mesas, Plains, Islands, Dunes, Alpine Valleys), roll a new
+seed, then shape it: height, feature size, roughness, ridges, warp, erosion, canyons, plateaus,
+terraces, an island edge, dunes. Layers decide where grass (or sand), rock, snow and beaches go, from
+slope and height. Sliders apply when you let go (tick **Live** to watch while dragging); every change
+is one undo step.
+
+Only the settings are saved (in the scene's `"world"`). Heights are generated when something needs
+them, on the worker threads, and are the same on every machine for the same seed: nothing large goes
+in git. Under the hood:
+
+- The terrain is a grid of tiles, one per world partition cell (World Settings > World Partition >
+  Cell Size, 256 m by default; 8 x 8 tiles = 2 km). Each tile has (resolution + 1)^2 height samples.
+- Near tiles draw as 64-sample chunks at four levels of detail, far ones as one coarse mesh each, up to
+  View Distance. Skirts hide the cracks between levels.
+- Collision is Box3D heightfields, made during Play for the tiles under anything that moves and
+  dropped when nothing has been there for a few seconds. Cells are split into triangles the same way
+  as the meshes, so what you see is what you stand on.
+- Global illumination bounces off a coarse copy of it.
+- The material is `engine:materials/Terrain.material.glsl`. It blends grass, rock, snow and sand by
+  the weights the layers paint into the vertex colors. Make an instance of it to restyle a level.
+- Scripts: `world.groundHeight(x, z)`. C++: `scene.terrain().height(x, z)`, `normal`, `raycast`.
+
+**World partition** (World Settings > World Partition > Stream in Play) puts level content away during
+Play when every player is farther than Load Range from its cell, and brings it back as someone nears
+(Unload Margin keeps a cell loaded a little longer so walking along a border doesn't thrash). Streaming
+follows players' characters, else cameras. What streams: top-level entities with a mesh or a physics
+body. What never does: anything with a **Streaming** component set to Always Loaded, owned entities,
+cameras, Player Starts, pooled or inactive entities, and logic-only entities (a script with no mesh or
+body, such as a game manager). Entities come back with the same ids, so references to them work
+again; their scripts start fresh, like a new spawn. The editor always has everything loaded; **Show >
+World Partition** draws the cells and crosses out the ones put away during Play.
 
 ## Local multiplayer (split screen)
 

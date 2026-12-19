@@ -1,9 +1,12 @@
 #pragma once
 #include <functional>
 #include <optional>
+#include <span>
 
 #include <entt/entity/registry.hpp>
 #include <raylib.h>
+
+#include <engine/scene/WorldPartition.hpp>
 
 #include "Selection.hpp"
 
@@ -72,6 +75,9 @@ struct OverlayFlags {
     bool bounds = false;    // every mesh's bounding box
 };
 void drawHelpers(const eng::Scene& scene, const Selection& selection, const OverlayFlags& flags = {});
+
+/// The world partition's cells around `eye`, on the ground; `unloaded` ones (during Play) crossed out in red.
+void drawPartition(const eng::Scene& scene, Vector3 eye, std::span<const eng::WorldPartition::Cell> unloaded);
 
 /// Wire box around an entity's meshes, following its rotation and scale (its helper box if it has none).
 void drawSelectionBox(const eng::Scene& scene, entt::entity e, Color color);

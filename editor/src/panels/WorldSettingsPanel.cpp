@@ -199,6 +199,33 @@ void worldSettings(EditorContext& ctx, bool* open) {
         ImGui::SetItemTooltip("Spawned for every player as they join (the starting ones too), at a Player Start,\n"
                               "owned by them. Scripts hear it: when world.playerJoined");
     }
+    if (ImGui::CollapsingHeader("Terrain", ImGuiTreeNodeFlags_DefaultOpen)) {
+        const TerrainSettings& t = w.terrain;
+        if (t.enabled)
+            ImGui::TextDisabled("%s, seed %d, %.1f x %.1f km", t.generator.preset.c_str(), t.generator.seed, t.tilesX * w.partition.cellSize / 1000.0f,
+                                t.tilesZ * w.partition.cellSize / 1000.0f);
+        else
+            ImGui::TextDisabled("No terrain");
+        if (ImGui::Button(t.enabled ? "Edit Terrain..." : "Add Terrain...")) {
+            if (!t.enabled) w.terrain.enabled = true, changed = done = true;
+            ctx.openTerrain();
+        }
+    }
+    if (ImGui::CollapsingHeader("World Partition", ImGuiTreeNodeFlags_DefaultOpen)) {
+        PartitionSettings& p = w.partition;
+        done |= edit(changed, [&] { return ImGui::Checkbox("Stream in Play", &p.enabled); });
+        ImGui::SetItemTooltip("During Play, put away level content in cells far from every player (or camera) and bring it\n"
+                              "back as they near. The editor always has everything loaded");
+        done |= edit(changed, [&] { return ui::SliderFloat("Cell Size", &p.cellSize, 32.0f, 2048.0f, "%.0f m", ImGuiSliderFlags_Logarithmic); });
+        ImGui::SetItemTooltip("A cell's side: also the terrain's tile size");
+        done |= edit(changed, [&] { return ui::SliderFloat("Load Range", &p.loadRange, 0.0f, 8000.0f, "%.0f m"); });
+        ImGui::SetItemTooltip("Cells within this of a player are loaded");
+        done |= edit(changed, [&] { return ui::SliderFloat("Unload Margin", &p.unloadMargin, 0.0f, 2000.0f, "%.0f m"); });
+        ImGui::SetItemTooltip("...and stay loaded until this much further, so walking along a border doesn't thrash");
+        done |= edit(changed, [&] { return ui::SliderInt("Cells per Sweep", &p.cellsPerFrame, 1, 16); });
+        ImGui::SetItemTooltip("At most this many cells load or unload per sweep (4 a second): spreads the cost");
+        ImGui::TextDisabled("Streams top-level meshes and bodies. Add a Streaming component to keep one loaded.");
+    }
     if (ImGui::CollapsingHeader("Physics", ImGuiTreeNodeFlags_DefaultOpen)) {
         if (edit(changed, [&] { return ui::DragFloat3("Gravity", &w.gravity.x, 0.05f, -100.0f, 100.0f, "%.2f"); })) done = true;
         ImGui::SetItemTooltip("m/s^2. Earth: (0, -9.81, 0)");

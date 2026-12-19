@@ -1,5 +1,6 @@
 #include <chrono>
 #include "engine/render/SceneRenderer.hpp"
+#include "engine/scene/Terrain.hpp"
 #include "engine/render/ShaderBuild.hpp"
 
 #include <algorithm>
@@ -243,12 +244,33 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
             Draw& d = draws_.emplace_back(Draw{&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha)), true, e});
             d.base = src;
         }
+    // Terrain: its tiles' meshes at the detail this view needs (no entities: it's the level's ground).
+    if (view_.staticMeshes) {
+        Terrain& land = scene.terrain();
+        if (land.enabled()) {
+            land.prepareView(view.position);
+            terrainDraws_.clear();
+            land.draws(terrainDraws_);
+            for (const Terrain::ChunkDraw& c : terrainDraws_) {
+                Draw& d = draws_.emplace_back(Draw{&land.renderer(), c.model, c.transform});
+                d.base = c.model;
+                d.center = c.center, d.extent = c.extent;
+                d.ownBounds = true;
+                d.revision = c.revision;
+            }
+        }
+    }
     // Frustum culling: a mesh whose world box is outside any plane of the view isn't drawn (or prepassed).
     {
         const Frustum planes = frustumOf(MatrixMultiply(MatrixLookAt(view.position, view.target, view.up),
                                                         MatrixPerspective(view.fovy * DEG2RAD, aspect, RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR)));
         culled_ = 0;
         for (Draw& d : draws_) {
+            if (d.ownBounds) {
+                d.visible = inside(planes, d.center, d.extent);
+                culled_ += d.visible ? 0 : 1;
+                continue;
+            }
             auto [it, fresh] = bounds_.try_emplace(d.base);
             if (fresh) it->second = GetModelBoundingBox(*d.base);
             const BoundingBox& b = it->second;
@@ -267,6 +289,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     if (viewer_ != kAnyPlayer)
         for (Draw& d : draws_) {
             if (d.renderer->visibleTo == Visibility::Everyone || d.renderer->visibleTo == Visibility::Debug) continue;
+            if (d.entity == entt::null) continue;
             const bool mine = hierarchy::ownerOf(reg, d.entity) == viewer_;
             d.inMirrors = d.renderer->visibleTo == Visibility::Others || mine;
             if (d.visible) d.visible = d.renderer->visibleTo == Visibility::Owner ? mine : !mine;
@@ -300,7 +323,12 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         ENG_PROFILE_GPU("Shadow Maps");
         casters_.clear();
         for (const Draw& d : draws_) // a level coarser than the view's (shadows are softer than surfaces); the far map: the coarsest
-            if (d.renderer->castShadow && !d.fadingOut && d.renderer->visibleTo != Visibility::Debug) casters_.push_back({d.coarse(), d.transform, d.renderer->isStatic, d.coarse(true)});
+            if (d.renderer->castShadow && !d.fadingOut && d.renderer->visibleTo != Visibility::Debug) {
+                ShadowRenderer::Caster& c = casters_.emplace_back(ShadowRenderer::Caster{d.coarse(), d.transform, d.renderer->isStatic, d.coarse(true)});
+                if (d.ownBounds) // its sphere in model space (terrain transforms are translations)
+                    c.sphere = {d.center.x - d.transform.m12, d.center.y - d.transform.m13, d.center.z - d.transform.m14, Vector3Length(d.extent)},
+                    c.revision = d.revision;
+            }
         const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
         shadowed_ = shadows_.render(casters_, view, aspect, env_.lightDir, lighting_.shadows, read).count > 0;
         break;
@@ -397,7 +425,7 @@ void SceneRenderer::collectReflectors(const Scene& scene, const Camera3D& view) 
     if (!lighting_.reflections.enabled) return;
     const auto& reg = scene.registry();
     for (Draw& d : draws_) {
-        const auto* pr = d.fadingOut ? nullptr : reg.try_get<PlanarReflection>(d.entity);
+        const auto* pr = d.fadingOut ? nullptr : (d.entity == entt::null ? nullptr : reg.try_get<PlanarReflection>(d.entity));
         if (!pr) continue;
         // The mesh's top (local +Y at the top of its bounds), and +Y through the world matrix: y = z x x.
         const BoundingBox& b = bounds_[d.base];

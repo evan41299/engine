@@ -49,6 +49,8 @@ NLOHMANN_JSON_SERIALIZE_ENUM(BodyType, {{BodyType::Static, "static"},
                                         {BodyType::Dynamic, "dynamic"}})
 NLOHMANN_JSON_SERIALIZE_ENUM(ColliderShape, {{ColliderShape::Box, "box"}, {ColliderShape::Sphere, "sphere"}, {ColliderShape::Capsule, "capsule"}})
 
+NLOHMANN_JSON_SERIALIZE_ENUM(TerrainLayers::Ground, {{TerrainLayers::Ground::Grass, "grass"}, {TerrainLayers::Ground::Sand, "sand"}})
+
 namespace scene_io {
 namespace {
 
@@ -76,7 +78,7 @@ constexpr Migration kSteps[] = {{1, &entityIds}};
 
 template <class... C>
 struct ComponentList {};
-using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection>;
+using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection, Streaming>;
 
 /// Per-component encode/decode. Reads use value() defaults so older files stay loadable.
 struct Codec {
@@ -187,6 +189,9 @@ struct Codec {
         c.strength = std::clamp(j.value("strength", c.strength), 0.0f, 1.0f);
         c.distortion = std::clamp(j.value("distortion", c.distortion), 0.0f, 0.5f);
     }
+
+    json write(const Streaming& c) const { return {{"alwaysLoaded", c.alwaysLoaded}}; }
+    void read(const json& j, Streaming& c) const { c.alwaysLoaded = j.value("alwaysLoaded", c.alwaysLoaded); }
 
     json write(const PlayerStart& c) const { return {{"player", c.player == kAnyPlayer ? 0 : c.player + 1}}; } // 0 = anyone
     void read(const json& j, PlayerStart& c) const {
@@ -402,12 +407,35 @@ void readSky(const json& j, SkySettings& s) {
     s.moonBrightness = j.value("moonBrightness", s.moonBrightness);
 }
 
+template <class T> json writeFields(const T& v) {
+    json j = json::object();
+    visitFields(v, [&](const char* name, const auto& field) { j[name] = field; });
+    return j;
+}
+template <class T> void readFields(const json& j, T& v) {
+    if (!j.is_object()) return;
+    visitFields(v, [&](const char* name, auto& field) { field = j.value(name, field); });
+}
+
+json writeTerrain(const TerrainSettings& t) {
+    json j = writeFields(t);
+    j["generator"] = writeFields(t.generator);
+    j["layers"] = writeFields(t.layers);
+    return j;
+}
+void readTerrain(const json& j, TerrainSettings& t) {
+    readFields(j, t);
+    if (const auto it = j.find("generator"); it != j.end()) readFields(*it, t.generator);
+    if (const auto it = j.find("layers"); it != j.end()) readFields(*it, t.layers);
+}
+
 json writeWorld(const WorldSettings& w) {
     const Environment& e = w.environment;
     return {{"sky", writeSky(w.sky)},{"lightDir", e.lightDir},         {"lightColor", e.lightColor}, {"lightIntensity", e.lightIntensity},
             {"ambientSky", e.ambientSky},     {"ambientGround", e.ambientGround}, {"ambientIntensity", e.ambientIntensity},
             {"fogColor", e.fogColor},         {"fogDensity", e.fogDensity}, {"exposure", e.exposure},
-            {"background", w.background},     {"gravity", w.gravity}, {"playerPrefab", w.playerPrefab}};
+            {"background", w.background},     {"gravity", w.gravity}, {"playerPrefab", w.playerPrefab},
+            {"partition", writeFields(w.partition)}, {"terrain", writeTerrain(w.terrain)}};
 }
 
 void readWorld(const json& j, WorldSettings& w) {
@@ -425,6 +453,8 @@ void readWorld(const json& j, WorldSettings& w) {
     w.gravity = j.value("gravity", w.gravity);
     w.playerPrefab = j.value("playerPrefab", w.playerPrefab);
     if (const auto it = j.find("sky"); it != j.end() && it->is_object()) readSky(*it, w.sky);
+    if (const auto it = j.find("partition"); it != j.end()) readFields(*it, w.partition);
+    if (const auto it = j.find("terrain"); it != j.end() && it->is_object()) readTerrain(*it, w.terrain);
 }
 
 
@@ -464,7 +494,7 @@ entt::entity instantiate(Scene& scene, std::string_view text) {
     return made.front(); // the root: subtree() lists it first
 }
 
-std::string entitiesToJson(const Scene& scene, std::span<const entt::entity> entities) {
+std::string entitiesToJson(const Scene& scene, std::span<const entt::entity> entities, int indent) {
     const auto& reg = scene.registry();
     std::vector<entt::entity> list;
     std::unordered_set<entt::entity> taken;
@@ -476,18 +506,23 @@ std::string entitiesToJson(const Scene& scene, std::span<const entt::entity> ent
             if (taken.insert(e).second) list.push_back(e);
     }
     const Codec codec{const_cast<AssetManager&>(scene.assets())};
-    return json{{"version", kVersion}, {"entities", writeEntities(reg, codec, list)}}.dump(2);
+    return json{{"version", kVersion}, {"entities", writeEntities(reg, codec, list)}}.dump(indent);
 }
 
-std::vector<entt::entity> instantiateAll(Scene& scene, std::string_view text) {
+namespace {
+std::vector<entt::entity> instantiateTrees(Scene& scene, std::string_view text, bool freshIds) {
     const json doc = parseCurrent(text, "prefab");
     const json list = doc.value("entities", json::array());
-    const auto made = readEntities(scene, Codec{scene.assets()}, list, true);
+    const auto made = readEntities(scene, Codec{scene.assets()}, list, freshIds);
     std::vector<entt::entity> roots;
     for (size_t i = 0; i < made.size(); ++i)
         if (!list[i].contains("Parent") || !scene.registry().all_of<Parent>(made[i])) roots.push_back(made[i]);
     return roots;
 }
+} // namespace
+
+std::vector<entt::entity> instantiateAll(Scene& scene, std::string_view text) { return instantiateTrees(scene, text, true); }
+std::vector<entt::entity> restore(Scene& scene, std::string_view text) { return instantiateTrees(scene, text, false); }
 
 namespace {
 

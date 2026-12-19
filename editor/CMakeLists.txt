@@ -30,6 +30,7 @@ add_executable(editor
     src/panels/CodeEditor.cpp
     src/panels/MaterialPanel.cpp
     src/panels/WorldSettingsPanel.cpp
+    src/panels/TerrainPanel.cpp
     src/panels/SettingsPanel.cpp
     src/panels/ProfilerPanel.cpp)
 target_include_directories(editor PRIVATE src)

@@ -11,6 +11,7 @@
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
+#include "engine/scene/Terrain.hpp"
 
 namespace eng {
 
@@ -36,6 +37,15 @@ template <class F> void forEachStatic(const Scene& scene, F&& f) {
         if (mr.isStatic && mr.visibleTo != Visibility::Debug) f(e, mr); // debug markers don't bounce light
 }
 
+/// What light bouncing off the terrain looks like: its material's GI colours if an instance sets
+/// them, else an earthy average of its layers.
+material::GISurface terrainSurface(const Terrain& land, MaterialLibrary& materials) {
+    material::GISurface s = materials.giSurface(land.renderer().material);
+    if (s == material::GISurface{}) s.albedo = {0.16f, 0.17f, 0.10f};
+    s.tinted = false;
+    return s;
+}
+
 } // namespace
 
 uint64_t staticGeometryHash(const Scene& scene, MaterialLibrary& materials) {
@@ -59,6 +69,14 @@ uint64_t staticGeometryHash(const Scene& scene, MaterialLibrary& materials) {
         total += h * 0x9E3779B97F4A7C15ull + (h >> 29);
         ++count;
     });
+    if (const Terrain& land = scene.terrain(); land.enabled()) {
+        uint64_t h = kFnvOffset;
+        const uint64_t version = land.version();
+        mix(h, &version, sizeof version);
+        const material::GISurface s = terrainSurface(land, materials);
+        mix(h, s.albedo.data(), sizeof s.albedo);
+        total += h;
+    }
     return total ^ (count * 0xC2B2AE3D27D4EB4Full);
 }
 
@@ -77,6 +95,12 @@ std::vector<StaticMesh> collectStaticGeometry(const Scene& scene, MaterialLibrar
         for (int i = 0; i < model->meshCount; ++i) appendMeshTriangles(model->meshes[i], world, m.vertices, m.indices);
         if (!m.indices.empty()) out.push_back(std::move(m));
     });
+    if (const Terrain& land = scene.terrain(); land.enabled()) {
+        StaticMesh m;
+        m.surface = terrainSurface(land, materials);
+        land.appendTriangles(m.vertices, m.indices);
+        if (!m.indices.empty()) out.push_back(std::move(m));
+    }
     return out;
 }
 

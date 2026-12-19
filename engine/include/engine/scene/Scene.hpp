@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 #include <string>
 #include <unordered_map>
 
@@ -12,6 +13,7 @@
 namespace eng {
 
 class AssetManager;
+class Terrain;
 
 /// An ECS world plus its physics world. Systems run in fixedUpdate while simulating;
 /// when not simulating (editor edit mode) no physics bodies exist.
@@ -76,6 +78,12 @@ public:
     [[nodiscard]] PhysicsWorld& physics() noexcept { return physics_; }
     [[nodiscard]] const PhysicsWorld& physics() const noexcept { return physics_; }
 
+    /// The level's terrain (World Settings > Terrain), following the settings as they are now.
+    /// A runtime cache (heights, meshes): usable from const code such as the renderer.
+    [[nodiscard]] Terrain& terrain() const;
+    /// Terrain collision tiles alive right now (they follow moving bodies while simulating).
+    [[nodiscard]] size_t terrainColliders() const noexcept { return terrainBodies_.size(); }
+
     /// Moves an entity's body to match its world pose (keeps velocity).
     void syncBodyToTransform(entt::entity e);
 
@@ -83,6 +91,8 @@ private:
     mutable DebugDraw debug_; // drawing is allowed from const code (debug.* from anywhere)
     void createPendingBodies();
     void updateCameraArms(float dt);
+    void updateTerrainCollision();
+    void clearTerrainCollision();
     void onBodyDestroyed(entt::registry& reg, entt::entity e);
     void connectSignals();
     void onIdAdded(entt::registry& reg, entt::entity e);
@@ -99,6 +109,13 @@ private:
     float timeScale_ = 1.0f;
     uint64_t physicsSteps_ = 0;
     bool simulating_ = false;
+    std::unique_ptr<Terrain> terrain_;
+    struct TerrainBody {
+        BodyId body = 0;
+        uint64_t lastNeeded = 0; // physics step
+    };
+    std::unordered_map<uint64_t, TerrainBody> terrainBodies_; // by tile (x << 32 | z)
+    uint64_t terrainVersion_ = 0;                           // the shape those were made from
 };
 
 } // namespace eng

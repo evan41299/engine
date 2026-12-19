@@ -6,6 +6,7 @@
 
 #include "engine/core/Players.hpp"
 #include "engine/game/Registry.hpp"
+#include "engine/scene/WorldPartition.hpp"
 
 namespace eng {
 
@@ -49,6 +50,11 @@ public:
     /// else a free "anyone" one, else any; false if the level has none. Used by joins; exposed for tools.
     bool placeAtStart(entt::entity character, PlayerId p);
 
+    /// The level's world partition streaming (World Settings > Partition): what's put away right now.
+    [[nodiscard]] const WorldPartition& partition() const noexcept { return partition_; }
+    /// Where streaming loads around: every player's character, else every camera.
+    [[nodiscard]] std::vector<Vector3> streamingSources() const;
+
 private:
     void join(PlayerId p);
     void run(game::Phase phase, float dt, PlayerId player = kAnyPlayer);
@@ -62,6 +68,7 @@ private:
     std::deque<PlayerId> pending_;
     std::array<EntityId, kMaxPlayers> characters_{};
     std::vector<EntityId> usedStarts_;
+    WorldPartition partition_;
 };
 
 } // namespace eng

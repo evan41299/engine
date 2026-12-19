@@ -110,6 +110,14 @@ struct PlanarReflection {
     float distortion = 0.02f;  // how much bumpy materials (bump strength) ripple it
 };
 
+/// How the world partition (World Settings > Partition) treats this entity during Play. Without
+/// this, a top-level entity with a mesh or physics body is put away when every player is far from
+/// its cell and comes back (fresh, from how it was) when someone nears.
+struct Streaming {
+    static constexpr const char* kName = "Streaming";
+    bool alwaysLoaded = true; // never put away (a boss, a quest giver, anything scripts must always reach)
+};
+
 /// Play renders through the primary camera (looking down the entity's local -Z).
 struct CameraComponent {
     static constexpr const char* kName = "Camera";

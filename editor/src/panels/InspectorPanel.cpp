@@ -349,6 +349,13 @@ bool editPlayerStart(PlayerStart& s) {
     return changed;
 }
 
+bool editStreaming(Streaming& s) {
+    const bool changed = editor::property("alwaysLoaded", [&] { return ImGui::Checkbox("Always Loaded", &s.alwaysLoaded); });
+    ImGui::SetItemTooltip("World partition: never put this away during Play, however far the players are");
+    ImGui::TextDisabled("World Settings > Partition streams level content by cell.");
+    return changed;
+}
+
 bool editReflection(PlanarReflection& r) {
     bool changed = editor::property("strength", [&] { return ui::SliderFloat("Strength", &r.strength, 0.0f, 1.0f, "%.2f"); });
     ImGui::SetItemTooltip("How much of the plain sky reflection the mirrored scene replaces");
@@ -474,6 +481,7 @@ void inspectorContents(EditorContext& ctx) {
     section<Owner>(scene, sel, true, editOwner, removed);
     section<PlayerStart>(scene, sel, true, editPlayerStart, removed);
     section<PlanarReflection>(scene, sel, true, editReflection, removed);
+    section<Streaming>(scene, sel, true, editStreaming, removed);
     gameComponents(scene, sel);
     if (!editRequest.empty()) ctx.openCode(std::exchange(editRequest, {}), 0);
 
@@ -494,6 +502,7 @@ void inspectorContents(EditorContext& ctx) {
         addItem<Owner>(reg, sel, [] { return Owner{}; });
         addItem<PlayerStart>(reg, sel, [] { return PlayerStart{}; });
         addItem<PlanarReflection>(reg, sel, [] { return PlanarReflection{}; });
+        addItem<Streaming>(reg, sel, [] { return Streaming{}; });
         bool first = true;
         for (const game::ComponentType& type : game::registry().components()) {
             if (std::ranges::all_of(sel, [&](entt::entity x) { return type.get(reg, x) != nullptr; })) continue;

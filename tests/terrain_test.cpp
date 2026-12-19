@@ -9,9 +9,11 @@
 #include <engine/core/Jobs.hpp>
 #include <engine/physics/PhysicsWorld.hpp>
 #include <engine/scene/Components.hpp>
+#include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/scene/Terrain.hpp>
+#include <engine/scene/WorldPartition.hpp>
 
 using namespace eng;
 
@@ -199,6 +201,63 @@ void sceneUse() {
     check(scene.terrainColliders() == 0 && scene.physics().bodyCount() == 0, "stopping removes terrain collision");
 }
 
+void partition() {
+    AssetManager assets{{}};
+    Scene scene(assets);
+    PartitionSettings& p = scene.world().partition;
+    p.enabled = true, p.cellSize = 100.0f, p.loadRange = 150.0f, p.unloadMargin = 50.0f;
+    auto& reg = scene.registry();
+    const auto make = [&](const char* name, Vector3 at, bool mesh) {
+        const entt::entity e = scene.create(name);
+        reg.get<TransformComponent>(e).position = at;
+        if (mesh) reg.emplace<RigidBody>(e, RigidBody{BodyType::Static}); // streams like a mesh (meshes need a window to load)
+        return e;
+    };
+    const entt::entity rock = make("Rock", {550, 0, 20}, true);
+    const entt::entity moss = make("Moss", {0, 1, 0}, true);
+    reg.emplace<Parent>(moss, rock);
+    const EntityId rockId = scene.idOf(rock), mossId = scene.idOf(moss);
+    const entt::entity manager = make("Manager", {560, 0, 0}, false);
+    reg.emplace<Script>(manager);
+    const entt::entity boss = make("Boss", {570, 0, 0}, true);
+    reg.emplace<Streaming>(boss);
+    const entt::entity near = make("Near", {20, 0, 20}, true);
+    check(WorldPartition::streams(reg, rock) && !WorldPartition::streams(reg, moss) && !WorldPartition::streams(reg, manager) &&
+              !WorldPartition::streams(reg, boss),
+          "partition: what streams (top-level meshes; not children, logic, always loaded)");
+
+    WorldPartition wp(scene);
+    wp.start();
+    const Vector3 home[] = {{0, 0, 0}};
+    wp.update(home, 0.0f, true);
+    check(!reg.valid(rock) && !reg.valid(moss) && reg.valid(manager) && reg.valid(boss) && reg.valid(near), "partition: far cells are put away");
+    check(wp.storedEntities() == 2 && wp.unloadedCells().size() == 1 && wp.unloadedCells()[0] == WorldPartition::Cell{5, 0}, "...into their cell");
+    check(scene.find(rockId) == entt::null, "...and can't be found meanwhile");
+
+    const Vector3 edge[] = {{480, 0, 0}}; // 20 m from the rock's cell; 380 m from Near's
+    wp.update(edge, 0.0f, true);
+    const entt::entity back = scene.find(rockId);
+    check(back != entt::null && scene.find(mossId) != entt::null && wp.storedEntities() == 1, "partition: back when someone nears, with the same ids");
+    check(back != entt::null && reg.get<TransformComponent>(back).position.x == 550.0f &&
+              hierarchy::parentOf(reg, scene.find(mossId)) == back,
+          "...where they were, children attached");
+    check(!reg.valid(near), "...while the cell left behind goes");
+
+    // Hysteresis: between the load and keep ranges nothing changes.
+    const Vector3 between[] = {{330, 0, 0}}; // 170 m from the rock's cell: past load (150), inside keep (200)
+    wp.update(between, 0.0f, true);
+    check(scene.find(rockId) != entt::null, "partition: inside the margin it stays");
+    wp.update(home, 0.0f, true);
+    check(scene.find(rockId) == entt::null, "partition: ...past it, it goes");
+    wp.stop();
+    check(scene.find(rockId) != entt::null && scene.find(mossId) != entt::null && !wp.active(), "partition: stop brings everything back");
+
+    p.enabled = false;
+    wp.start();
+    wp.update(home, 0.0f, true);
+    check(scene.find(rockId) != entt::null, "partition: off, nothing streams");
+}
+
 } // namespace
 
 int main() {
@@ -206,6 +265,7 @@ int main() {
     presets();
     collision();
     sceneUse();
+    partition();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

@@ -54,6 +54,7 @@ add_library(engine STATIC
     src/scene/SceneSerializer.cpp
     src/scene/Terrain.cpp
     src/scene/TerrainField.cpp
+    src/scene/WorldPartition.cpp
     src/render/MaterialLibrary.cpp
     src/render/Astronomy.cpp
     src/render/GameView.cpp

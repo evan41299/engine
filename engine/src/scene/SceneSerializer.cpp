@@ -78,7 +78,7 @@ constexpr Migration kSteps[] = {{1, &entityIds}};
 
 template <class... C>
 struct ComponentList {};
-using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection>;
+using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection, Streaming>;
 
 /// Per-component encode/decode. Reads use value() defaults so older files stay loadable.
 struct Codec {
@@ -189,6 +189,9 @@ struct Codec {
         c.strength = std::clamp(j.value("strength", c.strength), 0.0f, 1.0f);
         c.distortion = std::clamp(j.value("distortion", c.distortion), 0.0f, 0.5f);
     }
+
+    json write(const Streaming& c) const { return {{"alwaysLoaded", c.alwaysLoaded}}; }
+    void read(const json& j, Streaming& c) const { c.alwaysLoaded = j.value("alwaysLoaded", c.alwaysLoaded); }
 
     json write(const PlayerStart& c) const { return {{"player", c.player == kAnyPlayer ? 0 : c.player + 1}}; } // 0 = anyone
     void read(const json& j, PlayerStart& c) const {
@@ -491,7 +494,7 @@ entt::entity instantiate(Scene& scene, std::string_view text) {
     return made.front(); // the root: subtree() lists it first
 }
 
-std::string entitiesToJson(const Scene& scene, std::span<const entt::entity> entities) {
+std::string entitiesToJson(const Scene& scene, std::span<const entt::entity> entities, int indent) {
     const auto& reg = scene.registry();
     std::vector<entt::entity> list;
     std::unordered_set<entt::entity> taken;
@@ -503,18 +506,23 @@ std::string entitiesToJson(const Scene& scene, std::span<const entt::entity> ent
             if (taken.insert(e).second) list.push_back(e);
     }
     const Codec codec{const_cast<AssetManager&>(scene.assets())};
-    return json{{"version", kVersion}, {"entities", writeEntities(reg, codec, list)}}.dump(2);
+    return json{{"version", kVersion}, {"entities", writeEntities(reg, codec, list)}}.dump(indent);
 }
 
-std::vector<entt::entity> instantiateAll(Scene& scene, std::string_view text) {
+namespace {
+std::vector<entt::entity> instantiateTrees(Scene& scene, std::string_view text, bool freshIds) {
     const json doc = parseCurrent(text, "prefab");
     const json list = doc.value("entities", json::array());
-    const auto made = readEntities(scene, Codec{scene.assets()}, list, true);
+    const auto made = readEntities(scene, Codec{scene.assets()}, list, freshIds);
     std::vector<entt::entity> roots;
     for (size_t i = 0; i < made.size(); ++i)
         if (!list[i].contains("Parent") || !scene.registry().all_of<Parent>(made[i])) roots.push_back(made[i]);
     return roots;
 }
+} // namespace
+
+std::vector<entt::entity> instantiateAll(Scene& scene, std::string_view text) { return instantiateTrees(scene, text, true); }
+std::vector<entt::entity> restore(Scene& scene, std::string_view text) { return instantiateTrees(scene, text, false); }
 
 namespace {
 

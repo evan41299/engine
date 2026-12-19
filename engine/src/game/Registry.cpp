@@ -14,8 +14,8 @@ namespace eng::game {
 namespace {
 
 /// The engine's own components: SceneSerializer writes these itself (keep in step with its list).
-constexpr std::array<std::string_view, 13> kReserved{"Id",       "Parent", "Tag",    "Transform", "MeshRenderer", "RigidBody",       "Collider",
-                                                     "Script",   "Camera", "CameraArm", "Owner",  "PlayerStart",  "PlanarReflection"};
+constexpr std::array<std::string_view, 14> kReserved{"Id",       "Parent", "Tag",    "Transform", "MeshRenderer", "RigidBody",       "Collider",
+                                                     "Script",   "Camera", "CameraArm", "Owner",  "PlayerStart",  "PlanarReflection", "Streaming"};
 
 /// Systems switched off after throwing (until the next Start).
 std::unordered_set<std::string>& broken() {

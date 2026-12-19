@@ -36,6 +36,7 @@ struct AppConfig {
     int exitAfterFrames = 0;          // > 0: quit after this many frames (smoke tests, captures)
     std::filesystem::path screenshot; // with exitAfterFrames: save the last frame (UI included) here
     bool safeMode = false;            // --safe / ENGINE_SAFE=1: GI, contact shadows and GPU timers off, small shadow map
+    bool gpuSync = false;             // --gpu-sync / ENGINE_GPU_SYNC=1: wait for the GPU after every pass (finding GPU hangs)
 };
 
 /// Takes `--frames N`, `--screenshot file.png` and `--safe` out of the command line into `cfg` (a

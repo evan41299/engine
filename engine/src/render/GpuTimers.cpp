@@ -53,4 +53,11 @@ const GpuTimerBackend* glGpuTimers() {
 #endif
 }
 
+void glFinishAll() {
+    rlDrawRenderBatchActive();
+    using Finish = void (*)();
+    static const auto finish = reinterpret_cast<Finish>(gl::proc("glFinish"));
+    if (finish) finish();
+}
+
 } // namespace eng

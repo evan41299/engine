@@ -85,12 +85,16 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
             EndTextureMode();
             {
                 ENG_PROFILE_GPU("Depth + Normal Prepass");
-                releaseEngineTextureUnits(); // last frame's G-buffer may still be bound for sampling
-                BeginTextureMode(buffers_.gbuffer());
-                ClearBackground({128, 255, 128, 0}); // view depth 0: nothing drawn
+                {
+                    ENG_PROFILE("Bind G-buffer");
+                    releaseEngineTextureUnits(); // last frame's G-buffer may still be bound for sampling
+                    BeginTextureMode(buffers_.gbuffer());
+                    ClearBackground({128, 255, 128, 0}); // view depth 0: nothing drawn
+                }
                 BeginMode3D(camera);
                 renderer_.drawPrepass(camera);
                 EndMode3D();
+                ENG_PROFILE("Submit G-buffer"); // the driver gets the prepass's draws here (and may finish compiling them)
                 EndTextureMode();
             }
             if (renderer_.lighting().contactShadows.enabled) {

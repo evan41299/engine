@@ -95,7 +95,12 @@ void SceneRenderer::drawDepth() {
             if (!vs.problems.empty() || !fs.problems.empty()) return Shader{};
             const Shader s = instanced ? LoadShaderFromMemory(withDefine(vs.code, "INSTANCED").c_str(), withDefine(fs.code, "INSTANCED").c_str())
                                        : LoadShaderFromMemory(vs.code.c_str(), fs.code.c_str());
-            return s.id && s.id != rlGetShaderIdDefault() ? s : Shader{};
+            if (!s.id || s.id == rlGetShaderIdDefault()) return Shader{};
+            // Drivers finish compiling at the first draw (Intel's Windows GL hung there once): do that
+            // draw now, into the G-buffer it will draw to, inside a zone that names the variant.
+            ENG_PROFILE_DYNAMIC(instanced ? "Depth Shader First Draw (instanced)" : "Depth Shader First Draw");
+            warmUp(s);
+            return s;
         };
         depthShader_ = load(false);
         if (!depthShader_.id) TraceLog(LOG_WARNING, "RENDER: no depth prepass shader (content/shaders/depth.vs/.fs): drawing without one");

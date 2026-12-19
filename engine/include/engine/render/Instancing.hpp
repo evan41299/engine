@@ -71,6 +71,10 @@ private:
     size_t capacity_ = 0; // instances the buffer holds
 };
 
+/// Draws one triangle that covers no pixels with `shader` and waits for the GPU: drivers finish compiling a
+/// program at its first draw, so this makes that happen at a known moment (and in the caller's profiler zone).
+void warmUp(const Shader& shader);
+
 /// `#define <name>` right after the #version line of composed GLSL (or at the top without one).
 [[nodiscard]] std::string withDefine(std::string code, std::string_view name);
 

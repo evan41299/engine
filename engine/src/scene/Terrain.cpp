@@ -269,6 +269,47 @@ Vector3 Terrain::normal(float x, float z) const {
     return Vector3Normalize({-hx, 2.0f * d, -hz});
 }
 
+std::optional<Vector3> Terrain::raycast(Vector3 from, Vector3 direction, float maxDistance) const {
+    if (!enabled()) return std::nullopt;
+    const Vector3 d = Vector3Normalize(direction);
+    // Clip to the terrain's box, then march at half a sample and refine the crossing by bisection.
+    const Vector2 lo = origin({0, 0});
+    const Vector3 bmin{lo.x, minH_, lo.y}, bmax{lo.x + tilesX_ * cell_, maxH_, lo.y + tilesZ_ * cell_};
+    float t0 = 0.0f, t1 = maxDistance;
+    for (int a = 0; a < 3; ++a) {
+        const float o = (&from.x)[a], v = (&d.x)[a], mn = (&bmin.x)[a], mx = (&bmax.x)[a];
+        if (std::abs(v) < 1e-8f) {
+            if (o < mn || o > mx) return std::nullopt;
+            continue;
+        }
+        float n = (mn - o) / v, f = (mx - o) / v;
+        if (n > f) std::swap(n, f);
+        t0 = std::max(t0, n), t1 = std::min(t1, f);
+        if (t0 > t1) return std::nullopt;
+    }
+    const auto above = [&](float t) {
+        const Vector3 p = Vector3Add(from, Vector3Scale(d, t));
+        return p.y - height(p.x, p.z);
+    };
+    const float step = spacing() * 0.5f;
+    float prev = t0, prevH = above(t0);
+    if (prevH < 0.0f) return Vector3Add(from, Vector3Scale(d, t0)); // starts underground
+    for (float t = t0 + step; t <= t1 + step; t += step) {
+        const float tt = std::min(t, t1), h = above(tt);
+        if (h <= 0.0f) {
+            float a = prev, b = tt;
+            for (int i = 0; i < 20; ++i) {
+                const float m = (a + b) * 0.5f;
+                (above(m) > 0.0f ? a : b) = m;
+            }
+            return Vector3Add(from, Vector3Scale(d, b));
+        }
+        prev = tt, prevH = h;
+        if (tt >= t1) break;
+    }
+    return std::nullopt;
+}
+
 Color Terrain::layerWeights(float h, Vector3 n) const {
     const TerrainLayers& l = settings_.layers;
     const TerrainGenerator& g = settings_.generator;

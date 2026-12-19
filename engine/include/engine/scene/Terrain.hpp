@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <raylib.h>
@@ -49,6 +50,8 @@ public:
     [[nodiscard]] float height(float x, float z) const;
     /// Up-facing normal of the ground there.
     [[nodiscard]] Vector3 normal(float x, float z) const;
+    /// Where a ray first meets the ground within `maxDistance` (editor drops and placement), if it does.
+    [[nodiscard]] std::optional<Vector3> raycast(Vector3 origin, Vector3 direction, float maxDistance = 10000.0f) const;
 
     // ---- tiles ----
     struct TileKey {

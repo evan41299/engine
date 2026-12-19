@@ -1,6 +1,7 @@
 #include "ui/NumberFields.hpp"
 #include "AssetPicker.hpp"
 #include "EditorLayer.hpp"
+#include <engine/scene/Terrain.hpp>
 #include <engine/game/Registry.hpp>
 
 #include "InputBindingsUI.hpp"
@@ -61,7 +62,7 @@ void EditorLayer::onAttach(Application& app) {
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}, {}});
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
     ctx_->openScene = [this](const std::filesystem::path& f) { openScene(f); };
@@ -71,6 +72,10 @@ void EditorLayer::onAttach(Application& app) {
     ctx_->openPrefab = [this](const std::filesystem::path& file) {
         prefab_->open(file);
         *workspace_->open(Workspace::Prefab) = true;
+    };
+    ctx_->openTerrain = [this] {
+        *workspace_->open(Workspace::Terrain) = true;
+        ImGui::SetWindowFocus(Workspace::kWindow[Workspace::Terrain]);
     };
     ctx_->editMaterial = [this](const std::string& key) {
         material_.open(key);
@@ -569,6 +574,7 @@ bool EditorLayer::viewMenus() {
         flag("Selection", p.showSelection, "Boxes around what's selected");
         flag("Collision", p.showCollision, "Colliders as physics sees them: green moving, blue static, yellow triggers (the debug overlay shows them too)");
         flag("Bounds", p.showBounds, "Every mesh's bounding box");
+        flag("World Partition", p.showPartition, "The partition's cells (World Settings): crossed out in red while put away during Play");
         ImGui::SeparatorText("Debug");
         ImGui::BeginDisabled(!eng::DebugDraw::kEnabled);
         if (ImGui::MenuItem("Debug Overlay in Play", "Shift+F2", p.debugOverlay)) toggleDebugOverlay();
@@ -660,6 +666,10 @@ void EditorLayer::onRender(float alpha) {
     if (gizmos)
         overlays.world = [this, flags] {
             if (!gameCamActive_ && workspace_->prefs().showGrid) DrawGrid(40, 1.0f);
+            if (workspace_->prefs().showPartition) {
+                const auto away = session_->partition().unloadedCells();
+                viewport::drawPartition(*scene_, renderCam_.position, away);
+            }
             viewport::drawHelpers(*scene_, ctx_->selection, flags);
         };
     if (playing())
@@ -683,10 +693,11 @@ void EditorLayer::viewportDrop(Vector2 origin) {
         case AssetKind::Scene: openScene(project_.assets() / asset); break;
         case AssetKind::Prefab:
         case AssetKind::Model3D: {
-            // Where the mouse ray meets the ground plane (y = 0), or 10 m ahead if it never does.
+            // Where the mouse ray meets the terrain, else the ground plane (y = 0), else 10 m ahead.
             const Ray ray = GetScreenToWorldRayEx(local, renderCam_, viewportW_, viewportH_);
             const float t = ray.direction.y < -1e-4f ? -ray.position.y / ray.direction.y : 10.0f;
-            placeAsset(asset, Vector3Add(ray.position, Vector3Scale(ray.direction, t)));
+            const auto ground = scene_->terrain().raycast(ray.position, ray.direction);
+            placeAsset(asset, ground ? *ground : Vector3Add(ray.position, Vector3Scale(ray.direction, t)));
             break;
         }
         case AssetKind::MasterMaterial:
@@ -1327,6 +1338,7 @@ void EditorLayer::onImGui() {
     panels::inspector(*ctx_, workspace_->open(Workspace::Inspector));
     panels::console(*ctx_, workspace_->open(Workspace::Console));
     panels::worldSettings(*ctx_, workspace_->open(Workspace::WorldSettings));
+    panels::terrain(*ctx_, workspace_->open(Workspace::Terrain));
     browser_.setZoom(workspace_->prefs().browserZoom);
     browser_.draw(*ctx_, workspace_->open(Workspace::ContentBrowser));
     workspace_->prefs().browserZoom = browser_.zoom(); // remembered in imgui.ini

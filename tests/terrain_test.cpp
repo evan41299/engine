@@ -97,6 +97,11 @@ void generation() {
     }
     check(smooth, "the generator is continuous (no seams of its own)");
     check(a.height(10000.0f, 0.0f) == 0.0f && !a.covers(10000.0f, 0.0f), "off the terrain: nothing");
+    const auto down = a.raycast({30.0f, a.maxHeight() + 5.0f, -40.0f}, {0, -1, 0});
+    const auto slant = a.raycast({-120.0f, a.height(-120.0f, -120.0f) + 60.0f, -120.0f}, {1.0f, -0.5f, 1.0f});
+    check(down && std::abs(down->y - a.height(30.0f, -40.0f)) < 0.01f && slant && std::abs(slant->y - a.height(slant->x, slant->z)) < 0.05f,
+          "raycast() lands on the ground");
+    check(!a.raycast({0.0f, a.maxHeight() + 5.0f, 0.0f}, {0, 1, 0}), "raycast() up misses");
 
     // Changing the shape moves the version on and drops the old tiles; the same settings don't.
     const uint64_t v = a.version();

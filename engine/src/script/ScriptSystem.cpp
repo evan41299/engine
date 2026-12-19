@@ -1389,11 +1389,12 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     I.add("getGamepads", {}, "int", "Gamepads plugged in", [](Call& c) { return c.retInt(c.sys.input.gamepadsConnected()); });
     I.add("lockMouse", {Param("on", EType::Bool)}, "", "Hide and capture the mouse for looking around (Esc in the editor frees it)",
           [](Call& c) {
+              if (!IsWindowReady()) return c.ok(); // headless (tests, tools): no cursor to lock
               if (c.args[0].B) DisableCursor();
               else EnableCursor();
               return c.ok();
           });
-    I.add("getMouseLocked", {}, "true/false", "", [](Call& c) { return c.retBool(IsCursorHidden()); });
+    I.add("getMouseLocked", {}, "true/false", "", [](Call& c) { return c.retBool(IsWindowReady() && IsCursorHidden()); });
     I.add("key", {Param("control", S)}, "true/false", "Is a key or button held (no binding needed)",
           [](Call& c) {
               const auto control = parseControl(c.str(0));

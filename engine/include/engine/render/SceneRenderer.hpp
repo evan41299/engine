@@ -14,6 +14,7 @@
 #include "engine/render/Environment.hpp"
 #include "engine/render/GlobalIllumination.hpp"
 #include "engine/render/Instancing.hpp"
+#include "engine/render/ViewMode.hpp"
 #include "engine/render/Lighting.hpp"
 #include "engine/render/PointLights.hpp"
 #include "engine/render/LodSelect.hpp"
@@ -102,6 +103,10 @@ public:
     void setContactShadows(const AOFrame& ao) noexcept { ao_ = ao; }
     /// Write linear HDR (for a post chain to tonemap) instead of display colors.
     void setHdrOutput(bool hdr) noexcept { hdr_ = hdr; }
+    /// Debug view mode and show flags for this view (meshes left out, sky, fog). The lighting
+    /// flags are applied by RenderPipeline through setLighting.
+    void setView(const ViewOptions& v) noexcept { view_ = v; }
+    [[nodiscard]] const ViewOptions& view() const noexcept { return view_; }
     /// This frame's lighting (after the sky), valid after prepare.
     [[nodiscard]] const Environment& environment() const noexcept { return env_; }
     [[nodiscard]] MaterialLibrary& materials() noexcept { return materials_; }
@@ -187,6 +192,7 @@ private:
     Environment env_;
     std::optional<SkyState> skyState_;
     bool shadowed_ = false, hdr_ = false, prepass_ = true;
+    ViewOptions view_; // debug view mode + show flags
     Shader depthShader_{}, depthInstancedShader_{};
     Material depthMaterial_{}, depthInstancedMaterial_{};
     InstancingSettings instancing_;

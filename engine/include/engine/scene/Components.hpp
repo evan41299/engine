@@ -13,26 +13,16 @@
 #include "engine/assets/AssetManager.hpp"
 #include "engine/core/Players.hpp"
 #include "engine/physics/PhysicsWorld.hpp"
+#include "engine/scene/EntityId.hpp"
 #include "engine/script/ScriptValue.hpp"
 
 // Components are plain data. Serialized ones declare kName; to add one, define it here,
 // add it to SerializedComponents in SceneSerializer.cpp and give it a write/read overload.
 namespace eng {
 
-/// Who an entity is, for good: unique within its scene, saved with it, and kept across save/load,
-/// undo, Play and Stop (entt::entity handles are none of these). Prefab instances, pastes and
-/// duplicates get fresh ones. Saved as 16 hex digits: JSON numbers lose precision past 2^53.
-struct EntityId {
-    static constexpr const char* kName = "Id";
-    uint64_t value = 0; // 0 = none
-
-    [[nodiscard]] explicit operator bool() const noexcept { return value != 0; }
-    friend bool operator==(EntityId, EntityId) = default;
-
-    [[nodiscard]] static EntityId generate();                          // random, never 0
-    [[nodiscard]] std::string str() const;                             // "00f3a9c4e1b2d607"
-    [[nodiscard]] static std::optional<EntityId> parse(std::string_view hex); // inverse of str()
-};
+/// Runtime only (never saved): something listens to this entity's collisions (`when me.hit`), so its
+/// physics body reports them. The script system adds and removes it; bodies created later read it.
+struct ContactEvents {};
 
 struct Tag {
     static constexpr const char* kName = "Tag";
@@ -56,6 +46,7 @@ enum class Visibility : uint8_t {
     Everyone,
     Owner,  ///< only its owner's view: a waypoint or marker for one player
     Others, ///< everyone but its owner: your own first-person body, seen by the other players
+    Debug,  ///< only in debug views (the editor, the debug overlay): markers, waypoints, notes. Casts no shadow
 };
 
 struct MeshRenderer {

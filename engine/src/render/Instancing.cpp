@@ -7,6 +7,7 @@
 #include <rlgl.h>
 
 #include "engine/render/GlExt.hpp"
+#include "engine/render/GpuTimers.hpp"
 
 namespace eng {
 
@@ -30,6 +31,17 @@ bool respecify(unsigned vbo, const void* data, size_t bytes) {
 }
 
 } // namespace
+
+void warmUp(const Shader& shader) {
+    rlDrawRenderBatchActive();
+    rlSetShader(shader.id, shader.locs);
+    rlBegin(RL_TRIANGLES); // three times the same point: a draw call that covers no pixels
+    for (int i = 0; i < 3; ++i) rlVertex3f(0.0f, 0.0f, 0.0f);
+    rlEnd();
+    rlDrawRenderBatchActive();
+    rlSetShader(rlGetShaderIdDefault(), rlGetShaderLocsDefault());
+    glFinishAll(); // the compile happens now, here
+}
 
 std::string withDefine(std::string code, std::string_view name) {
     size_t at = 0;

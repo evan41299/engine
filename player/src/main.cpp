@@ -63,6 +63,16 @@ public:
         scripts_->pollHotReload(dt); // handy when run from the build folder against the source assets
         session_->frame(dt);
         if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
+#if ENG_DEV_TOOLS
+        // Dev builds: Shift+F2 shows the debug overlay (debug drawing, "Debug only" meshes, collision),
+        // like the editor's. Release builds (ENGINE_DEV_TOOLS=OFF) have no overlay at all.
+        if ((IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)) && IsKeyPressed(KEY_F2)) {
+            debugOverlay_ = !debugOverlay_;
+            ViewOptions v;
+            v.collision = v.debugDrawing = v.debugMeshes = debugOverlay_;
+            view_->setView(v);
+        }
+#endif
         app_->setTimeScale(scene_->timeScale()); // time.scale from scripts (the day/night cycle runs in the scene's fixed step)
     }
 
@@ -96,6 +106,7 @@ public:
     }
 
 private:
+    bool debugOverlay_ = false; // Shift+F2 (dev builds)
     std::filesystem::path scenePath_;
     ProjectSettings settings_;
     std::unique_ptr<Scene> scene_;
@@ -112,15 +123,20 @@ int main(int argc, char** argv) {
     eng::log::init(eng::log::defaultFile(ENGINE_GAME_ID));
 
     // A project folder on the command line, else project.json beside the executable (shipped),
-    // else the project this player was configured for (development).
+    // else (development builds only) the project this player was configured for.
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path beside = GetApplicationDirectory();
     eng::AppConfig capture;
     const auto args = eng::takeCaptureArgs(argc, argv, capture); // --frames N --screenshot file.png
+#ifdef ENGINE_PLAYER_PROJECT
+    const fs::path fallback = ENGINE_PLAYER_PROJECT;
+#else
+    const fs::path fallback = beside; // a release build runs only as a packaged game
+#endif
     const fs::path where = !args.empty()                                    ? fs::path(args.front())
                            : fs::exists(beside / eng::Project::kFileName, ec) ? beside
-                                                                           : fs::path(ENGINE_PLAYER_PROJECT);
+                                                                           : fallback;
     std::string error;
     const auto project = eng::Project::load(where, &error);
     if (!project) {

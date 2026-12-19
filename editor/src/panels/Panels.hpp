@@ -37,6 +37,13 @@ struct EditorContext {
     eng::MaterialLibrary* materials = nullptr;
     /// Open a .prefab.json in the Prefab Editor.
     std::function<void(const std::filesystem::path&)> openPrefab;
+
+    /// The Console between frames: a tab to bring forward (the menu bar's error counts ask for one),
+    /// and how many log errors had been logged when its Log tab was last on screen.
+    struct ConsoleState {
+        enum Tab { None, Scripts, Log } show = None;
+        uint64_t logErrorsSeen = 0;
+    } console;
 };
 
 namespace panels {
@@ -53,8 +60,11 @@ void inspector(EditorContext& ctx, bool* open);
 void hierarchyContents(EditorContext& ctx);
 void inspectorContents(EditorContext& ctx);
 
-/// Script prints, warnings and errors (with file:line).
+/// Script prints, warnings and errors (with file:line), and the engine's log.
 void console(EditorContext& ctx, bool* open);
+/// Menu-bar buttons for unread trouble: "N script errors" and "N log errors" (new since the Log
+/// tab was last looked at). Clicking one opens the Console on that tab, scrolled to the first error.
+void consoleAlerts(EditorContext& ctx, bool* consoleOpen);
 
 /// The open level's World Settings: sun, sky, fog, exposure, background, gravity (saved in the scene).
 void worldSettings(EditorContext& ctx, bool* open);

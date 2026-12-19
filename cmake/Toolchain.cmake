@@ -41,3 +41,9 @@ if(ENGINE_SANITIZE)
         add_link_options(-fsanitize=address,undefined)
     endif()
 endif()
+
+# Release builds name source files relative to the repo (in asserts, __FILE__): a shipped game doesn't
+# carry this machine's folders.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options($<$<CONFIG:Release>:-ffile-prefix-map=${PROJECT_SOURCE_DIR}/=>)
+endif()

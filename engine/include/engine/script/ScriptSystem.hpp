@@ -34,12 +34,17 @@ struct ScriptMessage {
     int line = 0;
 };
 
-/// Runs Swag scripts for a Scene. Every named entity is a Swag device (its sanitized, unique
-/// name), plus the global devices `input`, `world` and `audio`. Each entity with a Script
-/// component gets its own runner, where `me` is that entity.
+/// Runs Swag scripts for a Scene. Each entity with a Script component gets its own runner, where `me`
+/// is that entity. Entities are Swag handle devices (their EntityId): scripts reach them through `me`,
+/// entity args (`arg Door door`, picked in the inspector), event values, queries and find("name").
+/// A script is a type of device named after its file (door.swag is Door): its functions can be called
+/// on its entity by other scripts (`door.open(me)`, synchronously, with a result), and it announces
+/// the events it declares (`event opened(Entity by)` / `emit opened(by)`). Global devices: input,
+/// world, audio, math, hud, save, time, debug.
 ///
-/// Per fixed step (after Scene::fixedUpdate): physics events are emitted (`when me.hit`,
-/// `when me.enter`, `when me.exit`), runners tick, then spawns/destroys are applied.
+/// Per fixed step (after Scene::fixedUpdate): runners for new scripts start, physics events go to the
+/// scripts listening (`when me.hit(other)`, `when me.enter(other)`, `when me.exit(other)`), runners tick
+/// in entity order, then spawns/destroys are applied. Only bodies someone listens to report contacts.
 /// Swag headers are private to the implementation (its shim defines global macros).
 class ScriptSystem {
 public:
@@ -104,8 +109,8 @@ public:
     void clearMessages();
     [[nodiscard]] uint32_t errorCount() const noexcept;
 
-    /// The name scripts use for this entity, after validate() or start(). Empty if unknown.
-    [[nodiscard]] std::string deviceName(entt::entity e) const;
+    /// The device type a script is ("door_heavy.swag" -> "DoorHeavy"): what other scripts write in `arg DoorHeavy x`.
+    [[nodiscard]] static std::string typeName(std::string_view scriptPath);
     /// .swag files under the script root, relative ("player.swag", "lib/math.swag").
     [[nodiscard]] std::vector<std::string> listScripts() const;
     [[nodiscard]] const std::filesystem::path& scriptRoot() const noexcept;

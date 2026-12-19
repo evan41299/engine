@@ -99,7 +99,8 @@ struct Codec {
         if (!c.material.empty()) j["material"] = c.material;
         if (c.isStatic) j["static"] = true;
         if (!c.castShadow) j["castShadow"] = false;
-        if (c.visibleTo != Visibility::Everyone) j["visibleTo"] = c.visibleTo == Visibility::Owner ? "owner" : "others";
+        if (c.visibleTo != Visibility::Everyone)
+            j["visibleTo"] = c.visibleTo == Visibility::Owner ? "owner" : c.visibleTo == Visibility::Others ? "others" : "debug";
         return j;
     }
     void read(const json& j, MeshRenderer& c) const {
@@ -109,7 +110,7 @@ struct Codec {
         c.isStatic = j.value("static", false);
         c.castShadow = j.value("castShadow", true);
         const std::string vis = j.value("visibleTo", std::string{});
-        c.visibleTo = vis == "owner" ? Visibility::Owner : vis == "others" ? Visibility::Others : Visibility::Everyone;
+        c.visibleTo = vis == "owner" ? Visibility::Owner : vis == "others" ? Visibility::Others : vis == "debug" ? Visibility::Debug : Visibility::Everyone;
     }
 
     json write(const RigidBody& c) const {
@@ -138,7 +139,10 @@ struct Codec {
         if (c.args.empty()) return j;
         json& args = j["args"] = json::object();
         for (const auto& [name, v] : c.args)
-            std::visit([&](const auto& x) { args[name] = x; }, v); // bool, int, float, string, color [r,g,b,a]
+            std::visit([&]<class T>(const T& x) {
+                if constexpr (std::is_same_v<T, EntityRef>) args[name] = json{{"entity", x ? json(x.id.str()) : json(nullptr)}}; // {"entity": "00f3..."}
+                else args[name] = x; // bool, int, float, string, color [r,g,b,a]
+            }, v);
         return j;
     }
     void read(const json& j, Script& c) const {
@@ -151,6 +155,10 @@ struct Codec {
                 else if (v.is_number()) c.args[name] = v.get<double>();
                 else if (v.is_string()) c.args[name] = v.get<std::string>();
                 else if (v.is_array() && v.size() == 4) c.args[name] = v.get<Color>();
+                else if (v.is_object() && v.contains("entity")) {
+                    const json& id = v["entity"];
+                    c.args[name] = EntityRef{id.is_string() ? EntityId::parse(id.get<std::string>()).value_or(EntityId{}) : EntityId{}};
+                }
             }
     }
 
@@ -342,9 +350,13 @@ std::vector<entt::entity> readEntities(Scene& scene, const Codec& codec, const j
         for (const auto& [fileId, e] : byFileId)
             if (const auto old = EntityId::parse(fileId)) remap.emplace(old->value, scene.idOf(e));
         RefRemapper r(remap);
-        for (const entt::entity e : made)
+        for (const entt::entity e : made) {
             for (const game::ComponentType& type : game::registry().components())
                 if (void* c = type.get(scene.registry(), e)) type.fields(c, r);
+            if (auto* script = scene.registry().try_get<Script>(e)) // entity args too: a door's lever points at its own door
+                for (auto& [name, value] : script->args)
+                    if (auto* ref = std::get_if<EntityRef>(&value)) r.field(name.c_str(), *ref, FieldInfo{});
+        }
     }
     for (size_t i = 0; i < made.size(); ++i) {
         const auto it = list[i].find("Parent");

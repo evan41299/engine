@@ -4,6 +4,7 @@
 #include "include/surface.glsl"
 #include "include/lighting.glsl"
 #include "include/lod.glsl"
+#include "include/debugview.glsl"
 
 in vec3 vWorldPos;
 in vec3 vLocalPos;
@@ -38,6 +39,10 @@ void main() {
     Surface s = defaultSurface(i);
     surface(i, s);
     if (s.alpha < s.alphaClip) discard;
+    if (viewMode != 0) { // a debug view (the editor's View Mode menu)
+        finalColor = vec4(debugView(s, i), s.alpha);
+        return;
+    }
 
     vec3 color = shade(s, i);
     color = applyFog(color, length(viewPos - vWorldPos));

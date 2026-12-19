@@ -1,6 +1,7 @@
 #include "engine/core/Log.hpp"
 #include "engine/core/Platform.hpp"
 
+#include <array>
 #include <algorithm>
 #include <atomic>
 #include <csignal>
@@ -58,6 +59,7 @@ constexpr size_t kMaxEntries = 2000;
 std::mutex g_mutex;
 std::deque<Entry> g_entries;
 std::atomic<uint64_t> g_revision{0};
+std::array<std::atomic<uint64_t>, 4> g_counts{}; // entries per Level since start
 std::filesystem::path g_file;
 int g_fd = -1; // raw fd: written with ::write so nothing sits in a buffer when we crash
 
@@ -142,6 +144,7 @@ void add(Level level, std::string text) {
     {
         const std::lock_guard lock(g_mutex);
         writeAll(g_fd, line, len);
+        g_counts[static_cast<size_t>(level)].fetch_add(1, std::memory_order_relaxed);
         g_entries.push_back({level, std::move(text)});
         if (g_entries.size() > kMaxEntries) g_entries.pop_front();
     }
@@ -272,5 +275,6 @@ std::vector<Entry> recent() {
 }
 
 uint64_t revision() { return g_revision.load(std::memory_order_relaxed); }
+uint64_t count(Level level) { return g_counts[static_cast<size_t>(level)].load(std::memory_order_relaxed); }
 
 } // namespace eng::log

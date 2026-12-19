@@ -11,6 +11,7 @@
 #include "engine/core/Players.hpp"
 #include "engine/project/Project.hpp"
 #include "engine/render/RenderPipeline.hpp"
+#include "engine/render/ViewMode.hpp"
 
 namespace eng {
 
@@ -54,6 +55,8 @@ public:
     GameView& operator=(const GameView&) = delete;
 
     void configure(const ProjectSettings& settings);
+    /// Debug view mode and show flags for every view (split ones too).
+    void setView(const ViewOptions& view) noexcept { view_ = view; }
 
     /// Renders `players` local players' views into one w x h image and returns it (a render
     /// texture: draw it with a negative source height). Valid until the next render().
@@ -73,6 +76,7 @@ private:
     MaterialLibrary& materials_;
     RenderPipeline* single_;
     ProjectSettings settings_;
+    ViewOptions view_;
     std::vector<std::unique_ptr<RenderPipeline>> owned_;
     std::vector<int> ownedMode_; // how each owned pipeline is configured: 0 not yet, 1 full, 2 split (no GI)
     std::array<GameViewport, kMaxPlayers> views_{};

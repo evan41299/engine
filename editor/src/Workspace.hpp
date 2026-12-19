@@ -19,6 +19,17 @@ public:
         bool gameCamera = true; // Play looks through the scene's camera
         bool gizmoWorld = false;
         bool showGizmos = true; // G: grid, helpers, selection boxes and transform gizmo
+        // The viewport's View Mode and Show menus (eng::ViewOptions + editor overlays).
+        std::string viewMode = "Lit"; // by name: stays right if modes are added
+        bool showStaticMeshes = true, showMovableMeshes = true;
+        bool showSky = true, showFog = true, showShadows = true, showGI = true, showContactShadows = true, showReflections = true,
+             showPostProcessing = true;
+        bool showGrid = true, showHelpers = true, showCameraArms = true, showSelection = true, showCollision = false, showBounds = false;
+        bool debugOverlay = false;       // Shift+F2: debug drawing, "Debug only" meshes, collision during Play
+        std::string hiddenDebugChannels; // "ai,physics": debug drawing channels left out
+        // Package Game (this machine's build tools; empty = the platform's default)
+        std::string packageCMake, packageGenerator, packageCompiler, packageOutput, packageEngineSource;
+        bool packageShipping = true;
         bool snap = false;      // Ctrl inverts
         float snapMove = 0.5f, snapRotate = 15.0f, snapScale = 0.1f;
 

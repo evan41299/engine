@@ -59,6 +59,7 @@ add_library(engine STATIC
     src/render/GlExt.cpp
     src/render/Lods.cpp
     src/render/Instancing.cpp
+    src/debug/DebugDraw.cpp
     src/render/Reflections.cpp
     src/render/Sky.cpp
     src/render/SceneRenderer.cpp
@@ -93,8 +94,12 @@ target_link_libraries(engine
     PUBLIC  eng::physics eng::jobs eng::gi eng::shadertools eng::lod raylib deps::imgui EnTT::EnTT
     PRIVATE nlohmann_json::nlohmann_json swag::core eng::warnings)
 
-# Development fallback when no project is given: the engine repo's own Demo project.
-target_compile_definitions(engine PUBLIC ENGINE_DEFAULT_PROJECT="${PROJECT_SOURCE_DIR}/projects/Demo")
-target_compile_definitions(engine PRIVATE ENGINE_CONTENT_DIR="${PROJECT_SOURCE_DIR}/content" ENGINE_SWAGGI_SHADERS="${SWAGGI_SHADER_DIR}")
-target_compile_definitions(engine PUBLIC ENG_PROFILING=$<BOOL:${ENGINE_PROFILING}>)
+# Development fallbacks: the engine repo's own Demo project, and its content/ when there's none beside
+# the executable. Release builds leave these paths out (a shipped game doesn't carry this machine's
+# folders): they use the content/ next to them (dist copies it; so does the editor's release build).
+set(_dev_path "$<NOT:$<CONFIG:Release>>")
+target_compile_definitions(engine PUBLIC ENGINE_DEFAULT_PROJECT="$<${_dev_path}:${PROJECT_SOURCE_DIR}/projects/Demo>")
+target_compile_definitions(engine PRIVATE ENGINE_CONTENT_DIR="$<${_dev_path}:${PROJECT_SOURCE_DIR}/content>"
+                                          ENGINE_SWAGGI_SHADERS="$<${_dev_path}:${SWAGGI_SHADER_DIR}>")
+target_compile_definitions(engine PUBLIC ENG_PROFILING=$<BOOL:${ENGINE_PROFILING}> ENG_DEV_TOOLS=$<BOOL:${ENGINE_DEV_TOOLS}>)
 target_precompile_headers(engine PRIVATE src/pch.hpp)

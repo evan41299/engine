@@ -224,22 +224,27 @@ void drawSelectionBox(const Scene& scene, entt::entity e, Color color) {
     rlPopMatrix();
 }
 
-void drawHelpers(const Scene& scene, const Selection& selection) {
+void drawHelpers(const Scene& scene, const Selection& selection, const OverlayFlags& flags) {
     const auto& reg = scene.registry();
+    if (flags.bounds)
+        for (auto [e, mr] : reg.view<const MeshRenderer>(entt::exclude<Inactive>).each()) DrawBoundingBox(worldBounds(scene, e), Color{200, 200, 200, 120});
     // Entities you can't otherwise see (spawners, cameras) get a small box; cameras a facing line.
     for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer>).each()) {
+        if (!flags.helpers) break;
         const auto pose = hierarchy::worldPose(reg, e);
         DrawCubeWiresV(pose.position, kHelperSize, reg.all_of<CameraComponent>(e) ? SKYBLUE : GRAY);
         if (reg.all_of<CameraComponent>(e)) DrawLine3D(pose.position, Vector3Add(pose.position, forwardOf(pose.rotation)), SKYBLUE);
     }
     // Camera arms: where the camera will hang during Play.
     for (auto [e, arm] : reg.view<const CameraArm>().each()) {
+        if (!flags.cameraArms) break;
         const ArmPose p = armPose(reg, e, arm);
         DrawLine3D(p.pivot, p.position, ORANGE);
         DrawSphereWires(p.pivot, 0.06f, 4, 6, ORANGE);
         DrawCubeWiresV(p.position, Vector3Scale(kHelperSize, 0.6f), ORANGE);
     }
     for (const entt::entity selected : selection.all()) {
+        if (!flags.selection) break;
         if (!reg.valid(selected)) continue;
         // Attachments of the selection: a line from each child to its parent.
         for (const entt::entity e : hierarchy::subtree(reg, selected))

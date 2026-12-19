@@ -72,6 +72,11 @@ if(ENGINE_AUDIO)
 endif()
 
 FetchContent_MakeAvailable(${_deps})
+# raylib builds GLFW into itself; the editor reads live window/cursor positions from it directly.
+# Empty when raylib runs on another platform (SDL, headless): the editor then falls back to raylib's calls.
+if(EXISTS ${raylib_SOURCE_DIR}/src/external/glfw/include/GLFW/glfw3.h)
+    set(ENGINE_GLFW_INCLUDE ${raylib_SOURCE_DIR}/src/external/glfw/include)
+endif()
 
 # imgui + rlImGui ship no CMake; wrap them in one static lib.
 add_library(deps_imgui STATIC
@@ -96,3 +101,14 @@ if(ENGINE_AUDIO)
     target_link_libraries(deps_miniaudio INTERFACE Threads::Threads ${CMAKE_DL_LIBS} m)
     add_library(deps::miniaudio ALIAS deps_miniaudio)
 endif()
+
+# Where each library's source is, for Package Game (editor/src/Packager.cpp): its builds point CMake
+# here instead of downloading again. ENGINE_DEP_SOURCE_LIST: "RAYLIB=/path|IMGUI=/path|..."
+set(ENGINE_DEP_SOURCES "")
+foreach(_dep raylib imgui rlimgui imguizmo textedit entt json box3d miniaudio)
+    if(DEFINED ${_dep}_SOURCE_DIR AND EXISTS "${${_dep}_SOURCE_DIR}")
+        string(TOUPPER ${_dep} _DEP)
+        list(APPEND ENGINE_DEP_SOURCES "${_DEP}=${${_dep}_SOURCE_DIR}")
+    endif()
+endforeach()
+string(REPLACE ";" "|" ENGINE_DEP_SOURCE_LIST "${ENGINE_DEP_SOURCES}") # ';' would split the define

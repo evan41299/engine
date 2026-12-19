@@ -95,7 +95,12 @@ void SceneRenderer::drawDepth() {
             if (!vs.problems.empty() || !fs.problems.empty()) return Shader{};
             const Shader s = instanced ? LoadShaderFromMemory(withDefine(vs.code, "INSTANCED").c_str(), withDefine(fs.code, "INSTANCED").c_str())
                                        : LoadShaderFromMemory(vs.code.c_str(), fs.code.c_str());
-            return s.id && s.id != rlGetShaderIdDefault() ? s : Shader{};
+            if (!s.id || s.id == rlGetShaderIdDefault()) return Shader{};
+            // Drivers finish compiling at the first draw (Intel's Windows GL hung there once): do that
+            // draw now, into the G-buffer it will draw to, inside a zone that names the variant.
+            ENG_PROFILE_DYNAMIC(instanced ? "Depth Shader First Draw (instanced)" : "Depth Shader First Draw");
+            warmUp(s);
+            return s;
         };
         depthShader_ = load(false);
         if (!depthShader_.id) TraceLog(LOG_WARNING, "RENDER: no depth prepass shader (content/shaders/depth.vs/.fs): drawing without one");
@@ -137,7 +142,7 @@ void SceneRenderer::buildBatches() {
             Batch b{i, instances_.size(), static_cast<uint32_t>(run_.size()), true};
             for (const uint32_t k : run_) {
                 const Draw& d = draws_[k];
-                instances_.add(Instance::make(d.transform, d.renderer->tint, d.lodFade));
+                instances_.add(Instance::make(d.transform, d.renderer->tint, d.lodFade, d.lod));
             }
             batches_.push_back(b);
         } else {
@@ -182,6 +187,7 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
                                             : nullptr;
         materials_.setReflection(mirror);
         materials_.setLodFade(b.instanced ? 0.0f : d.lodFade); // instances carry their own
+        if (view_.mode == ViewMode::LodColoration) materials_.setLodLevel(static_cast<float>(d.lod));
         const Material& material = materials_.bind(d.renderer->material, d.renderer->tint, b.instanced);
         for (int i = 0; i < m.meshCount; ++i) {
             if (b.instanced) instances_.draw(m.meshes[i], material, b.first, b.count);
@@ -227,11 +233,13 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         skyState_ = evaluateSky(world.sky, scene.skyClock());
         if (world.sky.drivesLight) env_ = skyEnvironment(env_, *skyState_, world.sky);
     }
+    if (!view_.fog) env_.fogDensity = 0.0f;
 
     ENG_PROFILE("Collect Draws");
     draws_.clear();
     for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each())
-        if (const Model* src = assets.get(mr.model)) {
+        if (const Model* src = assets.get(mr.model);
+            src && (mr.isStatic ? view_.staticMeshes : view_.movableMeshes) && (mr.visibleTo != Visibility::Debug || view_.debugMeshes)) { // Show flags
             Draw& d = draws_.emplace_back(Draw{&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha)), true, e});
             d.base = src;
         }
@@ -258,7 +266,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     // Mirrors show the viewer's world: their own "others only" body too, nobody else's "owner only" things.
     if (viewer_ != kAnyPlayer)
         for (Draw& d : draws_) {
-            if (d.renderer->visibleTo == Visibility::Everyone) continue;
+            if (d.renderer->visibleTo == Visibility::Everyone || d.renderer->visibleTo == Visibility::Debug) continue;
             const bool mine = hierarchy::ownerOf(reg, d.entity) == viewer_;
             d.inMirrors = d.renderer->visibleTo == Visibility::Others || mine;
             if (d.visible) d.visible = d.renderer->visibleTo == Visibility::Owner ? mine : !mine;
@@ -292,7 +300,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         ENG_PROFILE_GPU("Shadow Maps");
         casters_.clear();
         for (const Draw& d : draws_) // a level coarser than the view's (shadows are softer than surfaces); the far map: the coarsest
-            if (d.renderer->castShadow && !d.fadingOut) casters_.push_back({d.coarse(), d.transform, d.renderer->isStatic, d.coarse(true)});
+            if (d.renderer->castShadow && !d.fadingOut && d.renderer->visibleTo != Visibility::Debug) casters_.push_back({d.coarse(), d.transform, d.renderer->isStatic, d.coarse(true)});
         const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
         shadowed_ = shadows_.render(casters_, view, aspect, env_.lightDir, lighting_.shadows, read).count > 0;
         break;
@@ -365,7 +373,7 @@ void SceneRenderer::gatherBlobs(const Camera3D& view) {
     // stack in the shader (the darkest wins), so an object made of several meshes isn't extra dark.
     std::vector<std::pair<float, BoundingBox>> near;
     for (const Draw& d : draws_) {
-        if (!d.renderer->castShadow || d.fadingOut || std::max(d.extent.x, d.extent.z) * 2.0f > bs.maxSize || d.extent.y <= 0.0f) continue;
+        if (!d.renderer->castShadow || d.fadingOut || d.renderer->visibleTo == Visibility::Debug || std::max(d.extent.x, d.extent.z) * 2.0f > bs.maxSize || d.extent.y <= 0.0f) continue;
         const BoundingBox box{Vector3Subtract(d.center, d.extent), Vector3Add(d.center, d.extent)};
         const float dist = Vector3Distance(view.position, Vector3Clamp(view.position, box.min, box.max));
         if (dist <= bs.distance) near.emplace_back(dist, box);
@@ -493,7 +501,7 @@ void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, siz
     if (gi().frame().active()) materials_.setGI(gi().frame()); // per pixel: there's no prepass here
     materials_.setPointLights(pointLights_);
     for (const Draw& d : draws_) {
-        if (d.reflector == static_cast<int>(index) || d.fadingOut || !d.inMirrors || !inside(planes, d.center, d.extent)) continue;
+        if (d.reflector == static_cast<int>(index) || d.fadingOut || !d.inMirrors || d.renderer->visibleTo == Visibility::Debug || !inside(planes, d.center, d.extent)) continue;
         if (r.plane.distance(d.center) + std::max({d.extent.x, d.extent.y, d.extent.z}) * 1.8f < 0.0f) continue; // wholly under it
         const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
         const Model& m = *d.coarse(); // reflections are blurred and smaller: a level coarser
@@ -520,7 +528,8 @@ std::vector<ReflectionInfo> SceneRenderer::reflections() const {
 RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     ENG_PROFILE("Draw Scene");
     RenderStats stats;
-    if (skyState_) sky_.draw(view, scene.world().sky, *skyState_, env_.exposure, static_cast<float>(GetTime()), hdr_); // behind everything
+    const bool wire = view_.mode == ViewMode::Wireframe;
+    if (skyState_ && view_.sky && !wire) sky_.draw(view, scene.world().sky, *skyState_, env_.exposure, static_cast<float>(GetTime()), hdr_); // behind everything
     materials_.setEnvironment(env_);
     materials_.beginFrame(view.position, Vector3Subtract(view.target, view.position), static_cast<float>(GetTime()));
     materials_.setHdrOutput(hdr_);
@@ -532,10 +541,14 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     giBuffer_ = {};
     if (ao_.active()) materials_.setContactShadows(ao_);
     ao_ = {};
-    if (prepass_ && !prepassDone_) depthOnlyPrepass();
+    materials_.setViewMode(static_cast<int>(view_.mode));
+    if (prepass_ && !prepassDone_ && !wire) depthOnlyPrepass(); // wireframe shows hidden edges too
     prepassDone_ = false;
 
+    if (wire) rlDrawRenderBatchActive(), rlEnableWireMode();
     drawBatches(false, &stats);
+    if (wire) rlDrawRenderBatchActive(), rlDisableWireMode();
+    materials_.setViewMode(0);
     stats.shadowDrawCalls = shadowed_ ? shadows_.drawCalls() : 0;
     stats.shadowInstancedDrawCalls = shadowed_ ? shadows_.instancedDrawCalls() : 0;
     stats.culled = culled_;

@@ -23,6 +23,7 @@
 #include <engine/render/SceneRenderer.hpp>
 #include <engine/script/Hud.hpp>
 #include <engine/script/ScriptSystem.hpp>
+#include <engine/debug/DebugDraw.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
@@ -428,8 +429,8 @@ void splitScreen() {
     for (const HudCommand& c : scripts.hud())
         if (c.text.starts_with("players ")) reports.insert(c.text);
         else (c.text == "me" ? mine : all).insert(c.player);
-    check(reports == std::set<std::string>{"players [1: Hero, 2: Hero_2] saved [\"gold\": 1, \"tags\": [1, 2], \"tint\": red]",
-                                           "players [1: Hero, 2: Hero_2] saved [\"gold\": 2, \"tags\": [1, 2], \"tint\": red]"},
+    check(reports == std::set<std::string>{"players [1: Hero, 2: Hero] saved [\"gold\": 1, \"tags\": [1, 2], \"tint\": red]",
+                                           "players [1: Hero, 2: Hero] saved [\"gold\": 2, \"tags\": [1, 2], \"tint\": red]"},
           "world.players is an array of characters; save keeps maps, arrays and colors (through JSON)");
     check(mine == std::set<int>{0, 1}, "a script's hud (and input) belongs to its entity's player, not to everyone");
     check(all == std::set<int>{kAnyPlayer}, "hud.player = 0 sends the next hud calls across the whole screen (and each tick starts over)");
@@ -585,8 +586,238 @@ void editorPieces() {
           "C++ game components work the same way");
 }
 
+/// Debug drawing: shapes last one game tick unless given a duration; channels; the `debug` script
+/// device (style lasts one script tick); "Debug only" visibility round-trips and stays out of GI.
+void debugDrawing() {
+    DebugDraw d;
+    if constexpr (DebugDraw::kEnabled) {
+    d.line({0, 0, 0}, {1, 0, 0});
+    d.sphere({0, 0, 0}, 1, {.duration = 0.1f, .channel = "ai"});
+    d.text({0, 1, 0}, "hp 3", {.channel = "combat"});
+    for (int i = 0; i < 40; ++i) d.point({0, 0, 0}, {.channel = TextFormat("ch%d", i)}); // the list grows (reallocates) as shapes come in
+    check(d.size() == 43 && d.channels().size() == 42 && d.channels()[0] == "ai" && d.channels()[41] == "ch39",
+          "shapes are kept, and channels listed as they're used");
+    d.beginStep(1 / 60.0f);
+    check(d.size() == 1, "the next tick: one-tick shapes are gone, timed ones stay");
+    d.clear();
+    d.sphere({0, 0, 0}, 1, {.duration = 0.1f, .channel = "ai"});
+    d.beginStep(1 / 60.0f);
+    for (int i = 0; i < 6; ++i) d.beginStep(1 / 60.0f);
+    check(d.size() == 1, "...for their duration (0.1 s = 6 ticks)");
+    d.beginStep(1 / 60.0f);
+    check(d.size() == 0, "...then go too");
+    for (int i = 0; i < 70000; ++i) d.point({0, 0, 0}, {.duration = 10});
+    check(d.size() <= 65536, "a runaway loop can't keep piling up shapes (the oldest go)");
+    }
+
+    // From a script.
+    const auto dir = std::filesystem::temp_directory_path() / "eng_debug_test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "scripts");
+    std::ofstream(dir / "scripts" / "dbg.swag") << R"(when tick
+    debug.line(0, 0, 0, 1, 2, 3, red)
+    debug.channel = "ai"
+    debug.duration = 2
+    debug.onTop = true
+    debug.arrow(0, 0, 0, 0, 1, 0, green)
+    debug.sphere(me.x, me.y, me.z, 1.5, yellow)
+    debug.box(0, 0, 0, 1, 1, 1, blue)
+    debug.point(1, 1, 1, white)
+    debug.text("speed {me.x}", 0, 2, 0, white)
+    hud.text("available {debug.available} channel {debug.channel}", 0, 0, 10, white)
+    me.visibleTo = "debug"
+)";
+    AssetManager assets{dir};
+    Scene scene(assets);
+    const entt::entity e = scene.create("Bot");
+    scene.registry().emplace<Script>(e, Script{"dbg.swag", {}});
+    scene.registry().emplace<MeshRenderer>(e, MeshRenderer{{}, WHITE, "", true});
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(dir, players, audio);
+    GameSession session(scene, scripts, players);
+    scene.setSimulating(true);
+    session.start(ProjectSettings{});
+    session.fixedUpdate(1.0f / 60.0f); // scripts start
+    session.fixedUpdate(1.0f / 60.0f); // their first tick
+    std::string report;
+    for (const HudCommand& c : scripts.hud()) report = c.text;
+    std::printf("     %zu shapes, channels %zu, \"%s\"; errors %u\n", scene.debug().size(), scene.debug().channels().size(), report.c_str(),
+                scripts.errorCount());
+    check(scripts.errorCount() == 0 && scene.debug().size() == (DebugDraw::kEnabled ? 6u : 0u) &&
+              scene.debug().channels().size() == (DebugDraw::kEnabled ? 1u : 0u),
+          "scripts draw lines, arrows, spheres, boxes, points and labels (debug.channel names them)");
+    check(report == (DebugDraw::kEnabled ? "available true channel ai" : "available false channel ai"), "debug.available says whether this build draws");
+    for (int i = 0; i < 3; ++i) session.fixedUpdate(1.0f / 60.0f);
+    check(scene.debug().size() == (DebugDraw::kEnabled ? 1u + 5u * 4u : 0u),
+          "each tick the one-tick line is replaced and the 2 s shapes pile up (the style resets every tick)");
+    check(scene.registry().get<MeshRenderer>(e).visibleTo == Visibility::Debug, "me.visibleTo = \"debug\"");
+    session.stop();
+
+    const std::string saved = scene_io::toJson(scene);
+    check(saved.find("\"visibleTo\": \"debug\"") != std::string::npos, "\"Debug only\" is saved...");
+    // (Loading it back is in render_tests: meshes need a GL context.)
+}
+
+
+void scriptDevices() {
+    const auto dir = std::filesystem::temp_directory_path() / "eng_script_devices";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "scripts");
+    std::ofstream(dir / "scripts" / "door.swag") << R"(event opened(Entity by)
+isOpen is false
+
+Entity open(Entity by)
+    if isOpen
+        return null
+    isOpen = true
+    emit opened(by)
+    return by
+
+bool getIsOpen()
+    return isOpen
+)";
+    std::ofstream(dir / "scripts" / "lever.swag") << R"(arg Door door
+on begin
+    who is door.open(me)
+    again is door.open(me)
+    found is find("Front Door")
+    print "opened by {who}, again {again}, open {door.isOpen}, found {found}"
+when door.opened(by)
+    print "heard {door} opened by {by}"
+when world.playerJoined(n)
+    print "player {n} joined"
+)";
+    std::ofstream(dir / "scripts" / "ball.swag") << R"(when me.hit(other)
+    print "ball hit {other}"
+)";
+    AssetManager assets{dir};
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const entt::entity door = scene.create("Front Door");
+    reg.emplace<Script>(door, Script{"door.swag", {}});
+    const entt::entity lever = scene.create("Lever");
+    reg.emplace<Script>(lever, Script{"lever.swag", {{"door", EntityRef{scene.idOf(door)}}}});
+    const entt::entity floor = scene.create("Floor");
+    reg.emplace<RigidBody>(floor, RigidBody{.type = BodyType::Static});
+    reg.emplace<Collider>(floor, Collider{.halfExtents = {20, 0.5f, 20}});
+    const auto dropAt = [&](const char* name, float x, bool listens) {
+        const entt::entity e = scene.create(name);
+        reg.get<TransformComponent>(e).position = {x, 2, 0};
+        reg.emplace<RigidBody>(e);
+        reg.emplace<Collider>(e);
+        if (listens) reg.emplace<Script>(e, Script{"ball.swag", {}});
+        return e;
+    };
+    const entt::entity ball = dropAt("Ball", 0, true), crate = dropAt("Crate", 5, false);
+
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(dir, players, audio);
+    scene.setSimulating(true);
+    scripts.start(scene);
+    size_t contacts = 0;
+    bool crateReported = false;
+    for (int i = 0; i < 90; ++i) {
+        scene.fixedUpdate(1.0f / 60.0f);
+        for (const BodyPair& p : scene.physics().contactsBegan()) {
+            ++contacts;
+            crateReported |= p.a == entt::to_integral(crate) || p.b == entt::to_integral(crate);
+        }
+        scripts.fixedUpdate(1.0f / 60.0f);
+    }
+    scripts.playerJoined(1);
+    scripts.fixedUpdate(1.0f / 60.0f);
+    std::set<std::string> said;
+    for (const ScriptMessage& m : scripts.messages()) {
+        said.insert(m.text);
+        if (m.kind != ScriptMessage::Kind::Info) std::printf("     %s: %s\n", m.file.c_str(), m.text.c_str());
+    }
+    check(said.contains("opened by Lever, again null, open true, found Front Door"),
+          "an entity arg reaches another script's entity: door.open(me) runs its function now and returns who; getters, find(name)");
+    check(said.contains("heard Front Door opened by Lever"), "emit opened(by) reaches `when door.opened(by)` with the value");
+    check(said.contains("ball hit Floor"), "physics events carry the other entity: when me.hit(other)");
+    check(said.contains("player 2 joined"), "when world.playerJoined(n): the number comes with it");
+    check(reg.all_of<ContactEvents>(ball) && !reg.all_of<ContactEvents>(crate) && !reg.all_of<ContactEvents>(floor) && contacts > 0 && !crateReported,
+          "only bodies someone listens to report contacts (the crate landing nearby costs nothing)");
+    check(scripts.errorCount() == 0, "...with no script errors");
+    scripts.stop();
+    check(!reg.all_of<ContactEvents>(ball), "Stop takes the listening marks off");
+
+    // Entity args are saved by id and follow their entities into copies (prefab instances, pastes)
+    const std::string saved = scene_io::toJson(scene);
+    check(saved.find("\"door\": {\n") != std::string::npos || saved.find("\"entity\": \"" + scene.idOf(door).str() + "\"") != std::string::npos,
+          "an entity arg is saved as {\"entity\": id}");
+    Scene copy(assets);
+    scene_io::fromJson(copy, saved);
+    const auto* loaded = copy.registry().try_get<Script>(copy.find(scene.idOf(lever)));
+    check(loaded && std::get<EntityRef>(loaded->args.at("door")).id == scene.idOf(door), "...and loads back");
+    const std::string prefab = R"({"version":2,"entities":[{"Id":"00000000000000d1","Tag":"Door","Script":{"path":"door.swag"}},
+        {"Id":"00000000000000a1","Tag":"Lever","Script":{"path":"lever.swag","args":{"door":{"entity":"00000000000000d1"}}}}]})";
+    const auto a = scene_io::instantiateAll(copy, prefab), b = scene_io::instantiateAll(copy, prefab);
+    const auto argOf = [&](entt::entity e) { return std::get<EntityRef>(copy.registry().get<Script>(e).args.at("door")).id; };
+    check(a.size() == 2 && b.size() == 2 && argOf(a[1]) == copy.idOf(a[0]) && argOf(b[1]) == copy.idOf(b[0]) && argOf(a[1]) != argOf(b[1]),
+          "each prefab copy's lever points at its own door");
+    check(ScriptSystem::typeName("enemies/door_heavy.swag") == "DoorHeavy" && ScriptSystem::typeName("door.swag") == "Door", "script type names");
+    std::filesystem::remove_all(dir);
+
+#ifdef ENGINE_DEMO_ASSETS
+    ScriptSystem demo(ENGINE_DEMO_ASSETS, players, audio);
+    size_t problems = 0, files = 0;
+    for (const std::string& file : demo.listScripts()) {
+        std::ifstream in(demo.scriptRoot() / file);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        ++files;
+        for (const ScriptMessage& m : demo.diagnose(file, text)) {
+            std::printf("     %s:%d %s\n", file.c_str(), m.line, m.text.c_str());
+            ++problems;
+        }
+    }
+    check(files > 0 && problems == 0, "every Demo script compiles without errors or warnings");
+
+    // The Demo's door and pressure plate, for real: a box dropped on the plate opens the door.
+    const auto level = std::filesystem::temp_directory_path() / "eng_door_demo";
+    std::filesystem::remove_all(level);
+    std::filesystem::create_directories(level / "scripts");
+    for (const char* f : {"door.swag", "lever.swag"}) std::filesystem::copy_file(demo.scriptRoot() / f, level / "scripts" / f);
+    AssetManager levelAssets{level};
+    Scene world(levelAssets);
+    auto& wr = world.registry();
+    const entt::entity doorE = world.create("Door");
+    wr.get<TransformComponent>(doorE).position = {0, 1.5f, -3};
+    wr.emplace<RigidBody>(doorE, RigidBody{.type = BodyType::Kinematic});
+    wr.emplace<Collider>(doorE);
+    wr.emplace<Script>(doorE, Script{"door.swag", {}});
+    const entt::entity plate = world.create("Plate");
+    wr.get<TransformComponent>(plate).position = {0, 0.15f, 0};
+    wr.emplace<RigidBody>(plate, RigidBody{.type = BodyType::Static});
+    wr.emplace<Collider>(plate, Collider{.halfExtents = {0.8f, 0.05f, 0.8f}, .trigger = true});
+    wr.emplace<Script>(plate, Script{"lever.swag", {{"door", EntityRef{world.idOf(doorE)}}}});
+    const entt::entity box = world.create("Box");
+    wr.get<TransformComponent>(box).position = {0, 1.0f, 0};
+    wr.emplace<RigidBody>(box);
+    wr.emplace<Collider>(box, Collider{.halfExtents = {0.3f, 0.3f, 0.3f}});
+    ScriptSystem levelScripts(level, players, audio);
+    world.setSimulating(true);
+    levelScripts.start(world);
+    for (int i = 0; i < 120; ++i) {
+        world.fixedUpdate(1.0f / 60.0f);
+        levelScripts.fixedUpdate(1.0f / 60.0f);
+    }
+    bool opened = false;
+    for (const ScriptMessage& m : levelScripts.messages()) opened |= m.text == "Box opened Door";
+    std::printf("     door at y %.2f; errors %u\n", wr.get<TransformComponent>(doorE).position.y, levelScripts.errorCount());
+    check(opened && wr.get<TransformComponent>(doorE).position.y > 3.5f && levelScripts.errorCount() == 0,
+          "Demo: something entering the plate (when me.enter(other)) calls door.open(other), and the door slides up");
+    levelScripts.stop();
+    std::filesystem::remove_all(level);
+#endif
+}
+
 int main() {
     ids();
+    scriptDevices();
+    debugDrawing();
     editorPieces();
     assetCatalog();
     roundTrip();

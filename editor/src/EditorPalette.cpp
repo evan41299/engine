@@ -50,6 +50,13 @@ void EditorLayer::paletteItems(std::vector<PaletteItem>& out) {
     action(prefs.gizmoWorld ? "Gizmo in Local Space" : "Gizmo in World Space", "", [&prefs] { prefs.gizmoWorld = !prefs.gizmoWorld; });
     action(prefs.snap ? "Snap Off" : "Snap On", "", [&prefs] { prefs.snap = !prefs.snap; });
     action("Reset Layout", "", [this] { workspace_->resetLayout(); });
+    for (const eng::ViewModeInfo& m : eng::kViewModes) // View Mode menu
+        action(std::string("View Mode: ") + m.name, viewModeShortcut(m.mode) ? viewModeShortcut(m.mode) : "",
+               [&prefs, name = m.name] { prefs.viewMode = name; }, true, m.tip);
+    action(prefs.showCollision ? "Hide Collision" : "Show Collision", "", [&prefs] { prefs.showCollision = !prefs.showCollision; });
+    action(prefs.showBounds ? "Hide Bounds" : "Show Bounds", "", [&prefs] { prefs.showBounds = !prefs.showBounds; });
+    action(prefs.debugOverlay ? "Debug Overlay Off" : "Debug Overlay On", "Shift+F2", [this] { toggleDebugOverlay(); }, eng::DebugDraw::kEnabled,
+           "debug drawing, Debug only meshes and collision during Play");
     for (int p = 0; p < Workspace::PanelCount; ++p) // every panel: open (and bring to front)
         action(std::string("Show ") + Workspace::kWindow[p], "", [this, p] {
             *workspace_->open(static_cast<Workspace::Panel>(p)) = true;

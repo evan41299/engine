@@ -18,7 +18,22 @@ void Jobs::start(uint32_t workers) {
 }
 
 void Jobs::stop() {
-    if (running()) scheduler_.shutdown(); // finishes what was submitted first
+    if (!running()) return;
+    drain(); // work that waits on its own group (GI) is finished by its owner, not cut off
+    scheduler_.shutdown(); // finishes what else was submitted
+}
+
+size_t Jobs::addDrain(std::function<void()> finish) {
+    drains_.emplace_back(nextDrain_, std::move(finish));
+    return nextDrain_++;
+}
+
+void Jobs::removeDrain(size_t handle) {
+    std::erase_if(drains_, [&](const auto& d) { return d.first == handle; });
+}
+
+void Jobs::drain() {
+    for (const auto& [handle, finish] : drains_) finish();
 }
 
 void* Jobs::run(void (*task)(void*), void* context) {

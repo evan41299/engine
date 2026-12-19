@@ -41,6 +41,10 @@ public:
 
     /// Lighting, post processing and resolution from the project.
     void configure(const ProjectSettings& settings);
+    /// This view's debug view mode and show flags (the editor's View Mode and Show menus): its
+    /// lighting flags switch features off on top of the project's lighting, for this view only.
+    void setView(const ViewOptions& view);
+    [[nodiscard]] const ViewOptions& view() const noexcept { return renderer_.view(); }
 
     /// Renders and returns the image to show (outW x outH, or the render size when nothing runs
     /// at output resolution: stretch it, its filter is set for the upscale). Call outside
@@ -57,6 +61,8 @@ private:
     ViewBuffers buffers_;
     Resolution resolution_;
     RenderTexture2D plain_{}; // when post processing is off
+    LightingSettings lighting_; // the project's, before the view's show flags
+    void applyLighting();
     FrameStats stats_;
 };
 

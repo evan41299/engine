@@ -54,6 +54,7 @@ void GameSession::fixedUpdate(float dt) {
     clock_ += dt;
     for (int i = 0; i < 8 && clock_ >= tickDt_; ++i) {
         input_.beginStep(); // this tick's InputFrames: C++ systems and scripts read the same ones
+        scene_.debug().beginStep(tickDt_); // last tick's one-tick debug shapes go
         for (const PlayerId p : input_.takeJoins()) pending_.push_back(p);
         if (!pending_.empty()) {
             join(pending_.front());

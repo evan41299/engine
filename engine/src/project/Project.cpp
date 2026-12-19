@@ -343,7 +343,7 @@ std::optional<Project> Project::create(const fs::path& root, std::string name, s
         fail(error, "Couldn't create " + p.assets().string() + ": " + ec.message());
         return std::nullopt;
     }
-    std::ofstream(p.root / ".gitignore") << ".engine/\n";
+    std::ofstream(p.root / ".gitignore") << ".engine/\nPackaged/\n"; // editor scratch and caches; packaged games
     if (!p.save(error)) return std::nullopt;
     return p;
 }

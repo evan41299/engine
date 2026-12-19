@@ -1,0 +1,41 @@
+// A door other scripts can open. This script is a type, Door (named after the file): any script with
+// `arg Door door` can call door.open(who) and read door.isOpen, and hear `when door.opened(by)`.
+// lever.swag is one. Put this on the door; it slides up when opened and back down when closed.
+include "tween"
+
+arg lift = 2.5        // @range(0.5,10) How far it slides up, meters
+arg seconds = 0.8     // @range(0.1,5) How long a slide takes
+
+event opened(Entity by)   // anyone can listen: when door.opened(by)
+event closed()
+
+isOpen is false
+closedY is me.y
+slide is Timer(seconds)
+slide.running = false
+
+// Who opened it, or null when it already was open.
+Entity open(Entity by)
+    if isOpen
+        return null
+    isOpen = true
+    restart(slide)
+    emit opened(by)
+    return by
+
+void close()
+    if not isOpen
+        return
+    isOpen = false
+    restart(slide)
+    emit closed()
+
+bool getIsOpen()               // door.isOpen
+    return isOpen
+
+when tick
+    if slide.running
+        finished(slide)
+        t is easeInOutCubic(progress(slide))
+        if not isOpen then t = 1 - t
+        me.y = closedY + lift * t

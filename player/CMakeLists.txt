@@ -7,7 +7,19 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ENGINE_PROJECT
 
 add_executable(player src/main.cpp)
 set_target_properties(player PROPERTIES OUTPUT_NAME ${GAME_ID})
-target_compile_definitions(player PRIVATE ENGINE_GAME_ID="${GAME_ID}" ENGINE_PLAYER_PROJECT="${ENGINE_PROJECT}")
+target_compile_definitions(player PRIVATE ENGINE_GAME_ID="${GAME_ID}")
+# Development builds fall back to the project's source folder; release builds only run a packaged
+# game (project.json beside them), and don't carry this machine's path.
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+    target_compile_definitions(player PRIVATE ENGINE_PLAYER_PROJECT="${ENGINE_PROJECT}")
+endif()
+# A released Windows game opens without a console window (its log goes to the log file).
+if(WIN32 AND CMAKE_BUILD_TYPE STREQUAL "Release")
+    set_target_properties(player PROPERTIES WIN32_EXECUTABLE ON)
+    if(MSVC)
+        target_link_options(player PRIVATE /ENTRY:mainCRTStartup) # keep main() as the entry point
+    endif()
+endif()
 target_link_libraries(player PRIVATE eng::engine eng::game eng::warnings)
 set_target_properties(player PROPERTIES ENABLE_EXPORTS ON) # -rdynamic: function names in crash stack traces
 

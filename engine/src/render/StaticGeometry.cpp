@@ -33,7 +33,7 @@ material::GISurface tinted(material::GISurface s, Color tint) {
 template <class F> void forEachStatic(const Scene& scene, F&& f) {
     const auto& reg = scene.registry();
     for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each())
-        if (mr.isStatic) f(e, mr);
+        if (mr.isStatic && mr.visibleTo != Visibility::Debug) f(e, mr); // debug markers don't bounce light
 }
 
 } // namespace

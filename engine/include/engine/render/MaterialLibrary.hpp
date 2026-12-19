@@ -22,7 +22,7 @@
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 58;
+inline constexpr size_t kGlobalCount = 60;
 
 /// Unbinds the texture units materials keep their engine textures on (7..9, 12..15: GI, AO,
 /// reflections). Call before rendering into a target one of them may be: sampling a texture while
@@ -50,6 +50,7 @@ struct MaterialProgram {
     const void* boundInstance = nullptr;
     uint64_t boundRevision = 0, boundFrame = 0, boundReflection = 0;
     float boundLodFade = 0.0f;
+    float boundLodLevel = 0.0f;
     std::unique_ptr<MaterialProgram> instanced; // the INSTANCED variant, compiled on first instanced use
     uint64_t instancedFrom = 0;                 // the revision it was compiled from (stale after a recompile)
 };
@@ -136,6 +137,10 @@ public:
     void setPointLights(const std::vector<PointLight>& lights) noexcept;
     /// The LOD cross-fade dither for the next binds (LodSelect.hpp): 0 draws every pixel. Per draw.
     void setLodFade(float fade) noexcept { lodFade_ = fade; }
+    /// Debug view mode (ViewMode.hpp) for this frame's draws; 0 = the normal lit image.
+    void setViewMode(int mode) noexcept { viewMode_ = mode; }
+    /// The LOD the next draws use (only the LOD Coloration view reads it).
+    void setLodLevel(float level) noexcept { lodLevel_ = level; }
     /// Blob shadows for this frame (Illumination::BlobShadows). Cleared by beginFrame.
     void setBlobShadows(const BlobFrame& blobs) noexcept;
     /// The planar reflection the next binds draw with (null: none, the sky reflection). Per draw: set it
@@ -190,6 +195,8 @@ private:
     ReflectionFrame reflection_;
     BlobFrame blobs_;
     float lodFade_ = 0.0f;
+    float lodLevel_ = 0.0f;
+    int viewMode_ = 0;
     uint64_t reflectionSerial_ = 1; // bumps whenever reflection_ changes: programs re-upload it
     int pointCount_ = 0;
     std::array<Vector4, kMaxPointLights> pointPos_{}, pointColor_{}; // xyz + radius, rgb + range

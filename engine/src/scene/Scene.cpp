@@ -114,6 +114,7 @@ void Scene::createPendingBodies() {
             .friction = rb.friction,
             .restitution = rb.restitution,
             .sensor = col.trigger,
+            .contactEvents = registry_.all_of<ContactEvents>(e),
             .lockRotation = rb.lockRotation,
             .userData = entt::to_integral(e),
         };

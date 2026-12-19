@@ -383,6 +383,26 @@ around what's attached under it), move them with the gizmo (W/E/R), change anyth
 running but doesn't get input until you press Shift+F1 again or "Back to game".
 Turn capturing off under View > Capture Mouse in Play.
 
+**View Mode and Show (top-left of the viewport).** Like Unreal's. **View Mode** shows one part of
+the picture instead of the finished image: Lit (normal), Unlit, Wireframe; *Lighting*: Lighting
+Only (all the light on plain grey), Global Illumination (bounced and sky light only), Reflections,
+Shadows (white where the sun reaches, black in shadow), Ambient Occlusion; *Buffers*: Base Color,
+Roughness, Metallic, Emissive, World Normals, Depth; *Optimization*: LOD Coloration (white LOD0, red
+1, green 2, blue 3, yellow 4+) and Instancing (green = drawn instanced). Alt+4 Lit, Alt+3 Unlit,
+Alt+2 Wireframe, Alt+6 Lighting Only, as in Unreal; the palette (Ctrl+P) lists them all. Debug
+modes skip post processing, so they show raw values. **Show** turns things off in this viewport
+only (never in the level or Project Settings): static and movable meshes, sky, fog, shadows, GI,
+contact shadows, planar reflections, post processing; and the editor's own drawing: grid, helpers,
+camera arms, selection, **Collision** (colliders as physics builds them: green moving, blue static,
+yellow triggers) and **Bounds**. The buttons light up when you're not seeing the normal image.
+Both are remembered per user. Code: `engine/render/ViewMode.hpp`, `content/shaders/include/debugview.glsl`.
+
+**Console (Window > Console).** Two tabs: **Scripts** (prints, warnings and errors from scripts;
+click one with a file and line to open the script there) and **Log** (everything the engine logs,
+with Open Log File). When something goes wrong, the menu bar shows **"N script errors"** (red) and
+**"N log errors"** (yellow, new since you last looked at the Log tab): click either to open the
+Console on that tab, scrolled to the first error.
+
 **Keeping edits made during Play.** Stop always puts the level back as it was before Play. If you
 edited things by hand while playing (Inspector properties, the gizmo, End, renames), a prompt lists
 them and asks whether to keep them: **Enter** gives the project's default (Keep, unless Project
@@ -517,8 +537,55 @@ and opens it in the code editor. The Content Browser's **+ Script** button (and 
 Script...) does the same without assigning it. Saving the file in Rider
 hot-reloads it (state resets, `on begin` runs again); errors show in the Console with file:line.
 
-Every entity is a device named after it (spaces etc. become `_`, duplicates get `_2`): a script can
-say `Door.moveTo(0, 3, 0)`. Inside a script, `me` (or `this`, same thing) is its own entity.
+Inside a script, `me` (or `this`, same thing) is its own entity.
+
+**Scripts are devices.** A script is a type named after its file: `door.swag` is `Door`. Another script
+reaches a door through an **entity arg** and calls its functions directly; the call runs right away and
+gives back what the function returns. The door announces things with **events** anyone can listen to:
+
+```swag
+// door.swag (a Door)
+event opened(Entity by)          // what it announces, and the values that come with it
+isOpen is false
+
+Entity open(Entity by)           // other scripts call this: door.open(who)
+    if isOpen
+        return null
+    isOpen = true
+    emit opened(by)              // only a script's own events
+    return by
+
+bool getIsOpen()                 // read as door.isOpen
+    return isOpen
+```
+
+```swag
+// lever.swag
+arg Door door                    // pick the door in the inspector (only entities running door.swag are offered)
+
+when me.enter(other)             // events carry their values
+    opener is door?.open(other)  // ?. skips it if no door is picked (or it's gone)
+
+when door.opened(by)             // hear any door event, whoever caused it
+    print "{by} opened {door}"
+```
+
+The compiler checks it all against door.swag: `door.opne()` is an error (did you mean open?), so are
+the wrong number or types of values, a missing event, or an `async` function (one that can wait: a call
+has to finish right away). A function another script calls spends the caller's instructions, and an
+error inside it comes back to the caller with both files' lines. Functions starting with `_` are private.
+
+Scripts reach entities only through values, never by a name written in the code (so renaming an entity,
+copying a prefab or streaming part of the world never breaks a script): `me`, entity args (`arg Entity
+target` takes any entity), event values (`when me.hit(other)`), `world.player(n)`, `world.players`,
+`world.raycast`, `me.parent` / `me.child(i)` / `me.findChild("Camera")`, `world.spawn`, `world.find(id)`,
+and `find("Front Door")` (a search by name: keep what it gives). Scripts can move and change entities
+that have no script, through the functions every entity has (below). Entity args are saved by id and
+follow their entities into prefab copies: each copy's lever points at its own door. The Demo's
+ThirdPerson level has a door and a pressure plate (`door.swag`, `lever.swag`).
+
+A handler's value can have a type, and then the handler only runs for those:
+`when me.enter(Player p)` ignores everything that isn't running player.swag.
 
 **Arrays and maps.** `[1, 2, 3]` is an array; `["gold": 10, "wood": 3]` is a map (`[:]` an empty one).
 A map's keys are text, whole numbers, true/false, enum values or entities; a missing key reads as
@@ -554,9 +621,9 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 
 | Device | Functions (properties read `getX` as `me.x`, write `setX` as `me.x = 1`) |
 |---|---|
-| entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `rightX/Y/Z`, `upX/Y/Z` (world axes), `localX/Y/Z`, `moveLocal(x,y,z)` (relative to the parent), `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name`, `lastHit`, `destroy` |
+| entity / `me` | `x y z` (world position, also for attached entities), `moveTo(x,y,z)`, `move(dx,dy,dz)`, `yaw pitch roll`, `turn(deg)`, `lookAt(x,y,z)`, `forwardX/Y/Z`, `rightX/Y/Z`, `upX/Y/Z` (world axes), `localX/Y/Z`, `moveLocal(x,y,z)` (relative to the parent), `scale`, `color`, `impulse(x,y,z)`, `push(x,y,z)`, `setVelocity(x,y,z)`, `vx vy vz speed`, `name` (as in the Hierarchy), `id`, `destroy` (`lastHit` still works; `when me.hit(other)` replaces it) |
 | `input` | `down/pressed/released("jump")`, `value("jump")` (0..1: analog for sticks and triggers), `axis("left", "right")` (-1..1), `key("w")`, `bind("jump", "space")` (adds a binding for this run; Project Settings > Game > Input keeps them), `gamepads`. All of it reads the input of the player who owns the entity (`me.player`) |
-| players | `me.player` (1..4: who controls this and what's attached under it, 0 = shared; set it to hand an entity to another player), `me.visibleTo` ("everyone", "owner", "others"), `world.players` (every character, an array), `world.playerCount` (how many; settable), `world.player(n)` (their character), `world.joined` + `when world.playerJoined`. See "Local multiplayer" |
+| players | `me.player` (1..4: who controls this and what's attached under it, 0 = shared; set it to hand an entity to another player), `me.visibleTo` ("everyone", "owner", "others"), `world.players` (every character, an array), `world.playerCount` (how many; settable), `world.player(n)` (their character), `when world.playerJoined(n)`. See "Local multiplayer" |
 | `world` | `find(id)` (a device from `me.id`, which stays the same across saves and Play), `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z`, `time` |
 | `audio` | `play("hit.wav")` (from `assets/audio`, the same for everyone), `playAt("hit.wav", x, y, z)` (heard from there by the nearest view). Build with `-DENGINE_AUDIO=ON` |
 | `time` | `time.delta` (this tick's seconds, = `deltaTime`), `time.now` (game seconds since Play), `time.real` (real seconds), `time.ticks`, `time.scale` (1 normal, 0.25 slow motion, 0 frozen: slows physics and scripts together), `time.fps` |
@@ -592,14 +659,18 @@ entity's space and the world, and `relativeTo(camera, x, z)` for camera-relative
 ```swag
 include "transform"
 when tick
-    dir is relativeTo(Camera, input.axis("left", "right"), input.axis("back", "forward"))
+    dir is relativeTo(find("Camera"), input.axis("left", "right"), input.axis("back", "forward"))
     me.setVelocity(dir.x * speed, me.vy, dir.z * speed)
 ```
 The Demo does exactly this: its camera is attached to the Player, the Player's RigidBody has **Lock
 Rotation** on so it stays upright, and Q/E turn the player and its camera.
 
-Events: `when me.hit` (collision), `when me.enter` / `when me.exit` (trigger colliders), plus Swag's
-`on begin` and `when tick`. Scripts run on the 60 Hz physics step, after physics.
+Events: `when me.hit(other)` (collision), `when me.enter(other)` / `when me.exit(other)` (trigger
+colliders), `when world.playerJoined(n)`, your scripts' own (`event` / `emit`), plus Swag's `on begin`
+and `when tick`. A handler may take fewer values than the event gives (`when me.hit` is fine). Only
+bodies something listens to report collisions, so stacks of crates nobody watches cost nothing; the
+engine works that out from the handlers (`when me.hit`, `when door.hit`), no checkbox needed. Scripts
+run on the 60 Hz physics step, after physics, in entity order.
 
 The language lives in its own repo, [evan41299/Swag](https://github.com/evan41299/Swag), checked out
 here as the `extern/swag` submodule. Language changes go there (with a test), then the engine moves its
@@ -636,8 +707,7 @@ So `firstperson.swag` doesn't know about split screen at all: each copy reads it
 stick. The rules live on an ordinary entity with no Owner (the Coop scene's "Game", `coop.swag`):
 
 ```swag
-when world.playerJoined               // every player, starting ones included, one per tick
-    who is world.joined               // 1..4
+when world.playerJoined(who)          // every player, starting ones included, one per tick; who: 1..4
     hero is world.player(who)         // their character (spawned from the Player Prefab)
     body is hero.findChild("Body")
     body.color = rgb(255, 110, 90)
@@ -662,11 +732,12 @@ foreach p in world.players
 
 // Per-player bookkeeping: a map keyed by player number
 map<int, int> deaths = [:]
-when world.playerJoined
-    deaths[world.joined] = 0
+when world.playerJoined(who)
+    deaths[who] = 0
 
 // Whose is it? (0 means shared)
-if me.lastHit != null and me.lastHit.player == me.player then ...
+when me.hit(other)
+    if other.player == me.player then ...
 if me.player == 1 then ...
 
 // Show HUD to one player only: the hud calls after hud.player go to that view (for this tick)
@@ -677,7 +748,7 @@ hud.player = 0                               // and back to the whole screen
 // A 3D object only one player sees (a waypoint): own it, show it to its owner
 marker is world.spawn("Waypoint")
 marker.player = 2
-marker.visibleTo = "owner"                   // or "others": everyone but its owner
+marker.visibleTo = "owner"                   // or "others": everyone but its owner; "debug": only in debug views
 ```
 
 From a script on a player's own character none of that is needed: its `hud` already draws in its
@@ -855,6 +926,20 @@ A common split: C++ owns the data and the heavy systems, scripts do the one-off 
 
 ## Shipping
 
+**From the editor: File > Package Game.** It checks your build tools (CMake, the build system,
+the C++ compiler) and preselects each platform's defaults: Visual Studio 2022 with MSVC on Windows,
+Ninja with GCC on Linux (Makefiles without Ninja), Ninja with Apple Clang on Mac. You can point it at
+another CMake or pick another generator or compiler (Clang). Pick **Shipping** (what players get:
+optimized, no dev tools) or **Development** (optimized, with debug drawing and Shift+F2, for
+playtests) and press Package: the game lands in `<project>/Packaged/<platform>/<Game>/` (or the
+folder you set) with the build's output streaming in the window; Cancel stops it. The project's C++
+(`code/`) is compiled in, which is why it needs a compiler. The first package builds the engine
+(a few minutes); later ones only rebuild what changed (the build is kept in `<project>/.engine/build`).
+It reuses the libraries the editor's build already downloaded, so it works offline. Your tool
+choices are remembered per machine.
+
+**From a terminal**, the same thing:
+
 ```bash
 cmake --preset release -DENGINE_PROJECT=/path/to/MyGame   # default: projects/Demo
 cmake --build --preset release --target dist
@@ -866,6 +951,11 @@ The executable is named after the project. `dist` puts it next to the project's 
 project's startup scene (or a project folder passed as the first argument). F11 toggles fullscreen.
 `--frames N` quits after N frames and `--screenshot shot.png` saves the last one (the editor takes
 them too): smoke tests and store screenshots.
+
+A release build is lean: no debug drawing or overlay (`ENGINE_DEV_TOOLS` is off), link-time
+optimization, no console window on Windows, and none of the build machine's folders inside (it
+only runs as a packaged game, from the `content/` and `project.json` beside it). The Demo packages
+to about 8 MB. Build it on each OS you ship for (Windows from Windows, Linux from Linux).
 
 ## Layout
 
@@ -887,6 +977,47 @@ tools/        asset pipeline, codegen, scripts
 
 Third-party types (miniaudio, Box3D) stay behind pimpl in `engine/src`, so swapping a
 backend never forces game code to recompile.
+
+## Debugging while playing
+
+**Debug drawing** shows what the game is doing, in the world: from scripts with the `debug` device,
+from C++ with `scene.debug()`. Like `hud`, it's immediate: a shape lasts one game tick, so draw it
+every tick to keep it, or give it a duration (for events: "this ray hit here").
+
+```
+when tick
+    debug.channel = "ai"                       // a name to show or hide it by (Show menu)
+    debug.arrow(me.x, me.y, me.z, target.x, target.y, target.z, yellow)
+    debug.sphere(me.x, me.y, me.z, sightRange, green)
+    debug.text("state {state}", me.x, me.y + 2, me.z, white)
+
+when me.hit(other)
+    debug.duration = 2                         // these stay 2 seconds
+    debug.onTop = true                         // and show through walls
+    debug.point(other.x, other.y, other.z, red)
+```
+
+`debug.line`, `arrow`, `sphere`, `box` (centre and half sizes), `point`, `text`. `debug.duration`,
+`channel` and `onTop` apply to the calls after them, until the script's next tick. `debug.available`
+is false in builds without dev tools: skip expensive debug work then. In C++:
+
+```cpp
+scene.debug().arrow(from, to, {.color = YELLOW, .channel = "ai"});
+scene.debug().box(center, half, rotation, {.duration = 2.0f, .onTop = true});
+```
+
+**The debug overlay: Shift+F2** during Play (or the toolbar's *Debug* box). It shows the debug
+drawing, meshes whose *Visible To* is **Debug only**, and collision, and it works with the mouse
+still captured: keep playing while you look, then Shift+F1 to free the mouse and fix things live.
+While editing (not playing) the editor always shows debug drawing and Debug only meshes. The Show
+menu's Debug section turns channels on and off by name. Debug only meshes suit markers that must
+never show in the game: patrol points, spawn volumes, camera rails. They cast no shadow and don't
+count for GI. The standalone player has the same Shift+F2.
+
+**Release builds have none of it.** CMake `ENGINE_DEV_TOOLS` (on by default, off in the `release`
+preset) compiles every debug drawing call to an empty inline function: nothing stored, nothing
+drawn, no overlay, no key. Scripts' `debug.*` calls still run, doing nothing, so the same game
+code ships unchanged.
 
 ## Build
 

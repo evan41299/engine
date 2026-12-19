@@ -30,5 +30,5 @@ when tick
     // jump, so pressing there jumped again from mid-air (the "sometimes way higher" jumps).
     if input.pressed("jump") and me.grounded then me.jumpTo(jumpHeight)
 
-when me.hit
-    print "bumped into {me.lastHit}"
+when me.hit(other)
+    print "bumped into {other}"

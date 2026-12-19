@@ -3,6 +3,7 @@
 #include <raymath.h>
 
 #include "engine/core/Profiler.hpp"
+#include "engine/debug/DebugDraw.hpp"
 #include "engine/project/Project.hpp"
 #include "engine/render/MaterialParams.hpp"
 #include "engine/scene/Scene.hpp"
@@ -17,7 +18,8 @@ RenderPipeline::~RenderPipeline() {
 }
 
 void RenderPipeline::configure(const ProjectSettings& s) {
-    renderer_.setLighting(s.lighting);
+    lighting_ = s.lighting;
+    applyLighting();
     renderer_.setDepthPrepass(s.depthPrepass);
     renderer_.setLod(s.lod);
     renderer_.setInstancing(s.instancing);
@@ -25,11 +27,30 @@ void RenderPipeline::configure(const ProjectSettings& s) {
     resolution_ = s.resolution;
 }
 
+void RenderPipeline::setView(const ViewOptions& view) {
+    if (view == renderer_.view()) return;
+    const ViewOptions& was = renderer_.view();
+    const bool lightingChanged = view.shadows != was.shadows || view.globalIllumination != was.globalIllumination ||
+                                 view.contactShadows != was.contactShadows || view.reflections != was.reflections;
+    renderer_.setView(view);
+    if (lightingChanged) applyLighting();
+}
+
+void RenderPipeline::applyLighting() {
+    LightingSettings l = lighting_;
+    const ViewOptions& v = renderer_.view();
+    if (!v.shadows) l.method = Illumination::None;
+    l.gi.enabled &= v.globalIllumination;
+    l.contactShadows.enabled &= v.contactShadows;
+    l.reflections.enabled &= v.reflections;
+    renderer_.setLighting(l);
+}
+
 const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const Camera3D& camera, int outW, int outH, const Overlays& overlays) {
     ENG_PROFILE("Render View");
     const auto [w, h] = resolution_.size(outW, outH);
     stats_.width = w, stats_.height = h;
-    const bool post = post_.settings().enabled;
+    const bool post = post_.settings().enabled && renderer_.view().post(); // debug views show raw values
     {
         ENG_PROFILE_GPU("Lighting Passes");
         renderer_.setViewHeight(h);
@@ -51,7 +72,8 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     {
         ENG_PROFILE_GPU("Scene");
         BeginTextureMode(*target);
-        Color bg = scene.world().background;
+        const bool wire = renderer_.view().mode == ViewMode::Wireframe;
+        Color bg = wire ? Color{18, 18, 22, 255} : scene.world().background;
         if (post && post_.hdr()) { // the clear color is light in HDR: undo sRGB so the tonemapper gives roughly it back
             const auto lin = [](unsigned char c) { return static_cast<unsigned char>(material::toLinear(c / 255.0f) * 255.0f + 0.5f); };
             bg = {lin(bg.r), lin(bg.g), lin(bg.b), 255};
@@ -59,16 +81,20 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
         ClearBackground(bg);
         // Depth + normal prepass into the G-buffer (sharing this target's depth), then GI at half
         // resolution from it; the lit pass below draws over that depth, shading each pixel once.
-        if (renderer_.depthPrepass() && target->depth.id && buffers_.ensure(w, h, target->depth.id)) {
+        if (renderer_.depthPrepass() && !wire && target->depth.id && buffers_.ensure(w, h, target->depth.id)) {
             EndTextureMode();
             {
                 ENG_PROFILE_GPU("Depth + Normal Prepass");
-                releaseEngineTextureUnits(); // last frame's G-buffer may still be bound for sampling
-                BeginTextureMode(buffers_.gbuffer());
-                ClearBackground({128, 255, 128, 0}); // view depth 0: nothing drawn
+                {
+                    ENG_PROFILE("Bind G-buffer");
+                    releaseEngineTextureUnits(); // last frame's G-buffer may still be bound for sampling
+                    BeginTextureMode(buffers_.gbuffer());
+                    ClearBackground({128, 255, 128, 0}); // view depth 0: nothing drawn
+                }
                 BeginMode3D(camera);
                 renderer_.drawPrepass(camera);
                 EndMode3D();
+                ENG_PROFILE("Submit G-buffer"); // the driver gets the prepass's draws here (and may finish compiling them)
                 EndTextureMode();
             }
             if (renderer_.lighting().contactShadows.enabled) {
@@ -96,14 +122,20 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
         ENG_PROFILE_GPU("Post Processing");
         image = &post_.runRender(static_cast<float>(GetTime()), renderer_.environment().exposure);
     }
-    if (overlays.world || overlays.screen) {
+    // Debug drawing goes in after post processing too: its colours stay exact (not tonemapped).
+    const ViewOptions& view = renderer_.view();
+    const bool debugShapes = DebugDraw::kEnabled && view.debugDrawing && scene.debug().size() > 0;
+    if (overlays.world || overlays.screen || debugShapes || view.collision) {
         ENG_PROFILE_GPU("Overlays");
         BeginTextureMode(*image);
-        if (overlays.world) {
+        if (overlays.world || debugShapes || view.collision) {
             BeginMode3D(camera);
-            overlays.world();
+            if (view.collision) drawCollision(scene);
+            if (debugShapes) scene.debug().draw(view.hiddenChannels);
+            if (overlays.world) overlays.world();
             EndMode3D();
         }
+        if (debugShapes) scene.debug().drawText(camera, w, h, view.hiddenChannels);
         if (overlays.screen) overlays.screen();
         EndTextureMode();
     }

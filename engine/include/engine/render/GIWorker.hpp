@@ -55,7 +55,8 @@ public:
     GIWorker(const GIWorker&) = delete;
     GIWorker& operator=(const GIWorker&) = delete;
 
-    void setJobs(Jobs* jobs) noexcept { jobs_ = jobs; }
+    /// The threads it updates on (null: the calling thread). Restarting them finishes an update in flight.
+    void setJobs(Jobs* jobs);
     /// New settings. True if the probe layout changed (every probe starts over).
     bool configure(const SwagGI::GIConfig& config);
 
@@ -107,6 +108,8 @@ private:
     bool smooth();
 
     Jobs* jobs_ = nullptr;
+
+    size_t drain_ = 0; // our finish() registered with jobs_
     SwagGI::ProbeGrid grid_;
     SwagGI::TriScene scene_;
     bool built_ = false, sceneDirty_ = false, relight_ = false;

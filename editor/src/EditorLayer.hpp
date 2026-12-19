@@ -1,4 +1,5 @@
 #pragma once
+#include <future>
 #include <array>
 #include <filesystem>
 #include <functional>
@@ -27,6 +28,7 @@
 #include "SettingsPages.hpp"
 #include "CommandPalette.hpp"
 #include "PlayChanges.hpp"
+#include "Packager.hpp"
 #include "panels/MaterialPanel.hpp"
 #include "panels/ProfilerPanel.hpp"
 #include "panels/ContentBrowser.hpp"
@@ -34,6 +36,9 @@
 #include "panels/Panels.hpp"
 
 namespace eng { class Application; }
+
+/// A view mode's keyboard shortcut (Unreal's Alt+number), or null.
+const char* viewModeShortcut(eng::ViewMode m);
 
 class EditorLayer final : public eng::Layer {
 public:
@@ -93,6 +98,19 @@ private:
     [[nodiscard]] entt::entity hitTest(Vector2 local) const; // entity under a viewport point
     viewport::Picker picker_;
     void focusSelection();  // F: the camera frames everything selected
+    [[nodiscard]] eng::ViewOptions viewOptions() const;         // the View Mode and Show menus' choices
+    [[nodiscard]] viewport::OverlayFlags overlayFlags() const;  // the editor part of Show
+    bool viewMenus();                                           // draws them (top-left of the viewport)
+    void toggleDebugOverlay();                                  // Shift+F2
+    // File > Package Game (PackageWindow.cpp)
+    void drawPackageWindow();
+    void checkPackageTools(); // runs detectTools in the background
+    [[nodiscard]] editor::PackageSettings packageSettings() const;
+    bool packageOpen_ = false;
+    editor::Packager packager_;
+    std::future<editor::Toolchain> toolsCheck_;
+    std::optional<editor::Toolchain> tools_;
+    size_t packageLogSeen_ = 0;
     void selectAll();       // Ctrl+A
     void renameSelection(); // F2: a name field in the Hierarchy
     void dropSelection();   // End: onto the surface below

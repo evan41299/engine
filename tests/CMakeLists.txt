@@ -42,6 +42,7 @@ option(ENGINE_RENDER_TESTS "Tests that open a window and render (sky capture, st
 # Entity ids, scene/prefab round trips and format upgrades: links the engine but opens no window.
 add_executable(scene_tests scene_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/AssetCatalog.cpp)
 target_include_directories(scene_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
+target_compile_definitions(scene_tests PRIVATE ENGINE_DEMO_ASSETS="${PROJECT_SOURCE_DIR}/projects/Demo/assets") # its scripts must compile
 target_link_libraries(scene_tests PRIVATE eng::engine nlohmann_json::nlohmann_json eng::warnings)
 add_test(NAME scene_tests COMMAND scene_tests)
 
@@ -64,8 +65,23 @@ target_include_directories(number_fields_tests PRIVATE ${PROJECT_SOURCE_DIR}/edi
 target_link_libraries(number_fields_tests PRIVATE deps_imgui eng::warnings)
 add_test(NAME number_fields_tests COMMAND number_fields_tests)
 
+# Editor title bar: window buttons, dragging (with lagging input events) and edge resizing, against a fake OS window.
+add_executable(window_chrome_tests window_chrome_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/WindowChrome.cpp)
+target_include_directories(window_chrome_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
+target_include_directories(window_chrome_tests SYSTEM PRIVATE ${ENGINE_GLFW_INCLUDE})
+target_link_libraries(window_chrome_tests PRIVATE deps_imgui raylib eng::warnings)
+add_test(NAME window_chrome_tests COMMAND window_chrome_tests)
+
 # Command palette: fuzzy matching and keyboard use, with simulated ImGui input.
 add_executable(palette_tests palette_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/CommandPalette.cpp)
 target_include_directories(palette_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
 target_link_libraries(palette_tests PRIVATE deps_imgui eng::warnings)
 add_test(NAME palette_tests COMMAND palette_tests)
+
+# Package Game: running tools, the packaging plan, progress (ENGINE_TEST_PACKAGE=1: a real package).
+add_executable(packager_tests packager_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/Process.cpp ${PROJECT_SOURCE_DIR}/editor/src/Packager.cpp)
+target_include_directories(packager_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
+target_link_libraries(packager_tests PRIVATE eng::engine eng::warnings)
+target_compile_definitions(packager_tests PRIVATE ENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}" ENGINE_CMAKE_COMMAND="${CMAKE_COMMAND}"
+                                                  ENGINE_DEP_SOURCES="${ENGINE_DEP_SOURCE_LIST}")
+add_test(NAME packager_tests COMMAND packager_tests)

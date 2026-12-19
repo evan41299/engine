@@ -63,6 +63,13 @@ public:
     static Profiler& get() noexcept;
     /// Enables GPU zones (call once a GL context exists).
     void setGpuBackend(const GpuTimerBackend* backend) noexcept { gpu_.backend = backend; }
+    /// --gpu-sync: wait for the GPU at the end of every GPU zone, while the zone is still the live one. Slow,
+    /// but a hang on the GPU then shows (watchdog, crash report) in the pass that caused it, not the next
+    /// one that happened to wait.
+    void setGpuSync(void (*finish)()) noexcept { gpuFinish_ = finish; }
+    void gpuSync() const {
+        if (gpuFinish_) gpuFinish_();
+    }
 
     Id intern(std::string_view name);
     /// The zones the main thread is inside right now, "Viewport > Render View > Scene": for a watchdog
@@ -132,6 +139,7 @@ private:
         size_t slot = 0;
         bool active = false; // this frame records GPU zones
     } gpu_;
+    void (*gpuFinish_)() = nullptr;
 };
 
 struct ProfileScope {
@@ -147,6 +155,7 @@ struct GpuProfileScope {
         Profiler::get().gpuPush(id);
     }
     ~GpuProfileScope() {
+        Profiler::get().gpuSync();
         Profiler::get().gpuPop();
         Profiler::get().pop();
     }

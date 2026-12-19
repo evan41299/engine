@@ -4,6 +4,7 @@
 
 #include <entt/entity/registry.hpp>
 
+#include "engine/debug/DebugDraw.hpp"
 #include "engine/physics/PhysicsWorld.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/WorldSettings.hpp"
@@ -35,6 +36,8 @@ public:
     void clear();
 
     /// This level's World Settings. Call applyWorld() after changing gravity.
+    /// Debug drawing for this scene (engine/debug/DebugDraw.hpp): C++ systems and the `debug` script device.
+    [[nodiscard]] DebugDraw& debug() const noexcept { return debug_; }
     [[nodiscard]] WorldSettings& world() noexcept { return world_; }
     [[nodiscard]] const WorldSettings& world() const noexcept { return world_; }
     void applyWorld();
@@ -77,6 +80,7 @@ public:
     void syncBodyToTransform(entt::entity e);
 
 private:
+    mutable DebugDraw debug_; // drawing is allowed from const code (debug.* from anywhere)
     void createPendingBodies();
     void updateCameraArms(float dt);
     void onBodyDestroyed(entt::registry& reg, entt::entity e);

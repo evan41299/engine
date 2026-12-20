@@ -28,8 +28,11 @@ int main() {
     check(fs::exists(dir / "source" / "Gadgets" / "src" / "GadgetsModule.cpp") && fs::exists(dir / "source" / "GadgetsEditor" / "src" / "GadgetsEditorModule.cpp") &&
               fs::is_directory(dir / "content"),
           "...with a runtime module, an editor module and content/");
-    std::ifstream in(dir / "source" / "Gadgets" / "src" / "GadgetsModule.cpp");
-    const std::string code((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::string code;
+    { // closed before the folder is deleted (Windows won't delete open files)
+        std::ifstream in(dir / "source" / "Gadgets" / "src" / "GadgetsModule.cpp");
+        code.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
     check(code.find("ENGINE_MODULE(Gadgets, GadgetsModule);") != std::string::npos && code.find("@NAME@") == std::string::npos, "...named throughout");
 
     eng::plugins::manager().setEngineDir(root / "no-engine-plugins");
@@ -39,7 +42,8 @@ int main() {
     check(!createPluginSkeleton(*project, "Gadgets", "", false, &error), "a taken name is refused");
     check(eng::plugins::manager().missingModules("Gadgets", true).size() == 2, "...and reports its modules as not built in until a rebuild");
     eng::plugins::manager().shutdown();
-    fs::remove_all(root);
+    std::error_code ec;
+    fs::remove_all(root, ec);
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

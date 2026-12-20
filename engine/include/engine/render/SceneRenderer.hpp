@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/scene/Terrain.hpp"
+#include "engine/scene/SceneSubsystem.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -146,8 +146,8 @@ private:
         int lod = 0;
         float lodFade = 0.0f;       // dither threshold while cross-fading (LodSelect.hpp), 0 = whole
         bool fadingOut = false;     // the outgoing level's extra draw: not a caster, blob or reflector
-        bool ownBounds = false;     // center/extent given (terrain: its meshes change in place), not measured
-        uint64_t revision = 0;      // terrain: changes when the mesh is rebuilt
+        bool ownBounds = false;     // center/extent given (plugins' draws: meshes that change in place), not measured
+        uint64_t revision = 0;      // ...and changes when they do
         /// The level shadows and reflections use: one coarser (`farthest`: the coarsest).
         [[nodiscard]] const Model* coarse(bool farthest = false) const noexcept {
             return chain && chain->count() > 1 ? &chain->level(farthest ? chain->count() - 1 : lod + 1) : model;
@@ -208,7 +208,7 @@ private:
     AOFrame ao_;
     std::vector<Draw> draws_;                      // reused every frame
     std::unordered_map<const Model*, BoundingBox> bounds_; // model space, for culling
-    std::vector<Terrain::ChunkDraw> terrainDraws_;
+    std::vector<SubsystemDraw> extraDraws_; // plugins' (SceneSubsystem::collectDraws)
     uint32_t culled_ = 0;
     std::vector<ShadowRenderer::Caster> casters_;  // ditto
     BlobFrame blobs_;                              // Illumination::BlobShadows, this frame

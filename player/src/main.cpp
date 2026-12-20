@@ -12,6 +12,7 @@
 #include <engine/core/Platform.hpp>
 #include <engine/game/GameSession.hpp>
 #include <engine/game/Registry.hpp>
+#include <engine/plugin/Plugins.hpp>
 #include <engine/project/Project.hpp>
 #include <engine/render/GameView.hpp>
 #include <engine/render/RenderPipeline.hpp>
@@ -151,6 +152,8 @@ int main(int argc, char** argv) {
                           .safeMode = capture.safeMode});
     app.input().setMap(project->input);
     app.input().setPlayers(s.localPlayers);
+    eng::plugins::manager().load(project->root, project->plugins); // before the level loads: its plugins' settings go to them
     app.push<PlayerLayer>(project->startupScenePath(), s);
     app.run();
+    eng::plugins::manager().shutdown();
 }

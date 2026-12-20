@@ -7,16 +7,21 @@
 #include "engine/scene/Components.hpp"
 #include "engine/scene/CameraRig.hpp"
 #include "engine/scene/Hierarchy.hpp"
-#include "engine/scene/Terrain.hpp"
+#include "engine/scene/SceneSubsystem.hpp"
+
+#include <nlohmann/json.hpp>
+#include <raymath.h>
 
 namespace eng {
+
+using json = nlohmann::json;
 
 namespace {
 Vec3f toPhys(Vector3 v) noexcept { return {v.x, v.y, v.z}; }
 Quatf toPhys(Quaternion q) noexcept { return {q.x, q.y, q.z, q.w}; }
 } // namespace
 
-Scene::Scene(AssetManager& assets) : assets_(assets), terrain_(std::make_unique<Terrain>()) { connectSignals(); }
+Scene::Scene(AssetManager& assets) : assets_(assets) { connectSignals(); }
 
 void Scene::connectSignals() {
     registry_.on_destroy<PhysicsBody>().connect<&Scene::onBodyDestroyed>(*this);
@@ -59,7 +64,8 @@ void Scene::destroy(entt::entity e) {
 void Scene::applyWorld() { physics_.setGravity(toPhys(world_.gravity)); }
 
 void Scene::clear() {
-    clearTerrainCollision();
+    for (const auto& s : subsystems()) s->stoppedSimulating(), s->resetSettings();
+    pluginSettings_.clear();
     registry_.clear(); // fires on_destroy: physics bodies go with their entities
     // Fresh registry: EnTT recycles freed ids, so without this a reloaded scene could number its
     // entities differently from the file and serialize in a different order (breaking undo and
@@ -72,54 +78,83 @@ void Scene::clear() {
     applyWorld();
 }
 
-Terrain& Scene::terrain() const {
-    terrain_->configure(world_.terrain, world_.partition.cellSize);
-    return *terrain_;
+// ---- subsystems ----------------------------------------------------------------------------
+
+void Scene::syncSubsystems() const {
+    if (subsystemGeneration_ == scene_subsystems::generation()) return;
+    subsystemGeneration_ = scene_subsystems::generation();
+    const auto& all = scene_subsystems::all();
+    // Gone: keep its settings in the level (unchanged when saved), then drop it.
+    for (size_t i = subsystems_.size(); i-- > 0;) {
+        if (std::ranges::any_of(all, [&](const auto& e) { return e.name == subsystemNames_[i]; })) continue;
+        json j = json::object();
+        subsystems_[i]->writeSettings(j);
+        pluginSettings_[subsystems_[i]->settingsKey()] = j.dump();
+        subsystems_.erase(subsystems_.begin() + static_cast<std::ptrdiff_t>(i));
+        subsystemNames_.erase(subsystemNames_.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    // New: made, and given the level's settings for it if it has some.
+    for (const auto& e : all) {
+        if (std::ranges::find(subsystemNames_, e.name) != subsystemNames_.end()) continue;
+        auto made = e.factory(const_cast<Scene&>(*this));
+        if (!made) continue;
+        if (const auto it = pluginSettings_.find(made->settingsKey()); it != pluginSettings_.end()) {
+            try {
+                made->readSettings(json::parse(it->second));
+            } catch (const json::exception& ex) {
+                TraceLog(LOG_WARNING, "SCENE: bad %s settings: %s", made->settingsKey(), ex.what());
+            }
+            pluginSettings_.erase(it);
+        }
+        subsystems_.push_back(std::move(made));
+        subsystemNames_.push_back(e.name);
+    }
 }
 
-void Scene::clearTerrainCollision() {
-    for (auto& [key, t] : terrainBodies_) physics_.destroyBody(t.body);
-    terrainBodies_.clear();
+const std::vector<std::unique_ptr<SceneSubsystem>>& Scene::subsystems() const {
+    syncSubsystems();
+    return subsystems_;
 }
 
-void Scene::updateTerrainCollision() {
-    Terrain& land = terrain();
-    if (!land.enabled()) return clearTerrainCollision();
-    if (land.version() != terrainVersion_) clearTerrainCollision(), terrainVersion_ = land.version();
-    // Tiles under anything that moves (with a margin), kept a while after it leaves (no churn at the edge).
-    const float margin = std::max(land.cellSize() * 0.15f, 16.0f);
-    std::vector<Terrain::TileKey> want;
-    const auto key = [](Terrain::TileKey t) { return static_cast<uint64_t>(static_cast<uint32_t>(t.x)) << 32 | static_cast<uint32_t>(t.z); };
-    for (auto [e, body, rb] : registry_.view<const PhysicsBody, const RigidBody>().each()) {
-        if (rb.type == BodyType::Static) continue;
-        const Vector3 p = hierarchy::worldPose(registry_, e).position;
-        const Terrain::TileKey lo = land.tileAt(p.x - margin, p.z - margin), hi = land.tileAt(p.x + margin, p.z + margin);
-        for (int z = lo.z; z <= hi.z; ++z)
-            for (int x = lo.x; x <= hi.x; ++x)
-                if (const Terrain::TileKey t{x, z}; land.contains(t)) {
-                    if (auto it = terrainBodies_.find(key(t)); it != terrainBodies_.end()) it->second.lastNeeded = physicsSteps_;
-                    else if (std::ranges::find(want, t) == want.end()) want.push_back(t);
-                }
+float Scene::groundHeight(float x, float z) const {
+    for (const auto& s : subsystems())
+        if (const auto h = s->groundHeight(x, z)) return *h;
+    return 0.0f;
+}
+
+std::optional<Vector3> Scene::raycastGround(Vector3 from, Vector3 direction, float maxDistance) const {
+    std::optional<Vector3> best;
+    for (const auto& s : subsystems())
+        if (const auto hit = s->raycastGround(from, direction, maxDistance))
+            if (!best || Vector3Distance(from, *hit) < Vector3Distance(from, *best)) best = hit;
+    return best;
+}
+
+std::vector<std::pair<std::string, std::string>> Scene::pluginSettings() const {
+    std::vector<std::pair<std::string, std::string>> out(pluginSettings_.begin(), pluginSettings_.end());
+    for (const auto& s : subsystems()) {
+        json j = json::object();
+        s->writeSettings(j);
+        out.emplace_back(s->settingsKey(), j.dump());
     }
-    land.generate(want); // the new tiles' samples, together on the workers
-    const float sp = land.spacing();
-    for (const Terrain::TileKey t : want) {
-        const Vector2 o = land.origin(t);
-        const BodyId id = physics_.createHeightField({o.x, 0.0f, o.y}, land.resolution() + 1, sp, land.heights(t).data(), land.minHeight(),
-                                                     land.maxHeight(), 0xFFFFFFFFu);
-        terrainBodies_.emplace(key(t), TerrainBody{id, physicsSteps_});
-    }
-    std::erase_if(terrainBodies_, [&](auto& kv) {
-        if (physicsSteps_ - kv.second.lastNeeded < 240) return false; // ~4 s unused
-        physics_.destroyBody(kv.second.body);
-        return true;
-    });
+    std::ranges::sort(out);
+    return out;
+}
+
+void Scene::setPluginSettings(const std::string& key, const std::string& text) {
+    for (const auto& s : subsystems())
+        if (key == s->settingsKey()) {
+            s->readSettings(json::parse(text));
+            return;
+        }
+    pluginSettings_[key] = text;
 }
 
 void Scene::setSimulating(bool on) {
     if (on == simulating_) return;
     simulating_ = on;
-    if (!on) clearTerrainCollision();
+    if (!on)
+        for (const auto& s : subsystems()) s->stoppedSimulating();
     if (!on) registry_.clear<PhysicsBody, PreviousPose, ArmState, CameraShake, HeldForce>(); // destroys every body
     if (on) physics_.setJobs(PhysicsWorld::defaultJobs()); // match the current worker count (world is empty here)
     timeScale_ = 1.0f;
@@ -176,7 +211,7 @@ void Scene::fixedUpdate(float dt) {
     // Game time, so scripts reading the time of day see the same value however frames fall.
     if (world_.sky.timeRunning) advanceSky(dt);
     createPendingBodies();
-    updateTerrainCollision();
+    for (const auto& s : subsystems()) s->beforePhysicsStep(dt);
 
     for (auto [e, prev, t] : registry_.view<PreviousPose, const TransformComponent>().each()) prev = {t.position, t.rotation};
 

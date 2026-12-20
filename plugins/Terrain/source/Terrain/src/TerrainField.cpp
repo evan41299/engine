@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstdint>
 
-#include "engine/scene/TerrainSettings.hpp"
+#include "terrain/TerrainSettings.hpp"
 
 namespace eng {
 

@@ -1,7 +1,9 @@
 #include "ui/NumberFields.hpp"
 #include "AssetPicker.hpp"
 #include "EditorLayer.hpp"
-#include <engine/scene/Terrain.hpp>
+#include "EditorExtensions.hpp"
+#include "PluginsWindow.hpp"
+#include <engine/plugin/Plugins.hpp>
 #include <engine/game/Registry.hpp>
 
 #include "InputBindingsUI.hpp"
@@ -73,9 +75,9 @@ void EditorLayer::onAttach(Application& app) {
         prefab_->open(file);
         *workspace_->open(Workspace::Prefab) = true;
     };
-    ctx_->openTerrain = [this] {
-        *workspace_->open(Workspace::Terrain) = true;
-        ImGui::SetWindowFocus(Workspace::kWindow[Workspace::Terrain]);
+    ctx_->openPanel = [this](const std::string& name) {
+        *workspace_->open(name) = true;
+        ImGui::SetWindowFocus(name.c_str());
     };
     ctx_->editMaterial = [this](const std::string& key) {
         material_.open(key);
@@ -129,6 +131,7 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     browser_.setRoot(project->assets(), project->scratch() / "trash");
     ctx_->prefabDir = project->assets() / "prefabs";
     project_ = std::move(*project);
+    applyPlugins();
     applyProjectSettings();
     workspace_->addRecentProject(project_.root.string());
     TraceLog(LOG_INFO, "EDITOR: opened project %s (%s)", project_.name.c_str(), eng::utf8(project_.root).c_str());
@@ -139,6 +142,14 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     if (std::filesystem::exists(project_.startupScenePath(), ec)) loadScene(project_.startupScenePath());
     else newScene();
     return true;
+}
+
+void EditorLayer::applyPlugins() {
+    eng::plugins::manager().load(project_.root, project_.plugins);
+    for (const auto& d : eng::plugins::manager().plugins())
+        if (const auto missing = eng::plugins::manager().missingModules(d.name, true); !missing.empty() && eng::plugins::manager().enabled(d.name))
+            TraceLog(LOG_WARNING, "PLUGINS: %s is on, but this editor wasn't built with its module %s: rebuild the editor", d.name.c_str(),
+                     missing.front().c_str());
 }
 
 void EditorLayer::reportNonPortableNames(const std::filesystem::path& assets) {
@@ -693,10 +704,10 @@ void EditorLayer::viewportDrop(Vector2 origin) {
         case AssetKind::Scene: openScene(project_.assets() / asset); break;
         case AssetKind::Prefab:
         case AssetKind::Model3D: {
-            // Where the mouse ray meets the terrain, else the ground plane (y = 0), else 10 m ahead.
+            // Where the mouse ray meets the ground (terrain), else the ground plane (y = 0), else 10 m ahead.
             const Ray ray = GetScreenToWorldRayEx(local, renderCam_, viewportW_, viewportH_);
             const float t = ray.direction.y < -1e-4f ? -ray.position.y / ray.direction.y : 10.0f;
-            const auto ground = scene_->terrain().raycast(ray.position, ray.direction);
+            const auto ground = scene_->raycastGround(ray.position, ray.direction);
             placeAsset(asset, ground ? *ground : Vector3Add(ray.position, Vector3Scale(ray.direction, t)));
             break;
         }
@@ -1338,7 +1349,9 @@ void EditorLayer::onImGui() {
     panels::inspector(*ctx_, workspace_->open(Workspace::Inspector));
     panels::console(*ctx_, workspace_->open(Workspace::Console));
     panels::worldSettings(*ctx_, workspace_->open(Workspace::WorldSettings));
-    panels::terrain(*ctx_, workspace_->open(Workspace::Terrain));
+    for (const auto& p : editor::extensions::panels()) // plugins' panels
+        if (bool* open = workspace_->open(p.name, p.openByDefault); *open) p.draw(*ctx_, open);
+    if (pluginsWindow(project_, workspace_->open(Workspace::Plugins))) applyPlugins();
     browser_.setZoom(workspace_->prefs().browserZoom);
     browser_.draw(*ctx_, workspace_->open(Workspace::ContentBrowser));
     workspace_->prefs().browserZoom = browser_.zoom(); // remembered in imgui.ini

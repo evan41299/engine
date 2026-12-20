@@ -46,10 +46,10 @@ target_compile_definitions(scene_tests PRIVATE ENGINE_DEMO_ASSETS="${PROJECT_SOU
 target_link_libraries(scene_tests PRIVATE eng::engine nlohmann_json::nlohmann_json eng::warnings)
 add_test(NAME scene_tests COMMAND scene_tests)
 
-# Terrain generation, seams, presets, heightfield collision, world settings and partition streaming: headless.
-add_executable(terrain_tests terrain_test.cpp)
-target_link_libraries(terrain_tests PRIVATE eng::engine eng::warnings)
-add_test(NAME terrain_tests COMMAND terrain_tests)
+# Plugins (descriptors, enabling, modules, content keys, scene subsystems) and world partition streaming: headless.
+add_executable(world_tests world_test.cpp)
+target_link_libraries(world_tests PRIVATE eng::engine eng::warnings)
+add_test(NAME world_tests COMMAND world_tests)
 
 if(ENGINE_RENDER_TESTS)
     add_executable(render_tests render_test.cpp)
@@ -90,3 +90,9 @@ target_link_libraries(packager_tests PRIVATE eng::engine eng::warnings)
 target_compile_definitions(packager_tests PRIVATE ENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}" ENGINE_CMAKE_COMMAND="${CMAKE_COMMAND}"
                                                   ENGINE_DEP_SOURCES="${ENGINE_DEP_SOURCE_LIST}")
 add_test(NAME packager_tests COMMAND packager_tests)
+
+# Window > Plugins' New Plugin: the skeleton it writes (descriptor, modules) is a plugin the manager finds.
+add_executable(plugin_skeleton_tests plugin_skeleton_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/PluginsWindow.cpp)
+target_include_directories(plugin_skeleton_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
+target_link_libraries(plugin_skeleton_tests PRIVATE eng::engine eng::warnings)
+add_test(NAME plugin_skeleton_tests COMMAND plugin_skeleton_tests)

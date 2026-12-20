@@ -1,5 +1,4 @@
 #include "engine/core/Application.hpp"
-#include "engine/scene/Terrain.hpp"
 #include "engine/core/Platform.hpp"
 
 #include <cstdlib>
@@ -60,7 +59,7 @@ Application::Application(AppConfig cfg)
     setWorkerThreads(cfg_.workerThreads);
     PhysicsWorld::setDefaultJobs(&jobs_);
     GlobalIllumination::setDefaultJobs(&jobs_); // GI probe updates run on the same workers
-    Terrain::setDefaultJobs(&jobs_);            // and terrain tiles
+    Jobs::setShared(&jobs_);                    // and anything else that wants them (plugins)
 }
 
 void Application::setWorkerThreads(int workers) {
@@ -75,7 +74,7 @@ Application::~Application() {
     layers_.clear(); // their scenes' physics worlds step on jobs_
     PhysicsWorld::setDefaultJobs(nullptr);
     GlobalIllumination::setDefaultJobs(nullptr);
-    Terrain::setDefaultJobs(nullptr);
+    Jobs::setShared(nullptr);
 }
 
 void Application::flushPending() {

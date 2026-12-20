@@ -15,7 +15,6 @@
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
-#include <engine/scene/Terrain.hpp>
 
 using namespace eng;
 
@@ -148,7 +147,7 @@ int dropToSurface(Scene& scene, const Selection& selection) {
             for (int i = 0; i < m->meshCount; ++i)
                 if (const RayCollision rc = GetRayCollisionMesh(ray, m->meshes[i], world); rc.hit && rc.distance < best) best = rc.distance;
         }
-        if (const auto ground = scene.terrain().raycast(centre, {0, -1, 0}, best == FLT_MAX ? 100000.0f : best)) // the terrain too
+        if (const auto ground = scene.raycastGround(centre, {0, -1, 0}, best == FLT_MAX ? 100000.0f : best)) // plugins' ground (terrain) too
             best = std::min(best, centre.y - ground->y);
         if (best == FLT_MAX) continue;
         const float drop = (centre.y - best) - box.min.y; // where its bottom goes, relative to now
@@ -229,8 +228,7 @@ void drawSelectionBox(const Scene& scene, entt::entity e, Color color) {
 
 void drawPartition(const Scene& scene, Vector3 eye, std::span<const eng::WorldPartition::Cell> unloaded) {
     const float cell = std::max(scene.world().partition.cellSize, 1.0f);
-    const Terrain& land = scene.terrain();
-    const auto ground = [&](float x, float z) { return (land.covers(x, z) ? land.height(x, z) : 0.0f) + 0.3f; };
+    const auto ground = [&](float x, float z) { return scene.groundHeight(x, z) + 0.3f; };
     constexpr int kAround = 6;          // cells each way from the camera
     const int cx = static_cast<int>(std::floor(eye.x / cell)), cz = static_cast<int>(std::floor(eye.z / cell));
     const int pieces = std::clamp(static_cast<int>(cell / 8.0f), 1, 64); // lines follow the ground

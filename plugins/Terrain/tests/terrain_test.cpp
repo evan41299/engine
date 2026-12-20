@@ -12,8 +12,10 @@
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
-#include <engine/scene/Terrain.hpp>
-#include <engine/scene/WorldPartition.hpp>
+#include <engine/plugin/Plugins.hpp>
+
+#include <terrain/Terrain.hpp>
+#include <terrain/TerrainSubsystem.hpp>
 
 using namespace eng;
 
@@ -176,14 +178,17 @@ void collision() {
 void sceneUse() {
     AssetManager assets{{}};
     Scene scene(assets);
-    scene.world().terrain = small("Hills");
+    auto* land = scene.subsystem<TerrainSubsystem>();
+    check(land != nullptr, "the Terrain plugin gives every scene a TerrainSubsystem");
+    if (!land) return;
+    land->settings() = small("Hills");
     scene.world().partition.cellSize = 128.0f;
-    scene.world().terrain.generator.seed = 42;
+    land->settings().generator.seed = 42;
 
     const std::string text = scene_io::toJson(scene);
     Scene back(assets);
     scene_io::fromJson(back, text);
-    const TerrainSettings& t = back.world().terrain;
+    const TerrainSettings& t = back.subsystem<TerrainSubsystem>()->settings();
     check(t.enabled && t.tilesX == 3 && t.resolution == 64 && t.generator.seed == 42 && t.generator.preset == "Hills" &&
               back.world().partition.cellSize == 128.0f,
           "terrain and partition settings round trip");
@@ -191,7 +196,7 @@ void sceneUse() {
 
     // A ball dropped on it comes to rest on the ground; collision only exists while simulating.
     const entt::entity ball = scene.create("Ball");
-    scene.registry().get<TransformComponent>(ball).position = {10.0f, scene.terrain().height(10.0f, 20.0f) + 5.0f, 20.0f};
+    scene.registry().get<TransformComponent>(ball).position = {10.0f, land->terrain().height(10.0f, 20.0f) + 5.0f, 20.0f};
     scene.registry().emplace<RigidBody>(ball, RigidBody{BodyType::Dynamic});
     auto& col = scene.registry().emplace<Collider>(ball);
     col.shape = ColliderShape::Sphere;
@@ -199,78 +204,40 @@ void sceneUse() {
     scene.setSimulating(true);
     for (int i = 0; i < 240; ++i) scene.fixedUpdate(1.0f / 60.0f);
     const Vector3 p = scene.registry().get<TransformComponent>(ball).position;
-    const float ground = scene.terrain().height(p.x, p.z);
+    const float ground = land->terrain().height(p.x, p.z);
     std::printf("    ball at %.2f, ground %.2f\n", static_cast<double>(p.y), static_cast<double>(ground));
-    check(scene.terrainColliders() >= 1 && p.y > ground && p.y < ground + 1.5f, "a ball lands on the terrain");
+    check(land->colliders() >= 1 && p.y > ground && p.y < ground + 1.5f, "a ball lands on the terrain");
     scene.setSimulating(false);
-    check(scene.terrainColliders() == 0 && scene.physics().bodyCount() == 0, "stopping removes terrain collision");
-}
-
-void partition() {
-    AssetManager assets{{}};
-    Scene scene(assets);
-    PartitionSettings& p = scene.world().partition;
-    p.enabled = true, p.cellSize = 100.0f, p.loadRange = 150.0f, p.unloadMargin = 50.0f;
-    auto& reg = scene.registry();
-    const auto make = [&](const char* name, Vector3 at, bool mesh) {
-        const entt::entity e = scene.create(name);
-        reg.get<TransformComponent>(e).position = at;
-        if (mesh) reg.emplace<RigidBody>(e, RigidBody{BodyType::Static}); // streams like a mesh (meshes need a window to load)
-        return e;
-    };
-    const entt::entity rock = make("Rock", {550, 0, 20}, true);
-    const entt::entity moss = make("Moss", {0, 1, 0}, true);
-    reg.emplace<Parent>(moss, rock);
-    const EntityId rockId = scene.idOf(rock), mossId = scene.idOf(moss);
-    const entt::entity manager = make("Manager", {560, 0, 0}, false);
-    reg.emplace<Script>(manager);
-    const entt::entity boss = make("Boss", {570, 0, 0}, true);
-    reg.emplace<Streaming>(boss);
-    const entt::entity near = make("Near", {20, 0, 20}, true);
-    check(WorldPartition::streams(reg, rock) && !WorldPartition::streams(reg, moss) && !WorldPartition::streams(reg, manager) &&
-              !WorldPartition::streams(reg, boss),
-          "partition: what streams (top-level meshes; not children, logic, always loaded)");
-
-    WorldPartition wp(scene);
-    wp.start();
-    const Vector3 home[] = {{0, 0, 0}};
-    wp.update(home, 0.0f, true);
-    check(!reg.valid(rock) && !reg.valid(moss) && reg.valid(manager) && reg.valid(boss) && reg.valid(near), "partition: far cells are put away");
-    check(wp.storedEntities() == 2 && wp.unloadedCells().size() == 1 && wp.unloadedCells()[0] == WorldPartition::Cell{5, 0}, "...into their cell");
-    check(scene.find(rockId) == entt::null, "...and can't be found meanwhile");
-
-    const Vector3 edge[] = {{480, 0, 0}}; // 20 m from the rock's cell; 380 m from Near's
-    wp.update(edge, 0.0f, true);
-    const entt::entity back = scene.find(rockId);
-    check(back != entt::null && scene.find(mossId) != entt::null && wp.storedEntities() == 1, "partition: back when someone nears, with the same ids");
-    check(back != entt::null && reg.get<TransformComponent>(back).position.x == 550.0f &&
-              hierarchy::parentOf(reg, scene.find(mossId)) == back,
-          "...where they were, children attached");
-    check(!reg.valid(near), "...while the cell left behind goes");
-
-    // Hysteresis: between the load and keep ranges nothing changes.
-    const Vector3 between[] = {{330, 0, 0}}; // 170 m from the rock's cell: past load (150), inside keep (200)
-    wp.update(between, 0.0f, true);
-    check(scene.find(rockId) != entt::null, "partition: inside the margin it stays");
-    wp.update(home, 0.0f, true);
-    check(scene.find(rockId) == entt::null, "partition: ...past it, it goes");
-    wp.stop();
-    check(scene.find(rockId) != entt::null && scene.find(mossId) != entt::null && !wp.active(), "partition: stop brings everything back");
-
-    p.enabled = false;
-    wp.start();
-    wp.update(home, 0.0f, true);
-    check(scene.find(rockId) != entt::null, "partition: off, nothing streams");
+    check(land->colliders() == 0 && scene.physics().bodyCount() == 0, "stopping removes terrain collision");
 }
 
 } // namespace
 
 int main() {
+    // The real path: the plugin manager finds plugins/Terrain and starts its runtime module.
+    plugins::manager().setEngineDir(TERRAIN_PLUGINS_DIR);
+    plugins::manager().load({}, {});
+    check(plugins::manager().running("Terrain"), "the Terrain plugin starts (enabled by default)");
     generation();
     presets();
     collision();
     sceneUse();
-    partition();
+    // Turned off: scenes drop the subsystem but keep its settings in the level, unchanged.
+    {
+        AssetManager assets{{}};
+        Scene scene(assets);
+        scene.subsystem<TerrainSubsystem>()->settings().generator.seed = 777;
+        const std::string before = scene_io::toJson(scene);
+        plugins::manager().load({}, {{"Terrain", false}});
+        check(!plugins::manager().running("Terrain") && scene.subsystem<TerrainSubsystem>() == nullptr, "turned off, scenes lose the terrain...");
+        check(scene_io::toJson(scene) == before, "...but saving keeps its settings exactly");
+        Scene loaded(assets);
+        scene_io::fromJson(loaded, before);
+        plugins::manager().load({}, {});
+        check(loaded.subsystem<TerrainSubsystem>() && loaded.subsystem<TerrainSubsystem>()->settings().generator.seed == 777,
+              "a level loaded while it was off gets its settings back when it's on again");
+    }
+    plugins::manager().shutdown();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

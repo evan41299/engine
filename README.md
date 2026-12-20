@@ -692,6 +692,7 @@ submodule pointer to the new commit.
 
 ## Terrain and world partition
 
+Terrain is a plugin (`plugins/Terrain`, on by default; Window > Plugins turns it off for a project).
 A level can have procedural ground: **Window > Terrain** (or World Settings > Terrain > Add Terrain).
 Pick a preset (Hills, Mountains, Canyons, Mesas, Plains, Islands, Dunes, Alpine Valleys), roll a new
 seed, then shape it: height, feature size, roughness, ridges, warp, erosion, canyons, plateaus,
@@ -711,9 +712,11 @@ in git. Under the hood:
   dropped when nothing has been there for a few seconds. Cells are split into triangles the same way
   as the meshes, so what you see is what you stand on.
 - Global illumination bounces off a coarse copy of it.
-- The material is `engine:materials/Terrain.material.glsl`. It blends grass, rock, snow and sand by
+- The material is `plugin:Terrain/materials/Terrain.material.glsl`. It blends grass, rock, snow and sand by
   the weights the layers paint into the vertex colors. Make an instance of it to restyle a level.
-- Scripts: `world.groundHeight(x, z)`. C++: `scene.terrain().height(x, z)`, `normal`, `raycast`.
+- Scripts: `world.groundHeight(x, z)`. C++: `scene.groundHeight(x, z)` and `scene.raycastGround(...)`
+  (any plugin's ground), or `scene.subsystem<eng::TerrainSubsystem>()->terrain()` for `height`,
+  `normal` and `raycast` (`#include <terrain/TerrainSubsystem.hpp>`).
 
 **World partition** (World Settings > World Partition > Stream in Play) puts level content away during
 Play when every player is farther than Load Range from its cell, and brings it back as someone nears
@@ -724,6 +727,68 @@ cameras, Player Starts, pooled or inactive entities, and logic-only entities (a 
 body, such as a game manager). Entities come back with the same ids, so references to them work
 again; their scripts start fresh, like a new spawn. The editor always has everything loaded; **Show >
 World Partition** draws the cells and crosses out the ones put away during Play.
+
+## Plugins
+
+Optional features and your own C++ come as plugins, like Unreal's. The engine core stays small: a
+plugin is only built into a packaged game when the project turns it on.
+
+```
+<engine>/plugins/Terrain/          engine plugins
+<project>/plugins/MyThing/         the project's own
+    MyThing.plugin.json            descriptor
+    source/MyThing/src/*.cpp       a runtime module (editor and game)
+    source/MyThing/include/        its headers, usable by other plugins
+    source/MyThingEditor/src/      an editor module (editor only)
+    source/<Module>/module.cmake   optional: extra libraries, target_link_libraries(${PLUGIN_TARGET} PRIVATE ...)
+    content/                       its assets: keys "plugin:MyThing/<path>"
+    tests/CMakeLists.txt           optional: its tests (they join ctest)
+```
+
+```json
+{"name": "MyThing", "version": "1.0", "description": "...", "category": "Gameplay",
+ "enabledByDefault": false, "dependencies": ["Terrain"],
+ "modules": [{"name": "MyThing", "type": "runtime"}, {"name": "MyThingEditor", "type": "editor"}]}
+```
+
+**Window > Plugins** lists every plugin by category and turns each one on or off for this project (saved
+in project.json as `"plugins": {"Terrain": true}`). A compiled-in plugin starts and stops right away, no
+restart. A plugin's dependencies are on whenever it is. **New Plugin...** writes a plugin into the
+project's `plugins/` with a runtime module (an example component and system) and optionally an editor
+module (a panel). Rebuild the editor and CMake finds and compiles it.
+
+A module registers itself and adds what it brings when its plugin starts:
+
+```cpp
+#include <engine/plugin/Plugins.hpp>
+
+struct MyThingModule final : eng::plugins::Module {
+    void startup() override {
+        eng::game::registry().addSystem({"MyThing.Update", eng::game::Phase::Tick, update});
+        eng::scene_subsystems::add("MyThing", [](eng::Scene& s) { return std::make_unique<MySubsystem>(s); });
+    }
+    void shutdown() override {
+        eng::game::registry().removeSystem("MyThing.Update");
+        eng::scene_subsystems::remove("MyThing");
+    }
+};
+ENGINE_MODULE(MyThing, MyThingModule); // the module's name in the descriptor
+```
+
+What a plugin can hook into:
+
+- **Components** (`ENGINE_COMPONENT`, as in game code) and **systems**. Systems are added in
+  `startup()` so they only run while the plugin is on.
+- **Scene subsystems** (`engine/scene/SceneSubsystem.hpp`): one per level, with settings saved in the
+  scene's `"world"`. They can add physics before each step, draws that aren't entities, GI geometry,
+  and ground for `world.groundHeight` and editor drops. The terrain is one. While a plugin is off, a
+  level keeps its settings and saves them back unchanged.
+- **Editor** (`editor/src/EditorExtensions.hpp`, editor modules only): dockable panels in the Window
+  menu, and sections in World Settings.
+
+Every plugin found is compiled into the editor. Package Game builds only the project's enabled
+plugins (`-DENGINE_PLUGINS=Terrain;...`) and copies their descriptors and `content/` into the game's
+`plugins/` folder.
 
 ## Local multiplayer (split screen)
 

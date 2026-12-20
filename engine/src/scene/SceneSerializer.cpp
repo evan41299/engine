@@ -49,8 +49,6 @@ NLOHMANN_JSON_SERIALIZE_ENUM(BodyType, {{BodyType::Static, "static"},
                                         {BodyType::Dynamic, "dynamic"}})
 NLOHMANN_JSON_SERIALIZE_ENUM(ColliderShape, {{ColliderShape::Box, "box"}, {ColliderShape::Sphere, "sphere"}, {ColliderShape::Capsule, "capsule"}})
 
-NLOHMANN_JSON_SERIALIZE_ENUM(TerrainLayers::Ground, {{TerrainLayers::Ground::Grass, "grass"}, {TerrainLayers::Ground::Sand, "sand"}})
-
 namespace scene_io {
 namespace {
 
@@ -417,28 +415,25 @@ template <class T> void readFields(const json& j, T& v) {
     visitFields(v, [&](const char* name, auto& field) { field = j.value(name, field); });
 }
 
-json writeTerrain(const TerrainSettings& t) {
-    json j = writeFields(t);
-    j["generator"] = writeFields(t.generator);
-    j["layers"] = writeFields(t.layers);
-    return j;
-}
-void readTerrain(const json& j, TerrainSettings& t) {
-    readFields(j, t);
-    if (const auto it = j.find("generator"); it != j.end()) readFields(*it, t.generator);
-    if (const auto it = j.find("layers"); it != j.end()) readFields(*it, t.layers);
-}
+/// Keys of "world" the engine itself writes; any other belongs to a plugin (Scene::pluginSettings).
+constexpr std::string_view kWorldKeys[] = {"sky",       "lightDir", "lightColor", "lightIntensity", "ambientSky", "ambientGround", "ambientIntensity",
+                                           "fogColor",  "fogDensity", "exposure", "background", "gravity",  "playerPrefab", "partition"};
 
-json writeWorld(const WorldSettings& w) {
+json writeWorld(const Scene& scene) {
+    const WorldSettings& w = scene.world();
     const Environment& e = w.environment;
-    return {{"sky", writeSky(w.sky)},{"lightDir", e.lightDir},         {"lightColor", e.lightColor}, {"lightIntensity", e.lightIntensity},
+    json j = {{"sky", writeSky(w.sky)},{"lightDir", e.lightDir},         {"lightColor", e.lightColor}, {"lightIntensity", e.lightIntensity},
             {"ambientSky", e.ambientSky},     {"ambientGround", e.ambientGround}, {"ambientIntensity", e.ambientIntensity},
             {"fogColor", e.fogColor},         {"fogDensity", e.fogDensity}, {"exposure", e.exposure},
             {"background", w.background},     {"gravity", w.gravity}, {"playerPrefab", w.playerPrefab},
-            {"partition", writeFields(w.partition)}, {"terrain", writeTerrain(w.terrain)}};
+            {"partition", writeFields(w.partition)}};
+    for (const auto& [key, text] : scene.pluginSettings())
+        if (std::ranges::find(kWorldKeys, key) == std::end(kWorldKeys)) j[key] = json::parse(text);
+    return j;
 }
 
-void readWorld(const json& j, WorldSettings& w) {
+void readWorld(const json& j, Scene& scene) {
+    WorldSettings& w = scene.world();
     Environment& e = w.environment;
     e.lightDir = j.value("lightDir", e.lightDir);
     e.lightColor = j.value("lightColor", e.lightColor);
@@ -454,7 +449,8 @@ void readWorld(const json& j, WorldSettings& w) {
     w.playerPrefab = j.value("playerPrefab", w.playerPrefab);
     if (const auto it = j.find("sky"); it != j.end() && it->is_object()) readSky(*it, w.sky);
     if (const auto it = j.find("partition"); it != j.end()) readFields(*it, w.partition);
-    if (const auto it = j.find("terrain"); it != j.end() && it->is_object()) readTerrain(*it, w.terrain);
+    for (const auto& [key, value] : j.items()) // the rest is plugins' (kept as is while a plugin is off)
+        if (std::ranges::find(kWorldKeys, key) == std::end(kWorldKeys)) scene.setPluginSettings(key, value.dump());
 }
 
 
@@ -469,14 +465,14 @@ std::string toJson(const Scene& scene) {
     std::vector<entt::entity> order(view.begin(), view.end());
     std::ranges::sort(order, {}, [](entt::entity e) { return entt::to_integral(e); });
 
-    return json{{"version", kVersion}, {"world", writeWorld(scene.world())}, {"entities", writeEntities(reg, codec, order)}}.dump(2);
+    return json{{"version", kVersion}, {"world", writeWorld(scene)}, {"entities", writeEntities(reg, codec, order)}}.dump(2);
 }
 
 void fromJson(Scene& scene, std::string_view text) {
     const json doc = parseCurrent(text, "scene");
 
     scene.clear();
-    if (const auto it = doc.find("world"); it != doc.end() && it->is_object()) readWorld(*it, scene.world());
+    if (const auto it = doc.find("world"); it != doc.end() && it->is_object()) readWorld(*it, scene);
     scene.applyWorld();
     readEntities(scene, Codec{scene.assets()}, doc.value("entities", json::array()), false);
 }

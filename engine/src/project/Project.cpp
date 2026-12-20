@@ -224,6 +224,9 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
         p.name = j.value("name", p.root.filename().string());
         p.startupScene = j.value("startupScene", p.startupScene);
         if (const auto it = j.find("input"); it != j.end() && it->is_object()) p.input = readInput(*it);
+        if (const auto it = j.find("plugins"); it != j.end() && it->is_object())
+            for (const auto& [name, on] : it->items())
+                if (on.is_boolean()) p.plugins[name] = on.get<bool>();
         if (const auto it = j.find("settings"); it != j.end() && it->is_object()) {
             ProjectSettings& s = p.settings;
             s.physicsRate = std::clamp(it->value("physicsRate", s.physicsRate), 10, 1000);
@@ -302,6 +305,7 @@ bool Project::save(std::string* error) const {
                  {"name", name},
                  {"startupScene", startupScene},
                  {"input", writeInput(input)},
+                 {"plugins", plugins},
                  {"settings",
                   {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate}, {"keepPlayChanges", s.keepPlayChanges}, {"workerThreads", s.workerThreads}, {"localPlayers", s.localPlayers}, {"maxPlayers", s.maxPlayers},
                    {"splitScreen", s.splitScreen}, {"splitScreenGI", s.splitScreenGI}, {"splitLayout", s.splitLayout == SplitLayout::Stacked ? "stacked" : "sideBySide"},

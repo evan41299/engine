@@ -1,6 +1,6 @@
 #include <chrono>
 #include "engine/render/SceneRenderer.hpp"
-#include "engine/scene/Terrain.hpp"
+#include "engine/scene/SceneSubsystem.hpp"
 #include "engine/render/ShaderBuild.hpp"
 
 #include <algorithm>
@@ -244,21 +244,15 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
             Draw& d = draws_.emplace_back(Draw{&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha)), true, e});
             d.base = src;
         }
-    // Terrain: its tiles' meshes at the detail this view needs (no entities: it's the level's ground).
-    if (view_.staticMeshes) {
-        Terrain& land = scene.terrain();
-        if (land.enabled()) {
-            land.prepareView(view.position);
-            terrainDraws_.clear();
-            land.draws(terrainDraws_);
-            for (const Terrain::ChunkDraw& c : terrainDraws_) {
-                Draw& d = draws_.emplace_back(Draw{&land.renderer(), c.model, c.transform});
-                d.base = c.model;
-                d.center = c.center, d.extent = c.extent;
-                d.ownBounds = true;
-                d.revision = c.revision;
-            }
-        }
+    // Plugins' draws that aren't entities (terrain tiles): as this view needs them.
+    extraDraws_.clear();
+    for (const auto& sub : scene.subsystems()) sub->collectDraws(view.position, view_.staticMeshes, extraDraws_);
+    for (const SubsystemDraw& x : extraDraws_) {
+        Draw& d = draws_.emplace_back(Draw{x.renderer, x.model, x.transform});
+        d.base = x.model;
+        d.center = x.center, d.extent = x.extent;
+        d.ownBounds = true;
+        d.revision = x.revision;
     }
     // Frustum culling: a mesh whose world box is outside any plane of the view isn't drawn (or prepassed).
     {

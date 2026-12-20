@@ -1,5 +1,8 @@
 #pragma once
+#include <map>
 #include <memory>
+#include <optional>
+#include <vector>
 #include <string>
 #include <unordered_map>
 
@@ -13,7 +16,7 @@
 namespace eng {
 
 class AssetManager;
-class Terrain;
+class SceneSubsystem;
 
 /// An ECS world plus its physics world. Systems run in fixedUpdate while simulating;
 /// when not simulating (editor edit mode) no physics bodies exist.
@@ -78,11 +81,24 @@ public:
     [[nodiscard]] PhysicsWorld& physics() noexcept { return physics_; }
     [[nodiscard]] const PhysicsWorld& physics() const noexcept { return physics_; }
 
-    /// The level's terrain (World Settings > Terrain), following the settings as they are now.
-    /// A runtime cache (heights, meshes): usable from const code such as the renderer.
-    [[nodiscard]] Terrain& terrain() const;
-    /// Terrain collision tiles alive right now (they follow moving bodies while simulating).
-    [[nodiscard]] size_t terrainColliders() const noexcept { return terrainBodies_.size(); }
+    // ---- Plugins' scene subsystems (SceneSubsystem.hpp: the terrain, ...) ----
+    /// This scene's subsystems, made for every registered one (caught up on each call). They hold
+    /// runtime caches, so const code (the renderer) may use them.
+    [[nodiscard]] const std::vector<std::unique_ptr<SceneSubsystem>>& subsystems() const;
+    /// The subsystem of type T, or null (its plugin is off).
+    template <class T> [[nodiscard]] T* subsystem() const {
+        for (const auto& s : subsystems())
+            if (auto* t = dynamic_cast<T*>(s.get())) return t;
+        return nullptr;
+    }
+    /// Ground height at (x, z) from the first subsystem with ground there (the terrain); 0 without.
+    [[nodiscard]] float groundHeight(float x, float z) const;
+    /// Where a ray first meets any subsystem's ground.
+    [[nodiscard]] std::optional<Vector3> raycastGround(Vector3 from, Vector3 direction, float maxDistance = 10000.0f) const;
+    /// Plugin settings in the scene file's "world" (key -> JSON text): the subsystems' own, and those
+    /// kept for plugins that are off. The scene serializer uses these.
+    [[nodiscard]] std::vector<std::pair<std::string, std::string>> pluginSettings() const;
+    void setPluginSettings(const std::string& key, const std::string& json);
 
     /// Moves an entity's body to match its world pose (keeps velocity).
     void syncBodyToTransform(entt::entity e);
@@ -91,8 +107,7 @@ private:
     mutable DebugDraw debug_; // drawing is allowed from const code (debug.* from anywhere)
     void createPendingBodies();
     void updateCameraArms(float dt);
-    void updateTerrainCollision();
-    void clearTerrainCollision();
+    void syncSubsystems() const;
     void onBodyDestroyed(entt::registry& reg, entt::entity e);
     void connectSignals();
     void onIdAdded(entt::registry& reg, entt::entity e);
@@ -109,13 +124,11 @@ private:
     float timeScale_ = 1.0f;
     uint64_t physicsSteps_ = 0;
     bool simulating_ = false;
-    std::unique_ptr<Terrain> terrain_;
-    struct TerrainBody {
-        BodyId body = 0;
-        uint64_t lastNeeded = 0; // physics step
-    };
-    std::unordered_map<uint64_t, TerrainBody> terrainBodies_; // by tile (x << 32 | z)
-    uint64_t terrainVersion_ = 0;                           // the shape those were made from
+    // Last: they go first (they may still hold bodies in physics_).
+    mutable std::vector<std::unique_ptr<SceneSubsystem>> subsystems_;
+    mutable std::vector<std::string> subsystemNames_;              // the registration each came from
+    mutable std::map<std::string, std::string> pluginSettings_;    // settings of subsystems not here (key -> JSON)
+    mutable uint64_t subsystemGeneration_ = 0;
 };
 
 } // namespace eng

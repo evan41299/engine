@@ -1,0 +1,91 @@
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <nlohmann/json_fwd.hpp>
+#include <raylib.h>
+
+namespace eng {
+
+class Scene;
+class MaterialLibrary;
+struct MeshRenderer;
+struct StaticMesh;
+
+/// Something a subsystem draws that isn't an entity (terrain chunks): culled, shadowed and lit like
+/// any mesh. `revision` changes when the model's contents change in place (its address doesn't).
+struct SubsystemDraw {
+    const MeshRenderer* renderer;
+    const Model* model;
+    Matrix transform;
+    Vector3 center, extent; // world bounds
+    uint64_t revision = 0;
+};
+
+/// A per-level system a plugin adds to every Scene (Unreal's world subsystems): the terrain is one.
+/// It keeps its own settings (saved in the scene's "world" under settingsKey(), undoable like the rest)
+/// and plugs into the frame through the hooks below. Register a factory from a plugin module's
+/// startup() with scene_subsystems::add, remove it in shutdown().
+///
+/// While its plugin is off, a level's settings for it are kept as they were and saved back unchanged.
+class SceneSubsystem {
+public:
+    explicit SceneSubsystem(Scene& scene) : scene_(scene) {}
+    virtual ~SceneSubsystem() = default;
+    SceneSubsystem(const SceneSubsystem&) = delete;
+    SceneSubsystem& operator=(const SceneSubsystem&) = delete;
+
+    // ---- settings ----
+    /// Its key in the scene file's "world" object.
+    [[nodiscard]] virtual const char* settingsKey() const = 0;
+    virtual void readSettings(const nlohmann::json& j) = 0;
+    virtual void writeSettings(nlohmann::json& j) const = 0;
+    /// Back to defaults (a new or cleared scene).
+    virtual void resetSettings() = 0;
+
+    // ---- simulation (main thread) ----
+    /// Every physics step while simulating, before Box3D steps (bodies of new entities already exist).
+    virtual void beforePhysicsStep(float /*dt*/) {}
+    /// Simulation stopped (or the scene was cleared): drop what it made in the physics world.
+    virtual void stoppedSimulating() {}
+
+    // ---- rendering (render thread, GL current) ----
+    /// What this view should draw, seen from `viewer`. `staticMeshes`: the view shows static meshes.
+    virtual void collectDraws(Vector3 /*viewer*/, bool /*staticMeshes*/, std::vector<SubsystemDraw>& /*out*/) {}
+    /// Triangles global illumination bounces light off, and a hash that changes when they do.
+    virtual void appendStaticGeometry(MaterialLibrary& /*materials*/, std::vector<StaticMesh>& /*out*/) const {}
+    [[nodiscard]] virtual uint64_t staticGeometryHash(MaterialLibrary& /*materials*/) const { return 0; }
+
+    // ---- queries ----
+    /// Ground height at (x, z) if this subsystem has ground there (scripts' world.groundHeight).
+    [[nodiscard]] virtual std::optional<float> groundHeight(float /*x*/, float /*z*/) const { return std::nullopt; }
+    /// Where a ray first meets its ground (editor drops and placement).
+    [[nodiscard]] virtual std::optional<Vector3> raycastGround(Vector3 /*from*/, Vector3 /*direction*/, float /*maxDistance*/) const {
+        return std::nullopt;
+    }
+
+protected:
+    Scene& scene_;
+};
+
+namespace scene_subsystems {
+using Factory = std::function<std::unique_ptr<SceneSubsystem>(Scene&)>;
+/// Every Scene gets one of these (now and from now on). `name` identifies the registration.
+void add(std::string name, Factory factory);
+/// Scenes drop theirs (keeping its settings in the level, unchanged).
+void remove(std::string_view name);
+struct Entry {
+    std::string name;
+    Factory factory;
+};
+[[nodiscard]] const std::vector<Entry>& all();
+/// Changes on every add/remove (Scenes catch up when they next look).
+[[nodiscard]] uint64_t generation();
+} // namespace scene_subsystems
+
+} // namespace eng

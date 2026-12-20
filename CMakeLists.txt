@@ -84,6 +84,7 @@ add_subdirectory(extern/swaggi) # swaggi::swaggi (as a subproject: just the libr
 add_subdirectory(extern/meshoptimizer EXCLUDE_FROM_ALL) # meshoptimizer (static; no demo/gltfpack)
 add_subdirectory(engine)
 include(GameModule) # the game project's code/ folder: eng::game, linked by the editor and player
+include(Plugins)    # plugins/ (engine) and <project>/plugins/: their modules, linked by the editor and player
 add_subdirectory(editor)
 add_subdirectory(player)
 add_subdirectory(sandbox)

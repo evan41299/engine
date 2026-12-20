@@ -90,6 +90,8 @@ public:
     /// False (and logged) for a name already taken, by the engine's own components or another type.
     bool addComponent(ComponentType type);
     bool addSystem(SystemType system);
+    /// A plugin module taking its system back when the plugin is turned off.
+    bool removeSystem(std::string_view name);
 
     [[nodiscard]] const ComponentType* component(std::string_view name) const;
     [[nodiscard]] const std::deque<ComponentType>& components() const noexcept { return components_; }

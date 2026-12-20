@@ -53,6 +53,10 @@ bool Registry::addSystem(SystemType system) {
     return true;
 }
 
+bool Registry::removeSystem(std::string_view name) {
+    return std::erase_if(systems_, [&](const SystemType& s) { return s.name == name; }) > 0;
+}
+
 const ComponentType* Registry::component(std::string_view name) const {
     const auto it = std::ranges::find(components_, name, &ComponentType::name);
     return it == components_.end() ? nullptr : &*it;

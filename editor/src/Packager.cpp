@@ -127,6 +127,11 @@ PackagePlan planPackage(const fs::path& project, const PackageSettings& s, const
                                        "-DCMAKE_BUILD_TYPE=" + p.config, "-DENGINE_PROJECT=" + eng::utf8(project),
                                        std::string("-DENGINE_DEV_TOOLS=") + (s.shipping ? "OFF" : "ON"), "-DENGINE_BUILD_TESTS=OFF",
                                        std::string("-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=") + (s.shipping ? "ON" : "OFF")};
+    { // only the project's plugins go in the game (cmake/Plugins.cmake); NONE: no plugins at all
+        std::string list;
+        for (const std::string& name : s.plugins) list += (list.empty() ? "" : ";") + name;
+        configure.push_back("-DENGINE_PLUGINS=" + (list.empty() ? std::string("NONE") : list));
+    }
     if (p.generator->multiConfig) configure.push_back("-DCMAKE_CONFIGURATION_TYPES=" + p.config);
     if (*p.compiler->toolset && p.generator->multiConfig) configure.insert(configure.begin() + 7, {"-T", p.compiler->toolset});
     else if (*p.compiler->cxxCompiler) {

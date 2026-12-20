@@ -158,6 +158,8 @@ private:
     /// Selecting, gizmos and selection boxes: in edit mode, and in Play once the mouse is freed (Shift+F1).
     [[nodiscard]] bool editingView() const noexcept { return !playing() || !mouseCaptured_; }
     void applyProjectSettings();
+    /// Starts and stops plugins' modules to match the project (project.json "plugins").
+    void applyPlugins();
     void drawProjectSettings();
     void buildSettingsPages();
     void setMouseCaptured(bool on); // ImGuizmo::OPERATION (kept as int: ImGuizmo stays out of this header)

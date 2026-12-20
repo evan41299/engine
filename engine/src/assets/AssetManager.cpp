@@ -1,4 +1,5 @@
 #include "engine/assets/AssetManager.hpp"
+#include "engine/plugin/Plugins.hpp"
 
 #include <fstream>
 #include <iterator>
@@ -11,6 +12,7 @@ namespace {
 
 constexpr std::string_view kBuiltin = "builtin:";
 constexpr std::string_view kEngine = "engine:";
+constexpr std::string_view kPlugin = "plugin:"; // plugin:<Name>/<path in its content/>
 constexpr std::string_view kSwaggi = "swaggi:";
 
 /// `file` relative to `dir` with forward slashes, or "" if it's not inside.
@@ -54,6 +56,12 @@ std::filesystem::path AssetManager::path(std::string_view key) const {
     if (key.starts_with(kBuiltin) || key.empty()) return {};
     if (key.starts_with(kEngine)) return engineContentDir() / key.substr(kEngine.size());
     if (key.starts_with(kSwaggi)) return swaggiShaderDir() / key.substr(kSwaggi.size());
+    if (key.starts_with(kPlugin)) {
+        const std::string_view rest = key.substr(kPlugin.size());
+        const size_t slash = rest.find('/');
+        const std::filesystem::path dir = plugins::manager().contentDir(rest.substr(0, slash));
+        return dir.empty() || slash == std::string_view::npos ? std::filesystem::path{} : dir / rest.substr(slash + 1);
+    }
     std::string onDisk;
     auto file = caseFix_.resolve(root_, key, &onDisk);
     if (!onDisk.empty())
@@ -66,6 +74,8 @@ std::string AssetManager::keyOf(const std::filesystem::path& file) const {
     if (auto rel = inside(root_, file); !rel.empty()) return rel;
     if (auto rel = inside(swaggiShaderDir(), file); !rel.empty()) return std::string(kSwaggi) + rel;
     if (auto rel = inside(engineContentDir(), file); !rel.empty()) return std::string(kEngine) + rel;
+    for (const plugins::Descriptor& d : plugins::manager().plugins())
+        if (auto rel = inside(d.content(), file); !rel.empty()) return std::string(kPlugin) + d.name + "/" + rel;
     return {};
 }
 

@@ -35,8 +35,8 @@ struct EditorContext {
     /// Show a material instance (or a bare material) in the Material panel.
     std::function<void(const std::string& key)> editMaterial;
     eng::MaterialLibrary* materials = nullptr;
-    /// Bring the Terrain window forward.
-    std::function<void()> openTerrain;
+    /// Open a panel by its window name (a plugin's too) and bring it forward.
+    std::function<void(const std::string& name)> openPanel;
     /// Open a .prefab.json in the Prefab Editor.
     std::function<void(const std::filesystem::path&)> openPrefab;
 
@@ -70,8 +70,6 @@ void consoleAlerts(EditorContext& ctx, bool* consoleOpen);
 
 /// The open level's World Settings: sun, sky, fog, exposure, background, gravity (saved in the scene).
 void worldSettings(EditorContext& ctx, bool* open);
-/// The level's terrain: presets, seed, size, shape, features and layers (World Settings' terrain).
-void terrain(EditorContext& ctx, bool* open);
 /// Time-of-day slider with play/pause (World Settings and the viewport toolbar). `compact` = toolbar size.
 void skyTime(EditorContext& ctx, bool compact);
 

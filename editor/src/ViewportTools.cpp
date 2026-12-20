@@ -56,6 +56,43 @@ entt::entity pick(const Scene& scene, const Camera3D& cam, Vector2 local, int w,
     return hit;
 }
 
+std::optional<SurfaceHit> raycastSurface(const Scene& scene, Ray ray, entt::entity skip, float maxDistance) {
+    const auto& reg = scene.registry();
+    std::unordered_set<entt::entity> skipped;
+    if (skip != entt::null && reg.valid(skip))
+        for (const entt::entity e : hierarchy::subtree(reg, skip)) skipped.insert(e);
+    std::optional<SurfaceHit> best;
+    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each()) {
+        if (skipped.contains(e) || mr.visibleTo == Visibility::Debug) continue;
+        const Model* m = scene.assets().get(mr.model);
+        if (!m) continue;
+        const Matrix world = MatrixMultiply(m->transform, hierarchy::worldMatrix(reg, e));
+        for (int i = 0; i < m->meshCount; ++i) {
+            BoundingBox b = GetMeshBoundingBox(m->meshes[i]); // cheap reject first: the box in world space
+            Vector3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+            for (int k = 0; k < 8; ++k) {
+                const Vector3 p = Vector3Transform({k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z}, world);
+                lo = Vector3Min(lo, p), hi = Vector3Max(hi, p);
+            }
+            if (const RayCollision box = GetRayCollisionBox(ray, {lo, hi}); !box.hit || box.distance > maxDistance || (best && box.distance > best->distance))
+                continue;
+            const RayCollision rc = GetRayCollisionMesh(ray, m->meshes[i], world);
+            if (rc.hit && rc.distance <= maxDistance && (!best || rc.distance < best->distance))
+                best = SurfaceHit{rc.point, Vector3DotProduct(rc.normal, ray.direction) > 0.0f ? Vector3Negate(rc.normal) : rc.normal, e, rc.distance};
+        }
+    }
+    if (const auto ground = scene.raycastGround(ray.position, ray.direction, best ? best->distance : maxDistance)) {
+        const float d = Vector3Distance(ray.position, *ground);
+        if (!best || d < best->distance) {
+            const float s = 0.25f; // the ground's normal from its heights around the point
+            const Vector3 n = Vector3Normalize({scene.groundHeight(ground->x - s, ground->z) - scene.groundHeight(ground->x + s, ground->z), 2.0f * s,
+                                                scene.groundHeight(ground->x, ground->z - s) - scene.groundHeight(ground->x, ground->z + s)});
+            best = SurfaceHit{*ground, n, entt::null, d};
+        }
+    }
+    return best;
+}
+
 namespace {
 
 std::vector<entt::entity> rootsOf(const entt::registry& reg, const Selection& sel) {

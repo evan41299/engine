@@ -367,6 +367,42 @@ drag-to-attach in the Hierarchy and Add Component work on the whole selection.
 (a value copied from one entity pastes onto others of the same kind). A mark in the left margin
 shows values that aren't the default; click it to reset. Works for C++ components too.
 
+**Quick menu (hold Space over the viewport).** A radial menu for blocking out and building levels
+fast. It opens where the mouse is. Move toward a section (Shapes, Prefabs, World; VFX comes later),
+keep going toward an item, and let go of Space. Arrow keys and 1-9 pick too, and Esc closes it. It
+reopens on the last choice, and **a quick tap of Space does the last one again**.
+
+Shapes and prefabs then follow the mouse, sitting on whatever is under it (meshes, terrain, the
+ground), until you place them:
+
+- **Click** or Enter places one; **Shift+click** places it and keeps placing more.
+- **Right click** or Esc cancels.
+- **Wheel** turns it (by the snap angle), **Shift+wheel** sizes it, **Alt+wheel** raises it.
+- **N** lines it up with the surface. Snapping follows the toolbar (Ctrl inverts).
+
+Blockout shapes (cube, wall, floor, ramp, stairs, cylinder, pillar, sphere, cone) come with
+`engine:materials/Blockout.mat.json`, a world-space 1 m checker. They are static, with a collider that
+fits: ramps and stairs use a **Hull** collider (the convex hull of the mesh), so you can walk up them.
+
+**Project Settings > Editor > Quick Menu** sets the sections (name, color, hidden, and a prefab folder
+whose prefabs appear automatically) and their items. Every item runs a little Swag in the editor with
+`world` and an `editor` device. Pickers write it for shapes and prefabs; you type it for actions:
+
+```swag
+editor.place("builtin:wedge")                      // place by pointing
+editor.placeScaled("builtin:cube", 4, 3, 0.25)     // ...at a size
+editor.place("prefabs/Tree")                       // a prefab (or a model)
+world.timeOfDay = 19.3                             // world settings: timeOfDay, clouds, fog
+foreach e in editor.selection                      // several lines are fine
+    e.turn(math.rand(0, 360))
+editor.snap = not editor.snap                      // also editor.grid, dropSelection(), frameSelection(),
+                                                   // selected, select(e), addToSelection(e), selectNone()
+```
+
+Each item has a Test button. Errors show under it as you type. Each run is one undo step (placing
+records its step when you click). The defaults are left out of project.json, so they can improve in
+later versions.
+
 **Command palette (Ctrl+P, or Edit > Command Palette).** One search box for every editor action
 (with its shortcut), every entity in the scene (select and frame it), every asset (open it: scenes,
 prefabs, materials, scripts and shaders; models are placed) and every Project Settings page. Type a

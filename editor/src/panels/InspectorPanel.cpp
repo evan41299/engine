@@ -35,7 +35,7 @@ namespace {
 using namespace eng;
 
 constexpr std::array kBodyTypes{"Static", "Kinematic", "Dynamic"};
-constexpr std::array kShapes{"Box", "Sphere", "Capsule"};
+constexpr std::array kShapes{"Box", "Sphere", "Capsule", "Hull (from mesh)"};
 
 template <class E, size_t N>
 bool enumCombo(const char* label, E& value, const std::array<const char*, N>& names) {
@@ -171,6 +171,8 @@ bool editCollider(Collider& col) {
     bool changed = editor::property("shape", [&] { return enumCombo("Shape", col.shape, kShapes); });
     if (col.shape == ColliderShape::Box) {
         changed |= editor::property("halfExtents", [&] { return ui::DragFloat3("Half Extents", &col.halfExtents.x, 0.01f, 0.01f, 1000.0f); });
+    } else if (col.shape == ColliderShape::Hull) {
+        ImGui::TextDisabled("The convex hull of this entity's mesh: ramps, stairs, rocks");
     } else {
         changed |= editor::property("radius", [&] { return ui::DragFloat("Radius", &col.radius, 0.01f, 0.01f, 1000.0f); });
         if (col.shape == ColliderShape::Capsule) {

@@ -106,6 +106,8 @@ public:
 private:
     mutable DebugDraw debug_; // drawing is allowed from const code (debug.* from anywhere)
     void createPendingBodies();
+    /// A Hull collider's points: its mesh's vertices, scaled (body space).
+    [[nodiscard]] std::vector<Vec3f> hullPoints(entt::entity e, Vector3 scale) const;
     void updateCameraArms(float dt);
     void syncSubsystems() const;
     void onBodyDestroyed(entt::registry& reg, entt::entity e);

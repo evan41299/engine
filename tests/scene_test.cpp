@@ -19,6 +19,7 @@
 #include <engine/game/GameSession.hpp>
 #include <engine/game/Registry.hpp>
 #include <engine/project/Project.hpp>
+#include <engine/project/QuickMenu.hpp>
 #include <engine/render/GameView.hpp>
 #include <engine/render/SceneRenderer.hpp>
 #include <engine/script/Hud.hpp>
@@ -814,6 +815,68 @@ when world.playerJoined(n)
 #endif
 }
 
+/// Editor commands: one-off Swag against the scene outside Play, with a host's own device (`editor`).
+void commands() {
+    AssetManager assets{{}};
+    Scene scene(assets);
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(std::filesystem::temp_directory_path() / "eng_commands_none", players, audio);
+    const entt::entity a = scene.create("Crate A"), b = scene.create("Crate B");
+    std::vector<EntityRef> selection{EntityRef{scene.idOf(a)}, EntityRef{scene.idOf(b)}};
+    std::string placed;
+    bool snap = true;
+    const CommandDevice editor{"editor",
+                               {{"place", {"asset:string"}, "", "Start placing an asset", [&](std::span<const ScriptValue> v, std::string&) -> CommandResult {
+                                     placed = std::get<std::string>(v[0]);
+                                     return {};
+                                 }},
+                                {"getSelection", {}, "entities", "", [&](std::span<const ScriptValue>, std::string&) -> CommandResult { return selection; }},
+                                {"getSnap", {}, "bool", "", [&](std::span<const ScriptValue>, std::string&) -> CommandResult { return ScriptValue{snap}; }},
+                                {"setSnap", {"on:bool"}, "", "", [&](std::span<const ScriptValue> v, std::string&) -> CommandResult {
+                                     snap = std::get<bool>(v[0]);
+                                     return {};
+                                 }},
+                                {"fail", {}, "", "", [&](std::span<const ScriptValue>, std::string& err) -> CommandResult {
+                                     err = "nope";
+                                     return {};
+                                 }}}};
+    const std::array devices{editor};
+    check(scripts.runCommand(scene, "editor.place(\"builtin:wedge\")", devices).ok && placed == "builtin:wedge", "a command calls the host's device");
+    check(scripts.runCommand(scene, "world.timeOfDay = 18.5", devices).ok && std::abs(scene.world().sky.timeOfDay - 18.5f) < 1e-4f,
+          "world settings from a command (world.timeOfDay)");
+    check(scripts.runCommand(scene, "editor.snap = not editor.snap", devices).ok && !snap, "host properties read and write (getSnap/setSnap)");
+    check(scripts.runCommand(scene, "foreach e in editor.selection\n    e.y = e.y + 2", devices).ok &&
+              scene.registry().get<TransformComponent>(a).position.y == 2.0f && scene.registry().get<TransformComponent>(b).position.y == 2.0f,
+          "commands can be several lines: the selection is an array of entities");
+    const CommandOutcome bad = scripts.runCommand(scene, "editor.plase(\"x\")", devices);
+    check(!bad.ok && !bad.messages.empty() && bad.messages.front().text.find("place") != std::string::npos, "a typo fails with a suggestion");
+    check(!scripts.runCommand(scene, "editor.fail()", devices).ok, "a host function can fail the command");
+    check(!scripts.checkCommand("world.timeOfDay = ", devices).empty() && scripts.checkCommand("editor.place(\"a\")", devices).empty(),
+          "checkCommand reports errors without running");
+    { // the default quick menu's items all compile against an editor device with the same functions
+        const auto none = [](std::span<const ScriptValue>, std::string&) -> CommandResult { return {}; };
+        const CommandDevice fake{"editor",
+                                 {{"place", {"asset:string"}, "", "", none},
+                                  {"placeScaled", {"asset:string", "x:float", "y:float", "z:float"}, "", "", none},
+                                  {"dropSelection", {}, "", "", none},
+                                  {"getSelection", {}, "entities", "", none},
+                                  {"getSnap", {}, "bool", "", none},
+                                  {"setSnap", {"on:bool"}, "", "", none}}};
+        const std::array fakeDevices{fake};
+        bool clean = true;
+        for (const QuickMenuSection& sec : QuickMenu::defaults().sections)
+            for (const QuickMenuItem& item : sec.items)
+                for (const ScriptMessage& m : scripts.checkCommand(item.command, fakeDevices)) {
+                    std::printf("     %s: %s\n", item.label.c_str(), m.text.c_str());
+                    clean = false;
+                }
+        check(clean, "every default quick menu item compiles");
+    }
+    const CommandOutcome printed = scripts.runCommand(scene, "print \"hi {editor.snap}\"", devices);
+    check(printed.ok && printed.messages.size() == 1 && printed.messages[0].text == "hi false", "its prints come back with it");
+}
+
 #ifdef ENGINE_DEMO_ASSETS
 /// The Demo's Devices scene, played headless: the player walks onto each station and it does its thing.
 void devicesDemo() {
@@ -903,6 +966,7 @@ void devicesDemo() {
 int main() {
     ids();
     scriptDevices();
+    commands();
 #ifdef ENGINE_DEMO_ASSETS
     devicesDemo(); // before tests register C++ systems that would run in its session
 #endif

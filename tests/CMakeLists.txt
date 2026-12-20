@@ -15,7 +15,7 @@ target_link_libraries(hierarchy_tests PRIVATE raylib EnTT::EnTT eng::physics swa
 add_test(NAME hierarchy_tests COMMAND hierarchy_tests)
 
 # Profiler (with a fake GPU timer) and project settings: no window, no GPU.
-add_executable(core_tests core_test.cpp ${PROJECT_SOURCE_DIR}/engine/src/core/Profiler.cpp ${PROJECT_SOURCE_DIR}/engine/src/project/Project.cpp
+add_executable(core_tests core_test.cpp ${PROJECT_SOURCE_DIR}/engine/src/core/Profiler.cpp ${PROJECT_SOURCE_DIR}/engine/src/project/Project.cpp ${PROJECT_SOURCE_DIR}/engine/src/project/QuickMenu.cpp
     ${PROJECT_SOURCE_DIR}/engine/src/core/FileNames.cpp ${PROJECT_SOURCE_DIR}/engine/src/core/InputMap.cpp
     ${PROJECT_SOURCE_DIR}/engine/src/core/Watchdog.cpp)
 target_include_directories(core_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
@@ -58,7 +58,7 @@ if(ENGINE_RENDER_TESTS)
 
     # Editor tools on a scene: selection, multi-entity property edits, drop to surface, box select.
     add_executable(editor_tests editor_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/PropertyEdit.cpp ${PROJECT_SOURCE_DIR}/editor/src/ViewportTools.cpp
-        ${PROJECT_SOURCE_DIR}/editor/src/PlayChanges.cpp)
+        ${PROJECT_SOURCE_DIR}/editor/src/PlayChanges.cpp ${PROJECT_SOURCE_DIR}/editor/src/quickmenu/PlacementTool.cpp)
     target_include_directories(editor_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
     target_link_libraries(editor_tests PRIVATE eng::engine deps_imgui nlohmann_json::nlohmann_json eng::warnings)
     add_test(NAME editor_tests COMMAND editor_tests)
@@ -90,6 +90,12 @@ target_link_libraries(packager_tests PRIVATE eng::engine eng::warnings)
 target_compile_definitions(packager_tests PRIVATE ENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}" ENGINE_CMAKE_COMMAND="${CMAKE_COMMAND}"
                                                   ENGINE_DEP_SOURCES="${ENGINE_DEP_SOURCE_LIST}")
 add_test(NAME packager_tests COMMAND packager_tests)
+
+# The quick menu (hold Space): the wheel's picking, place commands, settings in project.json, drawing.
+add_executable(quickmenu_tests quickmenu_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/quickmenu/RadialMenu.cpp ${PROJECT_SOURCE_DIR}/editor/src/quickmenu/PlaceCommand.cpp)
+target_include_directories(quickmenu_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
+target_link_libraries(quickmenu_tests PRIVATE eng::engine eng::warnings)
+add_test(NAME quickmenu_tests COMMAND quickmenu_tests)
 
 # Window > Plugins' New Plugin: the skeleton it writes (descriptor, modules) is a plugin the manager finds.
 add_executable(plugin_skeleton_tests plugin_skeleton_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/PluginsWindow.cpp)

@@ -322,24 +322,36 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     // ---- ISwagSchema --------------------------------------------------------------------------
     // Named devices are the global ones (world, input...). Entities are handle devices (their EntityId):
     // scripts get them from `me`, entity args, events, queries and find(), never by a name in the code.
-    bool HasDevice(FName device) const override { return globalClass(lower(device.S)) != nullptr; }
+    bool HasDevice(FName device) const override { return globalClass(lower(device.S)) != nullptr || commandDevice(lower(device.S)); }
 
     void DeviceNames(TArray<FName>& out) const override {
         for (const auto& [name, cls] : globals) out.Add(FName(name.c_str()));
+        for (const CommandClass& c : commandDevices) out.Add(FName(c.name.c_str()));
     }
 
     int32 MethodArity(FName device, FName method) const override {
+        if (const CommandClass* c = commandDevice(lower(device.S))) {
+            const auto* f = c->find(lower(method.S));
+            return f ? f->info.Params.Num() : INDEX_NONE;
+        }
         const DeviceClass* cls = globalClass(lower(device.S));
         const Method* m = cls ? cls->find(lower(method.S)) : nullptr;
         return m ? m->info.Params.Num() : INDEX_NONE;
     }
 
     void MethodNames(FName device, TArray<FName>& out) const override {
+        if (const CommandClass* c = commandDevice(lower(device.S)))
+            for (const auto& f : c->functions) out.Add(f.info.Name);
         if (const DeviceClass* cls = globalClass(lower(device.S)))
             for (const Method& m : cls->methods) out.Add(m.info.Name);
     }
 
     bool DescribeMethod(FName device, FName method, FSwagFunctionInfo& outInfo) const override {
+        if (const CommandClass* c = commandDevice(lower(device.S))) {
+            const auto* f = c->find(lower(method.S));
+            if (f) outInfo = f->info;
+            return f != nullptr;
+        }
         const DeviceClass* cls = globalClass(lower(device.S));
         const Method* m = cls ? cls->find(lower(method.S)) : nullptr;
         if (m) outInfo = m->info;
@@ -369,7 +381,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     bool CallMethod(FName device, FName method, Args args, FSwagValue& out, FString& err) override;
     bool CallHandle(uint64 handle, FName method, Args args, FSwagValue& out, FString& err) override;
 
-    bool IsDeviceAlive(FName device) const override { return globalClass(lower(device.S)) != nullptr; }
+    bool IsDeviceAlive(FName device) const override { return HasDevice(device); }
     bool IsHandleAlive(uint64 handle) const override { return entityOfHandle(handle) != entt::null; }
     FString DescribeHandle(uint64 handle) const override {
         const entt::entity e = entityOfHandle(handle);
@@ -379,7 +391,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
 
     /// find("Camera"): a global device, else the first entity with that name (a search: keep what it gives).
     FSwagValue FindDevice(const FString& name) override {
-        if (globalClass(lower(name.S))) return FSwagValue::MakeDevice(FName(name.S.c_str()));
+        if (globalClass(lower(name.S)) || commandDevice(lower(name.S))) return FSwagValue::MakeDevice(FName(name.S.c_str()));
         if (!scene) return {};
         const std::string want = lower(name.S);
         for (auto [e, tag] : scene->registry().view<const Tag>().each())
@@ -797,6 +809,145 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         if (log.size() >= kMaxMessages) log.erase(log.begin(), log.begin() + kMaxMessages / 4);
         if (kind == ScriptMessage::Kind::Error) ++errors;
         log.push_back({kind, std::move(text), currentFile ? *currentFile : std::string{}, line});
+        if (capture) capture->push_back(log.back());
+    }
+    std::vector<ScriptMessage>* capture = nullptr; // a command's messages, while it runs
+
+    // ---- command devices (runCommand: the editor's `editor`) ------------------------------------
+    struct CommandClass {
+        std::string name; // lowercase
+        struct Function {
+            FSwagFunctionInfo info;
+            const CommandFunction* fn;
+        };
+        std::vector<Function> functions;
+        std::unordered_map<std::string, size_t> index;
+        [[nodiscard]] const Function* find(const std::string& lowerName) const {
+            const auto it = index.find(lowerName);
+            return it == index.end() ? nullptr : &functions[it->second];
+        }
+    };
+    std::vector<CommandClass> commandDevices; // only during runCommand/checkCommand
+    std::string commandSignature;             // what they were (part of the command cache key)
+
+    [[nodiscard]] const CommandClass* commandDevice(const std::string& lowerName) const {
+        for (const CommandClass& c : commandDevices)
+            if (c.name == lowerName) return &c;
+        return nullptr;
+    }
+
+    static EType commandType(std::string_view t) {
+        if (t == "int") return EType::Int;
+        if (t == "float") return EType::Float;
+        if (t == "bool") return EType::Bool;
+        if (t == "color") return EType::Color;
+        if (t == "Entity" || t == "entity") return EType::Device;
+        return EType::String;
+    }
+    static const char* commandReturn(std::string_view t) {
+        if (t.empty()) return "";
+        if (t == "int") return "int";
+        if (t == "float") return "float";
+        if (t == "bool") return "true/false";
+        if (t == "color") return "color";
+        if (t == "Entity" || t == "entity") return "device";
+        if (t == "entities") return "any";
+        return "text";
+    }
+
+    void setCommandDevices(std::span<const CommandDevice> devices) {
+        commandDevices.clear();
+        commandSignature.clear();
+        for (const CommandDevice& d : devices) {
+            CommandClass& c = commandDevices.emplace_back();
+            c.name = lower(d.name);
+            commandSignature += d.name + "{";
+            for (const CommandFunction& f : d.functions) {
+                FSwagFunctionInfo info;
+                info.Name = FName(f.name.c_str());
+                for (const std::string& p : f.params) {
+                    const size_t colon = p.find(':');
+                    const std::string pname = p.substr(0, colon), ptype = colon == std::string::npos ? "string" : p.substr(colon + 1);
+                    info.Params.Add(SwagBindings::Param(pname.c_str(), commandType(ptype)));
+                }
+                info.ReturnType = FString(commandReturn(f.returns));
+                info.Tooltip = FString(f.tooltip);
+                c.index[lower(f.name)] = c.functions.size();
+                c.functions.push_back({std::move(info), &f});
+                commandSignature += f.name + "(" + std::to_string(f.params.size()) + ")" + f.returns + ",";
+            }
+            commandSignature += "}";
+        }
+    }
+
+    bool callCommand(const CommandClass& c, FName method, Args args, FSwagValue& out, FString& err) {
+        const std::string name = lower(method.S);
+        const auto* f = c.find(name);
+        if (!f && args.IsEmpty()) f = c.find("get" + name); // editor.snap -> getSnap()
+        if (!f) {
+            TArray<FString> known;
+            for (const auto& k : c.functions) known.Add(k.info.Name.ToString());
+            return err = FString::Printf("'%s' doesn't have a function called '%s'%s", c.name.c_str(), method.S.c_str(),
+                                         Swag::Suggest(method.ToString(), known).S.c_str()),
+                   false;
+        }
+        const auto& params = f->info.Params;
+        if (args.Num() != params.Num())
+            return err = FString::Printf("%s() takes %d argument%s, but got %d", f->info.Name.S.c_str(), params.Num(), params.Num() == 1 ? "" : "s",
+                                         args.Num()),
+                   false;
+        std::vector<ScriptValue> values;
+        for (int32 i = 0; i < args.Num(); ++i) {
+            const EType want = params[i].Type;
+            if (want == EType::Device) {
+                if (!args[i].IsHandle() && args[i].Type != EType::Null)
+                    return err = FString::Printf("'%s' needs an entity, but got %s", params[i].Name.S.c_str(), args[i].Described().S.c_str()), false;
+                values.emplace_back(EntityRef{EntityId{args[i].GetHandle()}});
+            } else if (want == EType::Float && args[i].Type == EType::Int) {
+                values.emplace_back(args[i].AsDouble());
+            } else if (args[i].Type == want) {
+                values.push_back(fromSwag(args[i]));
+            } else {
+                return err = FString::Printf("'%s' needs a %s, but got %s", params[i].Name.S.c_str(), SwagBindings::FriendlyType(want),
+                                             args[i].Described().S.c_str()),
+                       false;
+            }
+        }
+        std::string error;
+        const CommandResult result = f->fn->call(values, error);
+        if (!error.empty()) return err = FString(error), false;
+        out = FSwagValue();
+        if (const auto* v = std::get_if<ScriptValue>(&result)) {
+            if (const auto* r = std::get_if<EntityRef>(v)) out = r->id ? FSwagValue::MakeHandle(r->id.value) : FSwagValue();
+            else if (const auto* b = std::get_if<bool>(v)) out = FSwagValue::MakeBool(*b);
+            else if (const auto* i = std::get_if<int64_t>(v)) out = FSwagValue::MakeInt(*i);
+            else if (const auto* d = std::get_if<double>(v)) out = FSwagValue::MakeFloat(*d);
+            else if (const auto* str = std::get_if<std::string>(v)) out = FSwagValue::MakeString(FString(*str));
+            else if (const auto* col = std::get_if<Color>(v)) out = FSwagValue::MakeColor(col->r, col->g, col->b, col->a);
+        } else if (const auto* list = std::get_if<std::vector<EntityRef>>(&result)) {
+            TArray<FSwagValue> items;
+            for (const EntityRef& r : *list)
+                if (r.id) items.Add(FSwagValue::MakeHandle(r.id.value));
+            out = SwagHeap::NewArray(std::move(items));
+        }
+        return true;
+    }
+
+    struct CompiledCommand {
+        TSharedPtr<const FSwagProgram> program;
+        std::vector<FSwagDiagnostic> diagnostics;
+    };
+    std::unordered_map<std::string, CompiledCommand> commands; // signature + source -> program
+
+    const CompiledCommand& compileCommand(std::string_view source) {
+        const std::string key = commandSignature + "\n" + std::string(source);
+        if (const auto it = commands.find(key); it != commands.end()) return it->second;
+        if (commands.size() > 256) commands.clear();
+        CompiledCommand& c = commands[key];
+        const FSwagCompileResult r = Swag::Compile(FStringView(source), FSwagDialect{}, *this, &files, FString("/(command)"));
+        for (const FSwagDiagnostic& d : r.Diagnostics) c.diagnostics.push_back(d);
+        if (r.Program.IsValid()) c.program = r.Program;
+        return c;
     }
 
     static constexpr size_t kMaxMessages = 1000;
@@ -1289,6 +1440,7 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
                       halfY = std::max(col->halfExtents.y * pose.scale.y, halfXZ);
                       break;
                   case ColliderShape::Box:
+                  case ColliderShape::Hull: // its bounds
                       halfY = col->halfExtents.y * pose.scale.y;
                       halfXZ = std::min(col->halfExtents.x * pose.scale.x, col->halfExtents.z * pose.scale.z);
                       break;
@@ -1486,6 +1638,24 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     W.add("getHitX", {}, "float", "", [](Call& c) { return c.retFloat(c.sys.lastRay.point.x); });
     W.add("getHitY", {}, "float", "", [](Call& c) { return c.retFloat(c.sys.lastRay.point.y); });
     W.add("getHitZ", {}, "float", "", [](Call& c) { return c.retFloat(c.sys.lastRay.point.z); });
+    W.add("getTimeOfDay", {}, "float", "Local time of day in hours (0..24), where the sun and moon are", [](Call& c) {
+        return c.retFloat(static_cast<float>(std::fmod(c.sys.scene->world().sky.timeOfDay + c.sys.scene->skyClock() + 240.0, 24.0)));
+    });
+    W.add("setTimeOfDay", {Param("hours", F)}, "", "Move the sun and moon to this local time (0..24)", [](Call& c) {
+        c.sys.scene->world().sky.timeOfDay = std::fmod(std::fmod(c.num(0), 24.0f) + 24.0f, 24.0f);
+        c.sys.scene->setSkyClock(0.0);
+        return c.ok();
+    });
+    W.add("getClouds", {}, "float", "Cloud cover: 0 clear .. 1 overcast", [](Call& c) { return c.retFloat(c.sys.scene->world().sky.cloudCover); });
+    W.add("setClouds", {Param("cover", F)}, "", "", [](Call& c) {
+        c.sys.scene->world().sky.cloudCover = std::clamp(c.num(0), 0.0f, 1.0f);
+        return c.ok();
+    });
+    W.add("getFog", {}, "float", "Fog density (0: none)", [](Call& c) { return c.retFloat(c.sys.scene->world().environment.fogDensity); });
+    W.add("setFog", {Param("density", F)}, "", "", [](Call& c) {
+        c.sys.scene->world().environment.fogDensity = std::clamp(c.num(0), 0.0f, 1.0f);
+        return c.ok();
+    });
     W.add("getTime", {}, "float", "Seconds since Play", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.time)); });
 
     // ---- audio ----
@@ -1638,6 +1808,7 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
 }
 
 bool ScriptSystem::Impl::CallMethod(FName device, FName method, Args args, FSwagValue& out, FString& err) {
+    if (const CommandClass* c = commandDevice(lower(device.S))) return callCommand(*c, method, args, out, err);
     const DeviceClass* cls = globalClass(lower(device.S));
     if (!cls) return err = FString::Printf("There's no device called '%s'", device.S.c_str()), false;
     return callClass(*cls, entt::null, device.S, method, args, out, err);
@@ -1763,6 +1934,7 @@ void ScriptSystem::setAssetRoot(const fs::path& assetRoot) {
     s.prefabCache.clear();
     s.forgetTypes();
     s.argCache.clear();
+    s.commands.clear();
     clearMessages();
 }
 
@@ -1804,6 +1976,50 @@ void ScriptSystem::fixedUpdate(float dt) { // the caller has called Input::begin
     s.currentFile = nullptr;
     s.hudShown.swap(s.hudBuild); // what shows until the next step
     s.flushDestroyed();
+}
+
+CommandOutcome ScriptSystem::runCommand(Scene& scene, std::string_view source, std::span<const CommandDevice> devices) {
+    Impl& s = *impl_;
+    CommandOutcome out;
+    if (s.running && s.scene != &scene) {
+        out.messages.push_back({ScriptMessage::Kind::Error, "Scripts are running for another scene", "/(command)", 0});
+        return out;
+    }
+    static const std::string kFile = "/(command)";
+    Scene* const prevScene = s.scene;
+    const std::string* const prevFile = s.currentFile;
+    const entt::entity prevCurrent = s.current;
+    s.scene = &scene;
+    s.currentFile = &kFile;
+    s.current = entt::null;
+    s.capture = &out.messages;
+    s.setCommandDevices(devices);
+    const Impl::CompiledCommand& c = s.compileCommand(source);
+    for (const FSwagDiagnostic& d : c.diagnostics)
+        s.report(d.IsError() ? ScriptMessage::Kind::Error : ScriptMessage::Kind::Warning, d.Message.S, d.Span.Line);
+    if (c.program.IsValid()) {
+        FSwagRunner vm(c.program.ToSharedRef(), FSwagRunnerLimits(), FSwagRunInputs());
+        vm.Tick(0.0, 1'000'000, s); // one go: a command doesn't wait
+        out.ok = !vm.HasFailed();
+        if (!s.running) s.flushDestroyed();
+    }
+    out.ok = out.ok && std::ranges::none_of(out.messages, [](const ScriptMessage& m) { return m.kind == ScriptMessage::Kind::Error; });
+    s.commandDevices.clear();
+    s.capture = nullptr;
+    s.current = prevCurrent;
+    s.currentFile = prevFile;
+    s.scene = prevScene;
+    return out;
+}
+
+std::vector<ScriptMessage> ScriptSystem::checkCommand(std::string_view source, std::span<const CommandDevice> devices) {
+    Impl& s = *impl_;
+    s.setCommandDevices(devices);
+    std::vector<ScriptMessage> out;
+    for (const FSwagDiagnostic& d : s.compileCommand(source).diagnostics)
+        out.push_back({d.IsError() ? ScriptMessage::Kind::Error : ScriptMessage::Kind::Warning, d.Message.S, "/(command)", d.Span.Line});
+    s.commandDevices.clear();
+    return out;
 }
 
 void ScriptSystem::validate(const Scene& scene) {

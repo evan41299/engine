@@ -47,7 +47,7 @@ namespace eng {
 NLOHMANN_JSON_SERIALIZE_ENUM(BodyType, {{BodyType::Static, "static"},
                                         {BodyType::Kinematic, "kinematic"},
                                         {BodyType::Dynamic, "dynamic"}})
-NLOHMANN_JSON_SERIALIZE_ENUM(ColliderShape, {{ColliderShape::Box, "box"}, {ColliderShape::Sphere, "sphere"}, {ColliderShape::Capsule, "capsule"}})
+NLOHMANN_JSON_SERIALIZE_ENUM(ColliderShape, {{ColliderShape::Box, "box"}, {ColliderShape::Sphere, "sphere"}, {ColliderShape::Capsule, "capsule"}, {ColliderShape::Hull, "hull"}})
 
 namespace scene_io {
 namespace {

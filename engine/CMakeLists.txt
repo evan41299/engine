@@ -46,6 +46,7 @@ add_library(engine STATIC
     src/core/FileNames.cpp
     src/core/Profiler.cpp
     src/project/Project.cpp
+    src/project/QuickMenu.cpp
     src/assets/AssetManager.cpp
     src/scene/CameraRig.cpp
     src/scene/EntityId.cpp

@@ -173,6 +173,25 @@ void Scene::onBodyDestroyed(entt::registry& reg, entt::entity e) {
     physics_.destroyBody(reg.get<PhysicsBody>(e).id);
 }
 
+std::vector<Vec3f> Scene::hullPoints(entt::entity e, Vector3 scale) const {
+    std::vector<Vec3f> out;
+    const auto* mr = registry_.try_get<MeshRenderer>(e);
+    const Model* model = mr ? assets_.get(mr->model) : nullptr;
+    if (!model) return out;
+    size_t total = 0;
+    for (int m = 0; m < model->meshCount; ++m) total += model->meshes[m].vertices ? static_cast<size_t>(model->meshes[m].vertexCount) : 0;
+    const size_t stride = std::max<size_t>(1, total / 4096); // big meshes: a sample is plenty for a hull
+    for (int m = 0; m < model->meshCount; ++m) {
+        const Mesh& mesh = model->meshes[m];
+        if (!mesh.vertices) continue;
+        for (int i = 0; i < mesh.vertexCount; i += static_cast<int>(stride)) {
+            const Vector3 v = Vector3Multiply(Vector3Transform({mesh.vertices[i * 3], mesh.vertices[i * 3 + 1], mesh.vertices[i * 3 + 2]}, model->transform), scale);
+            out.push_back({v.x, v.y, v.z});
+        }
+    }
+    return out;
+}
+
 void Scene::createPendingBodies() {
     auto pending = registry_.view<const TransformComponent, const RigidBody, const Collider>(entt::exclude<PhysicsBody, Inactive>);
     if (pending.begin() == pending.end()) return;
@@ -200,7 +219,9 @@ void Scene::createPendingBodies() {
             .lockRotation = rb.lockRotation,
             .userData = entt::to_integral(e),
         };
-        registry_.emplace<PhysicsBody>(e, physics_.createBody(desc));
+        BodyDesc made = desc;
+        if (col.shape == ColliderShape::Hull) made.hull = hullPoints(e, world.scale);
+        registry_.emplace<PhysicsBody>(e, physics_.createBody(made));
         registry_.emplace_or_replace<PreviousPose>(e, t.position, t.rotation);
     }
 }

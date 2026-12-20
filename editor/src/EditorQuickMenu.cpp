@@ -1,0 +1,260 @@
+// The quick menu (hold Space over the viewport), editor commands and placing by pointing.
+#include "EditorLayer.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+
+#include <imgui.h>
+#include <raymath.h>
+
+#include <engine/core/Platform.hpp>
+#include <engine/scene/Components.hpp>
+#include <engine/scene/Hierarchy.hpp>
+#include <engine/scene/SceneSerializer.hpp>
+
+#include "Assets.hpp"
+
+using namespace eng;
+
+namespace {
+
+constexpr const char* kBlockoutMaterial = "engine:materials/Blockout.mat.json";
+constexpr double kHoldToOpen = 0.16; // seconds Space is held before the wheel opens (shorter: a tap)
+constexpr float kMoveToOpen = 8.0f;  // ...or this far the mouse moves while it's held
+
+ImU32 toImColor(Color c) { return IM_COL32(c.r, c.g, c.b, 255); }
+
+std::string titleCase(std::string s) {
+    if (!s.empty()) s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
+    return s;
+}
+
+} // namespace
+
+// ---- the `editor` device ---------------------------------------------------------------------------
+
+const std::vector<CommandDevice>& EditorLayer::editorDevices() {
+    if (!editorDevices_.empty()) return editorDevices_;
+    using Args = std::span<const ScriptValue>;
+    const auto place = [this](const std::string& asset, Vector3 scale, std::string& err) -> CommandResult {
+        std::string key = asset;
+        std::error_code ec;
+        if (!key.starts_with("builtin:") && !std::filesystem::exists(project_.assets() / key, ec)) { // "prefabs/Tree" is enough
+            if (std::filesystem::exists(project_.assets() / (key + ".prefab.json"), ec)) key += ".prefab.json";
+            else if (std::filesystem::exists(project_.assets() / "prefabs" / (key + ".prefab.json"), ec)) key = "prefabs/" + key + ".prefab.json";
+        }
+        std::string label = pendingLabel_;
+        if (label.empty()) label = titleCase(std::filesystem::path(key.substr(key.find(':') + 1)).stem().stem().string());
+        if (!placement_.begin(*scene_, {key, scale, label})) err = "Can't place '" + asset + "': no such shape, prefab or model";
+        return {};
+    };
+    CommandDevice editor{"editor", {}};
+    auto& f = editor.functions;
+    f.push_back({"place", {"asset:string"}, "", "Place a shape (builtin:cube, builtin:wedge...), prefab (prefabs/Tree) or model by pointing: click to put it down",
+                 [place](Args a, std::string& err) { return place(std::get<std::string>(a[0]), {1, 1, 1}, err); }});
+    f.push_back({"placeScaled", {"asset:string", "x:float", "y:float", "z:float"}, "", "Place it at a size (meters for the built-in shapes)",
+                 [place](Args a, std::string& err) {
+                     return place(std::get<std::string>(a[0]),
+                                  {static_cast<float>(std::get<double>(a[1])), static_cast<float>(std::get<double>(a[2])), static_cast<float>(std::get<double>(a[3]))},
+                                  err);
+                 }});
+    f.push_back({"placeVfx", {"asset:string"}, "", "Place a particle effect (coming soon)", [](Args, std::string& err) -> CommandResult {
+                     err = "Particle effects aren't in the engine yet: this section is ready for them";
+                     return {};
+                 }});
+    f.push_back({"getSelection", {}, "entities", "Everything selected (foreach e in editor.selection)", [this](Args, std::string&) -> CommandResult {
+                     std::vector<EntityRef> out;
+                     for (const entt::entity e : ctx_->selection.all())
+                         if (scene_->registry().valid(e)) out.push_back(EntityRef{scene_->idOf(e)});
+                     return out;
+                 }});
+    f.push_back({"getSelected", {}, "Entity", "The main selected entity, or null", [this](Args, std::string&) -> CommandResult {
+                     const entt::entity e = ctx_->selection.primary();
+                     return ScriptValue{EntityRef{scene_->registry().valid(e) ? scene_->idOf(e) : EntityId{}}};
+                 }});
+    f.push_back({"select", {"entity:Entity"}, "", "Select this entity (only it)", [this](Args a, std::string&) -> CommandResult {
+                     if (const entt::entity e = scene_->find(std::get<EntityRef>(a[0]).id); e != entt::null) ctx_->selection.set(e);
+                     return {};
+                 }});
+    f.push_back({"addToSelection", {"entity:Entity"}, "", "Select this one too", [this](Args a, std::string&) -> CommandResult {
+                     if (const entt::entity e = scene_->find(std::get<EntityRef>(a[0]).id); e != entt::null) ctx_->selection.add(e);
+                     return {};
+                 }});
+    f.push_back({"selectNone", {}, "", "Clear the selection", [this](Args, std::string&) -> CommandResult {
+                     ctx_->selection.clear();
+                     return {};
+                 }});
+    f.push_back({"dropSelection", {}, "", "Move the selection straight down onto what's under it", [this](Args, std::string&) -> CommandResult {
+                     viewport::dropToSurface(*scene_, ctx_->selection);
+                     return {};
+                 }});
+    f.push_back({"frameSelection", {}, "", "Point the camera at the selection (F)", [this](Args, std::string&) -> CommandResult {
+                     focusSelection();
+                     return {};
+                 }});
+    f.push_back({"getSnap", {}, "bool", "Snapping on (moving, turning, sizing, placing)",
+                 [this](Args, std::string&) -> CommandResult { return ScriptValue{workspace_->prefs().snap}; }});
+    f.push_back({"setSnap", {"on:bool"}, "", "", [this](Args a, std::string&) -> CommandResult {
+                     workspace_->prefs().snap = std::get<bool>(a[0]);
+                     return {};
+                 }});
+    f.push_back({"getGrid", {}, "float", "The snap grid in meters", [this](Args, std::string&) -> CommandResult {
+                     return ScriptValue{static_cast<double>(workspace_->prefs().snapMove)};
+                 }});
+    f.push_back({"setGrid", {"meters:float"}, "", "", [this](Args a, std::string&) -> CommandResult {
+                     workspace_->prefs().snapMove = std::max(0.01f, static_cast<float>(std::get<double>(a[0])));
+                     return {};
+                 }});
+    editorDevices_.push_back(std::move(editor));
+    return editorDevices_;
+}
+
+void EditorLayer::runEditorCommand(const std::string& command, const std::string& label) {
+    if (playing() || command.empty()) return;
+    placement_.cancel(*scene_); // whatever was being placed goes: this replaces it
+    pendingLabel_ = label;
+    const CommandOutcome out = scripts_->runCommand(*scene_, command, editorDevices());
+    pendingLabel_.clear();
+    for (const ScriptMessage& m : out.messages)
+        if (m.kind == ScriptMessage::Kind::Error) TraceLog(LOG_WARNING, "QUICK MENU: %s: %s", label.c_str(), m.text.c_str());
+    if (!placement_.active()) actions_->commit(); // a placement records its step when it's put down
+}
+
+// ---- what gets placed ----------------------------------------------------------------------------
+
+entt::entity EditorLayer::spawnForPlacement(Scene& scene, const quickmenu::PlacementRequest& r) {
+    auto& reg = scene.registry();
+    if (r.asset.starts_with("builtin:")) { // a blockout shape: grid material, static, with a collider that fits
+        const std::string shape = r.asset.substr(8);
+        if (std::ranges::find(AssetManager::kBuiltinModels, r.asset) == AssetManager::kBuiltinModels.end()) return entt::null;
+        const entt::entity e = scene.create(r.label.empty() ? titleCase(shape) : r.label);
+        reg.emplace<MeshRenderer>(e, MeshRenderer{scene.assets().model(r.asset), WHITE, kBlockoutMaterial, true});
+        reg.emplace<RigidBody>(e, RigidBody{.type = BodyType::Static});
+        Collider& col = reg.emplace<Collider>(e);
+        if (shape == "sphere") col.shape = ColliderShape::Sphere, col.radius = 0.5f;
+        else if (shape == "plane") col.halfExtents = {0.5f, 0.01f, 0.5f};
+        else if (shape != "cube") col.shape = ColliderShape::Hull; // wedge, stairs, cylinder, cone: their own shape
+        return e;
+    }
+    const std::filesystem::path file = project_.assets() / r.asset;
+    switch (kindOf(file, false)) {
+    case AssetKind::Prefab: {
+        std::ifstream in(file, std::ios::binary);
+        const std::string text{std::istreambuf_iterator<char>(in), {}};
+        try {
+            return scene_io::instantiate(scene, text);
+        } catch (const std::exception& ex) {
+            TraceLog(LOG_ERROR, "EDITOR: %s: %s", r.asset.c_str(), ex.what());
+            return entt::null;
+        }
+    }
+    case AssetKind::Model3D: {
+        const entt::entity e = scene.create(file.stem().string());
+        reg.emplace<MeshRenderer>(e, scene.assets().model(r.asset));
+        return e;
+    }
+    default: return entt::null;
+    }
+}
+
+// ---- the wheel -------------------------------------------------------------------------------------
+
+void EditorLayer::buildQuickMenu() {
+    std::vector<quickmenu::Section> sections;
+    quickItems_.clear();
+    for (const QuickMenuSection& s : project_.quickMenu.sections) {
+        if (s.hidden) continue;
+        quickmenu::Section sec{s.name, toImColor(s.color), {}, "Add some in Project Settings > Quick Menu"};
+        std::vector<QuickItem> items;
+        for (const QuickMenuItem& i : s.items) {
+            if (sec.items.size() >= QuickMenu::kMaxItems) break;
+            sec.items.push_back({i.label, i.icon});
+            items.push_back({i.label, i.command});
+        }
+        if (!s.folder.empty()) { // every prefab in the folder too, by name
+            std::error_code ec;
+            std::vector<std::filesystem::path> found;
+            for (const auto& entry : std::filesystem::directory_iterator(project_.assets() / s.folder, ec))
+                if (entry.path().string().ends_with(".prefab.json")) found.push_back(entry.path());
+            std::ranges::sort(found);
+            for (const auto& p : found) {
+                if (sec.items.size() >= QuickMenu::kMaxItems) break;
+                const std::string name = p.filename().string().substr(0, p.filename().string().size() - 12);
+                sec.items.push_back({name, "prefab"});
+                items.push_back({name, "editor.place(\"" + s.folder + "/" + name + ".prefab.json\")"});
+            }
+        }
+        sections.push_back(std::move(sec));
+        quickItems_.push_back(std::move(items));
+    }
+    std::optional<quickmenu::Choice> last = lastChoice_;
+    if (last && (last->section >= static_cast<int>(sections.size()) ||
+                 last->item >= static_cast<int>(sections[static_cast<size_t>(last->section)].items.size())))
+        last.reset();
+    radial_.open(spaceDownMouse_, std::move(sections), last);
+}
+
+bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
+    ImGuiIO& io = ImGui::GetIO();
+    const Workspace::Prefs& prefs = workspace_->prefs();
+
+    // Space: press over the viewport, hold to open the wheel, release to choose. A quick tap: the last again.
+    if (!spaceHeld_ && imageHovered && !io.WantTextInput && !camera_.capturingMouse() && !ImGui::IsAnyItemActive() &&
+        ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
+        spaceHeld_ = true;
+        spaceDownAt_ = ImGui::GetTime();
+        spaceDownMouse_ = io.MousePos;
+    }
+    if (spaceHeld_) {
+        const bool down = ImGui::IsKeyDown(ImGuiKey_Space);
+        const float dx = io.MousePos.x - spaceDownMouse_.x, dy = io.MousePos.y - spaceDownMouse_.y;
+        if (!radial_.isOpen() && down && (ImGui::GetTime() - spaceDownAt_ > kHoldToOpen || dx * dx + dy * dy > kMoveToOpen * kMoveToOpen))
+            buildQuickMenu();
+        if (!down) {
+            spaceHeld_ = false;
+            if (!radial_.isOpen() && !lastCommand_.empty()) runEditorCommand(lastCommand_, lastLabel_);
+        }
+    }
+
+    if (radial_.isOpen()) {
+        quickmenu::MenuInput in{io.MousePos, io.DeltaTime};
+        in.left = ImGui::IsKeyPressed(ImGuiKey_LeftArrow), in.right = ImGui::IsKeyPressed(ImGuiKey_RightArrow);
+        in.up = ImGui::IsKeyPressed(ImGuiKey_UpArrow), in.down = ImGui::IsKeyPressed(ImGuiKey_DownArrow);
+        for (int k = 0; k < 9; ++k)
+            if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_1 + k), false) || ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_Keypad1 + k), false))
+                in.number = k + 1;
+        in.cancel = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        in.release = !ImGui::IsKeyDown(ImGuiKey_Space);
+        if (const auto choice = radial_.update(in)) {
+            lastChoice_ = *choice;
+            const QuickItem& item = quickItems_[static_cast<size_t>(choice->section)][static_cast<size_t>(choice->item)];
+            lastCommand_ = item.command, lastLabel_ = item.label;
+            runEditorCommand(item.command, item.label);
+        }
+        radial_.draw(*ImGui::GetForegroundDrawList()); // over everything: near an edge it may pass the viewport
+        return true;
+    }
+
+    if (placement_.active()) {
+        quickmenu::PlacementInput in;
+        in.ray = GetScreenToWorldRayEx({io.MousePos.x - min.x, io.MousePos.y - min.y}, renderCam_, viewportW_, viewportH_);
+        in.hovered = imageHovered;
+        in.click = imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+        in.enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+        in.cancel = (imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        in.shift = io.KeyShift, in.alt = io.KeyAlt;
+        in.wheel = imageHovered ? io.MouseWheel : 0.0f;
+        in.toggleAlign = ImGui::IsKeyPressed(ImGuiKey_N, false);
+        in.snap = prefs.snap != io.KeyCtrl; // Ctrl inverts, as for the gizmo
+        in.snapMove = prefs.snapMove, in.snapRotate = prefs.snapRotate, in.snapScale = prefs.snapScale;
+        if (placement_.update(*scene_, in) == quickmenu::PlacementTool::Result::Placed) {
+            ctx_->selection.set(placement_.placed());
+            actions_->commit();
+            if (placement_.again()) placement_.begin(*scene_, placement_.request()); // Shift-click: the next one
+        }
+        placement_.drawHint(*ImGui::GetWindowDrawList(), min, size);
+        return true;
+    }
+    return false;
+}

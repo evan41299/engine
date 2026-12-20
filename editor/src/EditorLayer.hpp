@@ -34,6 +34,8 @@
 #include "panels/ContentBrowser.hpp"
 #include "panels/SettingsPanel.hpp"
 #include "panels/Panels.hpp"
+#include "quickmenu/PlacementTool.hpp"
+#include "quickmenu/RadialMenu.hpp"
 
 namespace eng { class Application; }
 
@@ -97,6 +99,33 @@ private:
     void drawGizmo(Vector2 origin, Vector2 size);
     [[nodiscard]] entt::entity hitTest(Vector2 local) const; // entity under a viewport point
     viewport::Picker picker_;
+
+    // ---- the quick menu (hold Space in the viewport) and placing by pointing: EditorQuickMenu.cpp ----
+    /// Space held / tapped, the wheel, and placement, inside the viewport window. True while it has the mouse.
+    bool quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered);
+    /// Runs a quick menu item's Swag (or any editor command): one undo step unless it starts a placement.
+    void runEditorCommand(const std::string& command, const std::string& label);
+    /// The `editor` device commands see (place, selection, snap...).
+    [[nodiscard]] const std::vector<eng::CommandDevice>& editorDevices();
+    /// What placement puts in the level for an asset (a blockout shape, a prefab's root, a model).
+    entt::entity spawnForPlacement(eng::Scene& scene, const quickmenu::PlacementRequest& request);
+    /// The wheel's sections from Project Settings > Quick Menu (hidden ones out, folder prefabs in).
+    void buildQuickMenu();
+    [[nodiscard]] bool quickMenuBusy() const { return radial_.isOpen() || placement_.active(); }
+
+    quickmenu::RadialMenu radial_;
+    quickmenu::PlacementTool placement_{[this](eng::Scene& s, const quickmenu::PlacementRequest& r) { return spawnForPlacement(s, r); }};
+    struct QuickItem {
+        std::string label, command;
+    };
+    std::vector<std::vector<QuickItem>> quickItems_; // per wheel section, what each item runs
+    std::optional<quickmenu::Choice> lastChoice_;
+    std::string lastCommand_, lastLabel_;           // tap Space: again
+    std::string pendingLabel_;                      // the label of the command being run (placement's hint)
+    bool spaceHeld_ = false;
+    double spaceDownAt_ = 0.0;
+    ImVec2 spaceDownMouse_{};
+    std::vector<eng::CommandDevice> editorDevices_;
     void focusSelection();  // F: the camera frames everything selected
     [[nodiscard]] eng::ViewOptions viewOptions() const;         // the View Mode and Show menus' choices
     [[nodiscard]] viewport::OverlayFlags overlayFlags() const;  // the editor part of Show

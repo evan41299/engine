@@ -21,6 +21,7 @@
 #include "PropertyEdit.hpp"
 #include "Selection.hpp"
 #include "ViewportTools.hpp"
+#include "quickmenu/PlacementTool.hpp"
 
 using namespace eng;
 using json = nlohmann::json;
@@ -234,6 +235,73 @@ void viewportTools(AssetManager& assets) {
 
 } // namespace
 
+/// Placing by pointing (the quick menu's shapes): sits on what's under the mouse, snaps, turns, sizes,
+/// places, cancels; blockout ramps and stairs collide as their own shape (convex hulls).
+void placement(AssetManager& assets) {
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const entt::entity floor = scene.create("Floor");
+    reg.get<TransformComponent>(floor).position = {0, -0.5f, 0};
+    reg.get<TransformComponent>(floor).scale = {20, 1, 20};
+    reg.emplace<MeshRenderer>(floor).model = assets.model("builtin:cube");
+    const entt::entity box = scene.create("Box");
+    reg.get<TransformComponent>(box).position = {5, 1, 0};
+    reg.get<TransformComponent>(box).scale = {2, 2, 2};
+    reg.emplace<MeshRenderer>(box).model = assets.model("builtin:cube");
+
+    quickmenu::PlacementTool tool([](Scene& s, const quickmenu::PlacementRequest& r) {
+        const entt::entity e = s.create(r.label);
+        s.registry().emplace<MeshRenderer>(e).model = s.assets().model(r.asset);
+        return e;
+    });
+    check(tool.begin(scene, {"builtin:cube", {4, 3, 0.25f}, "Wall"}) && tool.active(), "placement starts with the thing itself");
+    quickmenu::PlacementInput in;
+    in.hovered = true;
+    in.ray = {{1.2f, 10, 2.3f}, {0, -1, 0}};
+    tool.update(scene, in);
+    const entt::entity ghost = [&] {
+        for (auto [e, tag] : reg.view<const Tag>().each())
+            if (tag.name == "Wall") return e;
+        return entt::entity{entt::null};
+    }();
+    const TransformComponent& t = reg.get<TransformComponent>(ghost);
+    check(std::abs(t.position.y - 1.5f) < 1e-3f && std::abs(t.position.x - 1.2f) < 1e-3f && t.scale.y == 3.0f, "it sits on the floor under the mouse, at its size");
+    in.ray = {{5.3f, 10, 0.2f}, {0, -1, 0}};
+    tool.update(scene, in);
+    check(std::abs(reg.get<TransformComponent>(ghost).position.y - (2.0f + 1.5f)) < 1e-3f, "...and on top of the box when over it");
+    in.ray = {{1.2f, 10, 2.3f}, {0, -1, 0}};
+    in.snap = true, in.snapMove = 0.5f, in.snapRotate = 15.0f;
+    in.wheel = 1.0f;
+    tool.update(scene, in);
+    const TransformComponent& s = reg.get<TransformComponent>(ghost);
+    Vector3 axis;
+    float angle;
+    QuaternionToAxisAngle(s.rotation, &axis, &angle);
+    check(s.position.x == 1.0f && s.position.z == 2.5f && std::abs(angle * RAD2DEG - 15.0f) < 0.1f, "snap: the grid in x/z; the wheel turns by the snap angle");
+    in.wheel = 0.0f, in.click = true, in.shift = true;
+    check(tool.update(scene, in) == quickmenu::PlacementTool::Result::Placed && tool.placed() == ghost && tool.again() && !tool.active(),
+          "click puts it down (Shift: the caller starts another)");
+    tool.begin(scene, tool.request());
+    in.click = false, in.shift = false, in.cancel = true;
+    const size_t before = reg.view<const Tag>().size();
+    check(tool.update(scene, in) == quickmenu::PlacementTool::Result::Cancelled && reg.view<const Tag>().size() == before - 1 && reg.valid(ghost),
+          "cancel removes only what was being placed");
+
+    // A blockout ramp collides as a ramp: a ray down its middle meets the slope halfway up.
+    const entt::entity ramp = scene.create("Ramp");
+    reg.get<TransformComponent>(ramp).position = {-5, 0.5f, 0};
+    reg.get<TransformComponent>(ramp).scale = {2, 1, 2};
+    reg.emplace<MeshRenderer>(ramp).model = assets.model("builtin:wedge");
+    reg.emplace<RigidBody>(ramp, RigidBody{.type = BodyType::Static});
+    reg.emplace<Collider>(ramp).shape = ColliderShape::Hull;
+    scene.setSimulating(true);
+    scene.fixedUpdate(1.0f / 60.0f);
+    const auto hit = scene.physics().raycast({-5, 5, 0}, {0, -10, 0});
+    std::printf("     ramp hit at y %.3f\n", hit ? static_cast<double>(hit->point.y) : -1.0);
+    check(hit && std::abs(hit->point.y - 0.5f) < 0.05f, "a Hull collider follows the mesh (the ramp's slope, not its box)");
+    scene.setSimulating(false);
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -253,6 +321,7 @@ int main() {
         multiEdit(assets);
         playChanges(assets);
         viewportTools(assets);
+        placement(assets);
         ImGui::DestroyContext();
     }
     CloseWindow();

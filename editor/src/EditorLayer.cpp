@@ -2,6 +2,7 @@
 #include "AssetPicker.hpp"
 #include "EditorLayer.hpp"
 #include "EditorExtensions.hpp"
+#include "quickmenu/QuickMenuSettings.hpp"
 #include "PluginsWindow.hpp"
 #include <engine/plugin/Plugins.hpp>
 #include <engine/game/Registry.hpp>
@@ -273,6 +274,8 @@ void EditorLayer::setMouseCaptured(bool on) {
 }
 
 void EditorLayer::play() {
+    placement_.cancel(*scene_); // nothing half-placed goes into Play
+    radial_.close();
     actions_->commit(); // the pre-play state is an undo step of its own
     if (workspace_->prefs().captureMouse) setMouseCaptured(true);
     skyClockAtPlay_ = scene_->skyClock();
@@ -316,6 +319,7 @@ void EditorLayer::keepPlayChanges(bool keep) {
 }
 
 void EditorLayer::save() {
+    placement_.cancel(*scene_); // what's being placed isn't part of the level yet
     if (scenePath_.empty()) { // untitled: ask for a name first
         openPopup_ = Popup::SaveAs;
         return;
@@ -434,7 +438,7 @@ void EditorLayer::onUpdate(float dt) {
     scripts_->pollHotReload(dt);
     if (playing() && !paused_) session_->frame(dt); // presentation-only C++ systems
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
-    if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_, dt); // Alt+drag on the gizmo duplicates, not orbits
+    if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_ && !quickMenuBusy(), dt); // Alt+drag on the gizmo duplicates, not orbits
     // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
     if (scene_->skyPreview() && !playing()) scene_->advanceSky(dt);
     shortcuts();
@@ -455,6 +459,7 @@ void EditorLayer::shortcuts() {
     if (IsKeyPressed(KEY_F6) && playing()) paused_ = !paused_;
     if (IsKeyPressed(KEY_F7) && playing()) paused_ = stepOnce_ = true;
 
+    if (quickMenuBusy() || spaceHeld_) return; // the quick menu and placing have the keys (Esc, Enter, arrows, numbers)
     // Typing: keys belong to the field / code. The prefab editor handles its own keys.
     if (ImGui::GetIO().WantTextInput || code_.focused() || prefab_->focused()) return;
     const bool ctrl = ctrlDown();
@@ -677,6 +682,7 @@ void EditorLayer::onRender(float alpha) {
     if (gizmos)
         overlays.world = [this, flags] {
             if (!gameCamActive_ && workspace_->prefs().showGrid) DrawGrid(40, 1.0f);
+            placement_.drawWorld(*scene_);
             if (workspace_->prefs().showPartition) {
                 const auto away = session_->partition().unloadedCells();
                 viewport::drawPartition(*scene_, renderCam_.position, away);
@@ -764,7 +770,9 @@ void EditorLayer::drawViewport() {
             const ImVec2 min = ImGui::GetItemRectMin();
             const bool imageHovered = ImGui::IsItemHovered();
             viewportDrop({min.x, min.y});
-            drawGizmo({min.x, min.y}, {size.x, size.y});
+            // The quick menu (hold Space) and placing by pointing: while either is on, it has the mouse.
+            const bool quick = !playing() && quickMenuFrame({min.x, min.y}, {size.x, size.y}, imageHovered);
+            if (!placement_.active()) drawGizmo({min.x, min.y}, {size.x, size.y});
 
             // Time of day, top-right of the viewport (when the level has a sky).
             bool overOverlay = false;
@@ -791,7 +799,7 @@ void EditorLayer::drawViewport() {
             }
 
             if (editingView()) {
-                boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay);
+                boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay && !quick);
                 // Picking something brings hidden gizmos back (also in Play); clicking nothing / the sky
                 // hides them again if that's how they came back. G keeps them either way.
                 bool& shown = workspace_->prefs().showGizmos;
@@ -1198,6 +1206,12 @@ void EditorLayer::buildSettingsPages() {
         return false;
     });
 
+    add("Editor", "Quick Menu", "radial pie space blockout shapes prefabs world actions swag commands", [this] {
+        const quickmenu::SettingsContext qc{app_->assets(),
+                                            [this](const std::string& command) { return scripts_->checkCommand(command, editorDevices()); },
+                                            [this](const std::string& command, const std::string& label) { runEditorCommand(command, label); }};
+        return quickmenu::drawSettings(project_.quickMenu, qc);
+    });
     add("Game", "Simulation", "physics rate sub-steps script tick worker threads jobs", [&s, finished] {
         bool done = false;
         ui::SliderInt("Physics Rate", &s.physicsRate, 15, 240, "%d steps/s");

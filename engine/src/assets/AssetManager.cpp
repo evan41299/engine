@@ -1,7 +1,11 @@
 #include "engine/assets/AssetManager.hpp"
 #include "engine/plugin/Plugins.hpp"
 
+#include <algorithm>
 #include <fstream>
+#include <vector>
+
+#include <raymath.h>
 #include <iterator>
 
 #include "engine/core/Platform.hpp"
@@ -25,7 +29,77 @@ std::string inside(const std::filesystem::path& dir, const std::filesystem::path
     return utf8Generic(rel);
 }
 
+/// Triangles with flat normals, wound to face away from `inside` (a point within the convex piece they bound).
+struct MeshBuilder {
+    std::vector<float> pos, nor, uv;
+    void tri(Vector3 a, Vector3 b, Vector3 c, Vector3 inside) {
+        Vector3 n = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(b, a), Vector3Subtract(c, a)));
+        const Vector3 mid = Vector3Scale(Vector3Add(Vector3Add(a, b), c), 1.0f / 3.0f);
+        if (Vector3DotProduct(n, Vector3Subtract(mid, inside)) < 0.0f) std::swap(b, c), n = Vector3Negate(n);
+        for (const Vector3& v : {a, b, c}) {
+            pos.insert(pos.end(), {v.x, v.y, v.z});
+            nor.insert(nor.end(), {n.x, n.y, n.z});
+            // Box projection on the face's main axis: textures tile at 1 per meter on every side.
+            const float ax = std::abs(n.x), ay = std::abs(n.y);
+            const Vector2 t = ax >= ay && ax >= std::abs(n.z) ? Vector2{v.z, v.y} : ay >= std::abs(n.z) ? Vector2{v.x, v.z} : Vector2{v.x, v.y};
+            uv.insert(uv.end(), {t.x + 0.5f, t.y + 0.5f});
+        }
+    }
+    void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 inside) { tri(a, b, c, inside), tri(a, c, d, inside); }
+    void box(Vector3 lo, Vector3 hi) {
+        const Vector3 in = Vector3Scale(Vector3Add(lo, hi), 0.5f);
+        const auto P = [&](int x, int y, int z) { return Vector3{x ? hi.x : lo.x, y ? hi.y : lo.y, z ? hi.z : lo.z}; };
+        quad(P(0, 0, 0), P(1, 0, 0), P(1, 0, 1), P(0, 0, 1), in), quad(P(0, 1, 0), P(1, 1, 0), P(1, 1, 1), P(0, 1, 1), in);
+        quad(P(0, 0, 0), P(0, 1, 0), P(0, 1, 1), P(0, 0, 1), in), quad(P(1, 0, 0), P(1, 1, 0), P(1, 1, 1), P(1, 0, 1), in);
+        quad(P(0, 0, 0), P(1, 0, 0), P(1, 1, 0), P(0, 1, 0), in), quad(P(0, 0, 1), P(1, 0, 1), P(1, 1, 1), P(0, 1, 1), in);
+    }
+    Mesh upload() {
+        Mesh m{};
+        m.vertexCount = static_cast<int>(pos.size() / 3);
+        m.triangleCount = m.vertexCount / 3;
+        const auto copy = [](const std::vector<float>& v) {
+            auto* p = static_cast<float*>(MemAlloc(static_cast<unsigned>(v.size() * sizeof(float))));
+            std::copy(v.begin(), v.end(), p);
+            return p;
+        };
+        m.vertices = copy(pos), m.normals = copy(nor), m.texcoords = copy(uv);
+        UploadMesh(&m, false);
+        return m;
+    }
+};
+
+/// A ramp filling the unit cube: low at +Z, high at -Z (the back).
+Mesh wedgeMesh() {
+    MeshBuilder b;
+    const Vector3 in{0.0f, -0.2f, -0.2f};
+    const Vector3 a{-0.5f, -0.5f, 0.5f}, bb{0.5f, -0.5f, 0.5f}, c{0.5f, -0.5f, -0.5f}, d{-0.5f, -0.5f, -0.5f}, e{0.5f, 0.5f, -0.5f}, f{-0.5f, 0.5f, -0.5f};
+    b.quad(a, bb, c, d, in); // bottom
+    b.quad(d, c, e, f, in);  // back
+    b.quad(a, bb, e, f, in); // slope
+    b.tri(a, d, f, in), b.tri(bb, c, e, in);
+    return b.upload();
+}
+
+/// Four steps rising toward -Z, filling the unit cube.
+Mesh stairsMesh(int steps = 4) {
+    MeshBuilder b;
+    for (int i = 0; i < steps; ++i) {
+        const float z1 = 0.5f - static_cast<float>(i) / steps, z0 = 0.5f - static_cast<float>(i + 1) / steps;
+        b.box({-0.5f, -0.5f, z0}, {0.5f, -0.5f + static_cast<float>(i + 1) / steps, z1});
+    }
+    return b.upload();
+}
+
 Model loadBuiltin(std::string_view name) {
+    const auto centered = [](Mesh m) { // raylib builds these from y = 0 up: center them like the cube
+        Model model = LoadModelFromMesh(m);
+        model.transform = MatrixTranslate(0.0f, -0.5f, 0.0f);
+        return model;
+    };
+    if (name == "cylinder") return centered(GenMeshCylinder(0.5f, 1.0f, 24));
+    if (name == "cone") return centered(GenMeshCone(0.5f, 1.0f, 24));
+    if (name == "wedge") return LoadModelFromMesh(wedgeMesh());
+    if (name == "stairs") return LoadModelFromMesh(stairsMesh());
     if (name == "sphere") return LoadModelFromMesh(GenMeshSphere(0.5f, 24, 24));
     if (name == "plane") return LoadModelFromMesh(GenMeshPlane(1.0f, 1.0f, 1, 1));
     if (name != "cube") TraceLog(LOG_WARNING, "ASSETS: unknown builtin '%.*s', using cube", int(name.size()), name.data());

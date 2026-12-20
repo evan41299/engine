@@ -1,0 +1,34 @@
+#include "engine/project/QuickMenu.hpp"
+
+namespace eng {
+
+QuickMenu QuickMenu::defaults() {
+    QuickMenu m;
+    m.sections.push_back({"Shapes",
+                          {90, 140, 210, 255},
+                          false,
+                          "",
+                          {{"Cube", "cube", "shape", R"(editor.place("builtin:cube"))"},
+                           {"Wall", "wall", "shape", R"(editor.placeScaled("builtin:cube", 4, 3, 0.25))"},
+                           {"Floor", "floor", "shape", R"(editor.placeScaled("builtin:cube", 4, 0.2, 4))"},
+                           {"Ramp", "ramp", "shape", R"(editor.placeScaled("builtin:wedge", 2, 1, 3))"},
+                           {"Stairs", "stairs", "shape", R"(editor.placeScaled("builtin:stairs", 2, 1, 2))"},
+                           {"Cylinder", "cylinder", "shape", R"(editor.place("builtin:cylinder"))"},
+                           {"Pillar", "pillar", "shape", R"(editor.placeScaled("builtin:cylinder", 0.6, 3, 0.6))"},
+                           {"Sphere", "sphere", "shape", R"(editor.place("builtin:sphere"))"}}});
+    m.sections.push_back({"Prefabs", {200, 140, 80, 255}, false, "", {}});
+    m.sections.push_back({"World",
+                          {110, 180, 120, 255},
+                          false,
+                          "",
+                          {{"Noon", "sun", "action", "world.timeOfDay = 12"},
+                           {"Sunset", "sunset", "action", "world.timeOfDay = 19.3"},
+                           {"Night", "moon", "action", "world.timeOfDay = 23"},
+                           {"Drop to Ground", "drop", "action", "editor.dropSelection()"},
+                           {"Random Turn", "rotate", "action", "foreach e in editor.selection\n    e.turn(math.rand(0, 360))"},
+                           {"Toggle Snap", "grid", "action", "editor.snap = not editor.snap"}}});
+    m.sections.push_back({"VFX", {190, 110, 200, 255}, true, "", {}});
+    return m;
+}
+
+} // namespace eng

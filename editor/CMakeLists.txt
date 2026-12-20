@@ -3,6 +3,11 @@ add_executable(editor
     src/EditorLayer.cpp
     src/EditActions.cpp
     src/EditorExtensions.cpp
+    src/EditorQuickMenu.cpp
+    src/quickmenu/RadialMenu.cpp
+    src/quickmenu/PlacementTool.cpp
+    src/quickmenu/QuickMenuSettings.cpp
+    src/quickmenu/PlaceCommand.cpp
     src/PluginsWindow.cpp
     src/WindowChrome.cpp
     src/Workspace.cpp

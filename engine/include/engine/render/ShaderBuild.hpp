@@ -39,6 +39,10 @@ struct Build {
 /// Returns a file's text by asset key, or nullopt if it doesn't exist.
 using Reader = std::function<std::optional<std::string>(const std::string& key)>;
 
+/// Does a material have a vertex section (`#pragma vertex` ... `#pragma endvertex`)? It goes into the
+/// vertex template's `#pragma vertexhook` (with MATERIAL_VERTEX defined), and out of the fragment one.
+[[nodiscard]] bool hasVertexSection(std::string_view source);
+
 /// Expands `#include "file"` (relative to the including file, or an absolute "engine:" key; each
 /// file once) and `#pragma material` (replaced by `materialKey`), strips uniform initializers
 /// (`uniform float x = 1.0;` -> `uniform float x;`, not allowed in ES), and emits

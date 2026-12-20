@@ -42,6 +42,15 @@ void createMenu(EditorContext& ctx) {
     if (ImGui::MenuItem("Empty Entity")) ctx.selection.set(scene.create());
     if (ImGui::MenuItem("Cube")) ctx.selection.set(spawnPrimitive(scene, "Cube", "builtin:cube", ColliderShape::Box));
     if (ImGui::MenuItem("Sphere")) ctx.selection.set(spawnPrimitive(scene, "Sphere", "builtin:sphere", ColliderShape::Sphere));
+    if (ImGui::MenuItem("Sprite")) { // a camera-facing quad with the masked Sprite material
+        const entt::entity e = scene.create("Sprite");
+        scene.registry().get<TransformComponent>(e).position = {0, 1, 0};
+        MeshRenderer& mr = scene.registry().emplace<MeshRenderer>(e, scene.assets().model("builtin:quad"));
+        mr.material = "engine:materials/Sprite.material.glsl";
+        mr.castShadow = false;
+        ctx.selection.set(e);
+    }
+    ImGui::SetItemTooltip("A picture that always faces the camera (engine:materials/Sprite.material.glsl on a quad)");
     if (ImGui::MenuItem("Camera")) {
         ctx.selection.set(scene.create("Camera"));
         auto& t = scene.registry().get<TransformComponent>(ctx.selection.primary());

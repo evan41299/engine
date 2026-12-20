@@ -84,8 +84,8 @@ private:
 /// relative to the asset root.
 class AssetManager {
 public:
-    static constexpr std::array<std::string_view, 7> kBuiltinModels{"builtin:cube",     "builtin:sphere", "builtin:plane", "builtin:cylinder",
-                                                                    "builtin:cone",     "builtin:wedge",  "builtin:stairs"};
+    static constexpr std::array<std::string_view, 8> kBuiltinModels{"builtin:cube",  "builtin:sphere", "builtin:plane",  "builtin:cylinder",
+                                                                    "builtin:cone",  "builtin:wedge",  "builtin:stairs", "builtin:quad"};
 
     explicit AssetManager(std::filesystem::path root);
     ~AssetManager();

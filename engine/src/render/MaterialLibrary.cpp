@@ -42,7 +42,7 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus",
     "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce",
     "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane",
-    "blobCount", "blobCenter", "blobSize", "blobParams", "blobDir", "lodFade", "viewMode", "lodLevel"};
+    "blobCount", "blobCenter", "blobSize", "blobParams", "blobDir", "lodFade", "viewMode", "lodLevel", "viewProj"};
 enum Global {
     ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
     ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
@@ -50,7 +50,7 @@ enum Global {
     GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
     SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, AOEnabled, AOBuffer, AOScale, AOMultiBounce,
     ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
-    BlobCount, BlobCenter, BlobSize, BlobParams, BlobDir, LodFade, ViewModeG, LodLevel, GlobalEnd
+    BlobCount, BlobCenter, BlobSize, BlobParams, BlobDir, LodFade, ViewModeG, LodLevel, ViewProj, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -155,7 +155,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     };
     const auto dialect = shader::native();
     const bool post = material::isPost(p.key); // post effects go into the full-screen template instead
-    auto vs = shader::preprocess(std::string(post ? kPostVertexTemplate : kVertexTemplate), reader, dialect);
+    auto vs = shader::preprocess(std::string(post ? kPostVertexTemplate : kVertexTemplate), reader, dialect, post ? std::string() : p.key);
     auto fsb = shader::preprocess(std::string(post ? kPostFragmentTemplate : kFragmentTemplate), reader, dialect, p.key);
     if (p.instancedVariant) vs.code = withDefine(std::move(vs.code), "INSTANCED"), fsb.code = withDefine(std::move(fsb.code), "INSTANCED");
 
@@ -201,7 +201,10 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     p.shader = sh;
     p.valid = true;
     p.params = source ? material::parse(*source) : std::vector<material::ParamDesc>{};
-    p.clips = source && (source->find("alphaClip") != std::string::npos || source->find("discard") != std::string::npos);
+    // Kept out of the depth prepass: what it draws isn't the mesh's own shape (cut-outs, or vertices the
+    // material moves: the prepass would draw where the mesh was).
+    p.clips = source && (source->find("alphaClip") != std::string::npos || source->find("discard") != std::string::npos ||
+                         shader::hasVertexSection(*source));
     p.locs.assign(p.params.size(), -1);
     p.slots.assign(p.params.size(), -1);
     for (int i = 0; i < kMaxMaps; ++i) p.shader.locs[SHADER_LOC_MAP_DIFFUSE + i] = -1;
@@ -522,6 +525,8 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
         set(Exposure, &env_.exposure, SHADER_UNIFORM_FLOAT);
         set(Time, &time_, SHADER_UNIFORM_FLOAT);
         set(ViewForward, &viewForward_, SHADER_UNIFORM_VEC3);
+        if (p->globals[ViewProj] >= 0) // the 3D pass's camera (vertex sections place vertices in world space)
+            SetShaderValueMatrix(p->shader, p->globals[ViewProj], MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection()));
         set(ShadowCount, &shadows_.count, SHADER_UNIFORM_INT);
         set(BlobCount, &blobs_.count, SHADER_UNIFORM_INT);
         if (blobs_.count > 0) {

@@ -90,6 +90,24 @@ Mesh stairsMesh(int steps = 4) {
     return b.upload();
 }
 
+/// A 1 x 1 quad in its XY plane facing +Z (sprites: camera-facing materials turn it). Two extra
+/// vertices no triangle uses stretch its bounds to a cube, so culling holds whichever way it turns.
+Mesh quadMesh() {
+    Mesh m{};
+    m.vertexCount = 6;
+    m.triangleCount = 2;
+    const float pos[18] = {-0.5f, -0.5f, 0, 0.5f, -0.5f, 0, 0.5f, 0.5f, 0, -0.5f, 0.5f, 0, 0, 0, -0.5f, 0, 0, 0.5f};
+    const float nor[18] = {0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1};
+    const float uv[12] = {0, 1, 1, 1, 1, 0, 0, 0, 0.5f, 0.5f, 0.5f, 0.5f}; // raylib's v runs down the picture
+    const unsigned short idx[6] = {0, 1, 2, 0, 2, 3};
+    m.vertices = static_cast<float*>(MemAlloc(sizeof pos)), std::copy(pos, pos + 18, m.vertices);
+    m.normals = static_cast<float*>(MemAlloc(sizeof nor)), std::copy(nor, nor + 18, m.normals);
+    m.texcoords = static_cast<float*>(MemAlloc(sizeof uv)), std::copy(uv, uv + 12, m.texcoords);
+    m.indices = static_cast<unsigned short*>(MemAlloc(sizeof idx)), std::copy(idx, idx + 6, m.indices);
+    UploadMesh(&m, false);
+    return m;
+}
+
 Model loadBuiltin(std::string_view name) {
     const auto centered = [](Mesh m) { // raylib builds these from y = 0 up: center them like the cube
         Model model = LoadModelFromMesh(m);
@@ -100,6 +118,7 @@ Model loadBuiltin(std::string_view name) {
     if (name == "cone") return centered(GenMeshCone(0.5f, 1.0f, 24));
     if (name == "wedge") return LoadModelFromMesh(wedgeMesh());
     if (name == "stairs") return LoadModelFromMesh(stairsMesh());
+    if (name == "quad") return LoadModelFromMesh(quadMesh());
     if (name == "sphere") return LoadModelFromMesh(GenMeshSphere(0.5f, 24, 24));
     if (name == "plane") return LoadModelFromMesh(GenMeshPlane(1.0f, 1.0f, 1, 1));
     if (name != "cube") TraceLog(LOG_WARNING, "ASSETS: unknown builtin '%.*s', using cube", int(name.size()), name.data());

@@ -127,6 +127,20 @@ Unreal's material → material instance split, in GLSL:
   MeshRenderer tint and time; `Surface` has albedo, alpha, normal, roughness, metallic, emissive,
   occlusion, alphaClip (`content/shaders/include/surface.glsl`). Lighting (GGX + sky/ground ambient),
   fog, ACES tonemapping and gamma come from the template (`content/shaders/lit.fs`).
+- **Vertex section**: code between `#pragma vertex` and `#pragma endvertex` goes into the vertex
+  shader instead and defines `void vertex(inout Vertex v)` (object `position/normal/uv/color`,
+  writable `worldPos/worldNormal`; `viewPos`, `viewForward`, `time` are there too). Such a material
+  stays out of the depth prepass, and its shadow uses the plain mesh, so turn `castShadow` off when
+  the shape moves a lot. Libraries for it:
+  - `include/billboard.glsl`: `faceCamera(v[, spin])` (parallel to the screen), `facePosition`
+    (turned toward the eye), `faceAxis(v, axis)` and `faceUpright(v)` (turn only around an axis).
+    The quad's size is the entity's X/Y scale. Any material can face the camera with three lines.
+  - `include/flipbook.glsl`: `flipbookUV(uv, columns, rows, frame)`, `flipbookBlend(...)` (cross-fades
+    frames).
+- **Sprite** (`engine:materials/Sprite.material.glsl`, **Create > Sprite**, mesh `builtin:quad`): a
+  masked camera-facing card. Shape (picture, circle, soft dot, square), cutout, tint/vertex color,
+  flipbook (columns, rows, fps), facing (camera, upright, position), spin, lit or unlit plus glow.
+  Instances of it batch like any other material.
 - **Material instance** (`*.mat.json`): a material plus the parameters you changed. Double-click one
   (or MeshRenderer > Material > Edit) for the **Material** panel: live preview (drag to turn),
   sliders, checkboxes, colors, texture slots (drop an image), Reset per parameter, the material's

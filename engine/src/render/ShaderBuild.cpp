@@ -48,17 +48,29 @@ std::string stripUniformInit(const std::string& line) {
     return line.substr(0, end) + line.substr(semi);
 }
 
+/// A material's vertex section: `#pragma vertex` ... `#pragma endvertex` (camera facing, wind...).
+bool isPragma(std::string_view line, std::string_view word) {
+    line = trimLeft(line);
+    if (!line.starts_with("#pragma")) return false;
+    line = trimLeft(line.substr(7));
+    return line.starts_with(word) && (line.size() == word.size() || line[word.size()] == ' ' || line[word.size()] == '\t' || line[word.size()] == '/');
+}
+
 struct Expander {
     const Reader& read;
     Dialect dialect;
     std::string materialKey;
     Build out;
     std::unordered_set<std::string> seen;
+    // How the material file is being expanded: whole minus its vertex section (the fragment template),
+    // or only its vertex section (the vertex template's #pragma vertexhook).
+    enum class Part { All, FragmentOnly, VertexOnly } part = Part::All;
 
     // The version line is always emitted first (comments may precede the author's); every file
     // starts with a #line, and an author's #version becomes a blank line so numbering holds.
-    void file(const std::string& key, const std::string& text, int depth, bool root) {
+    void file(const std::string& key, const std::string& text, int depth, bool root, Part filePart = Part::All) {
         const int id = static_cast<int>(out.files.size());
+        bool inVertex = false;
         out.files.push_back(key);
         seen.insert(key);
         std::istringstream in(text);
@@ -79,6 +91,22 @@ struct Expander {
                 out.code += "#line " + std::to_string(n) + " " + std::to_string(id) + "\n";
                 needLine = false;
             }
+            if (filePart != Part::All) { // the material: keep its vertex section for one template, the rest for the other
+                if (isPragma(line, "vertex")) {
+                    inVertex = true;
+                    out.code += "\n";
+                    continue;
+                }
+                if (isPragma(line, "endvertex")) {
+                    inVertex = false;
+                    out.code += "\n";
+                    continue;
+                }
+                if (inVertex != (filePart == Part::VertexOnly)) {
+                    out.code += "\n"; // blank: line numbers stay the file's
+                    continue;
+                }
+            }
             if (auto inc = includeOf(line)) {
                 child(resolveInclude(key, *inc), key, n, depth);
                 needLine = true;
@@ -86,7 +114,15 @@ struct Expander {
             }
             if (root && isPragmaMaterial(line)) {
                 if (materialKey.empty()) out.problems.push_back({key, n, true, "#pragma material, but no material to put here"});
-                else child(materialKey, key, n, depth);
+                else child(materialKey, key, n, depth, Part::FragmentOnly);
+                needLine = true;
+                continue;
+            }
+            if (root && isPragma(line, "vertexhook")) {
+                if (const auto source = materialKey.empty() ? std::nullopt : read(materialKey); source && hasVertexSection(*source)) {
+                    out.code += "#define MATERIAL_VERTEX 1\n";
+                    child(materialKey, key, n, depth, Part::VertexOnly);
+                }
                 needLine = true;
                 continue;
             }
@@ -95,7 +131,7 @@ struct Expander {
         }
     }
 
-    void child(const std::string& key, const std::string& from, int line, int depth) {
+    void child(const std::string& key, const std::string& from, int line, int depth, Part filePart = Part::All) {
         if (seen.contains(key)) return; // like #pragma once
         if (depth >= kMaxDepth) {
             out.problems.push_back({from, line, true, "#include nested too deeply (a file including itself?)"});
@@ -106,7 +142,7 @@ struct Expander {
             out.problems.push_back({from, line, true, "Can't find " + key});
             return;
         }
-        file(key, *text, depth + 1, false);
+        file(key, *text, depth + 1, false, filePart);
     }
 
     void emitVersion() {
@@ -116,6 +152,13 @@ struct Expander {
 };
 
 } // namespace
+
+bool hasVertexSection(std::string_view source) {
+    std::istringstream in{std::string(source)};
+    for (std::string line; std::getline(in, line);)
+        if (isPragma(line, "vertex")) return true;
+    return false;
+}
 
 std::string resolveInclude(const std::string& fromKey, const std::string& include) {
     if (const size_t colon = include.find(':'); colon != std::string::npos && colon < include.find('/')) return include; // a key: "engine:...", "swaggi:..."

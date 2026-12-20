@@ -1137,6 +1137,78 @@ void viewModes(AssetManager& assets, MaterialLibrary& materials) {
     check(shot({}) == lit, "...and on again: the same image");
 }
 
+/// Camera-facing sprites (a material's vertex section): seen edge-on from the side, a quad still shows
+/// its face; the masked circle cuts its corners out; several identical ones draw instanced the same.
+void sprites(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().background = {255, 0, 255, 255};
+    auto& reg = scene.registry();
+    const auto sprite = [&](Vector3 at) {
+        const entt::entity e = scene.create("Sprite");
+        reg.get<TransformComponent>(e).position = at;
+        reg.get<TransformComponent>(e).scale = {2, 2, 1};
+        MeshRenderer& mr = reg.emplace<MeshRenderer>(e, assets.model("builtin:quad"));
+        mr.material = "engine:materials/Sprite.material.glsl";
+        mr.tint = Color{255, 220, 60, 255};
+        mr.castShadow = false;
+        return e;
+    };
+    sprite({0, 0, 0});
+    ProjectSettings settings;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    constexpr int kW = 160, kH = 120;
+    const auto shot = [&](Camera3D cam) {
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        std::vector<unsigned char> px(static_cast<unsigned char*>(img.data), static_cast<unsigned char*>(img.data) + kW * kH * 4);
+        if (const char* dir = std::getenv("ENGINE_TEST_SHOTS")) {
+            static int n = 0;
+            ImageFlipVertical(&img);
+            ExportImage(img, TextFormat("%s/sprite_%d.png", dir, n++));
+        }
+        UnloadImage(img);
+        return px;
+    };
+    const auto at = [&](const std::vector<unsigned char>& px, int x, int y) {
+        const size_t i = (static_cast<size_t>(kH - 1 - y) * kW + static_cast<size_t>(x)) * 4;
+        return std::array<int, 3>{px[i], px[i + 1], px[i + 2]};
+    };
+    const auto magenta = [](std::array<int, 3> c) { return c[0] > 200 && c[1] < 40 && c[2] > 200; }; // the background, after tonemapping
+    const auto& diag = materials.program("engine:materials/Sprite.material.glsl").diagnostics;
+    for (const auto& d : diag) std::printf("     %s:%d %s\n", d.file.c_str(), d.line, d.message.c_str());
+    check(std::ranges::none_of(diag, &shader::Diagnostic::error), "the Sprite material compiles (vertex section and all)");
+
+    const Camera3D side{{8, 0, 0}, {0, 0, 0}, {0, 1, 0}, 40, CAMERA_PERSPECTIVE}; // the quad's plane points straight at this camera's side
+    const auto px = shot(side);
+    check(!magenta(at(px, kW / 2, kH / 2)) && at(px, kW / 2, kH / 2)[0] > 120, "edge-on from the side, it still faces the camera");
+    const Camera3D above{{5, 6, 5}, {0, 0, 0}, {0, 1, 0}, 40, CAMERA_PERSPECTIVE};
+    check(!magenta(at(shot(above), kW / 2, kH / 2)), "...and from above");
+
+    // The circle mask: the middle drawn, the quad's corners not.
+    MaterialInstance* inst = materials.instance("engine:materials/Sprite.material.glsl");
+    const auto setShape = [&](float v) {
+        material::ParamValue pv;
+        pv.v[0] = v;
+        inst->set("shape", pv);
+    };
+    setShape(1.0f);
+    const auto circle = shot(side);
+    const float half = static_cast<float>(kH) / 2.0f / std::tan(20.0f * DEG2RAD) / 8.0f; // pixels per meter at the sprite
+    const int corner = static_cast<int>(0.9f * half);
+    check(!magenta(at(circle, kW / 2, kH / 2)) && magenta(at(circle, kW / 2 + corner, kH / 2 + corner)), "Mask: the circle's corners are cut out");
+    setShape(0.0f);
+
+    for (int i = 1; i <= 5; ++i) sprite({0, 0, static_cast<float>(i) * 2.5f}); // identical: drawn instanced
+    const auto many = shot(Camera3D{{14, 1, 6}, {0, 0, 6}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE});
+    int drawn = 0;
+    for (int y = 0; y < kH; ++y)
+        for (int x = 0; x < kW; ++x) drawn += magenta(at(many, x, y)) ? 0 : 1;
+    std::printf("     %d of %d pixels show sprites\n", drawn, kW * kH);
+    check(drawn > kW * kH / 20, "several identical sprites (instanced) face the camera too");
+}
+
 /// The debug overlay: debug drawing (on top or hidden by walls, channels), "Debug only" meshes (no
 /// shadow, no GI) and collision show only in views that ask for them, after post processing.
 void debugOverlay(AssetManager& assets, MaterialLibrary& materials) {
@@ -1251,6 +1323,7 @@ int main() {
         lods(materials);
         instancing(assets, materials);
         viewModes(assets, materials);
+        sprites(assets, materials);
         debugOverlay(assets, materials);
     }
     CloseWindow();

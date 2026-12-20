@@ -301,7 +301,9 @@ void drawHelpers(const Scene& scene, const Selection& selection, const OverlayFl
     for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer>).each()) {
         if (!flags.helpers) break;
         const auto pose = hierarchy::worldPose(reg, e);
-        DrawCubeWiresV(pose.position, kHelperSize, reg.all_of<CameraComponent>(e) ? SKYBLUE : GRAY);
+        const bool emitter = reg.all_of<ParticleEmitter>(e);
+        DrawCubeWiresV(pose.position, kHelperSize, reg.all_of<CameraComponent>(e) ? SKYBLUE : emitter ? Color{255, 150, 60, 255} : GRAY);
+        if (emitter) DrawLine3D(pose.position, Vector3Add(pose.position, Vector3RotateByQuaternion({0, 0.6f, 0}, pose.rotation)), Color{255, 150, 60, 255}); // emits along +Y
         if (reg.all_of<CameraComponent>(e)) DrawLine3D(pose.position, Vector3Add(pose.position, forwardOf(pose.rotation)), SKYBLUE);
     }
     // Camera arms: where the camera will hang during Play.

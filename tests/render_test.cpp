@@ -41,6 +41,7 @@
 #include <engine/render/SkyCapture.hpp>
 #include <engine/render/StaticGeometry.hpp>
 #include <engine/scene/Components.hpp>
+#include <engine/scene/Particles.hpp>
 #include <engine/scene/Scene.hpp>
 
 using namespace eng;
@@ -1209,6 +1210,120 @@ void sprites(AssetManager& assets, MaterialLibrary& materials) {
     check(drawn > kW * kH / 20, "several identical sprites (instanced) face the camera too");
 }
 
+
+/// Particles: one instanced draw per emitter; Unlit adds light (over what's behind, under what's in
+/// front: depth tested, not written), Lit blends by alpha and is lit.
+void particleDraws(AssetManager& assets, MaterialLibrary& materials) {
+    using P = ParticleEmitter;
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().background = {30, 30, 30, 255};
+    auto& reg = scene.registry();
+    for (const char* key : {P::kUnlit, P::kLit}) {
+        const auto& diag = materials.program(key).diagnostics;
+        for (const auto& d : diag) std::printf("     %s:%d %s\n", d.file.c_str(), d.line, d.message.c_str());
+        check(std::ranges::none_of(diag, &shader::Diagnostic::error) && materials.instanceable(key), TextFormat("%s compiles (instanced)", key));
+    }
+    check(materials.blend(P::kUnlit) == shader::Blend::Additive && materials.blend(P::kLit) == shader::Blend::Alpha && !materials.opaque(P::kLit),
+          "particle materials blend (additive, alpha) and stay out of the depth prepass");
+
+    const entt::entity e = scene.create("Particles");
+    P& p = reg.emplace<P>(e);
+    p.mode = P::Mode::Burst, p.burstCount = 300, p.burstInterval = 0.0f, p.speed = 0.0f, p.shape = P::Shape::Sphere, p.radius = 0.5f;
+    p.sizeStart = p.sizeEnd = 0.5f, p.lifetime = 100.0f, p.fadeIn = 0.0f, p.colorStart = p.colorEnd = {255, 140, 40, 255};
+    const auto respawn = [&] {
+        particles::reset(reg, e);
+        particles::update(reg, 1.0f / 60.0f);
+    };
+    respawn();
+    const entt::entity cube = scene.create("Cube");
+    reg.emplace<MeshRenderer>(cube, assets.model("builtin:cube"), Color{40, 80, 255, 255});
+    reg.get<TransformComponent>(cube).scale = {3, 3, 0.2f};
+    reg.emplace_or_replace<Inactive>(cube);
+
+    ProjectSettings settings;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    constexpr int kW = 120, kH = 90;
+    const Camera3D cam{{0, 0, 6}, {0, 0, 0}, {0, 1, 0}, 40, CAMERA_PERSPECTIVE};
+    const auto centre = [&] {
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        if (const char* dir = std::getenv("ENGINE_TEST_SHOTS")) {
+            static int n = 0;
+            Image copy = ImageCopy(img);
+            ImageFlipVertical(&copy);
+            ExportImage(copy, TextFormat("%s/particles_%d.png", dir, n++));
+            UnloadImage(copy);
+        }
+        const Color c = GetImageColor(img, kW / 2, kH / 2);
+        UnloadImage(img);
+        return std::array<int, 3>{c.r, c.g, c.b};
+    };
+    reg.get<P>(e).playing = false;
+    particles::reset(reg, e);
+    particles::update(reg, 1.0f / 60.0f);
+    const auto empty = centre();
+    reg.get<P>(e).playing = true;
+    respawn();
+    const auto glow = centre();
+    std::printf("     empty %d %d %d, glow %d %d %d\n", empty[0], empty[1], empty[2], glow[0], glow[1], glow[2]);
+    check(glow[0] > empty[0] + 60 && glow[0] >= glow[1] && glow[1] >= glow[2], "Unlit particles glow, drawn by one instanced draw");
+
+    reg.remove<Inactive>(cube);
+    reg.get<TransformComponent>(cube).position = {0, 0, -2};
+    const auto behind = centre();
+    reg.get<P>(e).playing = false;
+    particles::reset(reg, e);
+    particles::update(reg, 1.0f / 60.0f);
+    const auto cubeOnly = centre();
+    check(behind[0] > cubeOnly[0] + 40 && behind[2] >= cubeOnly[2] - 2, "...adding light over a mesh behind them");
+    reg.get<TransformComponent>(cube).position = {0, 0, 2};
+    const auto frontAlone = centre();
+    reg.get<P>(e).playing = true;
+    respawn();
+    const auto front = centre();
+    check(std::abs(front[0] - frontAlone[0]) <= 3 && std::abs(front[2] - frontAlone[2]) <= 3, "...hidden by a mesh in front of them (depth tested)");
+
+    reg.emplace_or_replace<Inactive>(cube);
+    reg.get<P>(e).material = P::kLit;
+    reg.get<P>(e).colorStart = reg.get<P>(e).colorEnd = {200, 200, 200, 255};
+    respawn();
+    const auto lit = centre();
+    std::printf("     lit %d %d %d\n", lit[0], lit[1], lit[2]);
+    check(lit[0] > empty[0] + 20 && std::abs(lit[0] - lit[2]) < 40, "Lit particles draw, shaded grey");
+}
+
+
+/// The Particles demo level: every emitter runs and draws.
+void particlesDemo(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    if (!scene_io::load(scene, assets.path("scenes/Particles.scene.json"))) return;
+    auto& reg = scene.registry();
+    for (int i = 0; i < 150; ++i) particles::update(reg, 1.0f / 60.0f);
+    size_t emitters = 0, empty = 0;
+    for (auto [e, ps] : reg.view<const ParticleState>().each()) ++emitters, empty += ps.count() == 0 ? 1 : 0;
+    std::printf("     %zu emitters, %zu particles\n", emitters, particles::alive(reg));
+    check(emitters == 8 && empty == 0, "Particles demo: all 8 emitters have particles after 2.5 s");
+    ProjectSettings settings;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    constexpr int kW = 480, kH = 270;
+    const char* dir = std::getenv("ENGINE_TEST_SHOTS");
+    int n = 0;
+    for (const Camera3D& cam : {Camera3D{{0, 4.5f, 15}, {0, 1.2f, 0}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE},
+                                Camera3D{{-10.5f, 2.2f, 5}, {-10.5f, 1.4f, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE},
+                                Camera3D{{3.5f, 2.2f, 6}, {3.5f, 1.5f, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE},
+                                Camera3D{{14, 2.5f, 7}, {14, 2.5f, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE}}) {
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        if (!dir) continue;
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        ImageFlipVertical(&img);
+        ExportImage(img, TextFormat("%s/particles_demo_%d.png", dir, n++));
+        UnloadImage(img);
+    }
+}
+
 /// The debug overlay: debug drawing (on top or hidden by walls, channels), "Debug only" meshes (no
 /// shadow, no GI) and collision show only in views that ask for them, after post processing.
 void debugOverlay(AssetManager& assets, MaterialLibrary& materials) {
@@ -1324,6 +1439,8 @@ int main() {
         instancing(assets, materials);
         viewModes(assets, materials);
         sprites(assets, materials);
+        particleDraws(assets, materials);
+        particlesDemo(assets, materials);
         debugOverlay(assets, materials);
     }
     CloseWindow();

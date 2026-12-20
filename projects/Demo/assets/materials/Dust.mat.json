@@ -1,0 +1,9 @@
+{
+  "material": "engine:materials/ParticleLit.material.glsl",
+  "params": {
+    "shape": 2,
+    "softness": 0.6,
+    "glow": 0.6,
+    "roundness": 0.0
+  }
+}

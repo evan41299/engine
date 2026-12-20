@@ -205,6 +205,8 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     // material moves: the prepass would draw where the mesh was).
     p.clips = source && (source->find("alphaClip") != std::string::npos || source->find("discard") != std::string::npos ||
                          shader::hasVertexSection(*source));
+    p.blend = source ? shader::blendOf(*source) : shader::Blend::Opaque;
+    p.clips = p.clips || p.blend != shader::Blend::Opaque;
     p.locs.assign(p.params.size(), -1);
     p.slots.assign(p.params.size(), -1);
     for (int i = 0; i < kMaxMaps; ++i) p.shader.locs[SHADER_LOC_MAP_DIFFUSE + i] = -1;
@@ -464,6 +466,11 @@ bool MaterialLibrary::opaque(std::string_view instanceKey) {
     if (!inst) inst = instance("");
     const MaterialProgram& p = program(inst->material);
     return !p.valid || !p.clips; // a broken one draws with MasterLit (opaque)
+}
+
+shader::Blend MaterialLibrary::blend(std::string_view instanceKey) {
+    MaterialInstance* inst = nullptr;
+    return resolve(instanceKey, inst).blend;
 }
 
 MaterialProgram& MaterialLibrary::resolve(std::string_view instanceKey, MaterialInstance*& inst) {

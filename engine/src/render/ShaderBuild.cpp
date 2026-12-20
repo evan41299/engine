@@ -160,6 +160,16 @@ bool hasVertexSection(std::string_view source) {
     return false;
 }
 
+Blend blendOf(std::string_view source) {
+    std::istringstream in{std::string(source)};
+    for (std::string line; std::getline(in, line);)
+        if (isPragma(line, "blend")) {
+            const std::string_view l = line, arg = trimLeft(l.substr(l.find("blend") + 5));
+            return arg.starts_with("additive") ? Blend::Additive : arg.starts_with("alpha") ? Blend::Alpha : Blend::Opaque;
+        }
+    return Blend::Opaque;
+}
+
 std::string resolveInclude(const std::string& fromKey, const std::string& include) {
     if (const size_t colon = include.find(':'); colon != std::string::npos && colon < include.find('/')) return include; // a key: "engine:...", "swaggi:..."
     const bool engine = fromKey.starts_with(kEngine);

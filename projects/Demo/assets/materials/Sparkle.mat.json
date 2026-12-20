@@ -1,0 +1,8 @@
+{
+  "material": "engine:materials/ParticleUnlit.material.glsl",
+  "params": {
+    "shape": 5,
+    "softness": 0.5,
+    "intensity": 6.0
+  }
+}

@@ -1,0 +1,1223 @@
+{
+ "version": 2,
+ "world": {
+  "sky": {
+   "cloudCover": 0.2,
+   "cloudSpeed": 1.0,
+   "date": [
+    2026,
+    6,
+    21
+   ],
+   "drivesLight": true,
+   "enabled": true,
+   "latitude": 37.77,
+   "longitude": -122.42,
+   "sunSize": 1.0,
+   "timeOfDay": 19.7,
+   "timeRunning": false,
+   "timeScale": 60.0,
+   "utcOffset": -7.0
+  }
+ },
+ "entities": [
+  {
+   "Collider": {
+    "halfExtents": [
+     0.4,
+     0.9,
+     0.4
+    ],
+    "radius": 0.4,
+    "shape": "capsule",
+    "trigger": false
+   },
+   "Id": "eb94d2fc77015d08",
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.0,
+    "lockRotation": true,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Script": {
+    "path": "thirdperson.swag"
+   },
+   "Tag": "ThirdPersonPlayer",
+   "Transform": {
+    "position": [
+     0,
+     1.0,
+     8
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "Id": "3b6beabb044c072c",
+   "MeshRenderer": {
+    "material": "materials/Player.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "Parent": "eb94d2fc77015d08",
+   "Tag": "Body",
+   "Transform": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.8,
+     1.8,
+     0.8
+    ]
+   }
+  },
+  {
+   "Id": "f366e585849b58cd",
+   "MeshRenderer": {
+    "material": "materials/Gold.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     200,
+     60,
+     255
+    ]
+   },
+   "Parent": "eb94d2fc77015d08",
+   "Tag": "Nose",
+   "Transform": {
+    "position": [
+     0,
+     0.55,
+     -0.42
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.15,
+     0.2
+    ]
+   }
+  },
+  {
+   "Camera": {
+    "fov": 60.0,
+    "primary": true
+   },
+   "CameraArm": {
+    "collide": true,
+    "followParentYaw": false,
+    "lag": 12.0,
+    "length": 5.0,
+    "offset": [
+     0,
+     0.6,
+     0
+    ],
+    "pitch": -15.0,
+    "probeRadius": 0.25,
+    "yaw": 0.0
+   },
+   "Id": "b74c518360a26b03",
+   "Parent": "eb94d2fc77015d08",
+   "Tag": "Camera",
+   "Transform": {
+    "position": [
+     0,
+     2.5,
+     5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "Id": "fc73fbeb77b49860",
+   "Tag": "Ground",
+   "Transform": {
+    "position": [
+     0,
+     -0.5,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     44,
+     1,
+     30
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     90,
+     95,
+     105,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "f2a74de452e6b438",
+   "Tag": "Log",
+   "Transform": {
+    "position": [
+     -14,
+     0.12,
+     0
+    ],
+    "rotation": [
+     0,
+     0.0,
+     0,
+     1.0
+    ],
+    "scale": [
+     1.1,
+     0.22,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   }
+  },
+  {
+   "Id": "6513270e269e0d37",
+   "Tag": "Log",
+   "Transform": {
+    "position": [
+     -14,
+     0.12,
+     0
+    ],
+    "rotation": [
+     0,
+     0.49999999999999994,
+     0,
+     0.8660254037844387
+    ],
+    "scale": [
+     1.1,
+     0.22,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   }
+  },
+  {
+   "Id": "0c5c7fd0a6a3a450",
+   "Tag": "Log",
+   "Transform": {
+    "position": [
+     -14,
+     0.12,
+     0
+    ],
+    "rotation": [
+     0,
+     0.8660254037844386,
+     0,
+     0.5000000000000001
+    ],
+    "scale": [
+     1.1,
+     0.22,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   }
+  },
+  {
+   "Id": "d23f0824128b2f33",
+   "Tag": "Fire",
+   "Transform": {
+    "position": [
+     -14,
+     0.25,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "ParticleEmitter": {
+    "playing": true,
+    "mode": "continuous",
+    "rate": 70,
+    "maxParticles": 1000,
+    "shape": "sphere",
+    "radius": 0.22,
+    "spread": 10,
+    "speed": 1.3,
+    "speedRandom": 0.3,
+    "lifetime": 0.9,
+    "lifetimeRandom": 0.25,
+    "gravity": -0.3,
+    "drag": 0,
+    "sizeStart": 0.7,
+    "sizeEnd": 0.15,
+    "sizeRandom": 0.2,
+    "colorStart": [
+     255,
+     190,
+     70,
+     255
+    ],
+    "colorEnd": [
+     255,
+     40,
+     10,
+     255
+    ],
+    "fadeIn": 0.12,
+    "fadeOut": 0.45,
+    "spin": 1.5,
+    "worldSpace": true,
+    "material": "materials/Fire.mat.json"
+   }
+  },
+  {
+   "Id": "1818e811892f902b",
+   "Tag": "Embers",
+   "Transform": {
+    "position": [
+     -14,
+     0.4,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "ParticleEmitter": {
+    "playing": true,
+    "mode": "continuous",
+    "rate": 10,
+    "maxParticles": 1000,
+    "shape": "point",
+    "radius": 0.25,
+    "spread": 25,
+    "speed": 2.2,
+    "speedRandom": 0.3,
+    "lifetime": 2.5,
+    "lifetimeRandom": 0.25,
+    "gravity": -0.15,
+    "drag": 0.6,
+    "sizeStart": 0.07,
+    "sizeEnd": 0.03,
+    "sizeRandom": 0.2,
+    "colorStart": [
+     255,
+     210,
+     120,
+     255
+    ],
+    "colorEnd": [
+     255,
+     70,
+     20,
+     255
+    ],
+    "fadeIn": 0.05,
+    "fadeOut": 0.8,
+    "spin": 0,
+    "worldSpace": true,
+    "material": "materials/Sparkle.mat.json"
+   }
+  },
+  {
+   "Id": "9531985d5d9dc9f8",
+   "Tag": "Smoke",
+   "Transform": {
+    "position": [
+     -14,
+     1.3,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "ParticleEmitter": {
+    "playing": true,
+    "mode": "continuous",
+    "rate": 9,
+    "maxParticles": 1000,
+    "shape": "sphere",
+    "radius": 0.2,
+    "spread": 12,
+    "speed": 0.7,
+    "speedRandom": 0.3,
+    "lifetime": 4.5,
+    "lifetimeRandom": 0.25,
+    "gravity": -0.08,
+    "drag": 0.25,
+    "sizeStart": 0.5,
+    "sizeEnd": 2.2,
+    "sizeRandom": 0.2,
+    "colorStart": [
+     70,
+     68,
+     66,
+     170
+    ],
+    "colorEnd": [
+     150,
+     150,
+     155,
+     0
+    ],
+    "fadeIn": 0.6,
+    "fadeOut": 1.5,
+    "spin": 0.6,
+    "worldSpace": true,
+    "material": "engine:materials/ParticleLit.material.glsl"
+   }
+  },
+  {
+   "Id": "e8e25d940ed90475",
+   "Tag": "Sign",
+   "Transform": {
+    "position": [
+     -14,
+     0,
+     3
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Script": {
+    "path": "sign.swag",
+    "args": {
+     "text": "Campfire: Fire (Unlit, additive) + Embers (Star) + Smoke (Lit, alpha, sorted)",
+     "radius": 4.0
+    }
+   }
+  },
+  {
+   "Id": "36f675cc81e74ef5",
+   "Tag": "Fountain Base",
+   "Transform": {
+    "position": [
+     -7,
+     0.15,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.2,
+     0.3,
+     1.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "type": "static"
+   },
+   "Collider": {
+    "shape": "box",
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "Id": "1600a35a099950d8",
+   "Tag": "Sparks",
+   "Transform": {
+    "position": [
+     -7,
+     0.35,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "ParticleEmitter": {
+    "playing": true,
+    "mode": "burst",
+    "rate": 40,
+    "maxParticles": 1000,
+    "shape": "point",
+    "radius": 0.25,
+    "spread": 28,
+    "speed": 7.5,
+    "speedRandom": 0.35,
+    "lifetime": 1.7,
+    "lifetimeRandom": 0.25,
+    "gravity": 1.0,
+    "drag": 0.2,
+    "sizeStart": 0.14,
+    "sizeEnd": 0.03,
+    "sizeRandom": 0.2,
+    "colorStart": [
+     255,
+     250,
+     200,
+     255
+    ],
+    "colorEnd": [
+     255,
+     120,
+     30,
+     255
+    ],
+    "fadeIn": 0.0,
+    "fadeOut": 0.4,
+    "spin": 0,
+    "worldSpace": true,
+    "material": "engine:materials/ParticleUnlit.material.glsl",
+    "burstCount": 160,
+    "burstInterval": 1.5
+   }
+  },
+  {
+   "Id": "6b0d549b6f03675a",
+   "Tag": "Sign",
+   "Transform": {
+    "position": [
+     -7,
+     0,
+     3
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Script": {
+    "path": "sign.swag",
+    "args": {
+     "text": "Sparks: Burst mode every 1.5 s, gravity 1x. Inspector > Reset fires it now",
+     "radius": 4.0
+    }
+   }
+  },
+  {
+   "Id": "3d9c172411e20b8f",
+   "Tag": "Orb",
+   "Transform": {
+    "position": [
+     0,
+     1.6,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.35,
+     0.35,
+     0.35
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "castShadow": false
+   }
+  },
+  {
+   "Id": "8d116ece1738f7d9",
+   "Tag": "Aura",
+   "Transform": {
+    "position": [
+     0,
+     1.6,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "ParticleEmitter": {
+    "playing": true,
+    "mode": "continuous",
+    "rate": 60,
+    "maxParticles": 1000,
+    "shape": "sphere",
+    "radius": 0.9,
+    "spread": 180,
+    "speed": 0.25,
+    "speedRandom": 0.3,
+    "lifetime": 1.8,
+    "lifetimeRandom": 0.25,
+    "gravity": 0,
+    "drag": 0,
+    "sizeStart": 0.05,
+    "sizeEnd": 0.22,
+    "sizeRandom": 0.2,
+    "colorStart": [
+     90,
+     220,
+     255,
+     255
+    ],
+    "colorEnd": [
+     220,
+     80,
+     255,
+     255
+    ],
+    "fadeIn": 0.5,
+    "fadeOut": 0.8,
+    "spin": 2.0,
+    "worldSpace": true,
+    "material": "materials/Sparkle.mat.json"
+   }
+  },
+  {
+   "Id": "0f21ddb66cad4a26",
+   "Tag": "Trail",
+   "Transform": {
+    "position": [
+     0,
+     1.6,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Script": {
+    "path": "orbit.swag",
+    "args": {
+     "radius": 1.8,
+     "lapSeconds": 2.5,
+     "bob": 0.4
+    }
+   },
+   "ParticleEmitter": {
+    "playing": true,
+    "mode": "continuous",
+    "rate": 120,
+    "maxParticles": 1000,
+    "shape": "point",
+    "radius": 0.25,
+    "spread": 180,
+    "speed": 0.15,
+    "speedRandom": 0.3,
+    "lifetime": 1.1,
+    "lifetimeRandom": 0.25,
+    "gravity": 0,
+    "drag": 0,
+    "sizeStart": 0.22,
+    "sizeEnd": 0.0,
+    "sizeRandom": 0.2,
+    "colorStart": [
+     120,
+     255,
+     200,
+     255
+    ],
+    "colorEnd": [
+     40,
+     120,
+     255,
+     255
+    ],
+    "fadeIn": 0.0,
+    "fadeOut": 0.6,
+    "spin": 0,
+    "worldSpace": true,
+    "material": "engine:materials/ParticleUnlit.material.glsl"
+   }
+  },
+  {
+   "Id": "90c192cfd3ac94af",
+   "Tag": "Sign",
+   "Transform": {
+    "position": [
+     0,
+     0,
+     3
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Script": {
+    "path": "sign.swag",
+    "args": {
+     "text": "Magic: Aura spawns in a Sphere; Trail (orbit.swag, press Play) leaves World Space particles behind",
+     "radius": 4.0
+    }
+   }
+  },
+  {
+   "Id": "f28c105d1fb17c23",
+   "Tag": "Dust",
+   "Transform": {
+    "position": [
+     7,
+     1.5,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "ParticleEmitter": {
+    "playing": true,
+    "mode": "continuous",
+    "rate": 25,
+    "maxParticles": 400,
+    "shape": "box",
+    "radius": 1.6,
+    "spread": 180,
+    "speed": 0.06,
+    "speedRandom": 0.3,
+    "lifetime": 7,
+    "lifetimeRandom": 0.4,
+    "gravity": 0,
+    "drag": 0,
+    "sizeStart": 0.05,
+    "sizeEnd": 0.05,
+    "sizeRandom": 0.2,
+    "colorStart": [
+     255,
+     240,
+     210,
+     255
+    ],
+    "colorEnd": [
+     255,
+     240,
+     210,
+     255
+    ],
+    "fadeIn": 2.0,
+    "fadeOut": 2.0,
+    "spin": 0,
+    "worldSpace": true,
+    "material": "materials/Dust.mat.json"
+   }
+  },
+  {
+   "Id": "a170b33839263059",
+   "Tag": "Post",
+   "Transform": {
+    "position": [
+     5.2,
+     1.5,
+     -1.8
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.2,
+     3,
+     0.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "type": "static"
+   },
+   "Collider": {
+    "shape": "box",
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "Id": "953f48f1a09f76b5",
+   "Tag": "Post",
+   "Transform": {
+    "position": [
+     8.8,
+     1.5,
+     -1.8
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.2,
+     3,
+     0.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "type": "static"
+   },
+   "Collider": {
+    "shape": "box",
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "Id": "0fd630f1f29d0da9",
+   "Tag": "Post",
+   "Transform": {
+    "position": [
+     5.2,
+     1.5,
+     1.8
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.2,
+     3,
+     0.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "type": "static"
+   },
+   "Collider": {
+    "shape": "box",
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "Id": "95e60af593bd04cf",
+   "Tag": "Post",
+   "Transform": {
+    "position": [
+     8.8,
+     1.5,
+     1.8
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.2,
+     3,
+     0.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "type": "static"
+   },
+   "Collider": {
+    "shape": "box",
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "Id": "0cb1e29c658cda14",
+   "Tag": "Sign",
+   "Transform": {
+    "position": [
+     7,
+     0,
+     3
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Script": {
+    "path": "sign.swag",
+    "args": {
+     "text": "Dust: Box shape, 7 s lives with 2 s fade in and out (Lit, glowing a little)",
+     "radius": 4.0
+    }
+   }
+  },
+  {
+   "Id": "3898d190f9ebdacc",
+   "Tag": "Cannon",
+   "Transform": {
+    "position": [
+     14,
+     0.3,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.6,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Gold.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "type": "static"
+   },
+   "Collider": {
+    "shape": "box",
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "Id": "8e81973e0becd7b0",
+   "Tag": "Confetti",
+   "Transform": {
+    "position": [
+     14,
+     0.7,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "ParticleEmitter": {
+    "playing": true,
+    "mode": "burst",
+    "rate": 40,
+    "maxParticles": 1000,
+    "shape": "point",
+    "radius": 0.25,
+    "spread": 35,
+    "speed": 8,
+    "speedRandom": 0.4,
+    "lifetime": 3.5,
+    "lifetimeRandom": 0.25,
+    "gravity": 0.35,
+    "drag": 1.6,
+    "sizeStart": 0.16,
+    "sizeEnd": 0.16,
+    "sizeRandom": 0.3,
+    "colorStart": [
+     255,
+     80,
+     160,
+     255
+    ],
+    "colorEnd": [
+     255,
+     230,
+     60,
+     255
+    ],
+    "fadeIn": 0.0,
+    "fadeOut": 0.7,
+    "spin": 9,
+    "worldSpace": true,
+    "material": "materials/Confetti.mat.json",
+    "burstCount": 140,
+    "burstInterval": 3.0
+   }
+  },
+  {
+   "Id": "2217beaddbc496cb",
+   "Tag": "Sign",
+   "Transform": {
+    "position": [
+     14,
+     0,
+     3
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Script": {
+    "path": "sign.swag",
+    "args": {
+     "text": "Confetti: Lit squares (Confetti.mat.json), spin, drag, gravity 0.35x",
+     "radius": 4.0
+    }
+   }
+  }
+ ]
+}

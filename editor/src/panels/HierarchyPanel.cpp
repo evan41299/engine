@@ -51,6 +51,13 @@ void createMenu(EditorContext& ctx) {
         ctx.selection.set(e);
     }
     ImGui::SetItemTooltip("A picture that always faces the camera (engine:materials/Sprite.material.glsl on a quad)");
+    if (ImGui::MenuItem("Particle Emitter")) {
+        const entt::entity e = scene.create("Particles");
+        scene.registry().get<TransformComponent>(e).position = {0, 0.5f, 0};
+        scene.registry().emplace<ParticleEmitter>(e);
+        ctx.selection.set(e);
+    }
+    ImGui::SetItemTooltip("Sprays glowing particles upward; everything is set on its ParticleEmitter component");
     if (ImGui::MenuItem("Camera")) {
         ctx.selection.set(scene.create("Camera"));
         auto& t = scene.registry().get<TransformComponent>(ctx.selection.primary());

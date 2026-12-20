@@ -27,6 +27,7 @@
 #include <engine/debug/DebugDraw.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
+#include <engine/scene/Particles.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 
@@ -963,6 +964,87 @@ void devicesDemo() {
 }
 #endif
 
+void particleEmitters() {
+    using P = ParticleEmitter;
+    AssetManager assets{{}};
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const auto make = [&](P p) {
+        const entt::entity e = scene.create("Emitter");
+        reg.emplace<P>(e, std::move(p));
+        return e;
+    };
+    const auto run = [&](float seconds) {
+        for (int i = 0, n = static_cast<int>(std::lround(seconds * 60.0f)); i < n; ++i) particles::update(reg, 1.0f / 60.0f);
+    };
+    const auto count = [&](entt::entity e) { return reg.get<ParticleState>(e).count(); };
+
+    P saved;
+    saved.mode = P::Mode::Burst, saved.shape = P::Shape::Box, saved.burstCount = 7, saved.colorEnd = {1, 2, 3, 4}, saved.fadeOut = 1.25f;
+    saved.material = P::kLit, saved.worldSpace = false;
+    const EntityId id = scene.idOf(make(saved));
+    const std::string text = scene_io::toJson(scene);
+    scene_io::fromJson(scene, text);
+    const P& back = reg.get<P>(scene.find(id));
+    check(back.mode == P::Mode::Burst && back.shape == P::Shape::Box && back.burstCount == 7 && back.colorEnd.b == 3 && back.fadeOut == 1.25f &&
+              back.material == P::kLit && !back.worldSpace && scene_io::toJson(scene) == text,
+          "ParticleEmitter round-trips");
+    scene.clear();
+
+    P steady;
+    steady.rate = 40.0f, steady.lifetime = 10.0f, steady.lifetimeRandom = 0.0f;
+    const entt::entity a = make(steady);
+    steady.maxParticles = 25;
+    const entt::entity capped = make(steady);
+    steady.maxParticles = 1000, steady.lifetime = 0.5f;
+    const entt::entity shortLived = make(steady);
+    run(1.0f);
+    check(count(a) >= 39 && count(a) <= 41, "Continuous: 40 per second");
+    check(count(capped) == 25, "Max Alive caps it");
+    check(count(shortLived) >= 19 && count(shortLived) <= 21, "particles die at the end of their lifetime");
+
+    P burst;
+    burst.mode = P::Mode::Burst, burst.burstCount = 30, burst.burstInterval = 0.0f, burst.lifetime = 0.5f, burst.lifetimeRandom = 0.0f;
+    const entt::entity b = make(burst);
+    particles::update(reg, 1.0f / 60.0f);
+    const size_t first = count(b);
+    run(1.0f);
+    const size_t later = count(b);
+    particles::reset(reg, b);
+    particles::update(reg, 1.0f / 60.0f);
+    check(first == 30 && later == 0 && count(b) == 30, "Burst fires once (interval 0); Reset fires it again");
+    burst.burstInterval = 0.25f, burst.lifetime = 10.0f;
+    const entt::entity repeating = make(burst);
+    run(1.0f);
+    check(count(repeating) >= 120 && count(repeating) <= 150, "Burst repeats every interval");
+
+    P falling;
+    falling.mode = P::Mode::Burst, falling.burstCount = 1, falling.burstInterval = 0.0f, falling.speed = 0.0f, falling.gravity = 1.0f;
+    falling.lifetime = 5.0f, falling.lifetimeRandom = 0.0f, falling.fadeIn = 2.0f;
+    const entt::entity f = make(falling);
+    reg.get<TransformComponent>(f).position = {0, 10, 0};
+    run(1.0f);
+    const Instance& card = reg.get<ParticleState>(f).instances.at(0);
+    check(card.model[13] < 6.0f && card.model[13] > 4.5f, "gravity pulls them down about 4.9 m in a second");
+    check(card.tint[3] > 0.4f && card.tint[3] < 0.6f, "Fade In: half faded in at half of its fade time");
+
+    P local = falling;
+    local.gravity = 0.0f, local.worldSpace = false;
+    const entt::entity l = make(local), w = make(falling);
+    reg.get<P>(w).gravity = 0.0f;
+    run(0.1f);
+    reg.get<TransformComponent>(l).position.x = 5.0f;
+    reg.get<TransformComponent>(w).position.x = 5.0f;
+    run(0.1f);
+    check(reg.get<ParticleState>(l).instances.at(0).model[12] == 5.0f && reg.get<ParticleState>(w).instances.at(0).model[12] == 0.0f,
+          "World Space off: they move with the emitter; on: they stay behind");
+
+    reg.remove<P>(l);
+    particles::update(reg, 1.0f / 60.0f);
+    check(!reg.all_of<ParticleState>(l), "removing the emitter drops its particles");
+    check(particles::alive(reg) > 0, "particles::alive counts them");
+}
+
 int main() {
     ids();
     scriptDevices();
@@ -974,6 +1056,7 @@ int main() {
     editorPieces();
     assetCatalog();
     roundTrip();
+    particleEmitters();
     upgrades();
     inputs();
     players();

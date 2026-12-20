@@ -31,6 +31,7 @@
 #include <engine/core/Application.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
+#include <engine/scene/Particles.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 
 #include "Assets.hpp"
@@ -441,6 +442,7 @@ void EditorLayer::onUpdate(float dt) {
     if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_ && !quickMenuBusy(), dt); // Alt+drag on the gizmo duplicates, not orbits
     // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
     if (scene_->skyPreview() && !playing()) scene_->advanceSky(dt);
+    if (!playing()) eng::particles::update(scene_->registry(), dt); // the editor previews emitters (Play: GameSession)
     shortcuts();
 
     if (const std::string title = windowTitle(); title != osTitle_) {

@@ -9,6 +9,7 @@
 #include "engine/render/GameView.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
+#include "engine/scene/Particles.hpp"
 #include "engine/scene/Scene.hpp"
 #include "engine/scene/SceneSerializer.hpp"
 #include "engine/script/ScriptSystem.hpp"
@@ -82,6 +83,7 @@ void GameSession::fixedUpdate(float dt) {
 
 void GameSession::frame(float dt) {
     if (running_) run(game::Phase::Frame, dt);
+    particles::update(scene_.registry(), dt); // visual only: per frame, after systems moved things
 }
 
 void GameSession::join(PlayerId p) {

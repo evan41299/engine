@@ -18,6 +18,7 @@
 #include "engine/scene/Components.hpp"
 #include "engine/scene/CameraRig.hpp"
 #include "engine/scene/Hierarchy.hpp"
+#include "engine/scene/Particles.hpp"
 #include "engine/scene/Scene.hpp"
 
 namespace eng {
@@ -125,9 +126,31 @@ void SceneRenderer::buildBatches() {
     const uint32_t minBatch = static_cast<uint32_t>(std::max(instancing_.minBatch, 2));
     // Draws are sorted by material, then model: identical (LOD mesh, material) pairs are neighbours
     // (invisible ones in between are skipped). A planar reflector's mesh draws alone (its own mirror).
-    const auto joins = [&](const Draw& a, const Draw& b) { return a.model == b.model && a.reflector < 0 && b.reflector < 0 && a.renderer->material == b.renderer->material; };
+    const auto joins = [&](const Draw& a, const Draw& b) {
+        return a.model == b.model && a.reflector < 0 && b.reflector < 0 && !a.particles && !b.particles && a.renderer->material == b.renderer->material;
+    };
     for (uint32_t i = 0; i < draws_.size();) {
         if (!draws_[i].visible) {
+            ++i;
+            continue;
+        }
+        if (const Draw& d = draws_[i]; d.particles) { // its own instances, always one instanced draw
+            if (materials_.instanceable(d.renderer->material)) {
+                const auto& cards = *d.particles;
+                batches_.push_back({i, instances_.size(), static_cast<uint32_t>(cards.size()), true});
+                if (materials_.blend(d.renderer->material) == shader::Blend::Alpha) { // see-through: farthest first
+                    run_.resize(cards.size());
+                    std::iota(run_.begin(), run_.end(), 0u);
+                    const auto dist = [&](uint32_t k) {
+                        const float* m = cards[k].model;
+                        return Vector3DistanceSqr(eye_, {m[12], m[13], m[14]});
+                    };
+                    std::ranges::sort(run_, std::greater<>{}, dist);
+                    for (const uint32_t k : run_) instances_.add(cards[k]);
+                } else {
+                    for (const Instance& c : cards) instances_.add(c);
+                }
+            }
             ++i;
             continue;
         }
@@ -151,12 +174,31 @@ void SceneRenderer::buildBatches() {
         }
         i = j;
     }
+    // Blended materials draw after every solid mesh (they don't write depth: a solid mesh drawn later
+    // would cover them even where it's behind).
+    const std::string* last = nullptr;
+    shader::Blend blend = shader::Blend::Opaque;
+    for (Batch& b : batches_) {
+        const std::string& m = draws_[b.draw].renderer->material;
+        if (!last || *last != m) last = &m, blend = materials_.blend(m);
+        b.blend = blend;
+    }
+    std::ranges::stable_partition(batches_, [](const Batch& b) { return b.blend == shader::Blend::Opaque; });
     instances_.upload();
 }
 
 void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
     const std::string* last = nullptr;
     bool opaque = true;
+    shader::Blend blend = shader::Blend::Opaque;
+    const auto setBlend = [&](shader::Blend want) {
+        if (want == blend) return;
+        rlDrawRenderBatchActive();
+        rlSetBlendMode(want == shader::Blend::Additive ? RL_BLEND_ADDITIVE : RL_BLEND_ALPHA);
+        if (want == shader::Blend::Opaque) rlEnableDepthMask();
+        else rlDisableDepthMask();
+        blend = want;
+    };
     int fadeLoc = -1;
     float fade = 0.0f;
     if (depthOnly && (fadeLoc = GetShaderLocation(depthShader_, "lodFade")) >= 0) SetShaderValue(depthShader_, fadeLoc, &fade, SHADER_UNIFORM_FLOAT);
@@ -186,6 +228,7 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
         const ReflectionFrame* mirror = d.reflector >= 0 && reflections_[static_cast<size_t>(d.reflector)].frame.active()
                                             ? &reflections_[static_cast<size_t>(d.reflector)].frame
                                             : nullptr;
+        setBlend(b.blend);
         materials_.setReflection(mirror);
         materials_.setLodFade(b.instanced ? 0.0f : d.lodFade); // instances carry their own
         if (view_.mode == ViewMode::LodColoration) materials_.setLodLevel(static_cast<float>(d.lod));
@@ -197,7 +240,7 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
         stats->drawCalls += static_cast<uint32_t>(m.meshCount);
         if (b.instanced) stats->instancedDrawCalls += static_cast<uint32_t>(m.meshCount), stats->instances += b.count * static_cast<uint32_t>(m.meshCount);
     }
-    if (!depthOnly) materials_.setLodFade(0.0f);
+    if (!depthOnly) materials_.setLodFade(0.0f), setBlend(shader::Blend::Opaque);
 }
 
 void SceneRenderer::depthOnlyPrepass() { // depth only, into the target draw() is drawing to
@@ -237,6 +280,8 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     if (!view_.fog) env_.fogDensity = 0.0f;
 
     ENG_PROFILE("Collect Draws");
+    // Load what particles draw with before taking any Model pointers: loading can move the others.
+    if (!quad_) quad_ = materials_.assets().model("builtin:quad");
     draws_.clear();
     for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each())
         if (const Model* src = assets.get(mr.model);
@@ -254,6 +299,18 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         d.ownBounds = true;
         d.revision = x.revision;
     }
+    // Particle emitters: one draw each, with their own bounds (Particles.hpp built their cards).
+    if (const Model* quad = assets.get(quad_); quad && view_.movableMeshes)
+        for (auto [e, ps] : reg.view<const ParticleState>(entt::exclude<Inactive>).each())
+            if (!ps.instances.empty()) {
+                Draw& d = draws_.emplace_back(Draw{&ps.renderer, quad, MatrixIdentity(), true, e});
+                d.base = quad;
+                d.center = Vector3Scale(Vector3Add(ps.boundsMin, ps.boundsMax), 0.5f);
+                d.extent = Vector3Scale(Vector3Subtract(ps.boundsMax, ps.boundsMin), 0.5f);
+                d.ownBounds = true;
+                d.particles = &ps.instances;
+            }
+    eye_ = view.position;
     // Frustum culling: a mesh whose world box is outside any plane of the view isn't drawn (or prepassed).
     {
         const Frustum planes = frustumOf(MatrixMultiply(MatrixLookAt(view.position, view.target, view.up),
@@ -347,6 +404,10 @@ void SceneRenderer::selectLods(const Scene& scene, const Camera3D& view) {
     const size_t count = draws_.size();
     for (size_t i = 0; i < count; ++i) {
         Draw& d = draws_[i];
+        if (d.particles) {
+            lodLevels_[0] += d.visible ? 1 : 0;
+            continue;
+        }
         const LodChain& chain = assets.lods(d.renderer->model);
         d.chain = &chain;
         if (chain.count() <= 1) {
@@ -523,7 +584,7 @@ void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, siz
     if (gi().frame().active()) materials_.setGI(gi().frame()); // per pixel: there's no prepass here
     materials_.setPointLights(pointLights_);
     for (const Draw& d : draws_) {
-        if (d.reflector == static_cast<int>(index) || d.fadingOut || !d.inMirrors || d.renderer->visibleTo == Visibility::Debug || !inside(planes, d.center, d.extent)) continue;
+        if (d.particles || d.reflector == static_cast<int>(index) || d.fadingOut || !d.inMirrors || d.renderer->visibleTo == Visibility::Debug || !inside(planes, d.center, d.extent)) continue;
         if (r.plane.distance(d.center) + std::max({d.extent.x, d.extent.y, d.extent.z}) * 1.8f < 0.0f) continue; // wholly under it
         const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
         const Model& m = *d.coarse(); // reflections are blurred and smaller: a level coarser

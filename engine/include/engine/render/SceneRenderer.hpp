@@ -11,6 +11,7 @@
 #include <raylib.h>
 #include <raymath.h>
 
+#include "engine/assets/AssetManager.hpp"
 #include "engine/core/Players.hpp"
 #include "engine/render/Environment.hpp"
 #include "engine/render/GlobalIllumination.hpp"
@@ -21,6 +22,7 @@
 #include "engine/render/LodSelect.hpp"
 #include "engine/render/Lods.hpp"
 #include "engine/render/Reflections.hpp"
+#include "engine/render/ShaderBuild.hpp"
 #include "engine/render/Shadows.hpp"
 #include "engine/render/Sky.hpp"
 
@@ -148,6 +150,7 @@ private:
         bool fadingOut = false;     // the outgoing level's extra draw: not a caster, blob or reflector
         bool ownBounds = false;     // center/extent given (plugins' draws: meshes that change in place), not measured
         uint64_t revision = 0;      // ...and changes when they do
+        const std::vector<Instance>* particles = nullptr; // a particle emitter's cards: one instanced draw of them (Particles.hpp)
         /// The level shadows and reflections use: one coarser (`farthest`: the coarsest).
         [[nodiscard]] const Model* coarse(bool farthest = false) const noexcept {
             return chain && chain->count() > 1 ? &chain->level(farthest ? chain->count() - 1 : lod + 1) : model;
@@ -165,6 +168,7 @@ private:
         uint32_t draw;   // draws_ index (the run's first)
         uint32_t first = 0, count = 1;
         bool instanced = false;
+        shader::Blend blend = shader::Blend::Opaque; // blended batches come last
     };
     void buildBatches();
     void drawBatches(bool depthOnly, RenderStats* stats);
@@ -202,6 +206,8 @@ private:
     std::vector<Batch> batches_;
     InstanceBuffer instances_; // this view's, shared by the prepass and the main pass
     std::vector<uint32_t> run_;  // scratch
+    ModelHandle quad_{};         // builtin:quad, what particles are drawn with
+    Vector3 eye_{};              // this frame's camera (back-to-front order of see-through particles)
     bool depthTried_ = false, prepassDone_ = false;
     Matrix prepassView_ = MatrixIdentity(), prepassProjection_ = MatrixIdentity();
     GIBuffer giBuffer_;

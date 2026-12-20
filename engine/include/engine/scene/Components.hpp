@@ -147,6 +147,36 @@ struct CameraArm {
     bool collide = true;
 };
 
+/// Sprays camera-facing particles (Particles.hpp simulates and draws them; the editor previews them).
+/// Everything is here: no separate effect asset yet. Spawned along the entity's local +Y.
+struct ParticleEmitter {
+    static constexpr const char* kName = "ParticleEmitter";
+    static constexpr const char* kUnlit = "engine:materials/ParticleUnlit.material.glsl"; // additive glow
+    static constexpr const char* kLit = "engine:materials/ParticleLit.material.glsl";     // lit, see-through puffs
+    enum class Mode : uint8_t { Continuous, Burst };
+    enum class Shape : uint8_t { Point, Sphere, Box };
+
+    bool playing = true;               // emits (off: what's alive finishes)
+    Mode mode = Mode::Continuous;
+    float rate = 40.0f;                // particles per second (Continuous)
+    int burstCount = 60;               // per burst (Burst)
+    float burstInterval = 2.0f;        // seconds between bursts; 0 = one burst (Reset fires it again)
+    int maxParticles = 1000;           // alive at once
+    Shape shape = Shape::Point;
+    float radius = 0.25f;              // sphere radius / box half size (local, times the entity's scale)
+    float spread = 20.0f;              // degrees off local +Y (180: every direction)
+    float speed = 3.0f, speedRandom = 0.3f; // m/s, +- fraction
+    float lifetime = 1.5f, lifetimeRandom = 0.25f; // seconds, +- fraction
+    float gravity = 0.0f;              // times 9.81 m/s^2 down (negative rises)
+    float drag = 0.0f;                 // velocity lost per second
+    float sizeStart = 0.25f, sizeEnd = 0.05f, sizeRandom = 0.2f; // metres, +- fraction
+    Color colorStart{255, 200, 80, 255}, colorEnd{255, 60, 20, 255}; // over its life
+    float fadeIn = 0.1f, fadeOut = 0.5f; // seconds to appear / disappear
+    float spin = 0.0f;                 // radians per second, random +- this
+    bool worldSpace = true;            // left behind when the emitter moves (off: they move with it)
+    std::string material = kUnlit;     // a particle material (instance), see content/materials/Particle*
+};
+
 /// Components a file has that no code here knows: a game component whose C++ isn't built into this
 /// editor, or one from a newer engine. Kept as JSON text and written back unchanged, so opening and
 /// saving a level never loses them.

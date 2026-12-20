@@ -23,6 +23,7 @@ struct Surface {
     vec3 emissive;    // linear, added after lighting (can exceed 1 for glow)
     float occlusion;
     float alphaClip;  // discard below this alpha (0 = never)
+    bool unlit;       // skip lighting: the pixel is just emissive (glows, particles; cheaper)
 };
 
 Surface defaultSurface(SurfaceInput i) {
@@ -35,6 +36,7 @@ Surface defaultSurface(SurfaceInput i) {
     s.emissive = vec3(0.0);
     s.occlusion = 1.0;
     s.alphaClip = 0.0;
+    s.unlit = false;
     return s;
 }
 

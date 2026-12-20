@@ -125,7 +125,7 @@ Unreal's material → material instance split, in GLSL:
   ```
   `SurfaceInput` has world/object position and normal, view direction, uv, vertex color, the
   MeshRenderer tint and time; `Surface` has albedo, alpha, normal, roughness, metallic, emissive,
-  occlusion, alphaClip (`content/shaders/include/surface.glsl`). Lighting (GGX + sky/ground ambient),
+  occlusion, alphaClip, unlit (emissive only, no lighting cost) (`content/shaders/include/surface.glsl`). Lighting (GGX + sky/ground ambient),
   fog, ACES tonemapping and gamma come from the template (`content/shaders/lit.fs`).
 - **Vertex section**: code between `#pragma vertex` and `#pragma endvertex` goes into the vertex
   shader instead and defines `void vertex(inout Vertex v)` (object `position/normal/uv/color`,
@@ -137,6 +137,9 @@ Unreal's material → material instance split, in GLSL:
     The quad's size is the entity's X/Y scale. Any material can face the camera with three lines.
   - `include/flipbook.glsl`: `flipbookUV(uv, columns, rows, frame)`, `flipbookBlend(...)` (cross-fades
     frames).
+- **Blending**: `#pragma blend additive` (adds light: glows, sparks; no sorting needed) or `#pragma blend
+  alpha` (see-through). Blended materials draw after every solid mesh, test depth without writing it, and
+  stay out of the depth prepass. Default: opaque.
 - **Sprite** (`engine:materials/Sprite.material.glsl`, **Create > Sprite**, mesh `builtin:quad`): a
   masked camera-facing card. Shape (picture, circle, soft dot, square), cutout, tint/vertex color,
   flipbook (columns, rows, fps), facing (camera, upright, position), spin, lit or unlit plus glow.
@@ -739,6 +742,34 @@ Click a switch or gem in the editor to see its typed entity pickers.
 The language lives in its own repo, [evan41299/Swag](https://github.com/evan41299/Swag), checked out
 here as the `extern/swag` submodule. Language changes go there (with a test), then the engine moves its
 submodule pointer to the new commit.
+
+## Particles
+
+**Create > Particle Emitter**, or Add Component > ParticleEmitter. Everything is on the component (no
+separate effect asset yet); the editor previews emitters while you edit, **Reset** starts one over (and
+fires its burst again), the orange helper line shows its up axis (local +Y, where particles fly).
+
+- **Spawn**: Continuous (rate per second) or Burst (count, every N seconds; 0 = once), Max Alive, shape
+  (point, sphere, box with a radius).
+- **Motion**: speed (+- random), spread (degrees off +Y; 180 = all around), gravity (x 9.81, negative
+  rises), drag, spin, World Space (on: left behind when the emitter moves, trails; off: carried along).
+- **Life**: lifetime (+- random), Fade In / Fade Out seconds.
+- **Look**: size and color (with alpha) at birth and death, material:
+  - **Unlit** (`engine:materials/ParticleUnlit.material.glsl`): additive glow, no sorting. Brightness
+    over 1 blooms.
+  - **Lit** (`engine:materials/ParticleLit.material.glsl`): alpha-blended puffs lit by sun, sky and GI,
+    sorted farthest first per emitter; Roundness shades the card like a ball.
+  - Both: shape (picture, soft dot, circle, ring, square, star; `include/shapes.glsl`), softness,
+    flipbook (once over each particle's life, or at a frame rate). Make a material instance of either to
+    change them, or write your own: its vertex section calls `particleVertex(v)` from
+    `include/particle.glsl` (camera facing with the particle's rotation; `i.vertexColor.a` is its age 0..1).
+
+How it runs: `engine/scene/Particles.hpp`. Each emitter keeps its particles in arrays (ParticleState,
+runtime only), updated once per rendered frame (visual only, not on the fixed step), several emitters in
+parallel on the job workers. SceneRenderer draws each emitter as **one instanced draw** of `builtin:quad`:
+per particle a position + size, color with fade, rotation and age. The demo level
+`scenes/Particles.scene.json` has a campfire (fire, embers, smoke), a spark fountain (bursts), a magic orb
+and an orbiting trail (press Play), dust motes and a confetti cannon.
 
 ## Terrain and world partition
 

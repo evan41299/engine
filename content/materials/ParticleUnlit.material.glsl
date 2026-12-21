@@ -15,6 +15,7 @@ uniform int shape = 1;             // @enum(Picture, Soft Dot, Circle, Ring, Squ
 uniform sampler2D picture;         // @default(white) For Picture: its alpha is the shape
 uniform float softness = 0.4;      // @range(0,1) Edge blur (Circle, Ring, Square, Star)
 uniform float intensity = 3.0;     // @range(0,20) @label(Brightness) Over 1 glows
+uniform float depthFade = 0.4;     // @range(0,5) @label(Soft Fade (m)) Fades out this close to what's behind (soft particles)
 
 // @group(Flipbook)
 uniform int columns = 1;           // @range(1,16)
@@ -34,6 +35,6 @@ void surface(SurfaceInput i, inout Surface s) {
     }
     s.unlit = true;
     s.emissive = c.rgb * intensity;
-    s.alpha = c.a;        // additive: what's added is emissive * alpha
+    s.alpha = c.a * softParticle(i.worldPos, depthFade); // additive: what's added is emissive * alpha
     s.alphaClip = 0.002;  // nothing to add: skip the pixel
 }

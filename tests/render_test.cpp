@@ -1454,6 +1454,155 @@ void spotsAndDepthOfField(AssetManager& assets, MaterialLibrary& materials) {
     }
 }
 
+void screenEffects(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().background = {20, 20, 24, 255};
+    auto& reg = scene.registry();
+    const entt::entity floor = scene.create("Floor");
+    reg.emplace<MeshRenderer>(floor, assets.model("builtin:plane"), Color{120, 120, 120, 255});
+    reg.get<TransformComponent>(floor).scale = {40, 1, 40};
+    const entt::entity cube = scene.create("Red");
+    reg.emplace<MeshRenderer>(cube, assets.model("builtin:cube"), Color{255, 30, 30, 255});
+    reg.get<TransformComponent>(cube).position = {0, 1.0f, -3};
+    ProjectSettings settings;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    constexpr int kW = 160, kH = 120;
+    const auto shot = [&](const Camera3D& cam) {
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        return LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+    };
+    const auto at = [&](const Image& img, const Camera3D& cam, Vector3 p) {
+        const Vector2 sp = GetWorldToScreenEx(p, cam, kW, kH);
+        return GetImageColor(img, static_cast<int>(sp.x), kH - 1 - static_cast<int>(sp.y));
+    };
+    const auto save = [&](Image img, const char* name) {
+        if (const char* dir = std::getenv("ENGINE_TEST_SHOTS")) {
+            ImageFlipVertical(&img);
+            ExportImage(img, TextFormat("%s/%s.png", dir, name));
+        }
+    };
+
+    const auto num = [](float x) {
+        material::ParamValue v;
+        v.v[0] = x;
+        return v;
+    };
+    // Screen-space reflections: the red cube shows in a smooth floor.
+    material::ParamValue smooth;
+    smooth.v[0] = 0.05f;
+    materials.instance("")->set("roughness", smooth);
+    const Camera3D low{{0, 1.0f, 4}, {0, 0.4f, -3}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    const Vector3 mirrored{0, -1.0f, -3}; // the cube (floating 0.5 m up), seen in the floor
+    Image off = shot(low);
+    settings.post.reflections.enabled = true;
+    pipeline.configure(settings);
+    Image on = shot(low);
+    save(ImageCopy(on), "ssr");
+    const Color a = at(off, low, mirrored), b = at(on, low, mirrored);
+    std::printf("     reflections: the floor under the red cube %d,%d,%d -> %d,%d,%d\n", a.r, a.g, a.b, b.r, b.g, b.b);
+    check(b.r - b.g > a.r - a.g + 10, "screen-space reflections show the red cube in a smooth floor");
+    UnloadImage(off), UnloadImage(on);
+    materials.instance("")->set("metallic", num(1.0f)); // a metal mirror: much more of it
+    on = shot(low);
+    const Color metal = at(on, low, mirrored);
+    std::printf("     ...in smooth metal: %d,%d,%d\n", metal.r, metal.g, metal.b);
+    check(metal.r - metal.g > b.r - b.g + 25, "smooth metal reflects more (the prepass keeps metal for it)");
+    UnloadImage(on);
+    materials.instance("")->reset("metallic");
+    materials.instance("")->set("roughness", num(1.0f));
+    on = shot(low);
+    const Color rough = at(on, low, mirrored);
+    check(rough.r - rough.g < a.r - a.g + 8, "a rough floor doesn't reflect");
+    UnloadImage(on);
+    materials.instance("")->reset("roughness");
+    settings.post.reflections.enabled = false;
+
+    // Light shafts: the bright sky behind the cube streaks over it toward the camera.
+    scene.world().background = {255, 255, 255, 255};
+    scene.world().environment.lightDir = {0, -0.15f, 1.0f}; // the sun low, straight ahead
+    const Camera3D ahead{{0, 1.0f, 4}, {0, 1.6f, -3}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE};
+    pipeline.configure(settings);
+    off = shot(ahead);
+    settings.post.lightShafts.enabled = true, settings.post.lightShafts.intensity = 1.5f;
+    pipeline.configure(settings);
+    on = shot(ahead);
+    save(ImageCopy(on), "shafts");
+    const Color s0 = at(off, ahead, {0, 1.2f, -2.49f}), s1 = at(on, ahead, {0, 1.2f, -2.49f});
+    std::printf("     light shafts: the cube's face in front of the sun %d -> %d (green)\n", s0.g, s1.g);
+    check(s1.g > s0.g + 20, "light shafts brighten what stands in front of the sun");
+    UnloadImage(off), UnloadImage(on);
+    settings.post.lightShafts.enabled = false;
+    scene.world().background = {20, 20, 24, 255};
+
+    // Soft particles: a card standing in the floor fades out toward it.
+    using P = ParticleEmitter;
+    const entt::entity e = scene.create("Puff");
+    reg.get<TransformComponent>(e).position = {2.5f, 0.0f, 0};
+    P& pe = reg.emplace<P>(e);
+    pe.mode = P::Mode::Burst, pe.burstCount = 1, pe.burstInterval = 0.0f, pe.speed = 0.0f, pe.sizeStart = pe.sizeEnd = 2.0f, pe.sizeRandom = 0.0f;
+    pe.lifetime = 100.0f, pe.fadeIn = 0.0f, pe.colorStart = pe.colorEnd = {40, 255, 40, 255};
+    pe.material = std::string(P::kLit);
+    material::ParamValue square;
+    square.v[0] = 4;
+    materials.instance(P::kLit)->set("shape", square);
+    materials.instance(P::kLit)->set("softness", num(0.0f));
+    particles::reset(reg, e);
+    particles::update(reg, 1.0f / 60.0f);
+    const Camera3D side{{2.5f, 0.6f, 6}, {2.5f, 0.3f, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    pipeline.configure(settings);
+    materials.instance(P::kLit)->set("depthFade", num(0.0f));
+    off = shot(side);
+    save(ImageCopy(off), "hard");
+    materials.instance(P::kLit)->set("depthFade", num(1.5f));
+    on = shot(side);
+    save(ImageCopy(on), "soft");
+    const Color hard = at(off, side, {2.5f, 0.05f, 0}), soft = at(on, side, {2.5f, 0.05f, 0}), high = at(on, side, {2.5f, 0.9f, 0});
+    // The card is green (little red); the floor behind it is lit grey: red shows how much floor shows through.
+    std::printf("     soft particles: red just above the floor %d hard, %d soft (%d higher up)\n", hard.r, soft.r, high.r);
+    check(soft.r > hard.r + 50 && high.r + 50 < soft.r, "soft particles fade out where they meet the floor, not higher up");
+    UnloadImage(off), UnloadImage(on);
+    for (const char* k : {"shape", "softness", "depthFade"}) materials.instance(P::kLit)->reset(k);
+    reg.destroy(e);
+
+    // Post Process components: the highest priority applying at the camera replaces the project's.
+    const Camera3D view{{0, 2, 6}, {0, 0.5f, -3}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    const auto bright = [&] {
+        Image img = shot(view);
+        const Color c = at(img, view, {0, 0, 1});
+        UnloadImage(img);
+        return c.r + c.g + c.b;
+    };
+    const int plain = bright();
+    const entt::entity low1 = scene.create("Dim"), high1 = scene.create("Bright"), box = scene.create("Box");
+    PostProcess dim;
+    dim.overrides.exposure = true, dim.exposure = 0.3f;
+    reg.emplace<PostProcess>(low1, dim);
+    const int dimmed = bright();
+    PostProcess hot = dim;
+    hot.exposure = 3.0f, hot.priority = 1;
+    reg.emplace<PostProcess>(high1, hot);
+    const int boosted = bright();
+    reg.get<PostProcess>(high1).priority = -1;
+    const int back = bright();
+    std::printf("     post process: %d plain, %d dim, %d with a brighter higher priority, %d when it drops below\n", plain, dimmed, boosted, back);
+    check(dimmed + 60 < plain && boosted > plain + 60 && back == dimmed, "Post Process: it applies, and the highest priority wins");
+    reg.destroy(low1), reg.destroy(high1);
+    PostProcess bounded = hot;
+    bounded.unbound = false;
+    reg.emplace<PostProcess>(box, bounded);
+    reg.get<TransformComponent>(box).position = {20, 0, 0}, reg.get<TransformComponent>(box).scale = {4, 4, 4};
+    const int outside = bright();
+    reg.get<TransformComponent>(box).position = view.position;
+    const int inside = bright();
+    check(outside == plain && inside > plain + 60, "a bounded one applies only with the camera inside its box");
+    PostProcess& bv = reg.get<PostProcess>(box);
+    bv.overrides = {}, bv.overrides.lightShafts = true, bv.settings.lightShafts.enabled = true;
+    (void)bright();
+    check(pipeline.stats().postPasses > 2, "its sections switch passes on (light shafts here)");
+}
+
 void lightsAndDither(AssetManager& assets, MaterialLibrary& materials) {
     Scene scene(assets);
     scene.world().sky.enabled = false;
@@ -1650,6 +1799,7 @@ int main() {
         particlesDemo(assets, materials);
         lightsAndDither(assets, materials);
         spotsAndDepthOfField(assets, materials);
+        screenEffects(assets, materials);
         debugOverlay(assets, materials);
     }
     CloseWindow();

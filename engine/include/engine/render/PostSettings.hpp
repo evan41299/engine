@@ -39,6 +39,7 @@ struct PostEffect {
     std::string shader;
     bool enabled = true;
     std::unordered_map<std::string, material::ParamValue> params;
+    friend bool operator==(const PostEffect&, const PostEffect&) = default;
 
     [[nodiscard]] static PostEffect of(std::string_view shader) {
         PostEffect e;
@@ -53,9 +54,38 @@ struct BloomSettings {
     float threshold = 1.0f; // linear brightness where glow starts
     float knee = 0.5f;      // softness of the threshold
     int levels = 4;         // mip levels: more = wider glow
+    friend bool operator==(const BloomSettings&, const BloomSettings&) = default;
 };
 
-/// Scene (HDR) -> bloom -> tonemap (to display colors) -> effects, in order -> screen.
+/// Screen-space reflections (HDR, before bloom): rays marched through the depth prepass from smooth
+/// surfaces (the prepass keeps each material's roughness and metal), hits taking the lit image's
+/// color there. What's off screen or hidden behind things can't reflect: it fades to the material's
+/// own reflection (sky / planar).
+struct ScreenReflectionSettings {
+    bool enabled = false;
+    float intensity = 1.0f;
+    float maxRoughness = 0.5f; // rougher surfaces don't reflect (their blur isn't traced)
+    float maxDistance = 40.0f; // metres a ray travels
+    float thickness = 0.5f;    // metres: how deep a surface counts (rays further behind it pass)
+    int steps = 32;            // per ray, plus a few to refine the hit
+    bool halfResolution = true;
+    friend bool operator==(const ScreenReflectionSettings&, const ScreenReflectionSettings&) = default;
+};
+
+/// Light shafts (god rays) from the sun: the bright sky around it streaked toward the viewer past
+/// what blocks it, from the depth prepass. Half resolution, two radial blur passes.
+struct LightShaftSettings {
+    bool enabled = false;
+    float intensity = 0.6f;
+    float length = 0.85f;     // how far toward the sun each pixel gathers (fraction of the way)
+    float threshold = 0.4f;   // sky brightness (linear) below which nothing streaks
+    float decay = 0.97f;      // per sample: shorter, softer rays below 1
+    float skyDistance = 500.0f; // metres: anything farther counts as sky
+    friend bool operator==(const LightShaftSettings&, const LightShaftSettings&) = default;
+};
+
+/// Scene (HDR) -> reflections, light shafts -> depth of field (the camera's) -> bloom -> tonemap (to
+/// display colors) -> effects, in order -> screen.
 struct PostSettings {
     static constexpr std::string_view kTonemap = "engine:post/Tonemap.post.glsl";
 
@@ -63,7 +93,10 @@ struct PostSettings {
     bool hdr = true;     // 16-bit float scene target (needed for bloom); off = 8-bit
     PostEffect tonemap = PostEffect::of(kTonemap);
     BloomSettings bloom;
+    ScreenReflectionSettings reflections;
+    LightShaftSettings lightShafts;
     std::vector<PostEffect> effects; // after tonemapping, in display (sRGB) colors
+    friend bool operator==(const PostSettings&, const PostSettings&) = default;
 };
 
 } // namespace eng

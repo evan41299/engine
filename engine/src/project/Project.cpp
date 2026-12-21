@@ -1,4 +1,5 @@
 #include "engine/project/Project.hpp"
+#include "engine/project/PostJson.hpp"
 
 #include <algorithm>
 
@@ -69,6 +70,25 @@ void readPost(const json& j, PostSettings& p) {
         d.threshold = std::max(0.0f, b->value("threshold", d.threshold));
         d.knee = std::clamp(b->value("knee", d.knee), 0.0f, 1.0f);
         d.levels = std::clamp(b->value("levels", d.levels), 1, 8);
+    }
+    if (const auto r = j.find("reflections"); r != j.end() && r->is_object()) {
+        ScreenReflectionSettings& d = p.reflections;
+        d.enabled = r->value("enabled", d.enabled);
+        d.intensity = std::clamp(r->value("intensity", d.intensity), 0.0f, 4.0f);
+        d.maxRoughness = std::clamp(r->value("maxRoughness", d.maxRoughness), 0.01f, 1.0f);
+        d.maxDistance = std::clamp(r->value("maxDistance", d.maxDistance), 0.5f, 1000.0f);
+        d.thickness = std::clamp(r->value("thickness", d.thickness), 0.01f, 10.0f);
+        d.steps = std::clamp(r->value("steps", d.steps), 8, 128);
+        d.halfResolution = r->value("halfResolution", d.halfResolution);
+    }
+    if (const auto s = j.find("lightShafts"); s != j.end() && s->is_object()) {
+        LightShaftSettings& d = p.lightShafts;
+        d.enabled = s->value("enabled", d.enabled);
+        d.intensity = std::clamp(s->value("intensity", d.intensity), 0.0f, 10.0f);
+        d.length = std::clamp(s->value("length", d.length), 0.05f, 1.0f);
+        d.threshold = std::clamp(s->value("threshold", d.threshold), 0.0f, 100.0f);
+        d.decay = std::clamp(s->value("decay", d.decay), 0.5f, 1.0f);
+        d.skyDistance = std::clamp(s->value("skyDistance", d.skyDistance), 1.0f, 100000.0f);
     }
     if (const auto e = j.find("effects"); e != j.end() && e->is_array()) {
         p.effects.clear();
@@ -185,6 +205,13 @@ json writePost(const PostSettings& p) {
             {"hdr", p.hdr},
             {"tonemap", writeEffect(p.tonemap)},
             {"bloom", {{"intensity", p.bloom.intensity}, {"threshold", p.bloom.threshold}, {"knee", p.bloom.knee}, {"levels", p.bloom.levels}}},
+            {"reflections",
+             {{"enabled", p.reflections.enabled}, {"intensity", p.reflections.intensity}, {"maxRoughness", p.reflections.maxRoughness},
+              {"maxDistance", p.reflections.maxDistance}, {"thickness", p.reflections.thickness}, {"steps", p.reflections.steps},
+              {"halfResolution", p.reflections.halfResolution}}},
+            {"lightShafts",
+             {{"enabled", p.lightShafts.enabled}, {"intensity", p.lightShafts.intensity}, {"length", p.lightShafts.length},
+              {"threshold", p.lightShafts.threshold}, {"decay", p.lightShafts.decay}, {"skyDistance", p.lightShafts.skyDistance}}},
             {"effects", effects}};
 }
 
@@ -390,5 +417,8 @@ std::optional<Project> Project::create(const fs::path& root, std::string name, s
     if (!p.save(error)) return std::nullopt;
     return p;
 }
+
+nlohmann::json postToJson(const PostSettings& p) { return writePost(p); }
+void postFromJson(const nlohmann::json& j, PostSettings& p) { readPost(j, p); }
 
 } // namespace eng

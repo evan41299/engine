@@ -415,7 +415,6 @@ bool RenderSettingsUI::effect(PostEffect& e, EditorContext& ctx, bool& up, bool&
 bool RenderSettingsUI::post(ProjectSettings& s, EditorContext& ctx) {
     PostSettings& p = s.post;
     bool done = false;
-    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
     if (ImGui::BeginCombo("Preset", "Apply a look...")) {
         for (int i = 0; i < static_cast<int>(std::size(render_presets::kNames)); ++i)
             if (ImGui::Selectable(render_presets::kNames[i])) render_presets::apply(i, s), done = true;
@@ -431,49 +430,121 @@ bool RenderSettingsUI::post(ProjectSettings& s, EditorContext& ctx) {
     if (!ctx.materials) return done;
 
     if (p.hdr && ImGui::TreeNode("Tonemapping")) {
-        const MaterialProgram& prog = ctx.materials->program(p.tonemap.shader);
-        done |= paramList(prog.params, p.tonemap.params, ctx.materials->assets()).finished;
+        done |= tonemap(p.tonemap, ctx);
         ImGui::TreePop();
     }
     if (p.hdr && ImGui::TreeNode("Bloom")) {
-        BloomSettings& b = p.bloom;
-        ui::SliderFloat("Intensity", &b.intensity, 0.0f, 2.0f, b.intensity == 0.0f ? "off" : "%.2f");
-        track();
-        ImGui::SetItemTooltip("Glow around bright pixels; 0 skips its passes entirely");
-        ImGui::BeginDisabled(b.intensity == 0.0f);
-        ui::SliderFloat("Threshold", &b.threshold, 0.0f, 5.0f, "%.2f");
-        track();
-        ImGui::SetItemTooltip("Linear brightness where glow starts (1 = white before exposure)");
-        ui::SliderFloat("Knee", &b.knee, 0.0f, 1.0f, "%.2f");
-        track();
-        ImGui::SetItemTooltip("How gradually glow fades in below the threshold");
-        ui::SliderInt("Levels", &b.levels, 1, 8);
-        track();
-        ImGui::SetItemTooltip("Blur mip levels: more = wider glow (each is a quarter of the one before)");
-        ImGui::EndDisabled();
+        done |= bloom(p.bloom);
         ImGui::TreePop();
     }
+    if (ImGui::TreeNode("Screen-Space Reflections")) {
+        done |= screenReflections(p.reflections);
+        ImGui::TreePop();
+    }
+    if (ImGui::TreeNode("Light Shafts")) {
+        done |= lightShafts(p.lightShafts);
+        ImGui::TreePop();
+    }
+    done |= effects(p.effects, ctx);
+    return done;
+}
 
+bool RenderSettingsUI::tonemap(PostEffect& t, EditorContext& ctx) {
+    if (!ctx.materials) return false;
+    const MaterialProgram& prog = ctx.materials->program(t.shader);
+    return paramList(prog.params, t.params, ctx.materials->assets()).finished;
+}
+
+bool RenderSettingsUI::bloom(BloomSettings& b) {
+    bool done = false;
+    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
+    ui::SliderFloat("Intensity", &b.intensity, 0.0f, 2.0f, b.intensity == 0.0f ? "off" : "%.2f");
+    track();
+    ImGui::SetItemTooltip("Glow around bright pixels; 0 skips its passes entirely");
+    ImGui::BeginDisabled(b.intensity == 0.0f);
+    ui::SliderFloat("Threshold", &b.threshold, 0.0f, 5.0f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("Linear brightness where glow starts (1 = white before exposure)");
+    ui::SliderFloat("Knee", &b.knee, 0.0f, 1.0f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("How gradually glow fades in below the threshold");
+    ui::SliderInt("Levels", &b.levels, 1, 8);
+    track();
+    ImGui::SetItemTooltip("Blur mip levels: more = wider glow (each is a quarter of the one before)");
+    ImGui::EndDisabled();
+    return done;
+}
+
+bool RenderSettingsUI::screenReflections(ScreenReflectionSettings& r) {
+    bool done = ImGui::Checkbox("Enabled##ssr", &r.enabled);
+    ImGui::SetItemTooltip("Smooth surfaces reflect what's on screen (needs the depth prepass; it turns on for this)");
+    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
+    ImGui::BeginDisabled(!r.enabled);
+    ui::SliderFloat("Intensity##ssr", &r.intensity, 0.0f, 2.0f, "%.2f");
+    track();
+    ui::SliderFloat("Max roughness", &r.maxRoughness, 0.05f, 1.0f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("Materials rougher than this don't reflect (their roughness parameter); reflections fade toward it");
+    ui::SliderFloat("Distance", &r.maxDistance, 1.0f, 200.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
+    track();
+    ImGui::SetItemTooltip("How far a reflected ray travels");
+    ui::SliderFloat("Thickness", &r.thickness, 0.05f, 5.0f, "%.2f m", ImGuiSliderFlags_Logarithmic);
+    track();
+    ImGui::SetItemTooltip("How deep surfaces count: too thin and rays slip behind things, too thick and thin things smear");
+    ui::SliderInt("Steps", &r.steps, 8, 128);
+    track();
+    ImGui::SetItemTooltip("Samples per ray (plus 5 to refine the hit): more = fewer gaps, slower");
+    done |= ImGui::Checkbox("Half resolution##ssr", &r.halfResolution);
+    ImGui::SetItemTooltip("Trace a quarter of the pixels (much faster; slightly softer)");
+    ImGui::EndDisabled();
+    return done;
+}
+
+bool RenderSettingsUI::lightShafts(LightShaftSettings& l) {
+    bool done = ImGui::Checkbox("Enabled##shafts", &l.enabled);
+    ImGui::SetItemTooltip("God rays: the bright sky around the sun streaks past what's in front of it (needs the depth prepass)");
+    const auto track = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
+    ImGui::BeginDisabled(!l.enabled);
+    ui::SliderFloat("Intensity##shafts", &l.intensity, 0.0f, 4.0f, "%.2f");
+    track();
+    ui::SliderFloat("Length", &l.length, 0.05f, 1.0f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("How far toward the sun each pixel gathers light");
+    ui::SliderFloat("Threshold##shafts", &l.threshold, 0.0f, 5.0f, "%.2f");
+    track();
+    ImGui::SetItemTooltip("Sky dimmer than this (linear) doesn't streak");
+    ui::SliderFloat("Decay", &l.decay, 0.8f, 1.0f, "%.3f");
+    track();
+    ImGui::SetItemTooltip("Fade along each ray: lower = shorter, softer shafts");
+    ui::SliderFloat("Sky distance", &l.skyDistance, 10.0f, 5000.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
+    track();
+    ImGui::SetItemTooltip("Anything farther away counts as sky (distant terrain lets light through)");
+    ImGui::EndDisabled();
+    return done;
+}
+
+bool RenderSettingsUI::effects(std::vector<PostEffect>& list, EditorContext& ctx) {
+    bool done = false;
     ImGui::TextUnformatted("Effects");
     ImGui::SameLine();
     ImGui::TextDisabled("(in order, after tonemapping)");
     int moveUp = -1, moveDown = -1, removeAt = -1;
-    for (size_t i = 0; i < p.effects.size(); ++i) {
+    for (size_t i = 0; i < list.size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
         bool up = false, down = false, remove = false;
-        done |= effect(p.effects[i], ctx, up, down, remove);
+        done |= effect(list[i], ctx, up, down, remove);
         if (up) moveUp = static_cast<int>(i);
         if (down) moveDown = static_cast<int>(i);
         if (remove) removeAt = static_cast<int>(i);
         ImGui::PopID();
     }
-    if (moveUp > 0) std::swap(p.effects[static_cast<size_t>(moveUp)], p.effects[static_cast<size_t>(moveUp - 1)]), done = true;
-    if (moveDown >= 0 && moveDown + 1 < static_cast<int>(p.effects.size()))
-        std::swap(p.effects[static_cast<size_t>(moveDown)], p.effects[static_cast<size_t>(moveDown + 1)]), done = true;
-    if (removeAt >= 0) p.effects.erase(p.effects.begin() + removeAt), done = true;
+    if (moveUp > 0) std::swap(list[static_cast<size_t>(moveUp)], list[static_cast<size_t>(moveUp - 1)]), done = true;
+    if (moveDown >= 0 && moveDown + 1 < static_cast<int>(list.size()))
+        std::swap(list[static_cast<size_t>(moveDown)], list[static_cast<size_t>(moveDown + 1)]), done = true;
+    if (removeAt >= 0) list.erase(list.begin() + removeAt), done = true;
     if (ImGui::BeginCombo("##add", "+ Add Effect")) {
         for (const std::string& key : effectFiles(ctx))
-            if (ImGui::Selectable(displayName(key).c_str())) p.effects.push_back(PostEffect::of(key)), done = true;
+            if (ImGui::Selectable(displayName(key).c_str())) list.push_back(PostEffect::of(key)), done = true;
         ImGui::EndCombo();
     }
     ImGui::SetItemTooltip("Any *.post.glsl in the engine's content/post or your project's assets");

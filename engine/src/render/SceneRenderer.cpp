@@ -209,11 +209,21 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
     int fadeLoc = -1;
     float fade = 0.0f;
     if (depthOnly && (fadeLoc = GetShaderLocation(depthShader_, "lodFade")) >= 0) SetShaderValue(depthShader_, fadeLoc, &fade, SHADER_UNIFORM_FLOAT);
+    // The G-buffer keeps each material's roughness / metal (screen-space reflections read them).
+    const std::array<std::pair<Shader, int>, 2> surfaceLocs{std::pair{depthShader_, depthOnly ? GetShaderLocation(depthShader_, "surface") : -1},
+                                                            std::pair{depthInstancedShader_, depthOnly && depthInstancedShader_.id ? GetShaderLocation(depthInstancedShader_, "surface") : -1}};
     for (const Batch& b : batches_) {
         const Draw& d = draws_[b.draw];
         const Model& m = *d.model;
         if (depthOnly) { // opaque materials only (discarding ones would punch holes the lit pass can't fill)
-            if (!last || *last != d.renderer->material) last = &d.renderer->material, opaque = materials_.opaque(*last);
+            if (!last || *last != d.renderer->material) {
+                last = &d.renderer->material, opaque = materials_.opaque(*last);
+                if (opaque) {
+                    const Vector2 surface = materials_.reflectivity(*last);
+                    for (const auto& [shader, loc] : surfaceLocs)
+                        if (loc >= 0) SetShaderValue(shader, loc, &surface, SHADER_UNIFORM_VEC2);
+                }
+            }
             if (!opaque) continue;
             if (b.instanced && depthInstancedShader_.id) {
                 for (int i = 0; i < m.meshCount; ++i) instances_.draw(m.meshes[i], depthInstancedMaterial_, b.first, b.count);
@@ -632,6 +642,8 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     giBuffer_ = {};
     if (ao_.active()) materials_.setContactShadows(ao_);
     ao_ = {};
+    if (sceneDepth_) materials_.setSceneDepth(sceneDepth_);
+    sceneDepth_ = 0;
     materials_.setViewMode(static_cast<int>(view_.mode));
     if (prepass_ && !prepassDone_ && !wire) depthOnlyPrepass(); // wireframe shows hidden edges too
     prepassDone_ = false;

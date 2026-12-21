@@ -61,6 +61,7 @@ PostChain::~PostChain() {
     releaseTargets();
     if (bloomShader_.id) UnloadShader(bloomShader_);
     if (dofShader_.id) UnloadShader(dofShader_);
+    if (fxShader_.id) UnloadShader(fxShader_);
 }
 
 void PostChain::releaseTargets() {
@@ -70,6 +71,9 @@ void PostChain::releaseTargets() {
     bloom_.clear();
     for (auto& t : dofHalf_) freeTarget(t);
     freeTarget(dofOut_, true);
+    for (auto& t : shafts_) freeTarget(t);
+    freeTarget(reflect_);
+    freeTarget(lit_, true);
     freeTarget(scene_); // owns the depth
 }
 
@@ -207,7 +211,89 @@ void PostChain::bloom(const Texture2D& scene) {
     for (size_t i = bloom_.size() - 1; i > 0; --i) run(bloom_[i].texture, bloom_[i - 1], 2, true); // each level adds the blurrier one below
 }
 
-bool PostChain::depthOfField() {
+bool PostChain::screenEffects() {
+    const ScreenReflectionSettings& ssr = settings_.reflections;
+    const LightShaftSettings& ls = settings_.lightShafts;
+    if (!view_.gbuffer || !scene_.id || (!ssr.enabled && !ls.enabled)) return false;
+    // Where the sun is on screen, and how much of it shows (behind the camera / far off screen: none).
+    const Matrix& m = view_.viewProj;
+    const Vector3 toSun = Vector3Negate(Vector3Normalize(view_.lightDir)), s = Vector3Add(view_.position, Vector3Scale(toSun, 1000.0f));
+    const float cw = m.m3 * s.x + m.m7 * s.y + m.m11 * s.z + m.m15;
+    Vector2 sunUV{0.5f, 0.5f};
+    float sunShows = 0.0f;
+    if (cw > 0.0f) {
+        sunUV = {(m.m0 * s.x + m.m4 * s.y + m.m8 * s.z + m.m12) / cw * 0.5f + 0.5f, (m.m1 * s.x + m.m5 * s.y + m.m9 * s.z + m.m13) / cw * 0.5f + 0.5f};
+        const float off = std::max({-sunUV.x, sunUV.x - 1.0f, -sunUV.y, sunUV.y - 1.0f, 0.0f}); // how far off screen
+        const float facing = Vector3DotProduct(Vector3Normalize(view_.forward), toSun);
+        sunShows = std::clamp(facing / 0.25f, 0.0f, 1.0f) * std::clamp(1.0f - off / 0.4f, 0.0f, 1.0f);
+    }
+    const bool shafts = ls.enabled && ls.intensity > 0.0f && sunShows > 0.0f;
+    if (!ssr.enabled && !shafts) return false;
+    if (!fxTried_) {
+        fxTried_ = true;
+        fxShader_ = compileInternal("screenfx.fs");
+        const auto loc = [&](const char* n) { return GetShaderLocation(fxShader_, n); };
+        if (fxShader_.id)
+            fx_ = {loc("texel"),   loc("mode"),          loc("gbuffer"),     loc("reflectTex"), loc("shaftTex"), loc("viewProj"),
+                   loc("cameraPos"), loc("cameraForward"), loc("cameraRight"), loc("cameraUp"),   loc("ssr"),      loc("ssrSteps"),
+                   loc("shaft"),   loc("sun"),           loc("skyDistance"), loc("ssrOn"),      loc("shaftsOn")};
+    }
+    if (!fxShader_.id) return false;
+    const int w = scene_.texture.width, h = scene_.texture.height, hw = std::max(w / 2, 1), hh = std::max(h / 2, 1);
+    const auto ensure = [&](RenderTexture2D& t, int tw, int th) {
+        if (!sized(t, tw, th) || t.texture.format != sceneFormat_) freeTarget(t), t = makeTarget(tw, th, sceneFormat_, false);
+        return t.id != 0;
+    };
+    if (ssr.enabled && !ensure(reflect_, ssr.halfResolution ? hw : w, ssr.halfResolution ? hh : h)) return false;
+    if (shafts && (!ensure(shafts_[0], hw, hh) || !ensure(shafts_[1], hw, hh))) return false;
+    if (!sized(lit_, w, h) || lit_.texture.format != sceneFormat_) freeTarget(lit_, true), lit_ = makeTarget(w, h, sceneFormat_, true, scene_.depth.id);
+    if (!lit_.id) return false;
+
+    Texture2D gbuffer = scene_.texture;
+    gbuffer.id = view_.gbuffer;
+    const Vector4 ssrParams{ssr.intensity, std::max(ssr.maxRoughness, 0.01f), ssr.maxDistance, ssr.thickness};
+    const int on[2] = {ssr.enabled ? 1 : 0, shafts ? 1 : 0};
+    const auto run = [&](const Texture2D& src, RenderTexture2D& dst, int mode, float stepScale) {
+        const Vector2 texel{1.0f / static_cast<float>(src.width), 1.0f / static_cast<float>(src.height)};
+        const Vector4 shaft{ls.intensity, ls.length, ls.threshold, ls.decay}, sun{sunUV.x, sunUV.y, sunShows, stepScale};
+        BeginTextureMode(dst);
+        BeginShaderMode(fxShader_);
+        rlDisableColorBlend(); // reflections carry their weight in alpha
+        SetShaderValue(fxShader_, fx_.texel, &texel, SHADER_UNIFORM_VEC2);
+        SetShaderValue(fxShader_, fx_.mode, &mode, SHADER_UNIFORM_INT);
+        SetShaderValueMatrix(fxShader_, fx_.viewProj, view_.viewProj);
+        for (const auto& [loc, v] : {std::pair{fx_.cameraPos, view_.position}, std::pair{fx_.cameraForward, view_.forward}, std::pair{fx_.cameraRight, view_.right},
+                                     std::pair{fx_.cameraUp, view_.up}})
+            SetShaderValue(fxShader_, loc, &v, SHADER_UNIFORM_VEC3);
+        SetShaderValue(fxShader_, fx_.ssr, &ssrParams, SHADER_UNIFORM_VEC4);
+        SetShaderValue(fxShader_, fx_.ssrSteps, &ssr.steps, SHADER_UNIFORM_INT);
+        SetShaderValue(fxShader_, fx_.shaft, &shaft, SHADER_UNIFORM_VEC4);
+        SetShaderValue(fxShader_, fx_.sun, &sun, SHADER_UNIFORM_VEC4);
+        SetShaderValue(fxShader_, fx_.skyDistance, &ls.skyDistance, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(fxShader_, fx_.ssrOn, &on[0], SHADER_UNIFORM_INT);
+        SetShaderValue(fxShader_, fx_.shaftsOn, &on[1], SHADER_UNIFORM_INT);
+        SetShaderValueTexture(fxShader_, fx_.gbuffer, gbuffer);
+        const bool composite = mode == 3; // only then: earlier passes write these (no feedback loops)
+        SetShaderValueTexture(fxShader_, fx_.reflectTex, composite && on[0] ? reflect_.texture : src);
+        SetShaderValueTexture(fxShader_, fx_.shaftTex, composite && on[1] ? shafts_[0].texture : src);
+        blit(src, {static_cast<float>(dst.texture.width), static_cast<float>(dst.texture.height)});
+        EndShaderMode();
+        rlEnableColorBlend();
+        EndTextureMode();
+        ++passes_;
+    };
+    if (ssr.enabled) run(scene_.texture, reflect_, 0, 1.0f);
+    if (shafts) {
+        run(scene_.texture, shafts_[1], 1, 1.0f);
+        run(shafts_[1].texture, shafts_[0], 2, 1.0f);
+        run(shafts_[0].texture, shafts_[1], 2, 1.0f / 24.0f); // fills in between the first pass's taps
+        std::swap(shafts_[0], shafts_[1]);                       // the result is in [0] for the composite
+    }
+    run(scene_.texture, lit_, 3, 1.0f);
+    return true;
+}
+
+bool PostChain::depthOfField(const Texture2D& src) {
     if (!view_.dof || !view_.gbuffer || !scene_.id) return false;
     if (!dofTried_) {
         dofTried_ = true;
@@ -230,8 +316,8 @@ bool PostChain::depthOfField() {
     const float height = static_cast<float>(h);
     Texture2D gbuffer = scene_.texture;
     gbuffer.id = view_.gbuffer;
-    const auto run = [&](const Texture2D& src, RenderTexture2D& dst, int mode) {
-        const Vector2 texel{1.0f / static_cast<float>(src.width), 1.0f / static_cast<float>(src.height)};
+    const auto run = [&](const Texture2D& in, RenderTexture2D& dst, int mode) {
+        const Vector2 texel{1.0f / static_cast<float>(in.width), 1.0f / static_cast<float>(in.height)};
         BeginTextureMode(dst);
         BeginShaderMode(dofShader_);
         rlDisableColorBlend(); // alpha carries the blur radius: written, not blended
@@ -240,16 +326,16 @@ bool PostChain::depthOfField() {
         SetShaderValue(dofShader_, dofParams_, &params, SHADER_UNIFORM_VEC4);
         SetShaderValue(dofShader_, dofHeight_, &height, SHADER_UNIFORM_FLOAT);
         SetShaderValueTexture(dofShader_, dofGBuffer_, gbuffer);
-        SetShaderValueTexture(dofShader_, dofBlur_, mode == 2 ? dofHalf_[1].texture : src);
-        blit(src, {static_cast<float>(dst.texture.width), static_cast<float>(dst.texture.height)});
+        SetShaderValueTexture(dofShader_, dofBlur_, mode == 2 ? dofHalf_[1].texture : in);
+        blit(in, {static_cast<float>(dst.texture.width), static_cast<float>(dst.texture.height)});
         EndShaderMode(); // draws (with blending off)
         rlEnableColorBlend();
         EndTextureMode();
         ++passes_;
     };
-    run(scene_.texture, dofHalf_[0], 0);
+    run(src, dofHalf_[0], 0);
     run(dofHalf_[0].texture, dofHalf_[1], 1);
-    run(scene_.texture, dofOut_, 2);
+    run(src, dofOut_, 2);
     return true;
 }
 
@@ -259,8 +345,12 @@ RenderTexture2D& PostChain::runRender(float time, float exposure) {
     const Frame f{time, exposure, size};
     RenderTexture2D* cur = &scene_;
     {
+        ENG_PROFILE_GPU("Reflections + Light Shafts");
+        if (screenEffects()) cur = &lit_;
+    }
+    {
         ENG_PROFILE_GPU("Depth of Field");
-        if (depthOfField()) cur = &dofOut_;
+        if (depthOfField(cur->texture)) cur = &dofOut_;
     }
     RenderTexture2D* const hdrImage = cur;
     int next = 0;

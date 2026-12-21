@@ -314,6 +314,22 @@ Unreal's material → material instance split, in GLSL:
   any flat surface, so grazing floors don't outline), `HeightFog` (exponential height fog, integrated
   exactly along each ray) and `ScanPulse` (a scanner ring sweeping out over the world). Effects get
   `sceneDepth(uv)` (metres; 0 = sky), `sceneNormal(uv)`, `viewRay(uv)` and `sceneWorldPos(uv)`.
+  **Screen-space reflections** (Project Settings > Post Processing, off by default): smooth surfaces
+  reflect what's on screen. The prepass keeps each material's roughness and metal (its `roughness` /
+  `metallic` parameters) in the G-buffer; each smooth pixel marches its reflected ray through the
+  depth (denser near the surface, a jittered start, five steps to refine the hit) at half resolution,
+  weighted by Fresnel, smoothness and how near the screen's edge the hit is, then mixed in at full
+  resolution. **Light shafts** (god rays): the bright sky around the sun (nothing drawn, or past a
+  sky distance) is gathered toward the sun in two radial passes at half resolution and added where
+  the sun shows. Both run on the HDR image before depth of field and bloom, in one composite pass.
+  **Soft particles**: the particle materials fade out within *Soft Fade* metres of what's behind
+  them (`softParticle(worldPos, distance)` in lighting.glsl reads the prepass depth), so cards don't
+  cut hard lines into the ground.
+  **Post Process component** (Unreal's Post Process Volume): put it on an entity to change this
+  level's look over Project Settings: tick Exposure, Tonemapping, Bloom, Screen-Space Reflections,
+  Light Shafts or Effects to replace the project's. *Unbound* applies everywhere; otherwise only
+  while the camera is inside its box (a 1 m cube scaled by the entity, drawn purple in the
+  viewport). Where several apply, the highest **priority** wins.
   **Depth of field** comes from the camera (below) and runs on the HDR image before bloom: a
   prefilter to half resolution carrying each pixel's signed circle of confusion, one gather pass (a
   golden-angle spiral of ~48 taps whatever the radius, each tap counting only where its own blur

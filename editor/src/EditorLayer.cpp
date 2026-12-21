@@ -914,7 +914,7 @@ void EditorLayer::drawViewport() {
                 // Keys go to the mode with the mouse over the picture, even when an item claims the hover
                 // (the gizmo under the cursor, which is right where you'd point to move something).
                 const ImVec2 mp = ImGui::GetIO().MousePos;
-                const bool overPicture = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_AllowWhenOverlappedByItem) &&
+                const bool overPicture = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
                                          mp.x >= min.x && mp.y >= min.y && mp.x < min.x + size.x && mp.y < min.y + size.y;
                 const bool keys = (imageHovered || overPicture) && !camera_.capturingMouse() && !ImGui::GetIO().WantTextInput && !quickMenuBusy();
                 const Workspace::Prefs& wp = workspace_->prefs();

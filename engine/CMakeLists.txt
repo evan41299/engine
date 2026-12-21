@@ -73,6 +73,7 @@ add_library(engine STATIC
     src/render/GpuTimers.cpp
     src/render/PostChain.cpp
     src/render/RenderPipeline.cpp
+    src/render/PostProcessVolumes.cpp
     src/render/MeshTriangles.cpp
     src/render/StaticGeometry.cpp
     src/render/SkyCapture.cpp

@@ -13,6 +13,7 @@
 
 #include "engine/core/Migration.hpp"
 #include "engine/game/Registry.hpp"
+#include "engine/project/PostJson.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
@@ -78,7 +79,7 @@ constexpr Migration kSteps[] = {{1, &entityIds}};
 
 template <class... C>
 struct ComponentList {};
-using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection, Streaming, ParticleEmitter, Light>;
+using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection, Streaming, ParticleEmitter, Light, PostProcess>;
 
 /// Per-component encode/decode. Reads use value() defaults so older files stay loadable.
 struct Codec {
@@ -194,6 +195,27 @@ struct Codec {
     void read(const json& j, PlanarReflection& c) const {
         c.strength = std::clamp(j.value("strength", c.strength), 0.0f, 1.0f);
         c.distortion = std::clamp(j.value("distortion", c.distortion), 0.0f, 0.5f);
+    }
+
+    json write(const PostProcess& c) const {
+        const PostProcess::Overrides& o = c.overrides;
+        return {{"priority", c.priority},
+                {"unbound", c.unbound},
+                {"overrides",
+                 {{"tonemap", o.tonemap}, {"bloom", o.bloom}, {"reflections", o.reflections}, {"lightShafts", o.lightShafts}, {"effects", o.effects}, {"exposure", o.exposure}}},
+                {"exposure", c.exposure},
+                {"settings", postToJson(c.settings)}};
+    }
+    void read(const json& j, PostProcess& c) const {
+        c.priority = j.value("priority", 0);
+        c.unbound = j.value("unbound", true);
+        if (const auto o = j.find("overrides"); o != j.end() && o->is_object())
+            for (const auto& [key, flag] : {std::pair{"tonemap", &c.overrides.tonemap}, std::pair{"bloom", &c.overrides.bloom},
+                                            std::pair{"reflections", &c.overrides.reflections}, std::pair{"lightShafts", &c.overrides.lightShafts},
+                                            std::pair{"effects", &c.overrides.effects}, std::pair{"exposure", &c.overrides.exposure}})
+                *flag = o->value(key, false);
+        c.exposure = std::clamp(j.value("exposure", c.exposure), 0.01f, 100.0f);
+        if (const auto s = j.find("settings"); s != j.end() && s->is_object()) postFromJson(*s, c.settings);
     }
 
     json write(const Light& c) const {

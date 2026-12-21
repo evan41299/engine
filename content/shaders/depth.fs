@@ -5,6 +5,7 @@
 in vec3 vNormal;
 in float vDepth;
 out vec4 finalColor;
+uniform vec2 surface; // the material's roughness, metallic (gbufEncodeSurface)
 
 #include "include/gbuffer.glsl"
 #include "include/lod.glsl"
@@ -12,5 +13,5 @@ out vec4 finalColor;
 void main() {
     lodDither();
     vec3 n = normalize(gl_FrontFacing ? vNormal : -vNormal);
-    finalColor = vec4(gbufEncodeNormal(n), 0.0, vDepth);
+    finalColor = vec4(gbufEncodeNormal(n), gbufEncodeSurface(surface.x, surface.y), vDepth);
 }

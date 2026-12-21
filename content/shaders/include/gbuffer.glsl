@@ -1,5 +1,6 @@
 // The depth+normal prepass's G-buffer (RGBA16F): rg = world normal, octahedral (the same encoding as
-// SwaGI's G-buffer, so its GTAO shaders read ours unchanged), b = unused, a = view depth (0 = nothing).
+// SwaGI's G-buffer, so its GTAO shaders read ours unchanged), b = roughness (negative: metal; for
+// screen-space reflections), a = view depth (0 = nothing).
 vec2 gbufEncodeNormal(vec3 n) {
     n /= abs(n.x) + abs(n.y) + abs(n.z);
     vec2 e = n.xy;
@@ -15,3 +16,6 @@ vec3 gbufNormal(vec4 g) {
 }
 
 float gbufViewDepth(vec4 g) { return g.a; }
+float gbufEncodeSurface(float roughness, float metallic) { float r = clamp(roughness, 0.01, 1.0); return metallic >= 0.5 ? -r : r; }
+float gbufRoughness(vec4 g) { return abs(g.b); }
+float gbufMetallic(vec4 g) { return g.b < 0.0 ? 1.0 : 0.0; }

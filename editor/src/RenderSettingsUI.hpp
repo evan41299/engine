@@ -17,6 +17,12 @@ public:
     bool contactShadows(SwagGI::AOSettings& a);
     bool reflections(eng::ReflectionSettings& r);
     bool post(eng::ProjectSettings& s, EditorContext& ctx);
+    // The post page's sections on their own (the Post Process component draws them too).
+    bool tonemap(eng::PostEffect& tonemap, EditorContext& ctx);
+    bool bloom(eng::BloomSettings& b);
+    bool screenReflections(eng::ScreenReflectionSettings& r);
+    bool lightShafts(eng::LightShaftSettings& l);
+    bool effects(std::vector<eng::PostEffect>& list, EditorContext& ctx);
 
 private:
     bool shadows(eng::ShadowSettings& s);

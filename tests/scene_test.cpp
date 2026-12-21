@@ -14,6 +14,7 @@
 
 #include <engine/assets/AssetManager.hpp>
 #include <engine/render/PointLights.hpp>
+#include <engine/render/PostProcessVolumes.hpp>
 #include <engine/scene/CameraLens.hpp>
 #include <engine/core/Input.hpp>
 #include <engine/core/Migration.hpp>
@@ -1216,6 +1217,35 @@ void particleEmitters() {
         const hierarchy::Pose level{{0, 1, 0}, QuaternionIdentity()};
         check(Vector3Distance(pointLightOf(siren, level, 0.0f, 0.0f).direction, pointLightOf(siren, level, 0.0f, 0.25f).direction) > 1.0f,
               "a Siren turns its beam");
+    }
+
+    // Post Process components: round trip, which applies, and what they replace.
+    {
+        const entt::entity va = scene.create("Level Look"), vb = scene.create("Cave");
+        PostProcess look;
+        look.priority = 2, look.overrides.bloom = look.overrides.reflections = true, look.settings.bloom.intensity = 0.7f;
+        look.settings.reflections.enabled = true, look.settings.reflections.steps = 48;
+        look.settings.effects = {PostEffect::of("engine:post/Outline.post.glsl")};
+        reg.emplace<PostProcess>(va, look);
+        PostProcess cave;
+        cave.unbound = false, cave.priority = 5, cave.overrides.exposure = true, cave.exposure = 0.4f;
+        reg.emplace<PostProcess>(vb, cave);
+        reg.get<TransformComponent>(vb).position = {100, 0, 0}, reg.get<TransformComponent>(vb).scale = {10, 6, 10};
+        const EntityId aid = scene.idOf(va), bid = scene.idOf(vb);
+        scene_io::fromJson(scene, scene_io::toJson(scene));
+        const auto& la = reg.get<PostProcess>(scene.find(aid));
+        check(la.priority == 2 && la.overrides.bloom && la.overrides.reflections && !la.overrides.effects && la.settings.bloom.intensity == 0.7f &&
+                  la.settings.reflections.steps == 48 && la.settings.effects.size() == 1,
+              "a Post Process round-trips (priority, ticked sections, its settings)");
+        check(activePostProcess(scene, {0, 1, 0}) == &la, "away from the cave: the unbound one applies");
+        check(activePostProcess(scene, {102, 1, -3}) == &reg.get<PostProcess>(scene.find(bid)), "inside the cave's box its higher priority wins");
+        check(activePostProcess(scene, {100, 4, 0}) == &la, "above the box (6 m tall, centred): outside again");
+        PostSettings project;
+        project.bloom.intensity = 0.1f, project.effects = {PostEffect::of("engine:post/CRT.post.glsl")};
+        const PostSettings merged = applyPostProcess(project, la);
+        check(merged.bloom.intensity == 0.7f && merged.reflections.enabled && merged.effects.size() == 1 && merged.effects[0].shader.ends_with("CRT.post.glsl"),
+              "ticked sections replace the project's, the rest stay");
+        reg.destroy(scene.find(aid)), reg.destroy(scene.find(bid));
     }
 }
 

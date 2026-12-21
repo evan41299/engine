@@ -28,6 +28,7 @@
 #include <engine/script/ScriptSystem.hpp>
 
 #include "AssetPicker.hpp"
+#include "RenderSettingsUI.hpp"
 #include "Assets.hpp"
 
 namespace panels {
@@ -505,6 +506,40 @@ bool editEmitter(EditorContext& ctx, std::span<const entt::entity> sel, Particle
     return changed;
 }
 
+bool editPostProcess(EditorContext& ctx, PostProcess& v) {
+    static RenderSettingsUI ui; // its effect file list is cached
+    bool changed = editor::property("priority", [&] { return ui::DragInt("Priority", &v.priority, 0.1f, -1000, 1000); });
+    ImGui::SetItemTooltip("Where several apply at the camera, the highest wins");
+    changed |= editor::property("unbound", [&] { return ImGui::Checkbox("Unbound (whole level)", &v.unbound); });
+    ImGui::SetItemTooltip("Off: only while the camera is inside its box (scale the entity to size it)");
+    ImGui::TextDisabled("Ticked sections replace Project Settings' while this applies:");
+    PostProcess::Overrides& o = v.overrides;
+    PostSettings& s = v.settings;
+    const auto part = [&](const char* label, bool& on, const std::function<bool()>& body) {
+        ImGui::PushID(label);
+        bool c = ImGui::Checkbox("##on", &on);
+        ImGui::SameLine();
+        if (ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_SpanAvailWidth)) {
+            ImGui::BeginDisabled(!on);
+            c |= body();
+            ImGui::EndDisabled();
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+        changed |= c;
+    };
+    part("Exposure", o.exposure, [&] {
+        ui::SliderFloat("Exposure", &v.exposure, 0.05f, 16.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+        return ImGui::IsItemDeactivatedAfterEdit();
+    });
+    part("Tonemapping", o.tonemap, [&] { return ui.tonemap(s.tonemap, ctx); });
+    part("Bloom", o.bloom, [&] { return ui.bloom(s.bloom); });
+    part("Screen-Space Reflections", o.reflections, [&] { return ui.screenReflections(s.reflections); });
+    part("Light Shafts", o.lightShafts, [&] { return ui.lightShafts(s.lightShafts); });
+    part("Effects", o.effects, [&] { return ui.effects(s.effects, ctx); });
+    return changed;
+}
+
 bool editCamera(EditorContext& ctx, entt::entity e, CameraComponent& c) {
     const bool piloting = ctx.piloting == e;
     if (ImGui::SmallButton(piloting ? "Stop Piloting" : "Pilot") && ctx.pilot) ctx.pilot(piloting ? entt::null : e);
@@ -653,6 +688,7 @@ void inspectorContents(EditorContext& ctx) {
     section<PlanarReflection>(scene, sel, true, editReflection, removed);
     section<Streaming>(scene, sel, true, editStreaming, removed);
     section<Light>(scene, sel, true, editLight, removed);
+    section<PostProcess>(scene, sel, true, [&](PostProcess& v) { return editPostProcess(ctx, v); }, removed);
     section<ParticleEmitter>(scene, sel, true, [&](ParticleEmitter& p) { return editEmitter(ctx, sel, p); }, removed);
     gameComponents(scene, sel);
     if (!editRequest.empty()) ctx.openCode(std::exchange(editRequest, {}), 0);
@@ -677,6 +713,7 @@ void inspectorContents(EditorContext& ctx) {
         addItem<Streaming>(reg, sel, [] { return Streaming{}; });
         addItem<ParticleEmitter>(reg, sel, [] { return ParticleEmitter{}; });
         addItem<Light>(reg, sel, [] { return Light{}; });
+        addItem<PostProcess>(reg, sel, [] { return PostProcess{}; });
         bool first = true;
         for (const game::ComponentType& type : game::registry().components()) {
             if (std::ranges::all_of(sel, [&](entt::entity x) { return type.get(reg, x) != nullptr; })) continue;

@@ -59,7 +59,17 @@ uniform int giBufferEnabled;
 uniform sampler2D giBuffer0;  // half res: (a, by.r)
 uniform sampler2D giBuffer1;  //           (bx, by.g)
 uniform sampler2D giBuffer2;  //           (bz, by.b)
-uniform sampler2D giNormals;  // full res G-buffer (gbuffer.glsl)
+uniform sampler2D giNormals;  // full res G-buffer (gbuffer.glsl): GI's normals, soft particles' depth
+uniform int sceneDepthEnabled;
+
+// Soft particles: fades a see-through surface out where it nears what's behind it (the prepass's
+// depth), instead of a hard line where a card cuts into the ground. 1 with no prepass.
+float softParticle(vec3 worldPos, float fadeDistance) {
+    if (sceneDepthEnabled == 0 || fadeDistance <= 0.0) return 1.0;
+    float behind = texelFetch(giNormals, ivec2(gl_FragCoord.xy), 0).a;
+    if (behind <= 0.0) return 1.0; // the sky
+    return clamp((behind - dot(worldPos - viewPos, viewForward)) / fadeDistance, 0.0, 1.0);
+}
 
 // Contact shadows (SwaGI's GTAO from the prepass): darken indirect light in creases and where things
 // meet. Multi-bounce (Jimenez 2016) gives bright surfaces back some of what plain AO over-darkens.

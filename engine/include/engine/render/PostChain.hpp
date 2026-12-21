@@ -25,12 +25,15 @@ struct PostView {
     unsigned gbuffer = 0; // the prepass G-buffer (ViewBuffers): 0 = none this frame (depth reads give "nothing")
     Vector3 position{}, forward{0, 0, -1};
     Vector3 right{1, 0, 0}, up{0, 1, 0}; // scaled by the tangent of the half field of view
+    Matrix viewProj{};                  // the prepass's (world -> clip), for marching reflections
+    Vector3 lightDir{0, -1, 0};         // the sun's light travels this way (light shafts)
     std::optional<lens::DepthOfField> dof;
 };
 
 /// Post processing for one view: owns its render targets and runs
 ///
-///   scene (HDR) -> [depth of field] -> bloom -> tonemap -> effects -> [upscale -> @stage(output) effects]
+///   scene (HDR) -> [reflections, light shafts] -> [depth of field] -> bloom -> tonemap -> effects
+///   -> [upscale -> @stage(output) effects]
 ///
 /// Effects are .post.glsl files compiled by the MaterialLibrary (hot reload, parameters, errors).
 /// Every render-stage pass writes a target that shares the scene's depth buffer, so editor
@@ -81,7 +84,8 @@ private:
     void syncEffect(Effect& e, const PostEffect& s);
     bool pass(Effect& e, const Texture2D& src, RenderTexture2D& dst, const Frame& f, Vector2 size);
     void bloom(const Texture2D& scene);
-    bool depthOfField(); // scene_ -> dofOut_; false: not run
+    bool depthOfField(const Texture2D& src); // -> dofOut_; false: not run
+    bool screenEffects();                    // scene_ -> lit_ (reflections, light shafts); false: not run
     void ensureBloom(int w, int h, int format);
     bool compileBloom();
     [[nodiscard]] Shader compileInternal(const char* fs) const; // content/shaders/<fs> with post.vs; {} on failure
@@ -99,12 +103,20 @@ private:
     std::vector<RenderTexture2D> bloom_;   // half, quarter, ... resolution
     std::array<RenderTexture2D, 2> dofHalf_{}; // depth of field: prefiltered, gathered (half resolution)
     RenderTexture2D dofOut_{};             // depth of field result (render size, sharing scene_'s depth)
+    RenderTexture2D reflect_{}, lit_{};    // reflections (half or render size); scene + reflections + shafts (shares depth)
+    std::array<RenderTexture2D, 2> shafts_{}; // light shafts at half resolution: mask, blurs
     bool hdrActive_ = false, hdrFailed_ = false;
     int sceneFormat_ = 0;
 
     Shader bloomShader_{};
     bool bloomTried_ = false;
     int bloomTexel_ = -1, bloomMode_ = -1, bloomThreshold_ = -1;
+    Shader fxShader_{};
+    bool fxTried_ = false;
+    struct FxLocs {
+        int texel = -1, mode = -1, gbuffer = -1, reflectTex = -1, shaftTex = -1, viewProj = -1, cameraPos = -1, cameraForward = -1, cameraRight = -1,
+            cameraUp = -1, ssr = -1, ssrSteps = -1, shaft = -1, sun = -1, skyDistance = -1, ssrOn = -1, shaftsOn = -1;
+    } fx_;
     Shader dofShader_{};
     bool dofTried_ = false;
     int dofTexel_ = -1, dofMode_ = -1, dofParams_ = -1, dofHeight_ = -1, dofGBuffer_ = -1, dofBlur_ = -1;

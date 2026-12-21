@@ -67,6 +67,7 @@ private:
     RenderTexture2D plain_{}; // when post processing is off
     LightingSettings lighting_; // the project's, before the view's show flags
     std::optional<lens::DepthOfField> dof_;
+    PostSettings projectPost_; // the project's: Post Process components change it per frame
     void applyLighting();
     FrameStats stats_;
 };

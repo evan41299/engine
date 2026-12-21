@@ -302,6 +302,12 @@ void drawHelpers(const Scene& scene, const Selection& selection, const OverlayFl
         if (!flags.helpers) break;
         const auto pose = hierarchy::worldPose(reg, e);
         const bool emitter = reg.all_of<ParticleEmitter>(e);
+        if (const auto* v = reg.try_get<PostProcess>(e); v && !v->unbound) { // its box (the unit cube, scaled and turned)
+            rlPushMatrix();
+            rlMultMatrixf(MatrixToFloatV(hierarchy::worldMatrix(reg, e)).v);
+            DrawCubeWiresV({0, 0, 0}, {1, 1, 1}, selection.contains(e) ? Color{200, 120, 255, 255} : Color{160, 110, 220, 140});
+            rlPopMatrix();
+        }
         if (const auto* light = reg.try_get<Light>(e)) { // a bulb in its own colour, and how far it reaches (selected)
             DrawSphereWires(pose.position, 0.15f, 6, 8, Color{light->color.r, light->color.g, light->color.b, 255});
             const Color tint{255, 230, 120, 90};

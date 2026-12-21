@@ -17,6 +17,7 @@ uniform int shape = 1;             // @enum(Picture, Soft Dot, Circle, Ring, Squ
 uniform sampler2D picture;         // @default(white) For Picture: its alpha is the shape
 uniform float softness = 0.4;      // @range(0,1) Edge blur (Circle, Ring, Square, Star): dithered too
 uniform float opacity = 1.0;       // @range(0,1)
+uniform float depthFade = 0.4;     // @range(0,5) @label(Soft Fade (m)) Fades out this close to what's behind (soft particles)
 uniform float lighting = 1.0;      // @range(0,1) 1 lit by the scene .. 0 unlit (its own color)
 uniform float glow = 0.0;          // @range(0,20) Its own light, on top
 uniform float roughness = 0.9;     // @range(0.03,1)
@@ -41,7 +42,7 @@ void surface(SurfaceInput i, inout Surface s) {
         c.a *= shapeMask(shape, i.uv, softness);
     }
     float offset = perParticle ? i.vertexColor.r : 0.0; // particleId(): each particle its own pattern
-    s.alpha = ditherAlpha(c.a * opacity, offset);
+    s.alpha = ditherAlpha(c.a * opacity * softParticle(i.worldPos, depthFade), offset);
     s.alphaClip = 0.5;
     s.albedo = c.rgb * lighting;
     s.emissive = c.rgb * ((1.0 - lighting) + glow);

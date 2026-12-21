@@ -107,6 +107,8 @@ public:
     void setGIBuffer(const GIBuffer& buffer) noexcept { giBuffer_ = buffer; }
     /// This frame's contact shadows for the next draw() (ViewBuffers::resolveContactShadows).
     void setContactShadows(const AOFrame& ao) noexcept { ao_ = ao; }
+    /// This frame's prepass G-buffer for depth-aware materials in the next draw() (soft particles).
+    void setSceneDepth(unsigned gbuffer) noexcept { sceneDepth_ = gbuffer; }
     /// Write linear HDR (for a post chain to tonemap) instead of display colors.
     void setHdrOutput(bool hdr) noexcept { hdr_ = hdr; }
     /// Debug view mode and show flags for this view (meshes left out, sky, fog). The lighting
@@ -214,6 +216,7 @@ private:
     bool depthTried_ = false, prepassDone_ = false;
     Matrix prepassView_ = MatrixIdentity(), prepassProjection_ = MatrixIdentity();
     GIBuffer giBuffer_;
+    unsigned sceneDepth_ = 0;
     AOFrame ao_;
     std::vector<Draw> draws_;                      // reused every frame
     std::unordered_map<const Model*, BoundingBox> bounds_; // model space, for culling

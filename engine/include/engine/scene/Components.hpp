@@ -12,6 +12,7 @@
 
 #include "engine/assets/AssetManager.hpp"
 #include "engine/core/Players.hpp"
+#include "engine/render/PostSettings.hpp"
 #include "engine/physics/PhysicsWorld.hpp"
 #include "engine/scene/EntityId.hpp"
 #include "engine/script/ScriptValue.hpp"
@@ -241,6 +242,22 @@ struct CameraShake {
 /// Live Box3D body. Removing it destroys the body; Scene recreates it next fixed step.
 struct PhysicsBody {
     BodyId id = 0;
+};
+
+/// Post Process (Unreal's Post Process Volume): rendering and post processing for this level, on top
+/// of the project's. Each ticked section replaces the project's; unbound, it applies everywhere,
+/// else only while the camera is inside its box (a 1 m cube scaled by the entity's Transform). Of
+/// those that apply, the highest priority wins (ties: the newest).
+struct PostProcess {
+    static constexpr const char* kName = "PostProcess";
+    int priority = 0;
+    bool unbound = true;
+    struct Overrides {
+        bool tonemap = false, bloom = false, reflections = false, lightShafts = false, effects = false, exposure = false;
+        friend bool operator==(const Overrides&, const Overrides&) = default;
+    } overrides;
+    PostSettings settings; // the ticked sections come from here
+    float exposure = 1.0f; // replaces World Settings' exposure (when ticked)
 };
 
 /// Switched off: not drawn, no physics body, its script paused (`me.active = false`, pooled entities).

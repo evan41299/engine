@@ -39,7 +39,7 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "shadowMatrix[4]", "shadowFar", "hdrOutput",
     "giEnabled", "giIntensity", "swaggiAtlas", "swaggiLevelCount", "swaggiProbeDim", "swaggiLevelSpacing", "swaggiLevelBase",
     "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin", "pointLightCount", "pointLightPos", "pointLightColor", "pointLightSpot", "pointLightFn",
-    "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus",
+    "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus", "sceneDepthEnabled",
     "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce",
     "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane",
     "blobCount", "blobCenter", "blobSize", "blobParams", "blobDir", "lodFade", "viewMode", "lodLevel", "viewProj"};
@@ -48,7 +48,7 @@ enum Global {
     ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
     ShadowFar = ShadowMatrix0 + 5, HdrOutput,
     GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
-    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, PointLightSpot, PointLightFn, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, AOEnabled, AOBuffer, AOScale, AOMultiBounce,
+    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, PointLightSpot, PointLightFn, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, SceneDepthEnabled, AOEnabled, AOBuffer, AOScale, AOMultiBounce,
     ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
     BlobCount, BlobCenter, BlobSize, BlobParams, BlobDir, LodFade, ViewModeG, LodLevel, ViewProj, GlobalEnd
 };
@@ -366,6 +366,7 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     shadows_ = {};
     gi_ = {};
     giBuffer_ = {};
+    sceneDepth_ = 0;
     ao_ = {};
     reflection_ = {};
     blobs_.count = 0;
@@ -384,6 +385,21 @@ void MaterialLibrary::setContactShadows(const AOFrame& ao) noexcept {
 void MaterialLibrary::setGIBuffer(const GIBuffer& buffer) noexcept {
     giBuffer_ = buffer;
     ++frame_;
+}
+
+void MaterialLibrary::setSceneDepth(unsigned gbuffer) noexcept {
+    sceneDepth_ = gbuffer;
+    ++frame_;
+}
+
+Vector2 MaterialLibrary::reflectivity(std::string_view instanceKey) {
+    MaterialInstance* inst = instance(instanceKey);
+    if (!inst) inst = instance("");
+    Vector2 r{0.6f, 0.0f};
+    for (const material::ParamDesc& d : program(inst->material).params)
+        if (d.type == material::ParamType::Float && (d.name == "roughness" || d.name == "metallic"))
+            (d.name == "roughness" ? r.x : r.y) = inst->value(d).v[0];
+    return r;
 }
 
 void MaterialLibrary::setPointLights(const std::vector<PointLight>& lights) noexcept {
@@ -598,10 +614,11 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
         }
         const int fromBuffer = gi && giBuffer_.active() && !p->clips ? 1 : 0;
         set(GIBufferEnabled, &fromBuffer, SHADER_UNIFORM_INT);
-        if (fromBuffer) {
+        if (fromBuffer)
             for (int b = 0; b < 3; ++b) set(static_cast<Global>(GIBuffer0 + b), &kGIBufferUnits[static_cast<size_t>(b)], SHADER_UNIFORM_INT);
-            set(GINormals, &kGINormalUnit, SHADER_UNIFORM_INT);
-        }
+        const int depthOn = sceneDepth_ ? 1 : 0; // the G-buffer: GI's normals and soft particles' depth
+        set(SceneDepthEnabled, &depthOn, SHADER_UNIFORM_INT);
+        if (fromBuffer || depthOn) set(GINormals, &kGINormalUnit, SHADER_UNIFORM_INT);
         p->boundFrame = frame_;
     }
     if (p->boundLodFade != lodFade_ || p->boundFrame != frame_) { // also on a new frame: the program may have been rebuilt
@@ -650,9 +667,12 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
                 rlActiveTextureSlot(kGIBufferUnits[b]);
                 rlEnableTexture(giBuffer_.irradiance[b]);
             }
-            rlActiveTextureSlot(kGINormalUnit);
-            rlEnableTexture(giBuffer_.normals);
         }
+        rlActiveTextureSlot(0);
+    }
+    if (const unsigned g = sceneDepth_ ? sceneDepth_ : gi_.active() && giBuffer_.active() ? giBuffer_.normals : 0) {
+        rlActiveTextureSlot(kGINormalUnit);
+        rlEnableTexture(g);
         rlActiveTextureSlot(0);
     }
     return scratch_;

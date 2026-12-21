@@ -8,6 +8,7 @@
 #include "engine/debug/DebugDraw.hpp"
 #include "engine/project/Project.hpp"
 #include "engine/render/MaterialParams.hpp"
+#include "engine/render/PostProcessVolumes.hpp"
 #include "engine/scene/Scene.hpp"
 
 namespace eng {
@@ -26,6 +27,7 @@ void RenderPipeline::configure(const ProjectSettings& s) {
     renderer_.setLod(s.lod);
     renderer_.setInstancing(s.instancing);
     post_.setSettings(s.post);
+    projectPost_ = s.post;
     resolution_ = s.resolution;
 }
 
@@ -53,6 +55,9 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     const auto [w, h] = resolution_.size(outW, outH);
     stats_.width = w, stats_.height = h;
     unsigned gbuffer = 0; // the prepass G-buffer this frame, for depth-reading post passes
+    // The level's Post Process (highest priority applying at the camera) over the project's.
+    const PostProcess* volume = activePostProcess(scene, camera.position);
+    if (PostSettings want = volume ? applyPostProcess(projectPost_, *volume) : projectPost_; !(want == post_.settings())) post_.setSettings(want);
     const bool post = post_.settings().enabled && renderer_.view().post(); // debug views show raw values
     {
         ENG_PROFILE_GPU("Lighting Passes");
@@ -84,7 +89,8 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
         ClearBackground(bg);
         // Depth + normal prepass into the G-buffer (sharing this target's depth), then GI at half
         // resolution from it; the lit pass below draws over that depth, shading each pixel once.
-        const bool wantDepth = post && dof_.has_value();
+        const PostSettings& ps = post_.settings();
+        const bool wantDepth = post && (dof_.has_value() || ps.reflections.enabled || ps.lightShafts.enabled);
         if ((renderer_.depthPrepass() || wantDepth) && !wire && target->depth.id && buffers_.ensure(w, h, target->depth.id)) {
             gbuffer = buffers_.gbuffer().texture.id;
             EndTextureMode();
@@ -113,6 +119,7 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
                                        camera.position, Vector3Subtract(camera.target, camera.position)))
                     renderer_.setGIBuffer(buffers_.giBuffer());
             }
+            renderer_.setSceneDepth(gbuffer); // soft particles
             BeginTextureMode(*target); // no clear: keeps the prepass's depth
         }
         BeginMode3D(camera);
@@ -129,8 +136,9 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
         const Vector3 fwd = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
         const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, camera.up)), up = Vector3CrossProduct(right, fwd);
         const float ty = std::tan(camera.fovy * 0.5f * DEG2RAD), tx = ty * static_cast<float>(w) / static_cast<float>(std::max(h, 1));
-        post_.setView({gbuffer, camera.position, fwd, Vector3Scale(right, tx), Vector3Scale(up, ty), dof_});
-        image = &post_.runRender(static_cast<float>(GetTime()), renderer_.environment().exposure);
+        post_.setView({gbuffer, camera.position, fwd, Vector3Scale(right, tx), Vector3Scale(up, ty),
+                       MatrixMultiply(renderer_.prepassView(), renderer_.prepassProjection()), renderer_.environment().lightDir, dof_});
+        image = &post_.runRender(static_cast<float>(GetTime()), volume && volume->overrides.exposure ? volume->exposure : renderer_.environment().exposure);
     }
     // Debug drawing goes in after post processing too: its colours stay exact (not tonemapped).
     const ViewOptions& view = renderer_.view();

@@ -22,7 +22,7 @@
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 63;
+inline constexpr size_t kGlobalCount = 64;
 
 /// Unbinds the texture units materials keep their engine textures on (7..9, 12..15: GI, AO,
 /// reflections). Call before rendering into a target one of them may be: sampling a texture while
@@ -134,6 +134,12 @@ public:
     void setContactShadows(const AOFrame& ao) noexcept;
     /// This view's half-resolution GI (needs setGI too): materials in the prepass upsample it.
     void setGIBuffer(const GIBuffer& buffer) noexcept;
+    /// This view's prepass G-buffer for depth-aware materials (soft particles: softParticle() in
+    /// lighting.glsl). The same size as the target being drawn; 0 = none.
+    void setSceneDepth(unsigned gbuffer) noexcept;
+    /// A material's roughness and metallic (its "roughness" / "metallic" parameters, else 0.6 / 0):
+    /// the prepass keeps them for screen-space reflections.
+    [[nodiscard]] Vector2 reflectivity(std::string_view instanceKey);
     /// This view's point lights (the first kMaxPointLights).
     void setPointLights(const std::vector<PointLight>& lights) noexcept;
     /// The LOD cross-fade dither for the next binds (LodSelect.hpp): 0 draws every pixel. Per draw.
@@ -195,6 +201,7 @@ private:
     ShadowFrame shadows_;
     GIFrame gi_;
     GIBuffer giBuffer_;
+    unsigned sceneDepth_ = 0;
     AOFrame ao_;
     ReflectionFrame reflection_;
     BlobFrame blobs_;

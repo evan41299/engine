@@ -16,6 +16,7 @@ add_executable(editor
     src/TransformModal.cpp
     src/SelectionMode.cpp
     src/Hiding.cpp
+    src/sequencer/Sequencer.cpp
     src/DockTabs.cpp
     src/modeling/EditMesh.cpp
     src/modeling/ModelingMode.cpp

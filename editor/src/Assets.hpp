@@ -8,7 +8,7 @@
 
 /// What the editor knows about files under a project's assets/ folder.
 // (ShaderSource/Model3D/Picture: raylib already owns the names Shader, Model and Texture.)
-enum class AssetKind : uint8_t { Folder, Scene, Prefab, Script, ShaderSource, MasterMaterial, MaterialInstance, Model3D, Picture, Audio, Other };
+enum class AssetKind : uint8_t { Folder, Scene, Prefab, Script, ShaderSource, MasterMaterial, MaterialInstance, Model3D, Picture, Audio, Sequence, Other };
 
 /// ImGui drag-and-drop payload type. Data: the asset's key (path relative to assets/, or
 /// "engine:<path>" for engine content), NUL-terminated.
@@ -22,6 +22,7 @@ inline constexpr const char* kEntityPayload = "ENGINE_ENTITY"; // data: entt::en
     if (name.ends_with(".prefab.json")) return AssetKind::Prefab;
     if (name.ends_with(".material.glsl")) return AssetKind::MasterMaterial;
     if (name.ends_with(".mat.json")) return AssetKind::MaterialInstance;
+    if (name.ends_with(".sequence.json")) return AssetKind::Sequence;
     std::string ext = p.extension().string();
     for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (ext == ".swag") return AssetKind::Script;
@@ -45,6 +46,7 @@ inline constexpr const char* kEntityPayload = "ENGINE_ENTITY"; // data: entt::en
     case AssetKind::Model3D: return "MODEL";
     case AssetKind::Picture: return "IMAGE";
     case AssetKind::Audio: return "AUDIO";
+    case AssetKind::Sequence: return "SEQUENCE";
     case AssetKind::Other: return "FILE";
     }
     return "";

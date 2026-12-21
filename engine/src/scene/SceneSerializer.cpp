@@ -1,4 +1,5 @@
 #include "engine/scene/SceneSerializer.hpp"
+#include "engine/scene/ComponentJson.hpp"
 #include "engine/core/Platform.hpp"
 
 #include <array>
@@ -79,7 +80,7 @@ constexpr Migration kSteps[] = {{1, &entityIds}};
 
 template <class... C>
 struct ComponentList {};
-using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection, Streaming, ParticleEmitter, Light, PostProcess>;
+using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection, Streaming, ParticleEmitter, Light, PostProcess, SequencePlayer>;
 
 /// Per-component encode/decode. Reads use value() defaults so older files stay loadable.
 struct Codec {
@@ -195,6 +196,17 @@ struct Codec {
     void read(const json& j, PlanarReflection& c) const {
         c.strength = std::clamp(j.value("strength", c.strength), 0.0f, 1.0f);
         c.distortion = std::clamp(j.value("distortion", c.distortion), 0.0f, 0.5f);
+    }
+
+    json write(const SequencePlayer& c) const {
+        return {{"sequence", c.sequence}, {"playOnStart", c.playOnStart}, {"loop", c.loop}, {"speed", c.speed}, {"cameraCuts", c.cameraCuts}};
+    }
+    void read(const json& j, SequencePlayer& c) const {
+        c.sequence = j.value("sequence", c.sequence);
+        c.playOnStart = j.value("playOnStart", c.playOnStart);
+        c.loop = j.value("loop", c.loop);
+        c.speed = std::clamp(j.value("speed", c.speed), -100.0f, 100.0f);
+        c.cameraCuts = j.value("cameraCuts", c.cameraCuts);
     }
 
     json write(const PostProcess& c) const {
@@ -683,6 +695,25 @@ bool componentFromJson(Scene& scene, entt::entity e, std::string_view name, std:
     try {
         return readOne(scene.registry(), e, name, j, Codec{scene.assets()}, SerializedComponents{});
     } catch (const json::exception&) { // the wrong shape for this component
+        return false;
+    }
+}
+
+std::optional<json> componentJson(const Scene& scene, entt::entity e, std::string_view name) {
+    if (!scene.registry().valid(e)) return std::nullopt;
+    return writeOne(scene.registry(), e, name, Codec{const_cast<AssetManager&>(scene.assets())}, SerializedComponents{});
+}
+
+json componentsJson(const Scene& scene, entt::entity e) {
+    if (!scene.registry().valid(e)) return json::object();
+    return writeEntity(scene.registry(), e, Codec{const_cast<AssetManager&>(scene.assets())}, SerializedComponents{});
+}
+
+bool setComponentJson(Scene& scene, entt::entity e, std::string_view name, const json& j) {
+    if (!scene.registry().valid(e)) return false;
+    try {
+        return readOne(scene.registry(), e, name, j, Codec{scene.assets()}, SerializedComponents{});
+    } catch (const json::exception&) {
         return false;
     }
 }

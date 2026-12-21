@@ -498,6 +498,31 @@ lens. The Inspector shows the field of view and the hyperfocal distance. **Pilot
 a selected camera) looks through it in the viewport, lens and depth of field included, and flying
 moves it (one undo step when you stop). Maths: `engine/scene/CameraLens.hpp`.
 
+**Sequencer** (Window > Sequencer; Unreal's Level Sequences). A sequence
+(`assets/sequences/<name>.sequence.json`; Content Browser > New Sequence) holds keyframed tracks
+that animate **any component property** by its scene-file name: `Light.intensity`, `Light.color`,
+`Transform.position` / `rotation` / `scale`, `Camera.depthOfField.focusDistance`, `PostProcess`
+settings, a script's args... Track kinds follow the property (numbers, whole numbers, on/off,
+vectors, colors, rotations, which slerp). Keys are **smooth** (auto tangents that never overshoot),
+**linear** or **constant** (held); right-click a key, or edit it exactly in the strip above the
+timeline. A **Camera Cuts** row switches cameras.
+- **Editing:** select something and **+ Track** (or **Auto-key**: with it on, changing the selection
+  or anything animated, in the Inspector or with the gizmo, keys it at the playhead; a new track
+  also gets a key at 0 with what it was). Double-click a row to add a key, drag keys (they snap to
+  the frame grid; Shift doesn't), Delete removes one, the row's *Key* button keys what it is now.
+  Space plays, Home / End / arrows move the playhead, Ctrl+S saves, Ctrl+B browses to the file.
+- **Preview:** the level shows the sequence while the panel is open, and looking through the camera
+  cut track's camera (*Camera cuts*, by piloting it). Undo steps and saving see the level without the
+  preview, and closing the panel (or Play) puts the level's own values back.
+- **In the game:** a **SequencePlayer** component plays one (Play on start, Loop, Speed, Camera cuts:
+  while it plays, its cut camera is the view). Scripts: `me.playSequence("Intro")` (from the start;
+  `""` = the one it has), `me.stopSequence()`, `me.resumeSequence()`, `me.sequenceTime` (read / set),
+  `me.sequencePlaying`, `me.sequenceLength`, `me.sequenceSpeed`, and `when me.sequenceEnd`.
+- **Bindings** point at entities by id, or by names down from the player (`Arm/Hand`), which is what
+  makes one sequence reusable on any copy of a prefab: the format baked animations will use. Clip
+  sections (another animation played on an entity for a stretch) are in the format with a hook for
+  skeletal clips to plug into.
+
 **Ctrl+Tab** cycles the tabs of the focused window's dock area (Ctrl+Shift+Tab backwards).
 
 **Ctrl+M** (any mode): a searchable list of materials (arrows, Enter) for the selected meshes.

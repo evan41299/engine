@@ -510,6 +510,20 @@ bool editEmitter(EditorContext& ctx, std::span<const entt::entity> sel, Particle
     return changed;
 }
 
+bool editSequencePlayer(EditorContext& ctx, SequencePlayer& p) {
+    static constexpr AssetKind kSequences[]{AssetKind::Sequence};
+    bool changed = editor::property("sequence", [&] { return editor::assetField("Sequence", p.sequence, {.kinds = kSequences, .none = "(none)"}, ctx.scene.assets()); });
+    if (!p.sequence.empty() && ctx.openSequence && ImGui::SmallButton("Open in Sequencer")) ctx.openSequence(p.sequence);
+    changed |= editor::property("playOnStart", [&] { return ImGui::Checkbox("Play on start", &p.playOnStart); });
+    ImGui::SetItemTooltip("Off: it waits for a script (me.playSequence(\"\"))");
+    changed |= editor::property("loop", [&] { return ImGui::Checkbox("Loop", &p.loop); });
+    changed |= editor::property("speed", [&] { return ui::DragFloat("Speed", &p.speed, 0.01f, -10.0f, 10.0f, "%.2f x"); });
+    changed |= editor::property("cameraCuts", [&] { return ImGui::Checkbox("Camera cuts", &p.cameraCuts); });
+    ImGui::SetItemTooltip("While it plays, its camera cut track decides what the screen shows");
+    if (ctx.scene.simulating()) ImGui::TextDisabled("%s %.2f s", p.playing ? "Playing" : "Stopped at", p.time);
+    return changed;
+}
+
 bool editPostProcess(EditorContext& ctx, PostProcess& v) {
     static RenderSettingsUI ui; // its effect file list is cached
     bool changed = editor::property("priority", [&] { return ui::DragInt("Priority", &v.priority, 0.1f, -1000, 1000); });
@@ -693,6 +707,7 @@ void inspectorContents(EditorContext& ctx) {
     section<Streaming>(scene, sel, true, editStreaming, removed);
     section<Light>(scene, sel, true, editLight, removed);
     section<PostProcess>(scene, sel, true, [&](PostProcess& v) { return editPostProcess(ctx, v); }, removed);
+    section<SequencePlayer>(scene, sel, true, [&](SequencePlayer& p) { return editSequencePlayer(ctx, p); }, removed);
     section<ParticleEmitter>(scene, sel, true, [&](ParticleEmitter& p) { return editEmitter(ctx, sel, p); }, removed);
     gameComponents(scene, sel);
     if (!editRequest.empty()) ctx.openCode(std::exchange(editRequest, {}), 0);
@@ -718,6 +733,7 @@ void inspectorContents(EditorContext& ctx) {
         addItem<ParticleEmitter>(reg, sel, [] { return ParticleEmitter{}; });
         addItem<Light>(reg, sel, [] { return Light{}; });
         addItem<PostProcess>(reg, sel, [] { return PostProcess{}; });
+        addItem<SequencePlayer>(reg, sel, [] { return SequencePlayer{}; });
         bool first = true;
         for (const game::ComponentType& type : game::registry().components()) {
             if (std::ranges::all_of(sel, [&](entt::entity x) { return type.get(reg, x) != nullptr; })) continue;

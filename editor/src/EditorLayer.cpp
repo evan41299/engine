@@ -1,6 +1,7 @@
 #include "ui/NumberFields.hpp"
 #include "AssetPicker.hpp"
 #include "Hiding.hpp"
+#include "sequencer/Sequencer.hpp"
 #include "EditorLayer.hpp"
 #include "engine/scene/CameraLens.hpp"
 #include "EditorExtensions.hpp"
@@ -76,7 +77,7 @@ void EditorLayer::onAttach(Application& app) {
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}, {}, {}, {}, {}, entt::null, {}, {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}, {}, {}, {}, {}, entt::null, {}, {}, {}});
     ctx_->scenePath = [this] { return scenePath_; };
     ctx_->setMode = [this](const std::string& name) { pendingMode_ = name; };
     ctx_->focus = [this](Vector3 center, float radius) { camera_.focus(center, std::max(radius, 0.25f)); };
@@ -107,6 +108,15 @@ void EditorLayer::onAttach(Application& app) {
     editor::extensions::addMode({"Selection", 1, "Select, move, rotate and scale things (the gizmo: W/E, G shows it; M/R move/rotate Blender-style; H hides)",
                                  [] { return std::make_unique<editor::SelectionMode>(); }});
     editor::extensions::addPanel({"Pixel Editor", [this](EditorContext& c, bool* open) { pixel_.draw(c, open); }});
+    editor::extensions::addPanel({"Sequencer", [this](EditorContext& c, bool* open) { sequencer_.draw(c, open); }});
+    ctx_->openSequence = [this](const std::string& key) {
+        sequencer_.open(*ctx_, key);
+        ctx_->openPanel("Sequencer");
+    };
+    // Undo steps and the unsaved-changes check see the level without the Sequencer's preview.
+    actions_->beforeSnapshot = [this] { sequencer_.restoreScene(*ctx_); };
+    actions_->afterSnapshot = [this] { sequencer_.reapply(*ctx_); };
+    actions_->afterRestore = [this] { sequencer_.sceneReplaced(); };
     struct PaintMode final : editor::EditorMode { // Unreal's Mesh Paint slot: painting textures, in the Pixel Editor
         void enter(EditorContext& c) override { c.openPanel("Pixel Editor"); }
         [[nodiscard]] std::string status() const override { return "Paint: draw pixel art and sprite textures in the Pixel Editor (Ctrl+N new, Ctrl+O open, Ctrl+S save)"; }
@@ -357,6 +367,7 @@ void EditorLayer::play() {
     placement_.cancel(*scene_); // nothing half-placed goes into Play
     radial_.close();
     actions_->commit(); // the pre-play state is an undo step of its own
+    sequencer_.stopPreview(*ctx_); // Play starts from the level as it is (its SequencePlayers play)
     if (workspace_->prefs().captureMouse) setMouseCaptured(true);
     skyClockAtPlay_ = scene_->skyClock();
     snapshot_ = scene_io::toJson(*scene_);
@@ -413,7 +424,10 @@ void EditorLayer::save() {
         return;
     }
     actions_->commit();
-    if (!scene_io::save(*scene_, scenePath_)) {
+    sequencer_.restoreScene(*ctx_); // the level as it is, not as the Sequencer's preview has it
+    const bool saved = scene_io::save(*scene_, scenePath_);
+    sequencer_.reapply(*ctx_);
+    if (!saved) {
         TraceLog(LOG_ERROR, "EDITOR: couldn't save %s", eng::utf8(scenePath_).c_str());
         return;
     }
@@ -521,6 +535,7 @@ void EditorLayer::onUpdate(float dt) {
     if (playing() && !paused_) session_->frame(dt); // presentation-only C++ systems
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
     if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_ && !quickMenuBusy() && !mode().busy(), dt); // Alt+drag on the gizmo duplicates, not orbits
+    sequencer_.update(*ctx_, dt, *workspace_->open("Sequencer") && !playing()); // before the pilot: a camera cut can take the view
     updatePilot();
     editor::syncHidden(*ctx_, playing()); // after undo/redo (entities remade), and off during Play
     // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
@@ -546,7 +561,7 @@ void EditorLayer::shortcuts() {
 
     if (quickMenuBusy() || spaceHeld_) return; // the quick menu and placing have the keys (Esc, Enter, arrows, numbers)
     // Typing: keys belong to the field / code. The prefab editor handles its own keys.
-    if (ImGui::GetIO().WantTextInput || code_.focused() || prefab_->focused() || pixel_.focused()) return; // the Pixel Editor has its own (Ctrl+S, Ctrl+Z...)
+    if (ImGui::GetIO().WantTextInput || code_.focused() || prefab_->focused() || pixel_.focused() || sequencer_.focused()) return; // these have their own (Ctrl+S...)
     const bool ctrl = ctrlDown();
     if (shiftDown() && !ctrl && !playing() && !mode().busy()) // modes: Shift+1..9, Unreal's
         for (const auto& m : editor::extensions::modes())

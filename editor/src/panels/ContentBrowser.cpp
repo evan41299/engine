@@ -9,6 +9,8 @@
 #include <fstream>
 
 #include <imgui.h>
+
+#include <engine/scene/Sequence.hpp>
 #include <raylib.h>
 
 #include <engine/assets/AssetManager.hpp>
@@ -36,6 +38,7 @@ ImU32 colorOf(AssetKind k) {
     case AssetKind::Model3D: return IM_COL32(230, 130, 70, 255);
     case AssetKind::Picture: return IM_COL32(220, 90, 120, 255);
     case AssetKind::Audio: return IM_COL32(80, 190, 200, 255);
+    case AssetKind::Sequence: return IM_COL32(240, 200, 60, 255);
     case AssetKind::Other: return IM_COL32(120, 120, 120, 255);
     }
     return 0;
@@ -195,6 +198,9 @@ void ContentBrowser::open(EditorContext& ctx, const Item& item) {
     case AssetKind::Prefab: ctx.openPrefab(item.path); break;
     case AssetKind::Model3D: ctx.placeAsset(relative(item.path), {0, 0, 0}); break;
     case AssetKind::MaterialInstance: ctx.editMaterial(relative(item.path)); break;
+    case AssetKind::Sequence:
+        if (ctx.openSequence) ctx.openSequence(relative(item.path));
+        break;
     default:
         // Scripts, shaders and other text: the code editor (or your external one, per Settings).
         if (code::isCodeFile(item.path)) ctx.openCode(item.path, 0);
@@ -299,6 +305,7 @@ void ContentBrowser::drawTiles(EditorContext& ctx) {
         if (ImGui::MenuItem("New Material...")) ask(Ask::NewMaterial);
         if (ImGui::MenuItem("New Material Instance...")) ask(Ask::NewInstance);
         if (ImGui::MenuItem("New Post Effect...")) ask(Ask::NewPostEffect);
+        if (ImGui::MenuItem("New Sequence...")) ask(Ask::NewSequence);
         ImGui::SetItemTooltip("Parameters of MasterLit (the procedural master material) to tweak");
         ImGui::Separator();
         if (ImGui::MenuItem("Show in File Manager")) openExternally(current_);
@@ -340,6 +347,13 @@ void ContentBrowser::apply(EditorContext& ctx, const std::string& name) {
         const fs::path path = freeName(current_, file);
         std::ofstream(path) << eng::material::materialTemplate();
         ctx.openCode(path, 0);
+        break;
+    }
+    case Ask::NewSequence: {
+        const std::string file = name.ends_with(".sequence.json") ? name : name + ".sequence.json";
+        const fs::path path = freeName(current_, file);
+        if (!eng::seq::save(eng::seq::Sequence{}, path)) ec = std::make_error_code(std::errc::io_error);
+        else if (ctx.openSequence) ctx.openSequence(relative(path));
         break;
     }
     case Ask::NewPostEffect: {

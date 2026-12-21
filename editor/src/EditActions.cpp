@@ -21,6 +21,7 @@ bool EditActions::editing() const { return !ctx_.scene.simulating(); }
 void EditActions::reset(bool saved) {
     undo_.clear();
     redo_.clear();
+    if (afterRestore) afterRestore(); // a new / loaded scene: what it holds is its own
     current_ = scene_io::toJson(ctx_.scene);
     saved_ = saved ? current_ : std::string{};
 }
@@ -29,7 +30,9 @@ void EditActions::markSaved() { saved_ = current_; }
 
 void EditActions::commit() {
     if (!editing()) return;
+    if (beforeSnapshot) beforeSnapshot();
     std::string state = scene_io::toJson(ctx_.scene);
+    if (afterSnapshot) afterSnapshot();
     if (state == current_) return;
     undo_.push_back(std::move(current_));
     if (undo_.size() > kMaxSteps) undo_.erase(undo_.begin());
@@ -62,6 +65,7 @@ void EditActions::restore(const std::string& state) {
     std::vector<EntityId> ids;
     for (const entt::entity e : ctx_.selection.all()) ids.push_back(ctx_.scene.idOf(e));
     scene_io::fromJson(ctx_.scene, state);
+    if (afterRestore) afterRestore();
     ctx_.selection.clear();
     for (const EntityId id : ids) ctx_.selection.add(ctx_.scene.find(id));
     ctx_.scripts.validate(ctx_.scene);

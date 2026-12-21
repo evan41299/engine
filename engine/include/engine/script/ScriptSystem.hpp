@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <entt/entity/fwd.hpp>
@@ -95,6 +96,8 @@ public:
     void collectPhysicsEvents();
     /// A player joined (GameSession): `when world.playerJoined` runs; world.joined is their number.
     void playerJoined(PlayerId player);
+    /// An entity's own event, no values: `when me.<event>` / `when thing.<event>` (sequenceEnd).
+    void entityEvent(entt::entity e, std::string_view event);
 
     /// Runs Swag `source` once against `scene`, outside Play (the editor's quick menu and commands):
     /// `world` and the other devices, plus `devices` (the editor's own). Each source compiles once and

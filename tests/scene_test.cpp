@@ -33,6 +33,7 @@
 #include <engine/scene/Particles.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
+#include <engine/scene/Sequence.hpp>
 
 #include "AssetCatalog.hpp"
 
@@ -968,6 +969,124 @@ void devicesDemo() {
     std::filesystem::remove_all(dir);
 }
 
+void sequences() {
+    using namespace seq;
+    // ---- curves ----
+    Track t;
+    t.kind = Kind::Float;
+    setKey(t, 0.0f, {{0}}), setKey(t, 1.0f, {{10}}), setKey(t, 2.0f, {{5}});
+    float lo = 1e9f, hi = -1e9f;
+    for (int i = 0; i <= 200; ++i) {
+        const float v = sample(t, i / 100.0f).v[0];
+        lo = std::min(lo, v), hi = std::max(hi, v);
+    }
+    check(lo >= -1e-4f && hi <= 10.0f + 1e-4f && sample(t, 1.0f).v[0] == 10.0f, "smooth keys pass through their values and never overshoot");
+    check(std::abs(sample(t, 0.5f).v[0] - 5.0f) < 1e-4f && sample(t, 0.25f).v[0] < 2.5f, "smooth eases in (slower than linear at the start)");
+    t.keys[0].interp = Interp::Linear;
+    check(std::abs(sample(t, 0.25f).v[0] - 2.5f) < 1e-4f, "linear keys go straight");
+    t.keys[1].interp = Interp::Constant;
+    check(sample(t, 1.9f).v[0] == 10.0f && sample(t, 2.5f).v[0] == 5.0f, "constant keys hold until the next");
+    check(setKey(t, 1.01f, {{7}}, 1.0f / 30.0f) == 1 && t.keys.size() == 3 && t.keys[1].value.v[0] == 7.0f, "a key within half a frame replaces it");
+    Track r;
+    r.kind = Kind::Quat;
+    const Quaternion q90 = QuaternionFromAxisAngle({0, 1, 0}, PI / 2);
+    setKey(r, 0, {{0, 0, 0, 1}}, 0.01f, Interp::Linear), setKey(r, 1, {{q90.x, q90.y, q90.z, q90.w}}, 0.01f, Interp::Linear);
+    const Value half = sample(r, 0.5f);
+    check(std::abs(QuaternionToEuler({half.v[0], half.v[1], half.v[2], half.v[3]}).y - PI / 4) < 1e-3f, "rotations slerp (45 degrees half way to 90)");
+    check(kindOf("Transform", "rotation", json::array({0, 0, 0, 1.0})) == Kind::Quat && kindOf("Light", "color", json::array({1, 2, 3, 4})) == Kind::Color &&
+              kindOf("Light", "intensity", 6.0) == Kind::Float && kindOf("Camera", "primary", true) == Kind::Bool && !kindOf("Light", "type", "spot"),
+          "track kinds come from the property's JSON");
+
+    // ---- applying to a level ----
+    AssetManager assets{std::filesystem::temp_directory_path() / "eng_sequences"};
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const entt::entity lamp = scene.create("Lamp"), camA = scene.create("Wide"), camB = scene.create("Close");
+    reg.emplace<Light>(lamp);
+    CameraComponent cine;
+    cine.depthOfField = true, cine.physical = true;
+    reg.emplace<CameraComponent>(camA, cine);
+    reg.emplace<CameraComponent>(camB).primary = false;
+    Sequence s;
+    s.length = 2.0f;
+    const auto track = [&](entt::entity e, const char* component, const char* property, Kind kind) -> Track& {
+        s.tracks.push_back({{scene.idOf(e), {}, reg.get<Tag>(e).name}, component, property, kind, {}, false});
+        return s.tracks.back();
+    };
+    Track& power = track(lamp, "Light", "intensity", Kind::Float);
+    setKey(power, 0, {{0}}, 0.01f, Interp::Linear), setKey(power, 2, {{10}}, 0.01f, Interp::Linear);
+    Track& tint = track(lamp, "Light", "color", Kind::Color);
+    setKey(tint, 0, {{255, 0, 0, 255}}, 0.01f, Interp::Linear), setKey(tint, 2, {{0, 0, 255, 255}}, 0.01f, Interp::Linear);
+    Track& slide = track(lamp, "Transform", "position", Kind::Vec3);
+    setKey(slide, 0, {{0, 0, 0}}, 0.01f, Interp::Linear), setKey(slide, 2, {{4, 0, 0}}, 0.01f, Interp::Linear);
+    Track& focus = track(camA, "Camera", "depthOfField.focusDistance", Kind::Float);
+    setKey(focus, 0, {{2}}, 0.01f, Interp::Linear), setKey(focus, 2, {{12}}, 0.01f, Interp::Linear);
+    s.cuts = {{0.0f, {scene.idOf(camA), {}, "Wide"}}, {1.0f, {scene.idOf(camB), {}, "Close"}}};
+    apply({scene}, s, 1.0f);
+    const Light& l = reg.get<Light>(lamp);
+    check(std::abs(l.intensity - 5.0f) < 1e-4f && l.color.r == 128 && l.color.b == 128 && std::abs(reg.get<TransformComponent>(lamp).position.x - 2.0f) < 1e-4f,
+          "a sequence sets any component's properties (Light intensity, color; Transform)");
+    const CameraComponent& ca = reg.get<CameraComponent>(camA);
+    check(std::abs(ca.focusDistance - 7.0f) < 1e-4f && ca.physical && ca.depthOfField, "nested properties (depthOfField.focusDistance) keep the rest of the component");
+    check(cutCamera({scene}, s, 0.5f) == camA && cutCamera({scene}, s, 1.0f) == camB, "camera cuts switch at their times");
+    s.tracks[0].muted = true;
+    apply({scene}, s, 2.0f);
+    check(std::abs(reg.get<Light>(lamp).intensity - 5.0f) < 1e-4f, "a muted track leaves its property alone");
+    s.tracks[0].muted = false;
+
+    // ---- files ----
+    const json j = toJson(s);
+    const Sequence back = fromJson(json::parse(j.dump()));
+    check(back.tracks.size() == 4 && back.tracks[1].kind == Kind::Color && back.tracks[3].property == "depthOfField.focusDistance" &&
+              back.tracks[0].keys[1].value.v[0] == 10.0f && back.tracks[0].keys[0].interp == Interp::Linear && back.cuts.size() == 2 &&
+              back.cuts[1].camera.id == scene.idOf(camB) && back.tracks[0].target.name == "Lamp" && back.length == 2.0f,
+          "a sequence round-trips through its file");
+
+    // ---- relative bindings (what a baked, reusable animation uses) ----
+    const entt::entity rig = scene.create("Rig"), arm = scene.create("Arm"), hand = scene.create("Hand");
+    (void)hierarchy::attach(reg, arm, rig), (void)hierarchy::attach(reg, hand, arm);
+    check(resolve({scene, rig}, {{}, "Arm/Hand", {}}) == hand && resolve({scene, rig}, {{}, "", {}}) == rig && resolve({scene, rig}, {{}, "Leg", {}}) == entt::null,
+          "names down from a root find the entity (any copy of a prefab)");
+
+    // ---- players in the game: a script starts it and hears it end ----
+    const auto dir = std::filesystem::temp_directory_path() / "eng_sequence_play";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "scripts");
+    s.length = 0.5f;
+    for (Track& tr : s.tracks)
+        for (Key& k : tr.keys) k.time = std::min(k.time, 0.5f) / 4.0f * 4.0f;
+    s.cuts[1].time = 0.25f;
+    check(save(s, dir / "sequences" / "Fade.sequence.json"), "a sequence saves");
+    std::ofstream(dir / "scripts" / "director.swag") << "on begin\n    me.playSequence(\"Fade\")\n\nwhen me.sequenceEnd\n    me.x = 50\n";
+    AssetManager gameAssets{dir};
+    Scene game(gameAssets);
+    scene_io::fromJson(game, scene_io::toJson(scene));
+    auto& greg = game.registry();
+    const entt::entity director = game.create("Director");
+    greg.emplace<SequencePlayer>(director).playOnStart = false;
+    greg.emplace<Script>(director).path = "director.swag";
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(dir, players, audio);
+    GameSession session(game, scripts, players);
+    game.setSimulating(true);
+    session.start(ProjectSettings{});
+    const entt::entity close = game.find(scene.idOf(camB));
+    bool cutSeen = false;
+    for (int i = 0; i < 60; ++i) {
+        session.fixedUpdate(1.0f / 60.0f), session.frame(1.0f / 60.0f);
+        cutSeen |= playerCameraEntity(game, 0) == close;
+    }
+    for (const ScriptMessage& m : scripts.messages())
+        if (m.kind != ScriptMessage::Kind::Print) std::printf("     %s:%d %s\n", m.file.c_str(), m.line, m.text.c_str());
+    check(scripts.errorCount() == 0, "Sequences: no script errors");
+    check(cutSeen && greg.view<SequenceCamera>().empty(), "while it plays its camera cut is the view, and lets go at the end");
+    check(std::abs(greg.get<Light>(game.find(scene.idOf(lamp))).intensity - 10.0f) < 1e-3f, "me.playSequence played it to the end");
+    check(std::abs(greg.get<TransformComponent>(director).position.x - 50.0f) < 1e-3f, "when me.sequenceEnd ran");
+    session.stop();
+    std::filesystem::remove_all(dir);
+}
+
 void particlesDemo() {
     const std::filesystem::path src = ENGINE_DEMO_ASSETS, dir = std::filesystem::temp_directory_path() / "eng_particles_demo";
     std::filesystem::remove_all(dir);
@@ -1261,6 +1380,7 @@ int main() {
 #ifdef ENGINE_DEMO_ASSETS
     devicesDemo(); // before tests register C++ systems that would run in its session
     particlesDemo();
+    sequences();
 #endif
     debugDrawing();
     editorPieces();

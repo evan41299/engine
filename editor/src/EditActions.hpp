@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,9 @@ public:
     void group();
 
     static constexpr size_t kMaxSteps = 200;
+    /// Around taking a snapshot of the scene (an undo step, the saved-state check): the Sequencer
+    /// takes its preview off and puts it back. afterRestore: the scene was replaced (undo, reset).
+    std::function<void()> beforeSnapshot, afterSnapshot, afterRestore;
 
 private:
     [[nodiscard]] bool editing() const; // not playing

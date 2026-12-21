@@ -261,6 +261,23 @@ struct PostProcess {
     float exposure = 1.0f; // replaces World Settings' exposure (when ticked)
 };
 
+/// Plays a sequence (scene/Sequence.hpp) in the game: from the start of Play, or when a script says
+/// (`me.playSequence()`). Bindings by name resolve from this entity, so a prefab carries its own.
+struct SequencePlayer {
+    static constexpr const char* kName = "SequencePlayer";
+    std::string sequence;    // asset key: sequences/Intro.sequence.json
+    bool playOnStart = true;
+    bool loop = false;
+    float speed = 1.0f;
+    bool cameraCuts = true;  // its camera cut track takes over the view while it plays
+    // Playing now (not saved):
+    bool playing = false, started = false;
+    float time = 0.0f;
+};
+
+/// The camera a playing sequence cuts to: playerCamera looks through it (runtime only).
+struct SequenceCamera {};
+
 /// Switched off: not drawn, no physics body, its script paused (`me.active = false`, pooled entities).
 struct Inactive {};
 

@@ -1,4 +1,5 @@
 #include "engine/game/GameSession.hpp"
+#include "engine/scene/Sequence.hpp"
 
 #include <algorithm>
 
@@ -82,7 +83,10 @@ void GameSession::fixedUpdate(float dt) {
 }
 
 void GameSession::frame(float dt) {
-    if (running_) run(game::Phase::Frame, dt);
+    if (running_) {
+        run(game::Phase::Frame, dt);
+        seq::update(scene_, dt, [&](entt::entity e) { scripts_.entityEvent(e, "sequenceEnd"); }); // when me.sequenceEnd
+    }
     particles::update(scene_.registry(), dt); // visual only: per frame, after systems moved things
 }
 

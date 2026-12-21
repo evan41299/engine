@@ -26,6 +26,7 @@ namespace eng {
 
 entt::entity playerCameraEntity(const Scene& scene, PlayerId player) {
     const auto& reg = scene.registry();
+    for (const entt::entity e : reg.view<const SequenceCamera, const CameraComponent>()) return e; // a sequence's camera cut
     entt::entity best = entt::null;
     int bestRank = 1 << 30;
     for (auto [e, cam] : reg.view<const CameraComponent>().each()) {

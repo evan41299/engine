@@ -52,6 +52,8 @@ struct EditorContext {
     entt::entity piloting = entt::null;
     /// Hidden in the editor's view, by EntityId value (editor/Hiding.hpp: H, the Hierarchy's eye).
     std::unordered_set<uint64_t> hidden;
+    /// Opens a sequence (asset key) in the Sequencer panel.
+    std::function<void(const std::string& key)> openSequence;
 
     /// The Console between frames: a tab to bring forward (the menu bar's error counts ask for one),
     /// and how many log errors had been logged when its Log tab was last on screen.

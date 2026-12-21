@@ -3,6 +3,7 @@
 #include "engine/core/Profiler.hpp"
 #include "engine/core/Platform.hpp"
 #include "engine/script/ScriptSystem.hpp"
+#include "engine/scene/Sequence.hpp"
 
 #include <algorithm>
 #include <array>
@@ -452,6 +453,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         t.Events.Add(event("hit", {{"other", "Entity"}}));   // started touching something (RigidBody + Collider)
         t.Events.Add(event("enter", {{"other", "Entity"}})); // something came into its trigger, or it came into one
         t.Events.Add(event("exit", {{"other", "Entity"}}));
+        t.Events.Add(event("sequenceEnd", {})); // its SequencePlayer reached the end (not looping)
         return t;
     }
     [[nodiscard]] FSwagTypeInfo worldInfo() const {
@@ -1513,6 +1515,38 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
               return c.ok();
           });
 
+    // ---- sequences (a SequencePlayer on this entity) ----
+    const auto withPlayer = []<class F>(F) -> Fn {
+        return [](Call& c) {
+            auto* p = c.reg().try_get<SequencePlayer>(c.self);
+            return p ? F{}(c, *p) : c.fail("This entity has no SequencePlayer (add one in the inspector)");
+        };
+    };
+    E.add("playSequence", {Param("name", S)}, "", "Play a sequence from the start: \"Intro\" is sequences/Intro.sequence.json (\"\": the one it has)",
+          withPlayer([](Call& c, SequencePlayer&) {
+              std::string key = c.str(0);
+              if (!key.empty() && key.find('/') == std::string::npos && !key.ends_with(".json")) key = "sequences/" + key + ".sequence.json";
+              if (!key.empty() && !seq::cached(c.sys.scene->assets(), key)) return c.fail("No sequence " + key);
+              seq::play(*c.sys.scene, c.self, key);
+              return c.ok();
+          }));
+    E.add("stopSequence", {}, "", "Pause it where it is (playSequence starts over; sequenceTime = t moves it)",
+          withPlayer([](Call& c, SequencePlayer& p) { p.playing = false; return c.ok(); }));
+    E.add("resumeSequence", {}, "", "Carry on from where it stopped", withPlayer([](Call& c, SequencePlayer& p) { p.playing = p.started = true; return c.ok(); }));
+    E.add("getSequencePlaying", {}, "true/false", "Playing now", withPlayer([](Call& c, SequencePlayer& p) { return c.retBool(p.playing); }));
+    E.add("getSequenceTime", {}, "float", "Seconds into it", withPlayer([](Call& c, SequencePlayer& p) { return c.retFloat(p.time); }));
+    E.add("setSequenceTime", {Param("seconds", F)}, "", "", withPlayer([](Call& c, SequencePlayer& p) {
+              p.time = std::max(c.num(0), 0.0f), p.started = true;
+              if (const seq::Sequence* s = seq::cached(c.sys.scene->assets(), p.sequence)) seq::apply({*c.sys.scene, c.self}, *s, p.time = std::min(p.time, s->length));
+              return c.ok();
+          }));
+    E.add("getSequenceLength", {}, "float", "Its length in seconds", withPlayer([](Call& c, SequencePlayer& p) {
+              const seq::Sequence* s = seq::cached(c.sys.scene->assets(), p.sequence);
+              return c.retFloat(s ? s->length : 0.0f);
+          }));
+    E.add("getSequenceSpeed", {}, "float", "1 = normal, 2 = twice as fast, -1 = backwards", withPlayer([](Call& c, SequencePlayer& p) { return c.retFloat(p.speed); }));
+    E.add("setSequenceSpeed", {Param("speed", F)}, "", "", withPlayer([](Call& c, SequencePlayer& p) { p.speed = std::clamp(c.num(0), -100.0f, 100.0f); return c.ok(); }));
+
     // ---- particles (a ParticleEmitter on this entity) ----
     const auto withEmitter = []<class F>(F) -> Fn { // F: a captureless lambda(Call&, ParticleEmitter&)
         return [](Call& c) { return c.emitter() ? F{}(c, *c.emitter()) : c.fail("This entity has no ParticleEmitter (add one in the inspector)"); };
@@ -1948,6 +1982,12 @@ void ScriptSystem::collectPhysicsEvents() {
 }
 
 std::span<const HudCommand> ScriptSystem::hud() const noexcept { return impl_->hudShown; }
+
+void ScriptSystem::entityEvent(entt::entity e, std::string_view event) {
+    Impl& s = *impl_;
+    if (!s.running || !s.scene->registry().valid(e)) return;
+    s.dispatch(s.deviceValue(e), FName(std::string(event).c_str()), Args(nullptr, 0)); // when me.<event>
+}
 
 void ScriptSystem::playerJoined(PlayerId player) {
     Impl& s = *impl_;

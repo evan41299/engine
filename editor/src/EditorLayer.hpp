@@ -20,6 +20,7 @@
 #include "EditActions.hpp"
 #include "EditorMode.hpp"
 #include "paint/PixelEditor.hpp"
+#include "sequencer/Sequencer.hpp"
 #include "EditorCamera.hpp"
 #include "ViewportTools.hpp"
 #include "WindowChrome.hpp"
@@ -109,6 +110,7 @@ private:
     std::string modeName_ = "Selection";
     std::string modeBeforePlay_;
     std::string pendingMode_;
+    editor::Sequencer sequencer_;             // Window > Sequencer
     editor::PixelEditor pixel_;               // Window > Pixel Editor (Paint mode brings it forward)                 // ctx.setMode: switched at the start of the next frame              // Play switches to Selection; Stop comes back
     // Ctrl+M: a searchable list of materials for the selected meshes (any mode)
     void materialPicker();

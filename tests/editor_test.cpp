@@ -35,6 +35,7 @@
 #include "SelectionMode.hpp"
 #include "DockTabs.hpp"
 #include "Hiding.hpp"
+#include "sequencer/Sequencer.hpp"
 #include "AssetPicker.hpp"
 #include <imgui_internal.h>
 #include "paint/PixelEditor.hpp"
@@ -280,7 +281,7 @@ void modeling() {
     AudioEngine audio;
     Input input;
     ScriptSystem scripts(root / "assets", input, audio);
-    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}};
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}, {}};
     EditActions actions(ctx);
     ctx.actions = &actions;
     auto& reg = scene.registry();
@@ -508,7 +509,7 @@ void pixelEditor() {
     AudioEngine audio;
     Input input;
     ScriptSystem scripts(root / "assets", input, audio);
-    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}};
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}, {}};
     EditActions actions(ctx);
     ctx.actions = &actions;
     editor::PixelEditor px;
@@ -727,7 +728,7 @@ void hiding(AssetManager& assets) {
     AudioEngine audio;
     Input input;
     ScriptSystem scripts(defaultAssetRoot(), input, audio);
-    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}};
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}, {}};
     const entt::entity box = scene.create("Box"), lid = scene.create("Lid"), other = scene.create("Other");
     reg.emplace<MeshRenderer>(box, assets.model("builtin:cube"));
     reg.emplace<MeshRenderer>(other, assets.model("builtin:cube"));
@@ -765,6 +766,47 @@ void hiding(AssetManager& assets) {
     editor::bindBrowseTo({});
 }
 
+void sequencerPreview(AssetManager& assets) {
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    AudioEngine audio;
+    Input input;
+    ScriptSystem scripts(defaultAssetRoot(), input, audio);
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}, {}};
+    const entt::entity lamp = scene.create("Lamp");
+    reg.emplace<Light>(lamp).intensity = 6.0f;
+    editor::Sequencer sq;
+    sq.open(ctx, "sequences/__test.sequence.json");
+    sq.sequence().length = 2.0f;
+    sq.update(ctx, 0.0f, true);
+    check(sq.previewing(), "the Sequencer previews while it's open");
+    ctx.selection.set(lamp);
+    sq.autoKey = true;
+    sq.setTime(1.0f);
+    sq.update(ctx, 0.0f, true); // the selection's baseline
+    reg.get<Light>(lamp).intensity = 20.0f; // as the Inspector would
+    sq.update(ctx, 0.0f, true);
+    const auto& tracks = sq.sequence().tracks;
+    check(tracks.size() == 1 && tracks[0].component == "Light" && tracks[0].property == "intensity" && tracks[0].keys.size() == 2 &&
+              tracks[0].keys[0].value.v[0] == 6.0f && tracks[0].keys[1].time == 1.0f && tracks[0].keys[1].value.v[0] == 20.0f && sq.dirty(),
+          "Auto-key: changing the selection keys it at the playhead (and what it was at 0)");
+    sq.restoreScene(ctx);
+    check(reg.get<Light>(lamp).intensity == 6.0f, "undo steps / saving see the level's own value");
+    sq.reapply(ctx);
+    check(reg.get<Light>(lamp).intensity == 20.0f, "...and the preview comes back");
+    sq.setTime(0.5f);
+    sq.update(ctx, 0.0f, true);
+    const float mid = reg.get<Light>(lamp).intensity;
+    check(mid > 6.0f && mid < 20.0f, "scrubbing previews the curve");
+    sq.autoKey = false;
+    reg.get<Light>(lamp).intensity = 3.0f;
+    sq.update(ctx, 0.0f, true);
+    check(tracks[0].keys.size() == 2 && reg.get<Light>(lamp).intensity == 3.0f, "Auto-key off: an edit isn't keyed (it shows until the playhead moves)");
+    sq.update(ctx, 0.0f, false); // the panel closed / Play
+    check(!sq.previewing() && reg.get<Light>(lamp).intensity == 6.0f, "closing it puts the level back");
+    std::filesystem::remove(assets.path("sequences/__test.sequence.json"));
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -789,6 +831,7 @@ int main() {
         pixelEditor();
         dockTabs();
         hiding(assets);
+        sequencerPreview(assets);
         ImGui::DestroyContext();
     }
     CloseWindow();

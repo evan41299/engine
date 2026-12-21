@@ -37,7 +37,7 @@ private:
         std::string name;
         AssetKind kind;
     };
-    enum class Ask { None, NewFolder, NewScript, NewScene, Rename, Delete, NewMaterial, NewInstance, NewPostEffect };
+    enum class Ask { None, NewFolder, NewScript, NewScene, Rename, Delete, NewMaterial, NewInstance, NewPostEffect, NewSequence };
 
     void scan();
     void drawTree(const std::filesystem::path& dir);

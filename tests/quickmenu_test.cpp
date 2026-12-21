@@ -10,6 +10,7 @@
 #include <engine/project/Project.hpp>
 #include <engine/scene/Particles.hpp>
 
+#include "EditorExtensions.hpp"
 #include "quickmenu/QuickMenuSettings.hpp"
 #include "quickmenu/RadialMenu.hpp"
 
@@ -166,7 +167,29 @@ void draws() {
 
 } // namespace
 
+/// Editor modes: the toolbar's Mode menu lists them by slot (Shift+slot); one mode per slot.
+void editorModes() {
+    namespace ext = editor::extensions;
+    const auto make = [] { return std::make_unique<editor::EditorMode>(); };
+    ext::addMode({"Modeling", 5, "", make});
+    ext::addMode({"Selection", 1, "", make});
+    ext::addMode({"Landscape", 2, "", make});
+    const auto names = [] {
+        std::string out;
+        for (const auto& m : ext::modes()) out += m.name + std::to_string(m.slot) + " ";
+        return out;
+    };
+    check(names() == "Selection1 Landscape2 Modeling5 ", "modes are listed by their Shift+number");
+    ext::addMode({"Sculpt", 5, "", make});
+    check(names() == "Selection1 Landscape2 Sculpt5 ", "a mode taking a slot replaces the one there");
+    ext::removeMode("Landscape");
+    check(names() == "Selection1 Sculpt5 ", "a plugin's mode goes when it's removed");
+    const editor::EditorMode base;
+    check(base.picking() && base.gizmo() && base.editorKeys() && !base.busy() && base.status().empty(), "a plain mode is the usual editor (Selection)");
+}
+
 int main() {
+    editorModes();
     wheel();
     commands();
     settings();

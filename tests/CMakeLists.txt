@@ -58,7 +58,8 @@ if(ENGINE_RENDER_TESTS)
 
     # Editor tools on a scene: selection, multi-entity property edits, drop to surface, box select.
     add_executable(editor_tests editor_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/PropertyEdit.cpp ${PROJECT_SOURCE_DIR}/editor/src/ViewportTools.cpp
-        ${PROJECT_SOURCE_DIR}/editor/src/PlayChanges.cpp ${PROJECT_SOURCE_DIR}/editor/src/quickmenu/PlacementTool.cpp)
+        ${PROJECT_SOURCE_DIR}/editor/src/PlayChanges.cpp ${PROJECT_SOURCE_DIR}/editor/src/quickmenu/PlacementTool.cpp
+        ${PROJECT_SOURCE_DIR}/editor/src/EditActions.cpp ${PROJECT_SOURCE_DIR}/editor/src/modeling/EditMesh.cpp ${PROJECT_SOURCE_DIR}/editor/src/modeling/ModelingMode.cpp)
     target_include_directories(editor_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
     target_link_libraries(editor_tests PRIVATE eng::engine deps_imgui nlohmann_json::nlohmann_json eng::warnings)
     add_test(NAME editor_tests COMMAND editor_tests)
@@ -92,7 +93,7 @@ target_compile_definitions(packager_tests PRIVATE ENGINE_SOURCE_DIR="${PROJECT_S
 add_test(NAME packager_tests COMMAND packager_tests)
 
 # The quick menu (hold Space): the wheel's picking, place commands, settings in project.json, drawing.
-add_executable(quickmenu_tests quickmenu_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/quickmenu/RadialMenu.cpp ${PROJECT_SOURCE_DIR}/editor/src/quickmenu/PlaceCommand.cpp)
+add_executable(quickmenu_tests quickmenu_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/EditorExtensions.cpp ${PROJECT_SOURCE_DIR}/editor/src/quickmenu/RadialMenu.cpp ${PROJECT_SOURCE_DIR}/editor/src/quickmenu/PlaceCommand.cpp)
 target_include_directories(quickmenu_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
 target_link_libraries(quickmenu_tests PRIVATE eng::engine eng::warnings)
 add_test(NAME quickmenu_tests COMMAND quickmenu_tests)
@@ -102,3 +103,9 @@ add_executable(plugin_skeleton_tests plugin_skeleton_test.cpp ${PROJECT_SOURCE_D
 target_include_directories(plugin_skeleton_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
 target_link_libraries(plugin_skeleton_tests PRIVATE eng::engine eng::warnings)
 add_test(NAME plugin_skeleton_tests COMMAND plugin_skeleton_tests)
+
+# The Modeling mode's mesh operations (no window).
+add_executable(editmesh_tests editmesh_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/modeling/EditMesh.cpp)
+target_include_directories(editmesh_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
+target_link_libraries(editmesh_tests PRIVATE raylib eng::warnings)
+add_test(NAME editmesh_tests COMMAND editmesh_tests)

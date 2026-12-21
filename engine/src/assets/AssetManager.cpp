@@ -197,6 +197,17 @@ ModelHandle AssetManager::model(std::string_view key) {
     });
 }
 
+ModelHandle AssetManager::replaceModel(std::string_view key, Model model) {
+    const ModelHandle h = this->model(key);
+    if (Model* slot = models_.slot(h)) {
+        UnloadModel(*slot);
+        *slot = model;
+    }
+    lods_.erase(h.id);
+    ++modelRevision_;
+    return h;
+}
+
 const LodChain& AssetManager::lods(ModelHandle h) const {
     if (const auto it = lods_.find(h.id); it != lods_.end()) return it->second;
     static const LodChain kNone;

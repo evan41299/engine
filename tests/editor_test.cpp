@@ -1,8 +1,13 @@
 // Editor pieces that work on a scene: selection, multi-entity property edits (PropertyEdit), drop to
 // surface and box selection (ViewportTools). Needs a GL context for meshes (a hidden window).
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <set>
+#include <sstream>
 
 #include <imgui.h>
 #include <ImGuizmo.h>
@@ -17,6 +22,17 @@
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 
+#include <engine/audio/AudioEngine.hpp>
+#include <engine/core/Input.hpp>
+#include <engine/script/ScriptSystem.hpp>
+#include <engine/render/RenderPipeline.hpp>
+#include <engine/render/MaterialLibrary.hpp>
+#include <engine/project/Project.hpp>
+
+#include "EditActions.hpp"
+#include "modeling/EditMesh.hpp"
+#include "modeling/ModelingMode.hpp"
+#include "panels/Panels.hpp"
 #include "PlayChanges.hpp"
 #include "PropertyEdit.hpp"
 #include "Selection.hpp"
@@ -233,6 +249,170 @@ void viewportTools(AssetManager& assets) {
     check(picker.picked() == viewport::Picker::Picked::None, "frames without a click report neither");
 }
 
+// ---- Modeling mode, driven by scripted keys and mouse --------------------------------------------
+
+std::set<int> gDown, gPressed;
+bool keyPressed(int k) { return gPressed.contains(k); }
+bool keyDown(int k) { return gDown.contains(k) || gPressed.contains(k); }
+
+std::string slurp(const std::filesystem::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+void modeling() {
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "eng_modeling_test";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "assets" / "meshes");
+    {
+        std::ofstream(root / "assets" / "meshes" / "Box.obj") << editor::mesh::toObj(editor::mesh::cube()); // someone's mesh, shared
+    }
+    AssetManager assets(root / "assets");
+    Scene scene(assets);
+    AudioEngine audio;
+    Input input;
+    ScriptSystem scripts(root / "assets", input, audio);
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}};
+    EditActions actions(ctx);
+    ctx.actions = &actions;
+    auto& reg = scene.registry();
+    const auto make = [&](const char* name, const char* model, Vector3 at) {
+        const entt::entity e = scene.create(name);
+        reg.get<TransformComponent>(e).position = at;
+        reg.emplace<MeshRenderer>(e, assets.model(model));
+        return e;
+    };
+    const entt::entity a = make("A", "builtin:cube", {0, 0, 0});
+    const entt::entity b = make("B", "builtin:cube", {0, 0, -6});
+    const entt::entity c = make("C", "meshes/Box.obj", {-6, 0, 0});
+    const entt::entity d = make("D", "meshes/Box.obj", {-6, 0, -6});
+    actions.reset(false);
+    const auto keyOf = [&](entt::entity e) { return std::string(assets.key(reg.get<MeshRenderer>(e).model)); };
+
+    editor::ModelingMode::setKeySource(keyPressed, keyDown);
+    editor::ModelingMode mode;
+    Camera3D cam{{4, 3, 6}, {0, 0, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    ImGuiIO& io = ImGui::GetIO();
+    const auto frame = [&] {
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize({800, 600});
+        ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoInputs);
+        mode.frame({ctx, cam, {0, 0}, {800, 600}, true, true, {}});
+        ImGui::End();
+        ImGui::Render();
+        gPressed.clear();
+    };
+    const auto tap = [&](int key, std::initializer_list<int> mods = {}) {
+        for (const int m : mods) gDown.insert(m);
+        gPressed.insert(key);
+        frame();
+        for (const int m : mods) gDown.erase(m);
+        frame();
+    };
+    const auto type = [&](const char* text) {
+        for (const char* p = text; *p; ++p) tap(*p == '.' ? KEY_PERIOD : *p == '-' ? KEY_MINUS : KEY_ZERO + (*p - '0'));
+    };
+    const auto click = [&](Vector3 world) {
+        const Vector2 at = GetWorldToScreenEx(world, cam, 800, 600);
+        io.AddMousePosEvent(at.x, at.y);
+        frame();
+        io.AddMouseButtonEvent(0, true);
+        frame();
+        io.AddMouseButtonEvent(0, false);
+        frame();
+    };
+    const auto extent = [&](int axis) {
+        float hi = -1e30f;
+        for (const Vector3 v : mode.editMesh()->verts) hi = std::max(hi, axis == 0 ? v.x : axis == 1 ? v.y : v.z);
+        return hi;
+    };
+    io.AddMousePosEvent(700, 100); // away from the meshes
+    frame();
+
+    // Object mode: G, X, 3, Enter moves it 3 m along X.
+    ctx.selection.set(a);
+    tap(KEY_G), tap(KEY_X), type("3"), tap(KEY_ENTER);
+    check(std::fabs(reg.get<TransformComponent>(a).position.x - 3.0f) < 1e-4f && !mode.busy(), "Modeling: G X 3 Enter moves the object 3 m along X");
+    tap(KEY_R), tap(KEY_Z), type("90"), tap(KEY_ESCAPE);
+    check(std::fabs(reg.get<TransformComponent>(a).rotation.w - 1.0f) < 1e-4f, "...Esc cancels a rotation");
+
+    // Tab: edit a copy; the other users of the built-in cube keep theirs.
+    tap(KEY_TAB);
+    check(mode.editing() && keyOf(a).starts_with("meshes/") && keyOf(b) == "builtin:cube", "Tab edits a copy (meshes/...); B still uses the built-in cube");
+    const std::string copy = keyOf(a);
+    tap(KEY_A), tap(KEY_S), type("2"), tap(KEY_ENTER);
+    check(std::fabs(extent(0) - 1.0f) < 1e-4f && std::fabs(extent(1) - 1.0f) < 1e-4f, "A S 2 Enter scales the mesh 2x about its middle");
+    tap(KEY_THREE);
+    click({3, 1, 0}); // the top face's middle
+    tap(KEY_E), type("1"), tap(KEY_ENTER);
+    check(mode.editMesh()->faces.size() == 10 && std::fabs(extent(1) - 2.0f) < 1e-4f, "3, click the top face, E 1 Enter extrudes it 1 m up");
+    const bool ownUndo = mode.undo(ctx); // Ctrl+Z: the editor asks the mode first
+    const size_t undone = mode.editMesh()->faces.size();
+    mode.redo(ctx);
+    check(ownUndo && undone == 6 && mode.editMesh()->faces.size() == 10, "Ctrl+Z takes the extrude back (the mesh's undo, not the level's), Ctrl+Shift+Z brings it again");
+    tap(KEY_TAB);
+    const auto saved = editor::mesh::fromObj(slurp(root / "assets" / copy));
+    check(!mode.editing() && saved && saved->faces.size() == 10 && slurp(root / "assets" / copy).find("# source: builtin:cube") != std::string::npos,
+          "Tab back: the copy is saved, remembering it came from builtin:cube");
+    tap(KEY_TAB);
+    check(keyOf(a) == copy, "editing it again edits the same copy (it's A's own now)");
+    tap(KEY_P, {KEY_LEFT_SHIFT});
+    check(keyOf(b) == copy, "Shift+P with a built-in original: the level's other users of it take the edit");
+    tap(KEY_TAB);
+
+    // A shared project mesh: the copy's edit pushed into the file; the copy goes.
+    ctx.selection.set(c);
+    tap(KEY_TAB);
+    const std::string copyC = keyOf(c);
+    tap(KEY_A), tap(KEY_S), type("2"), tap(KEY_ENTER);
+    const auto boxBefore = editor::mesh::fromObj(slurp(root / "assets" / "meshes" / "Box.obj"));
+    tap(KEY_P, {KEY_LEFT_SHIFT});
+    const auto boxAfter = editor::mesh::fromObj(slurp(root / "assets" / "meshes" / "Box.obj"));
+    check(copyC != "meshes/Box.obj" && boxBefore && std::fabs(boxBefore->verts[0].x) == 0.5f, "the shared Box.obj stays untouched while its copy is edited");
+    check(boxAfter && std::fabs(std::fabs(boxAfter->verts[0].x) - 1.0f) < 1e-4f && keyOf(c) == "meshes/Box.obj" && keyOf(d) == "meshes/Box.obj" &&
+              !std::filesystem::exists(root / "assets" / copyC),
+          "Shift+P writes the edit into Box.obj (C and D both have it) and drops the spent copy");
+    tap(KEY_TAB);
+
+    // Shift+A's menu choice: a new mesh entity; Ctrl+R loop cuts round a cylinder.
+    ctx.selection.clear();
+    mode.addShape({ctx, cam, {0, 0}, {800, 600}, true, true, {}}, "Cylinder", {700, 500});
+    const entt::entity cyl = ctx.selection.primary();
+    check(reg.valid(cyl) && keyOf(cyl).starts_with("meshes/Cylinder") && reg.all_of<Collider>(cyl), "Add > Cylinder: a new entity with its own mesh and a collider");
+    reg.get<TransformComponent>(cyl).position = {0, 0, 0};
+    reg.get<TransformComponent>(a).position = {50, 0, 0}, reg.get<TransformComponent>(b).position = {50, 0, 50};
+    tap(KEY_TAB);
+    const size_t faces = mode.editMesh()->faces.size();
+    gDown.insert(KEY_LEFT_CONTROL);
+    tap(KEY_R);
+    gDown.erase(KEY_LEFT_CONTROL);
+    frame();
+    const float ang = 2.0f * PI * 2.0f / 16.0f; // a vertical edge facing the camera
+    click({0.5f * std::cos(ang), 0.0f, 0.5f * std::sin(ang)});
+    check(mode.editMesh()->faces.size() == faces + 16 && mode.editMesh()->verts.size() == 48, "Ctrl+R, click a side edge: a loop cut round the 16 sides");
+    if (const char* dir = std::getenv("ENGINE_TEST_SHOTS")) { // how edit mode looks: the cut loop selected, a face tinted
+        tap(KEY_THREE);
+        click({0.5f * std::cos(ang + 0.2f), 0.25f, 0.5f * std::sin(ang + 0.2f)});
+        tap(KEY_E), type("0.3"), tap(KEY_ENTER);
+        MaterialLibrary materials(assets);
+        RenderPipeline pipeline(materials);
+        pipeline.configure(ProjectSettings{});
+        cam.position = {2.2f, 1.6f, 2.6f};
+        RenderPipeline::Overlays overlays;
+        overlays.world = [&] { DrawGrid(20, 1.0f), mode.drawWorld(ctx, cam); };
+        (void)pipeline.render(scene, 1.0f, cam, 640, 400, overlays);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, 640, 400, overlays));
+        ImageFlipVertical(&img);
+        ExportImage(img, TextFormat("%s/modeling_edit.png", dir));
+        UnloadImage(img);
+    }
+    tap(KEY_TAB);
+    std::filesystem::remove_all(root);
+}
+
 } // namespace
 
 /// Placing by pointing (the quick menu's shapes): sits on what's under the mouse, snaps, turns, sizes,
@@ -322,6 +502,7 @@ int main() {
         playChanges(assets);
         viewportTools(assets);
         placement(assets);
+        modeling();
         ImGui::DestroyContext();
     }
     CloseWindow();

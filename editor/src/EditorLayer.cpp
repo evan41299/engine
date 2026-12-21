@@ -2,6 +2,7 @@
 #include "AssetPicker.hpp"
 #include "EditorLayer.hpp"
 #include "EditorExtensions.hpp"
+#include "modeling/ModelingMode.hpp"
 #include "quickmenu/QuickMenuSettings.hpp"
 #include "PluginsWindow.hpp"
 #include <engine/plugin/Plugins.hpp>
@@ -66,7 +67,8 @@ void EditorLayer::onAttach(Application& app) {
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}, {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}, {}, {}});
+    ctx_->focus = [this](Vector3 center, float radius) { camera_.focus(center, std::max(radius, 0.25f)); };
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
     ctx_->openScene = [this](const std::filesystem::path& f) { openScene(f); };
@@ -89,6 +91,11 @@ void EditorLayer::onAttach(Application& app) {
     session_ = std::make_unique<GameSession>(*scene_, *scripts_, app.input());
     gameView_ = std::make_unique<GameView>(app.materials(), pipeline_.get()); // one view: the editor's pipeline (GI stays warm)
     gizmoOp_ = ImGuizmo::TRANSLATE;
+    // Built-in modes (plugins add theirs, e.g. Landscape on 2). Unreal's numbers.
+    editor::extensions::addMode({"Selection", 1, "Select, move, rotate and scale things (the gizmo, W/E/R)",
+                                 [] { return std::make_unique<editor::EditorMode>(); }});
+    editor::extensions::addMode({"Modeling", 5, "Build and edit meshes in the level, with Blender's keys (Tab: edit the mesh)",
+                                 [] { return std::make_unique<editor::ModelingMode>(); }});
     app.events().sink<FileDropped>().connect<&EditorLayer::onFileDropped>(*this);
 
     // Which project: the one asked for, else the most recent that still exists, else the Demo.
@@ -102,6 +109,8 @@ void EditorLayer::onAttach(Application& app) {
 
 void EditorLayer::onDetach() {
     app_->events().sink<FileDropped>().disconnect<&EditorLayer::onFileDropped>(*this);
+    mode_->exit(*ctx_); // a mesh being edited is saved
+    mode_ = std::make_unique<editor::EditorMode>();
     session_->stop(); // before the scene it points at goes away
     scripts_->stop();
     session_.reset();
@@ -184,6 +193,7 @@ void EditorLayer::openScene(const std::filesystem::path& file) {
 
 void EditorLayer::loadScene(const std::filesystem::path& file) {
     if (playing()) stop();
+    mode_->exit(*ctx_); // what it was working on belongs to the old scene
     ctx_->selection.clear();
     if (!scene_io::load(*scene_, file)) {
         TraceLog(LOG_ERROR, "EDITOR: couldn't load scene %s", eng::utf8(file).c_str());
@@ -192,15 +202,65 @@ void EditorLayer::loadScene(const std::filesystem::path& file) {
     scenePath_ = file;
     actions_->reset(true);
     scripts_->validate(*scene_);
+    mode_->enter(*ctx_);
 }
 
 void EditorLayer::newScene() {
     if (playing()) stop();
+    mode_->exit(*ctx_);
     ctx_->selection.clear();
     scene_io::fromJson(*scene_, templates::kScene);
     scenePath_.clear(); // untitled until Save As
     actions_->reset(false);
     scripts_->validate(*scene_);
+    mode_->enter(*ctx_);
+}
+
+void EditorLayer::materialPicker() {
+    auto& reg = scene_->registry();
+    if (std::exchange(materialPick_, false)) {
+        const auto* mr = reg.valid(ctx_->selection.primary()) ? reg.try_get<MeshRenderer>(ctx_->selection.primary()) : nullptr;
+        bool any = mr != nullptr;
+        for (const entt::entity e : ctx_->selection.all()) any |= reg.valid(e) && reg.all_of<MeshRenderer>(e);
+        if (!any) return TraceLog(LOG_INFO, "EDITOR: Ctrl+M picks a material for the selected meshes: select one first");
+        materialKey_ = mr ? mr->material : std::string{};
+        ImGui::OpenPopup("##materialPicker");
+    }
+    static constexpr AssetKind kMaterials[]{AssetKind::MaterialInstance, AssetKind::MasterMaterial};
+    if (!editor::assetPickerPopup("##materialPicker", materialKey_, {.kinds = kMaterials, .engineAlways = true, .none = "MasterLit (default)"}, scene_->assets()))
+        return;
+    for (const entt::entity e : ctx_->selection.all())
+        if (auto* mr = reg.valid(e) ? reg.try_get<MeshRenderer>(e) : nullptr) mr->material = materialKey_;
+    actions_->commit();
+}
+
+void EditorLayer::setMode(std::string_view name) {
+    const auto& all = editor::extensions::modes();
+    const auto it = std::ranges::find(all, name, &editor::extensions::Mode::name);
+    if (it == all.end() || !it->make) return;
+    mode_->exit(*ctx_);
+    mode_ = it->make();
+    modeName_ = it->name;
+    mode_->enter(*ctx_);
+}
+
+// The toolbar's Mode menu (Unreal's): every mode, with its Shift+number.
+void EditorLayer::modeMenu() {
+    if (std::ranges::find(editor::extensions::modes(), modeName_, &editor::extensions::Mode::name) == editor::extensions::modes().end())
+        setMode("Selection"); // its plugin went away
+    const std::string label = modeName_ + "  v###mode";
+    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(modeName_ == "Selection" ? ImGuiCol_Button : ImGuiCol_ButtonActive));
+    if (ImGui::Button(label.c_str())) ImGui::OpenPopup("##modes");
+    ImGui::PopStyleColor();
+    ImGui::SetItemTooltip("Editor mode: what the viewport's tools and keys do. Shift+1 Selection, Shift+2 Landscape, Shift+5 Modeling (Unreal's keys)");
+    if (ImGui::BeginPopup("##modes")) {
+        for (const auto& m : editor::extensions::modes()) {
+            const std::string keys = "Shift+" + std::to_string(m.slot);
+            if (ImGui::MenuItem(m.name.c_str(), keys.c_str(), m.name == modeName_, !playing())) setMode(m.name);
+            if (!m.tip.empty()) ImGui::SetItemTooltip("%s", m.tip.c_str());
+        }
+        ImGui::EndPopup();
+    }
 }
 
 void EditorLayer::buildDemoScene() {
@@ -275,6 +335,7 @@ void EditorLayer::setMouseCaptured(bool on) {
 }
 
 void EditorLayer::play() {
+    if (modeName_ != "Selection") modeBeforePlay_ = modeName_, setMode("Selection"); // back after Stop
     placement_.cancel(*scene_); // nothing half-placed goes into Play
     radial_.close();
     actions_->commit(); // the pre-play state is an undo step of its own
@@ -307,6 +368,7 @@ void EditorLayer::stop() {
     for (const EntityId id : selected) ctx_->selection.add(scene_->find(id));
     scripts_->validate(*scene_);
     if (!playChanges_.empty()) openPopup_ = Popup::KeepPlayChanges; // ...then the edits made during it, if wanted
+    if (!modeBeforePlay_.empty()) setMode(std::exchange(modeBeforePlay_, {}));
 }
 
 void EditorLayer::keepPlayChanges(bool keep) {
@@ -439,7 +501,7 @@ void EditorLayer::onUpdate(float dt) {
     scripts_->pollHotReload(dt);
     if (playing() && !paused_) session_->frame(dt); // presentation-only C++ systems
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
-    if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_ && !quickMenuBusy(), dt); // Alt+drag on the gizmo duplicates, not orbits
+    if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_ && !quickMenuBusy() && !mode().busy(), dt); // Alt+drag on the gizmo duplicates, not orbits
     // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
     if (scene_->skyPreview() && !playing()) scene_->advanceSky(dt);
     if (!playing()) eng::particles::update(scene_->registry(), dt); // the editor previews emitters (Play: GameSession)
@@ -465,16 +527,24 @@ void EditorLayer::shortcuts() {
     // Typing: keys belong to the field / code. The prefab editor handles its own keys.
     if (ImGui::GetIO().WantTextInput || code_.focused() || prefab_->focused()) return;
     const bool ctrl = ctrlDown();
+    if (shiftDown() && !ctrl && !playing() && !mode().busy()) // modes: Shift+1..9, Unreal's
+        for (const auto& m : editor::extensions::modes())
+            if (m.slot >= 1 && m.slot <= 9 && IsKeyPressed(KEY_ONE + m.slot - 1) && m.name != modeName_) {
+                setMode(m.name);
+                return;
+            }
     if (ctrl && IsKeyPressed(KEY_P)) palette_.open();
     if (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT)) // view modes, Unreal's keys
         for (const auto& [key, mode] : {std::pair{KEY_TWO, eng::ViewMode::Wireframe}, std::pair{KEY_THREE, eng::ViewMode::Unlit},
                                         std::pair{KEY_FOUR, eng::ViewMode::Lit}, std::pair{KEY_SIX, eng::ViewMode::LightingOnly}})
             if (IsKeyPressed(key)) workspace_->prefs().viewMode = eng::viewModeInfo(mode).name;
+    if (ctrl && IsKeyPressed(KEY_M) && !playing()) materialPick_ = true; // a material for the selected meshes
     if (ctrl && IsKeyPressed(KEY_S)) save();
     if (ctrl && IsKeyPressed(KEY_Q)) requestClose();
-    if (ctrl && IsKeyPressed(KEY_Z)) shiftDown() ? actions_->redo() : actions_->undo();
-    if (ctrl && IsKeyPressed(KEY_Y)) actions_->redo();
+    if (ctrl && IsKeyPressed(KEY_Z) && !(shiftDown() ? mode().redo(*ctx_) : mode().undo(*ctx_))) shiftDown() ? actions_->redo() : actions_->undo();
+    if (ctrl && IsKeyPressed(KEY_Y) && !mode().redo(*ctx_)) actions_->redo();
     if (browser_.focused()) return; // its keys (F2, Delete, Enter) are for files
+    if (!mode().editorKeys() && !playing()) return; // the mode has its own (ModeFrame)
     if (ctrl && IsKeyPressed(KEY_C)) actions_->copy();
     if (ctrl && IsKeyPressed(KEY_X)) actions_->cut();
     if (ctrl && IsKeyPressed(KEY_V)) actions_->paste();
@@ -690,6 +760,7 @@ void EditorLayer::onRender(float alpha) {
                 viewport::drawPartition(*scene_, renderCam_.position, away);
             }
             viewport::drawHelpers(*scene_, ctx_->selection, flags);
+            if (!playing()) mode().drawWorld(*ctx_, renderCam_);
         };
     if (playing())
         overlays.screen = [this] {
@@ -773,8 +844,8 @@ void EditorLayer::drawViewport() {
             const bool imageHovered = ImGui::IsItemHovered();
             viewportDrop({min.x, min.y});
             // The quick menu (hold Space) and placing by pointing: while either is on, it has the mouse.
-            const bool quick = !playing() && quickMenuFrame({min.x, min.y}, {size.x, size.y}, imageHovered);
-            if (!placement_.active()) drawGizmo({min.x, min.y}, {size.x, size.y});
+            const bool quick = !playing() && mode().picking() && !mode().busy() && quickMenuFrame({min.x, min.y}, {size.x, size.y}, imageHovered);
+            if (!placement_.active() && (playing() || mode().gizmo())) drawGizmo({min.x, min.y}, {size.x, size.y});
 
             // Time of day, top-right of the viewport (when the level has a sky).
             bool overOverlay = false;
@@ -800,8 +871,22 @@ void EditorLayer::drawViewport() {
                 ImGui::TextColored({1, 0.85f, 0.4f, 1}, "Editing live: click to select, W/E/R gizmos");
             }
 
-            if (editingView()) {
-                boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay && !quick);
+            if (!playing()) { // the editor mode: its keys, mouse and overlay
+                const bool keys = imageHovered && !camera_.capturingMouse() && !ImGui::GetIO().WantTextInput && !quickMenuBusy();
+                const Workspace::Prefs& wp = workspace_->prefs();
+                mode().frame({*ctx_, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay && !quick, keys,
+                              {wp.snap, wp.snapMove, wp.snapRotate, wp.snapScale}});
+                if (const std::string status = mode().status(); !status.empty()) {
+                    const ImVec2 at{min.x + 8.0f, min.y + size.y - ImGui::GetFrameHeight() - 4.0f};
+                    ImDrawList* dl = ImGui::GetWindowDrawList();
+                    const ImVec2 ts = ImGui::CalcTextSize(status.c_str());
+                    dl->AddRectFilled({at.x - 5, at.y - 3}, {at.x + ts.x + 5, at.y + ts.y + 3}, IM_COL32(20, 20, 24, 200), 4.0f);
+                    dl->AddText(at, IM_COL32(230, 230, 235, 255), status.c_str());
+                }
+            }
+            materialPicker();
+            if (editingView() && (playing() || mode().picking())) {
+                boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay && !quick && !mode().busy());
                 // Picking something brings hidden gizmos back (also in Play); clicking nothing / the sky
                 // hides them again if that's how they came back. G keeps them either way.
                 bool& shown = workspace_->prefs().showGizmos;
@@ -906,6 +991,9 @@ void EditorLayer::toolBar() {
     }
     Workspace::Prefs& p = workspace_->prefs();
 
+    modeMenu();
+    ImGui::SameLine();
+    if (!mode().gizmo()) ImGui::BeginDisabled();
     // Transform tools
     if (toggleButton("Move (W)", gizmoOp_ == ImGuizmo::TRANSLATE)) gizmoOp_ = ImGuizmo::TRANSLATE;
     ImGui::SameLine();
@@ -925,6 +1013,7 @@ void EditorLayer::toolBar() {
     if (gizmoOp_ == ImGuizmo::ROTATE) ui::DragFloat("##snap", &p.snapRotate, 1.0f, 1.0f, 90.0f, "%.0f deg");
     else if (gizmoOp_ == ImGuizmo::SCALE) ui::DragFloat("##snap", &p.snapScale, 0.01f, 0.01f, 10.0f, "%.2f");
     else ui::DragFloat("##snap", &p.snapMove, 0.05f, 0.05f, 100.0f, "%.2f m");
+    if (!mode().gizmo()) ImGui::EndDisabled();
 
     // Play controls, centred
     const float playW = 220.0f;

@@ -9,6 +9,10 @@ std::vector<Panel>& panelList() {
     static std::vector<Panel> list;
     return list;
 }
+std::vector<Mode>& modeList() {
+    static std::vector<Mode> list;
+    return list;
+}
 std::vector<WorldSettingsSection>& sectionList() {
     static std::vector<WorldSettingsSection> list;
     return list;
@@ -30,5 +34,13 @@ void removeWorldSettingsSection(std::string_view name) {
     std::erase_if(sectionList(), [&](const WorldSettingsSection& s) { return s.name == name; });
 }
 const std::vector<WorldSettingsSection>& worldSettingsSections() { return sectionList(); }
+
+void addMode(Mode mode) {
+    std::erase_if(modeList(), [&](const Mode& m) { return m.name == mode.name || m.slot == mode.slot; });
+    modeList().push_back(std::move(mode));
+    std::ranges::sort(modeList(), {}, &Mode::slot);
+}
+void removeMode(std::string_view name) { std::erase_if(modeList(), [&](const Mode& m) { return m.name == name; }); }
+const std::vector<Mode>& modes() { return modeList(); }
 
 } // namespace editor::extensions

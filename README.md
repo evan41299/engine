@@ -384,6 +384,41 @@ drag-to-attach in the Hierarchy and Add Component work on the whole selection.
 (a value copied from one entity pastes onto others of the same kind). A mark in the left margin
 shows values that aren't the default; click it to reset. Works for C++ components too.
 
+**Editor modes (Unreal's).** The toolbar's Mode menu, or **Shift+number**, switches what the viewport's
+tools and keys do: **Shift+1 Selection** (the usual editor: pick, gizmo, W/E/R, Delete...), **Shift+2
+Landscape** (from the Terrain plugin: brings the Terrain window forward), **Shift+5 Modeling** (meshes in
+the level with Blender's keys, below). Each mode decides whether the editor's picking, gizmo and
+viewport keys stay on, and adds its own keys, mouse tools, 3D drawing and a hint line along the
+viewport's bottom; Ctrl+Z goes to the mode first (a mode with its own undo). Play switches to Selection
+and Stop comes back. A plugin adds a mode with `editor::extensions::addMode({"Name", slot, tip, make})`,
+an `editor::EditorMode` (`editor/src/EditorMode.hpp`).
+
+**Modeling mode (Shift+5): Blender's keys.**
+
+- **Object**: click / drag a box to select, **G/R/S** move/rotate/scale, **Shift+A** add a mesh (cube,
+  plane, cylinder, cone, sphere: a new entity with its own `meshes/<Name>.obj` and a collider),
+  **Shift+D** duplicate, **X** delete, **A** / **Alt+A** all / none, **Numpad .** frame it, **Tab** edit it.
+- **Edit Mesh** (Tab): **1/2/3** vertex / edge / face, click (Shift toggles) or drag a box (Shift adds, Ctrl
+  takes away), **A**, **Alt+A**, **Ctrl+I** invert, **Ctrl+L** linked, **G/R/S**, **E** extrude (faces move
+  along their normal), **I** inset, **Ctrl+R** loop cut (point at an edge, click), **F** fill (2 vertices:
+  an edge; more: a face), **M** merge at the middle, **X** delete, **Shift+D** duplicate, **Shift+A** add a
+  shape into this mesh, **Shift+N** recalculate normals, **Alt+N** flip, **Alt+Z** x-ray, **Numpad .**,
+  **Ctrl+Z / Ctrl+Shift+Z** the mesh's own undo, **Tab** done.
+- **While moving** (G/R/S/E/I): **X/Y/Z** lock an axis (again: free; **Shift+X** everything but X), type
+  a number (metres, degrees, a factor; `-` flips it), **Ctrl** snaps (the toolbar's steps), **Enter** or
+  click confirms, **Esc** or right-click cancels.
+- A strip in the viewport has the same choices as buttons, and the bottom line says what the keys do.
+- **Edits never change a shared mesh.** The first Tab on an entity makes it its own copy
+  (`meshes/<entity>.obj`, `# source:` naming the original); the original and everything else using it
+  stay as they were. Editing it again edits the same copy. **Shift+P** pushes the edit back: into the
+  original file when it's a project `.obj` (every entity using it changes; the spent copy is deleted),
+  or, for a built-in or imported model that can't be written, every entity in the level using the
+  original switches to this mesh.
+- Meshes are `.obj`: triangles for drawing and other tools, plus `#ngon` lines keeping the real polygons.
+  Each change is saved; Hull colliders follow the new shape.
+
+**Ctrl+M** (any mode): a searchable list of materials (arrows, Enter) for the selected meshes.
+
 **Quick menu (hold Space over the viewport).** A radial menu for blocking out and building levels
 fast. It opens where the mouse is. Move toward a section (Shapes, Prefabs, World, VFX),
 keep going toward an item, and let go of Space. Arrow keys and 1-9 pick too, and Esc closes it. It

@@ -1,6 +1,10 @@
 #pragma once
 #include <functional>
 #include <optional>
+
+#include <engine/scene/Components.hpp>
+
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,6 +37,17 @@ struct PlaceCommand {
 };
 [[nodiscard]] std::optional<PlaceCommand> parsePlace(std::string_view command);
 [[nodiscard]] std::string placeCommand(const PlaceCommand& p);
+/// The Lights section's presets (editor.placeLight): Warm, Cool, Bright, Candle, Torch (with a flame), Neon.
+struct LightPreset {
+    std::string_view name;
+    eng::Light light;
+    bool flame = false; // a small Fire emitter on it too
+};
+[[nodiscard]] std::span<const LightPreset> lightPresets();
+[[nodiscard]] const LightPreset* lightPreset(std::string_view name); // any case
+[[nodiscard]] std::optional<std::string> parsePlaceLight(std::string_view command);
+[[nodiscard]] std::string placeLightCommand(std::string_view preset);
+
 /// editor.placeVfx("Fire"): the effect it places (a built-in one, or a prefab with emitters).
 [[nodiscard]] std::optional<std::string> parsePlaceVfx(std::string_view command);
 [[nodiscard]] std::string placeVfxCommand(std::string_view effect);

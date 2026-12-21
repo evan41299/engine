@@ -1,4 +1,6 @@
 #include <cstdio>
+#include <algorithm>
+#include <cctype>
 #include <regex>
 
 #include "quickmenu/QuickMenuSettings.hpp"
@@ -23,6 +25,35 @@ std::optional<std::string> parsePlaceVfx(std::string_view command) {
     if (std::regex_match(text.c_str(), m, vfx)) return m[1].str();
     return std::nullopt;
 }
+
+std::span<const LightPreset> lightPresets() {
+    static const LightPreset presets[]{
+        {"Warm", {{255, 190, 125, 255}, 6.0f, 8.0f, 0.1f, 0.0f}},
+        {"Cool", {{160, 195, 255, 255}, 6.0f, 8.0f, 0.1f, 0.0f}},
+        {"Bright", {{255, 246, 232, 255}, 25.0f, 18.0f, 0.2f, 0.0f}},
+        {"Candle", {{255, 165, 80, 255}, 1.5f, 3.5f, 0.05f, 0.3f}},
+        {"Torch", {{255, 140, 60, 255}, 6.0f, 8.0f, 0.15f, 0.35f}, true},
+        {"Neon", {{255, 60, 200, 255}, 8.0f, 6.0f, 0.1f, 0.0f}},
+    };
+    return presets;
+}
+
+const LightPreset* lightPreset(std::string_view name) {
+    for (const LightPreset& p : lightPresets())
+        if (p.name.size() == name.size() && std::equal(name.begin(), name.end(), p.name.begin(), [](char a, char b) { return std::tolower(a) == std::tolower(b); }))
+            return &p;
+    return nullptr;
+}
+
+std::optional<std::string> parsePlaceLight(std::string_view command) {
+    static const std::regex light(R"re(^\s*editor\.placeLight\(\s*"([^"]*)"\s*\)\s*$)re");
+    std::cmatch m;
+    const std::string text(command);
+    if (std::regex_match(text.c_str(), m, light)) return m[1].str();
+    return std::nullopt;
+}
+
+std::string placeLightCommand(std::string_view preset) { return "editor.placeLight(\"" + std::string(preset) + "\")"; }
 
 std::string placeVfxCommand(std::string_view effect) { return "editor.placeVfx(\"" + std::string(effect) + "\")"; }
 

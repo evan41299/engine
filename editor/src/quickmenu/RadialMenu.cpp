@@ -293,6 +293,13 @@ void drawIcon(ImDrawList& dl, const std::string& icon, ImVec2 c, float size, ImU
     } else if (icon == "grid") {
         dl.AddRect(P(-0.9f, -0.9f), P(0.9f, 0.9f), col, 0, 0, th);
         line(-0.3f, -0.9f, -0.3f, 0.9f), line(0.3f, -0.9f, 0.3f, 0.9f), line(-0.9f, -0.3f, 0.9f, -0.3f), line(-0.9f, 0.3f, 0.9f, 0.3f);
+    } else if (icon == "light") { // a bulb: a round glass on a little base, with rays
+        dl.AddCircle(P(0, -0.25f), h * 0.45f, col, 16, th);
+        dl.AddRectFilled(P(-0.2f, 0.3f), P(0.2f, 0.6f), col);
+        for (int i = 0; i < 3; ++i) {
+            const float a = -kPi * 0.5f + (static_cast<float>(i) - 1.0f) * 0.7f;
+            dl.AddLine(polar(P(0, -0.25f), h * 0.62f, a), polar(P(0, -0.25f), h * 0.92f, a), col, th);
+        }
     } else if (icon == "vfx") {
         for (int i = 0; i < 4; ++i) {
             const float a = kPi / 4.0f + kPi / 2.0f * static_cast<float>(i);

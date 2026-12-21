@@ -76,7 +76,7 @@ constexpr Migration kSteps[] = {{1, &entityIds}};
 
 template <class... C>
 struct ComponentList {};
-using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection, Streaming, ParticleEmitter>;
+using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection, Streaming, ParticleEmitter, Light>;
 
 /// Per-component encode/decode. Reads use value() defaults so older files stay loadable.
 struct Codec {
@@ -188,6 +188,17 @@ struct Codec {
         c.distortion = std::clamp(j.value("distortion", c.distortion), 0.0f, 0.5f);
     }
 
+    json write(const Light& c) const {
+        return {{"color", c.color}, {"intensity", c.intensity}, {"range", c.range}, {"radius", c.radius}, {"flicker", c.flicker}};
+    }
+    void read(const json& j, Light& c) const {
+        c.color = j.value("color", c.color);
+        c.intensity = std::clamp(j.value("intensity", c.intensity), 0.0f, 100000.0f);
+        c.range = std::clamp(j.value("range", c.range), 0.1f, 1000.0f);
+        c.radius = std::clamp(j.value("radius", c.radius), 0.01f, 100.0f);
+        c.flicker = std::clamp(j.value("flicker", c.flicker), 0.0f, 1.0f);
+    }
+
     json write(const ParticleEmitter& c) const {
         using P = ParticleEmitter;
         return {{"playing", c.playing}, {"mode", c.mode == P::Mode::Burst ? "burst" : "continuous"}, {"rate", c.rate},
@@ -218,8 +229,8 @@ struct Codec {
         num("lifetimeRandom", c.lifetimeRandom, 0.0f, 1.0f);
         num("gravity", c.gravity, -10.0f, 10.0f);
         num("drag", c.drag, 0.0f, 50.0f);
-        num("sizeStart", c.sizeStart, 0.0f, 100.0f);
-        num("sizeEnd", c.sizeEnd, 0.0f, 100.0f);
+        num("sizeStart", c.sizeStart, 0.0f, 10000.0f);
+        num("sizeEnd", c.sizeEnd, 0.0f, 10000.0f);
         num("sizeRandom", c.sizeRandom, 0.0f, 1.0f);
         num("fadeIn", c.fadeIn, 0.0f, 600.0f);
         num("fadeOut", c.fadeOut, 0.0f, 600.0f);

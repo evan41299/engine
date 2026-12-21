@@ -13,6 +13,9 @@ add_executable(editor
     src/Workspace.cpp
     src/EditorStyle.cpp
     src/ViewportTools.cpp
+    src/TransformModal.cpp
+    src/SelectionMode.cpp
+    src/DockTabs.cpp
     src/modeling/EditMesh.cpp
     src/modeling/ModelingMode.cpp
     src/paint/PixelCanvas.cpp

@@ -302,6 +302,11 @@ void drawHelpers(const Scene& scene, const Selection& selection, const OverlayFl
         if (!flags.helpers) break;
         const auto pose = hierarchy::worldPose(reg, e);
         const bool emitter = reg.all_of<ParticleEmitter>(e);
+        if (const auto* light = reg.try_get<Light>(e)) { // a bulb in its own colour, and how far it reaches (selected)
+            DrawSphereWires(pose.position, 0.15f, 6, 8, Color{light->color.r, light->color.g, light->color.b, 255});
+            if (selection.contains(e)) DrawCircle3D(pose.position, light->range, {1, 0, 0}, 90.0f, Color{255, 230, 120, 90});
+            if (!emitter) continue;
+        }
         DrawCubeWiresV(pose.position, kHelperSize, reg.all_of<CameraComponent>(e) ? SKYBLUE : emitter ? Color{255, 150, 60, 255} : GRAY);
         if (emitter) DrawLine3D(pose.position, Vector3Add(pose.position, Vector3RotateByQuaternion({0, 0.6f, 0}, pose.rotation)), Color{255, 150, 60, 255}); // emits along +Y
         if (reg.all_of<CameraComponent>(e)) DrawLine3D(pose.position, Vector3Add(pose.position, forwardOf(pose.rotation)), SKYBLUE);

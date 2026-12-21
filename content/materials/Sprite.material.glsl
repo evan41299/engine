@@ -27,8 +27,9 @@ uniform bool useVertexColor = false;
 uniform float cutoff = 0.5;        // @range(0,1) @label(Mask Cutoff)
 
 // @group(Flipbook)
-uniform int columns = 1;           // @range(1,16)
-uniform int rows = 1;              // @range(1,16)
+uniform int columns = 1;           // @range(1,64)
+uniform int rows = 1;              // @range(1,64)
+uniform int frames = 0;            // @range(0,1024) @label(Frame Count) How many cells are frames (0: all)
 uniform float fps = 0.0;           // @range(0,60) @label(Frames Per Second)
 uniform float startFrame = 0.0;    // @range(0,255) @label(First Frame)
 
@@ -38,7 +39,7 @@ uniform float glow = 0.0;          // @range(0,20) @label(Glow)
 uniform float roughness = 0.8;     // @range(0.03,1)
 
 void surface(SurfaceInput i, inout Surface s) {
-    vec2 uv = flipbookUV(i.uv, columns, rows, startFrame + fps * i.time);
+    vec2 uv = flipbookUV(i.uv, columns, rows, frames, startFrame + fps * i.time);
     vec4 c = vec4(color, 1.0);
     if (shape == 0) {
         vec4 t = texture(picture, uv);

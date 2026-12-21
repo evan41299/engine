@@ -27,6 +27,17 @@ QuickMenu QuickMenu::defaults() {
                            {"Drop to Ground", "drop", "action", "editor.dropSelection()"},
                            {"Random Turn", "rotate", "action", "foreach e in editor.selection\n    e.turn(math.rand(0, 360))"},
                            {"Toggle Snap", "grid", "action", "editor.snap = not editor.snap"}}});
+    // Point lights by pointing (editor.placeLight presets; Alt+wheel raises them while placing).
+    m.sections.push_back({"Lights",
+                          {250, 210, 90, 255},
+                          false,
+                          "",
+                          {{"Warm", "light", "light", R"(editor.placeLight("Warm"))"},
+                           {"Cool", "light", "light", R"(editor.placeLight("Cool"))"},
+                           {"Bright", "light", "light", R"(editor.placeLight("Bright"))"},
+                           {"Candle", "light", "light", R"(editor.placeLight("Candle"))"},
+                           {"Torch", "light", "light", R"(editor.placeLight("Torch"))"},
+                           {"Neon", "light", "light", R"(editor.placeLight("Neon"))"}}});
     // Built-in effects (particles::presetNames), then any prefab saved in assets/vfx.
     m.sections.push_back({"VFX",
                           {190, 110, 200, 255},

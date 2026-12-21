@@ -147,12 +147,24 @@ struct CameraArm {
     bool collide = true;
 };
 
+/// A point light: lights surfaces around it (the lit shader's point lights, the 16 that matter most to
+/// each view) and global illumination bounces it. Shines from the entity's position.
+struct Light {
+    static constexpr const char* kName = "Light";
+    Color color{255, 214, 170, 255}; // warm white
+    float intensity = 6.0f;          // brightness 1 m away
+    float range = 8.0f;              // metres: it fades to nothing there
+    float radius = 0.1f;             // the bulb's size: closer than this it gets no brighter
+    float flicker = 0.0f;            // 0 steady .. 1 a lot (fire, candles)
+};
+
 /// Sprays camera-facing particles (Particles.hpp simulates and draws them; the editor previews them).
 /// Everything is here: no separate effect asset yet. Spawned along the entity's local +Y.
 struct ParticleEmitter {
     static constexpr const char* kName = "ParticleEmitter";
     static constexpr const char* kUnlit = "engine:materials/ParticleUnlit.material.glsl"; // additive glow
     static constexpr const char* kLit = "engine:materials/ParticleLit.material.glsl";     // lit, see-through puffs
+    static constexpr const char* kDithered = "engine:materials/ParticleDithered.material.glsl"; // masked dither: no sorting, writes depth
     enum class Mode : uint8_t { Continuous, Burst };
     enum class Shape : uint8_t { Point, Sphere, Box };
 
@@ -169,7 +181,7 @@ struct ParticleEmitter {
     float lifetime = 1.5f, lifetimeRandom = 0.25f; // seconds, +- fraction
     float gravity = 0.0f;              // times 9.81 m/s^2 down (negative rises)
     float drag = 0.0f;                 // velocity lost per second
-    float sizeStart = 0.25f, sizeEnd = 0.05f, sizeRandom = 0.2f; // metres, +- fraction
+    float sizeStart = 0.25f, sizeEnd = 0.05f, sizeRandom = 0.2f; // metres (times the entity's scale), +- fraction
     Color colorStart{255, 200, 80, 255}, colorEnd{255, 60, 20, 255}; // over its life
     float fadeIn = 0.1f, fadeOut = 0.5f; // seconds to appear / disappear
     float spin = 0.0f;                 // radians per second, random +- this

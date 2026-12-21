@@ -32,17 +32,13 @@ using mesh::Mode;
 constexpr const char* kBlockout = "engine:materials/Blockout.mat.json";
 constexpr const char* kMarker = "# modeling mesh"; // made here: safe to edit in place when only one entity uses it
 constexpr Color kSelected{255, 160, 40, 255};
-constexpr Color kAxis[3]{{230, 70, 70, 255}, {90, 200, 90, 255}, {80, 140, 240, 255}};
 
-ModelingMode::KeyFn gPressed = [](int k) { return IsKeyPressed(k); };
-ModelingMode::KeyFn gDown = [](int k) { return IsKeyDown(k); };
-bool shift() { return gDown(KEY_LEFT_SHIFT) || gDown(KEY_RIGHT_SHIFT); }
-bool ctrl() { return gDown(KEY_LEFT_CONTROL) || gDown(KEY_RIGHT_CONTROL); }
-bool alt() { return gDown(KEY_LEFT_ALT) || gDown(KEY_RIGHT_ALT); }
-bool plain() { return !shift() && !ctrl() && !alt(); }
-bool pressed(int key) { return gPressed(key); }
+using keys::alt;
+using keys::ctrl;
+using keys::plain;
+using keys::pressed;
+using keys::shift;
 
-Vector3 axisVector(int a) { return a == 0 ? Vector3{1, 0, 0} : a == 1 ? Vector3{0, 1, 0} : Vector3{0, 0, 1}; }
 
 /// A project .obj this editor can write (not built-in, engine or plugin content).
 bool writable(std::string_view key) {
@@ -128,6 +124,37 @@ std::vector<entt::entity> usersOf(const Scene& scene, std::string_view key) {
     return out;
 }
 
+/// Meshes this mode made that nothing uses any more (the level, other scenes, prefabs): interim copies
+/// left by pushes and cancels. Removed; returns how many. The open scene's file doesn't count: what's
+/// in the level now is what it will save.
+int sweepOrphans(const EditorContext& ctx) {
+    const Scene& scene = ctx.scene;
+    const std::filesystem::path root = scene.assets().root(), open = ctx.scenePath ? ctx.scenePath() : std::filesystem::path{};
+    std::string refs;
+    std::vector<std::filesystem::path> made;
+    std::error_code ec;
+    for (const auto& e : std::filesystem::recursive_directory_iterator(root, ec)) {
+        if (!e.is_regular_file()) continue;
+        const std::string name = e.path().filename().string();
+        if (name.ends_with(".obj")) {
+            std::ifstream in(e.path(), std::ios::binary);
+            std::string first;
+            std::getline(in, first);
+            if (first.starts_with(kMarker)) made.push_back(e.path());
+        } else if ((name.ends_with(".scene.json") || name.ends_with(".prefab.json")) && !std::filesystem::equivalent(e.path(), open, ec)) {
+            refs += readFile(e.path());
+        }
+    }
+    int removed = 0;
+    for (const auto& file : made) {
+        const std::string key = scene.assets().keyOf(file);
+        if (key.empty() || !usersOf(scene, key).empty() || refs.find("\"" + key + "\"") != std::string::npos) continue;
+        std::filesystem::remove(file, ec);
+        removed += ec ? 0 : 1;
+    }
+    return removed;
+}
+
 void refreshBodies(Scene& scene, std::string_view key) { // hull colliders follow the new shape
     for (const entt::entity e : usersOf(scene, key))
         if (scene.registry().all_of<Collider>(e)) scene.invalidateBody(e);
@@ -145,8 +172,6 @@ Vector2 mouse() {
 }
 
 } // namespace
-
-void ModelingMode::setKeySource(KeyFn p, KeyFn d) { gPressed = p, gDown = d; }
 
 // ---- view ---------------------------------------------------------------------------------------
 
@@ -255,7 +280,7 @@ bool ModelingMode::beginEdit(EditorContext& ctx, entt::entity e) {
         s.key = key, s.source = sourceOf(text);
         note_.clear();
     } else {
-        s.source = text.starts_with(kMarker) && !sourceOf(text).empty() ? sourceOf(text) : key;
+        s.source = key; // the mesh it was shared from: Shift+P goes back there
         s.key = freshKey(assets, reg.all_of<Tag>(e) ? reg.get<Tag>(e).name : "Mesh");
         writeMesh(assets, s.key, s.mesh, s.source);
         mr->model = assets.model(s.key);
@@ -271,7 +296,7 @@ bool ModelingMode::beginEdit(EditorContext& ctx, entt::entity e) {
 
 void ModelingMode::endEdit(EditorContext& ctx) {
     if (!edit_) return;
-    if (modal_.kind != Modal::None) endModal(ctx, true);
+    if (modal_.tm.active()) endModal(ctx, true);
     cutting_ = box_ = pressed_ = false;
     save(ctx);
     refreshBodies(ctx.scene, edit_->key);
@@ -280,7 +305,7 @@ void ModelingMode::endEdit(EditorContext& ctx) {
 
 void ModelingMode::cancelEdit(EditorContext& ctx) {
     if (!edit_) return;
-    if (modal_.kind != Modal::None) endModal(ctx, false);
+    if (modal_.tm.active()) endModal(ctx, false);
     cutting_ = box_ = pressed_ = false;
     Scene& scene = ctx.scene;
     AssetManager& assets = scene.assets();
@@ -300,10 +325,11 @@ void ModelingMode::cancelEdit(EditorContext& ctx) {
     }
     edit_.reset();
     note_ = "Edit cancelled";
+    sweepOrphans(ctx);
 }
 
 void ModelingMode::exit(EditorContext& ctx) {
-    if (modal_.kind != Modal::None) endModal(ctx, false);
+    if (modal_.tm.active()) endModal(ctx, false);
     endEdit(ctx);
 }
 
@@ -373,6 +399,7 @@ void ModelingMode::pushToOriginal(EditorContext& ctx) {
         }
         refreshBodies(scene, src);
         note_ = "Pushed to " + src + ": every entity using it has the edit";
+        if (const int n = sweepOrphans(ctx)) note_ += " (" + std::to_string(n) + " unused copy file" + (n == 1 ? "" : "s") + " removed)";
     } else {
         // A built-in or imported model can't be written: the level's users of it take this mesh.
         int n = 0;
@@ -381,6 +408,7 @@ void ModelingMode::pushToOriginal(EditorContext& ctx) {
             if (scene.registry().all_of<Collider>(e)) scene.invalidateBody(e);
             ++n;
         }
+        sweepOrphans(ctx);
         note_ = src + " can't be changed (built-in or imported): " + std::to_string(n) + " other entit" + (n == 1 ? "y" : "ies") +
                 " in this level now use" + (n == 1 ? "s" : "") + " " + edit_->key;
     }
@@ -397,148 +425,50 @@ void ModelingMode::setSelectMode(Mode m) {
 
 void ModelingMode::beginModal(const ModeFrame& f, Modal::Kind kind, std::optional<Vector3> along) {
     Modal m;
-    m.kind = kind, m.along = along, m.start = mouse();
-    auto& reg = f.ctx.scene.registry();
+    Vector3 pivot{};
     if (edit_) {
-        if (kind == Modal::Inset) {
-            m.ring = modal_.ring;
-            for (const auto& r : m.ring) m.pivot = Vector3Add(m.pivot, Vector3Transform(r.center, world(f.ctx)));
+        const Matrix w = world(f.ctx);
+        if (kind == Modal::Kind::Amount) {
+            m.ring = std::move(modal_.ring);
             if (m.ring.empty()) return;
-            m.pivot = Vector3Scale(m.pivot, 1.0f / static_cast<float>(m.ring.size()));
+            for (const auto& r : m.ring) pivot = Vector3Add(pivot, Vector3Transform(r.center, w));
+            pivot = Vector3Scale(pivot, 1.0f / static_cast<float>(m.ring.size()));
         } else {
             m.verts = edit_->sel.selectedVerts();
             if (m.verts.empty()) {
                 note_ = "Nothing selected";
+                if (!edit_->undo.empty()) edit_->undo.pop_back(); // the step pushed for it
                 return;
             }
-            const Matrix w = world(f.ctx);
-            for (const uint32_t v : m.verts) {
-                m.base.push_back(Vector3Transform(edit_->mesh.verts[v], w));
-                m.pivot = Vector3Add(m.pivot, m.base.back());
-            }
-            m.pivot = Vector3Scale(m.pivot, 1.0f / static_cast<float>(m.verts.size()));
+            for (const uint32_t v : m.verts) m.base.push_back(Vector3Transform(edit_->mesh.verts[v], w)), pivot = Vector3Add(pivot, m.base.back());
+            pivot = Vector3Scale(pivot, 1.0f / static_cast<float>(m.verts.size()));
         }
-    } else {
-        for (const entt::entity e : f.ctx.selection.roots([&](entt::entity a, entt::entity b) { return hierarchy::isAncestor(reg, a, b); }))
-            if (reg.valid(e) && reg.all_of<TransformComponent>(e)) {
-                m.entities.emplace_back(e, hierarchy::worldMatrix(reg, e));
-                m.pivot = Vector3Add(m.pivot, hierarchy::worldPose(reg, e).position);
-            }
-        if (m.entities.empty()) return;
-        m.pivot = Vector3Scale(m.pivot, 1.0f / static_cast<float>(m.entities.size()));
+    } else if (!m.move.begin(f.ctx.scene, f.ctx.selection.all(), pivot)) {
+        return;
     }
+    m.tm.begin(kind, pivot, along);
     modal_ = std::move(m);
     updateModal(f);
 }
 
 void ModelingMode::updateModal(const ModeFrame& f) {
-    Modal& m = modal_;
     EditorContext& ctx = f.ctx;
-    // keys: axis locks, typed numbers, confirm / cancel
-    for (int a = 0; a < 3; ++a)
-        if (m.kind != Modal::Inset && pressed(KEY_X + a)) {
-            const bool planar = shift();
-            if (m.axis == a && m.planar == planar) m.axis = -1;
-            else m.axis = a, m.planar = planar;
-            m.along.reset();
-        }
-    for (int d = 0; d < 10; ++d)
-        if (pressed(KEY_ZERO + d) || pressed(KEY_KP_0 + d)) m.typed += static_cast<char>('0' + d);
-    if ((pressed(KEY_PERIOD) || pressed(KEY_KP_DECIMAL)) && m.typed.find('.') == std::string::npos) m.typed += '.';
-    if (pressed(KEY_MINUS) || pressed(KEY_KP_SUBTRACT)) m.typed = m.typed.starts_with('-') ? m.typed.substr(1) : "-" + m.typed;
-    if (pressed(KEY_BACKSPACE) && !m.typed.empty()) m.typed.pop_back();
-    const bool typing = !m.typed.empty() && m.typed != "-" && m.typed != "." && m.typed != "-.";
-    const float typedValue = typing ? std::strtof(m.typed.c_str(), nullptr) : 0.0f;
-    const bool snapping = f.snap.on != ctrl();
-
-    const Vector2 now = mouse();
-    const Vector2 s0 = screen(m.pivot);
-    const Vector3 forward = Vector3Normalize(Vector3Subtract(cam_.target, cam_.position));
-    Matrix xf = MatrixIdentity();
-    char shown[96] = "";
-    const auto about = [&](Matrix inner) {
-        return MatrixMultiply(MatrixMultiply(MatrixTranslate(-m.pivot.x, -m.pivot.y, -m.pivot.z), inner), MatrixTranslate(m.pivot.x, m.pivot.y, m.pivot.z));
-    };
-    const auto snapTo = [](float v, float step) { return step > 0.0f ? std::round(v / step) * step : v; };
-    if (m.kind == Modal::Grab) {
-        Vector3 d{};
-        const std::optional<Vector3> dir = m.axis >= 0 && !m.planar ? std::optional{axisVector(m.axis)} : m.along;
-        if (dir) {
-            float t = 0.0f;
-            if (typing) {
-                t = typedValue;
-            } else {
-                const Vector2 sd = Vector2Subtract(screen(Vector3Add(m.pivot, *dir)), s0);
-                t = Vector2DotProduct(Vector2Subtract(now, m.start), sd) / std::max(Vector2DotProduct(sd, sd), 1e-3f);
-                if (snapping) t = snapTo(t, f.snap.move);
-            }
-            d = Vector3Scale(*dir, t);
-            std::snprintf(shown, sizeof shown, "%.3f m along %s", t, m.axis >= 0 ? (m.axis == 0 ? "X" : m.axis == 1 ? "Y" : "Z") : "the normal");
-        } else if (typing) {
-            d = {typedValue, 0, 0}; // Blender: a number with no axis is along X
-            std::snprintf(shown, sizeof shown, "%.3f m along X", typedValue);
-        } else {
-            const Vector3 n = m.planar ? axisVector(m.axis) : forward; // the plane it slides in
-            const auto onPlane = [&](Vector2 p) {
-                const Ray r = GetScreenToWorldRayEx({p.x - origin_.x, p.y - origin_.y}, cam_, static_cast<int>(size_.x), static_cast<int>(size_.y));
-                const float denom = Vector3DotProduct(r.direction, n);
-                const float t = std::fabs(denom) > 1e-6f ? Vector3DotProduct(Vector3Subtract(m.pivot, r.position), n) / denom : 0.0f;
-                return Vector3Add(r.position, Vector3Scale(r.direction, t));
-            };
-            d = Vector3Subtract(onPlane(now), onPlane(m.start));
-            if (snapping) d = {snapTo(d.x, f.snap.move), snapTo(d.y, f.snap.move), snapTo(d.z, f.snap.move)};
-            std::snprintf(shown, sizeof shown, "D %.3f  %.3f  %.3f m", d.x, d.y, d.z);
-        }
-        xf = MatrixTranslate(d.x, d.y, d.z);
-    } else if (m.kind == Modal::Rotate) {
-        const Vector3 toCam = Vector3Negate(forward);
-        const Vector3 a = m.axis >= 0 ? axisVector(m.axis) : toCam;
-        float deg = 0.0f;
-        if (typing) {
-            deg = typedValue;
-        } else {
-            const float turned = std::atan2(now.y - s0.y, now.x - s0.x) - std::atan2(m.start.y - s0.y, m.start.x - s0.x);
-            deg = -turned * RAD2DEG * (Vector3DotProduct(a, toCam) >= 0.0f ? 1.0f : -1.0f); // follows the mouse round
-            deg = std::remainder(deg, 360.0f);
-            if (snapping) deg = snapTo(deg, f.snap.rotate);
-        }
-        xf = about(MatrixRotate(a, deg * DEG2RAD));
-        std::snprintf(shown, sizeof shown, "%.1f deg%s", deg, m.axis >= 0 ? (m.axis == 0 ? " about X" : m.axis == 1 ? " about Y" : " about Z") : "");
-    } else if (m.kind == Modal::Scale) {
-        float k = typing ? typedValue : Vector2Distance(now, s0) / std::max(Vector2Distance(m.start, s0), 1.0f);
-        if (!typing && snapping) k = snapTo(k, f.snap.scale);
-        Vector3 v{k, k, k};
-        if (m.axis >= 0 && !m.planar) v = {m.axis == 0 ? k : 1.0f, m.axis == 1 ? k : 1.0f, m.axis == 2 ? k : 1.0f};
-        else if (m.axis >= 0) (m.axis == 0 ? v.x : m.axis == 1 ? v.y : v.z) = 1.0f;
-        xf = about(MatrixScale(v.x, v.y, v.z));
-        std::snprintf(shown, sizeof shown, "x %.3f", k);
-    } else if (m.kind == Modal::Inset) {
-        float amount = typing ? typedValue : 1.0f - Vector2Distance(now, s0) / std::max(Vector2Distance(m.start, s0), 1.0f);
-        amount = std::clamp(amount, 0.0f, 0.99f);
-        if (!typing && snapping) amount = snapTo(amount, 0.05f);
-        mesh::insetAmount(edit_->mesh, m.ring, amount);
-        std::snprintf(shown, sizeof shown, "%.0f%% in", amount * 100.0f);
-    }
-    m.shown = shown;
-    if (m.kind != Modal::Inset) {
-        if (edit_) {
-            const Matrix inv = MatrixInvert(world(ctx));
-            for (size_t i = 0; i < m.verts.size(); ++i) edit_->mesh.verts[m.verts[i]] = Vector3Transform(Vector3Transform(m.base[i], xf), inv);
-        } else {
-            for (const auto& [e, base] : m.entities)
-                if (ctx.scene.registry().valid(e)) hierarchy::setWorldMatrix(ctx.scene.registry(), e, MatrixMultiply(base, xf));
-        }
+    const TransformModal::Result r = modal_.tm.update(f);
+    if (modal_.tm.kind() == Modal::Kind::Amount) {
+        mesh::insetAmount(edit_->mesh, modal_.ring, modal_.tm.amount());
+    } else if (edit_) {
+        const Matrix inv = MatrixInvert(world(ctx));
+        for (size_t i = 0; i < modal_.verts.size(); ++i)
+            edit_->mesh.verts[modal_.verts[i]] = Vector3Transform(Vector3Transform(modal_.base[i], modal_.tm.matrix()), inv);
+    } else {
+        modal_.move.apply(ctx.scene, modal_.tm.matrix());
     }
     if (edit_) upload(ctx);
-
-    const bool confirm = pressed(KEY_ENTER) || pressed(KEY_KP_ENTER) || ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-    const bool cancel = pressed(KEY_ESCAPE) || ImGui::IsMouseClicked(ImGuiMouseButton_Right);
-    if (confirm || cancel) endModal(ctx, confirm);
+    if (r != TransformModal::Result::Running) endModal(ctx, r == TransformModal::Result::Confirmed);
 }
 
 void ModelingMode::endModal(EditorContext& ctx, bool confirm) {
     Modal m = std::exchange(modal_, {});
-    auto& reg = ctx.scene.registry();
     if (edit_) {
         if (!confirm && !edit_->undo.empty()) { // back to before it (and before the extrude / duplicate / inset that started it)
             auto& [mm, s, md] = edit_->undo.back();
@@ -548,11 +478,7 @@ void ModelingMode::endModal(EditorContext& ctx, bool confirm) {
         upload(ctx), save(ctx);
         return;
     }
-    for (const auto& [e, base] : m.entities) {
-        if (!reg.valid(e)) continue;
-        if (!confirm) hierarchy::setWorldMatrix(reg, e, base);
-        if (reg.all_of<Collider>(e)) ctx.scene.invalidateBody(e);
-    }
+    m.move.finish(ctx.scene, confirm);
     if (confirm) ctx.actions->commit();
 }
 
@@ -565,12 +491,12 @@ void ModelingMode::objectKeys(const ModeFrame& f) {
         beginEdit(ctx, ctx.selection.primary());
         return;
     }
-    if (plain() && pressed(KEY_G)) return beginModal(f, Modal::Grab);
-    if (plain() && pressed(KEY_R)) return beginModal(f, Modal::Rotate);
-    if (plain() && pressed(KEY_S)) return beginModal(f, Modal::Scale);
+    if (plain() && pressed(KEY_G)) return beginModal(f, Modal::Kind::Grab);
+    if (plain() && pressed(KEY_R)) return beginModal(f, Modal::Kind::Rotate);
+    if (plain() && pressed(KEY_S)) return beginModal(f, Modal::Kind::Scale);
     if (shift() && !ctrl() && pressed(KEY_D) && !ctx.selection.empty()) {
         ctx.actions->duplicate(false);
-        return beginModal(f, Modal::Grab);
+        return beginModal(f, Modal::Kind::Grab);
     }
     if ((plain() && pressed(KEY_X)) || pressed(KEY_DELETE)) ctx.actions->remove();
     if (plain() && pressed(KEY_A)) {
@@ -659,9 +585,9 @@ void ModelingMode::editKeys(const ModeFrame& f) {
             if (vs.empty() || s.sel.vert(v)) box = {Vector3Min(box.min, worldVerts_[v]), Vector3Max(box.max, worldVerts_[v])};
         if (box.min.x <= box.max.x && ctx.focus) ctx.focus(Vector3Lerp(box.min, box.max, 0.5f), Vector3Distance(box.min, box.max) * 0.5f);
     }
-    if (plain() && pressed(KEY_G)) return beginModal(f, Modal::Grab);
-    if (plain() && pressed(KEY_R)) return beginModal(f, Modal::Rotate);
-    if (plain() && pressed(KEY_S)) return beginModal(f, Modal::Scale);
+    if (plain() && pressed(KEY_G)) return push(), beginModal(f, Modal::Kind::Grab); // an undo step for each move (Esc takes just it back)
+    if (plain() && pressed(KEY_R)) return push(), beginModal(f, Modal::Kind::Rotate);
+    if (plain() && pressed(KEY_S)) return push(), beginModal(f, Modal::Kind::Scale);
     if (!s.sel.any() && !(ctrl() && pressed(KEY_R)) && !(shift() && pressed(KEY_N))) return; // the rest work on a selection
     if (plain() && pressed(KEY_E)) {
         push();
@@ -672,7 +598,7 @@ void ModelingMode::editKeys(const ModeFrame& f) {
             const Matrix w = world(ctx);
             along = Vector3Normalize(Vector3Subtract(Vector3Transform(*dir, w), Vector3Transform({}, w)));
         }
-        return beginModal(f, Modal::Grab, along);
+        return beginModal(f, Modal::Kind::Grab, along);
     }
     if (plain() && pressed(KEY_I)) {
         push();
@@ -684,7 +610,7 @@ void ModelingMode::editKeys(const ModeFrame& f) {
         }
         s.mode = Mode::Faces;
         upload(ctx);
-        return beginModal(f, Modal::Inset);
+        return beginModal(f, Modal::Kind::Amount);
     }
     if ((plain() && pressed(KEY_X)) || pressed(KEY_DELETE)) push(), mesh::remove(s.mesh, s.sel, s.mode), changed();
     if (plain() && pressed(KEY_F)) {
@@ -697,7 +623,7 @@ void ModelingMode::editKeys(const ModeFrame& f) {
         push();
         mesh::duplicate(s.mesh, s.sel, s.mode);
         upload(ctx);
-        return beginModal(f, Modal::Grab);
+        return beginModal(f, Modal::Kind::Grab);
     }
     if (ctrl() && pressed(KEY_R)) cutting_ = true, cutEdge_.reset();
     if (shift() && pressed(KEY_N)) push(), mesh::recalcNormals(s.mesh), changed();
@@ -807,7 +733,7 @@ void ModelingMode::frame(const ModeFrame& f) {
         edit_.reset(), modal_ = {}; // undone or deleted under us
     }
     refreshView(ctx);
-    if (modal_.kind == Modal::None) toolbar(f);
+    if (!modal_.tm.active()) toolbar(f);
 
     if (ImGui::BeginPopup("##modelingAdd")) {
         ImGui::TextDisabled(edit_ ? "Add to this mesh" : "Add a mesh");
@@ -816,7 +742,7 @@ void ModelingMode::frame(const ModeFrame& f) {
         ImGui::EndPopup();
     }
 
-    if (modal_.kind != Modal::None) updateModal(f);
+    if (modal_.tm.active()) updateModal(f);
     else if (cutting_ && edit_) cutFrame(f);
     else if (f.keys && !ImGui::IsPopupOpen("##modelingAdd") && plain() && pressed(KEY_ESCAPE)) {
         cancelEdit(ctx); // Esc: drop the edit, back to Selection mode
@@ -826,7 +752,7 @@ void ModelingMode::frame(const ModeFrame& f) {
         if (shift() && pressed(KEY_A)) press_ = mouse();
         edit_ ? editKeys(f) : objectKeys(f);
     }
-    if (edit_ && modal_.kind == Modal::None && !cutting_) editMouse(f);
+    if (edit_ && !modal_.tm.active() && !cutting_) editMouse(f);
     if (!edit_) return;
     refreshView(ctx);
 
@@ -866,10 +792,7 @@ void ModelingMode::drawWorld(EditorContext& ctx, const Camera3D& cam) {
             DrawModelWires(m, {0, 0, 0}, 1.0f, Color{255, 160, 40, e == ctx.selection.primary() ? uint8_t{170} : uint8_t{90}});
         }
     }
-    if (modal_.kind != Modal::None && modal_.axis >= 0) { // the locked axis through the pivot
-        const Vector3 a = Vector3Scale(axisVector(modal_.axis), 1000.0f);
-        DrawLine3D(Vector3Subtract(modal_.pivot, a), Vector3Add(modal_.pivot, a), kAxis[modal_.axis]);
-    }
+    modal_.tm.drawWorld();
     if (!edit_ || worldVerts_.size() != edit_->mesh.verts.size()) return;
     const Session& s = *edit_;
     const auto lift = [&](Vector3 p) { return Vector3Lerp(p, cam.position, 0.003f); }; // over the faces, not into them
@@ -901,13 +824,7 @@ void ModelingMode::drawWorld(EditorContext& ctx, const Camera3D& cam) {
 }
 
 std::string ModelingMode::status() const {
-    if (modal_.kind != Modal::None) {
-        static constexpr const char* kName[]{"", "Move", "Rotate", "Scale", "Inset"};
-        std::string line = std::string(kName[modal_.kind]) + ": " + modal_.shown;
-        if (!modal_.typed.empty()) line += "  [" + modal_.typed + "]";
-        line += modal_.kind == Modal::Inset ? "   Mouse in/out or type (0-1)" : "   X/Y/Z lock an axis (Shift+: the other two), type a number, Ctrl snaps";
-        return line + ", Enter/click confirms, Esc/right-click cancels";
-    }
+    if (modal_.tm.active()) return modal_.tm.status();
     if (cutting_) return "Loop cut: point at an edge, click to cut the ring across it. Esc/right-click cancels";
     std::string line;
     if (!edit_) {

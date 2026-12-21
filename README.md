@@ -354,7 +354,7 @@ turn it off under **View > Custom Title Bar** to get the normal OS frame back.
 | Window | Show/hide each panel; Reset Layout |
 | Layout | Save Layout As..., switch between saved layouts, delete them, Reset to Default |
 
-The tool strip under the menu has Move/Rotate/Scale (W/E/R), Local/World, Snap with its step,
+The tool strip under the menu has the Mode menu, Move/Rotate/Scale gizmos (W/E; Scale by its button), Local/World, Snap with its step,
 Play/Stop (F5), Pause (F6), Step one physics tick (F7), and Game camera.
 
 | Input | Action |
@@ -385,7 +385,8 @@ drag-to-attach in the Hierarchy and Add Component work on the whole selection.
 shows values that aren't the default; click it to reset. Works for C++ components too.
 
 **Editor modes (Unreal's).** The toolbar's Mode menu, or **Shift+number**, switches what the viewport's
-tools and keys do: **Shift+1 Selection** (the usual editor: pick, gizmo, W/E/R, Delete...), **Shift+2
+tools and keys do: **Shift+1 Selection** (the usual editor: pick, gizmo W/E, H shows / hides it, Delete..., plus Blender's **G** move
+and **R** rotate), **Shift+2
 Landscape** (from the Terrain plugin: brings the Terrain window forward), **Shift+4 Paint** (the Pixel
 Editor), **Shift+5 Modeling** (meshes in
 the level with Blender's keys, below). Each mode decides whether the editor's picking, gizmo and
@@ -408,7 +409,8 @@ an `editor::EditorMode` (`editor/src/EditorMode.hpp`).
 - **Esc** (when nothing is being moved or cut) goes back to Selection mode; while editing a mesh it
   cancels the whole edit first (the mesh as it was before Tab; a copy Tab made is dropped and the entity
   is back on its original). Modeling shows selected meshes as an orange wireframe instead of boxes.
-- **While moving** (G/R/S/E/I): **X/Y/Z** lock an axis (again: free; **Shift+X** everything but X), type
+- **While moving** (G/R/S/E/I, and G/R in Selection mode): **X/Y/Z** lock an axis, Blender's way round:
+  **Z is up** (the engine's Y) and Y is the engine's Z (again: free; **Shift+Z** everything but up), type
   a number (metres, degrees, a factor; `-` flips it), **Ctrl** snaps (the toolbar's steps), **Enter** or
   click confirms, **Esc** or right-click cancels.
 - A strip in the viewport has the same choices as buttons, and the bottom line says what the keys do.
@@ -417,7 +419,9 @@ an `editor::EditorMode` (`editor/src/EditorMode.hpp`).
   stay as they were. Editing it again edits the same copy. **Shift+P** pushes the edit back: into the
   original file when it's a project `.obj` (every entity using it changes; the spent copy is deleted),
   or, for a built-in or imported model that can't be written, every entity in the level using the
-  original switches to this mesh.
+  original switches to this mesh. Copies that nothing uses any more (not this level, another scene or a prefab) are
+  deleted after a push or an Esc, so edit-and-push cycles don't pile up files. (A level undo past a push
+  can point at a deleted copy: the entity then shows the fallback cube.)
 - Meshes are `.obj`: triangles for drawing and other tools, plus `#ngon` lines keeping the real polygons.
   Each change is saved; Hull colliders follow the new shape.
 
@@ -437,14 +441,28 @@ and textures.
 - **Color**: primary and secondary swatches (click for a picker with alpha), hex and alpha fields, a
   32-color palette and recent colors.
 - **View**: wheel zooms at the mouse, middle-drag (or Space+drag) pans, **F** fits, **Ctrl+G** grid.
+- **Flipbooks**: the strip under the canvas shows every frame (click one). **N** new frame, **D** duplicate,
+  **,** / **.** previous / next, **<** **>** reorder, **P** play at the FPS, **O** onion skin (the frame
+  before in red and after in green, faint, under this one). Several frames save as one sprite sheet (a
+  row up to 8 frames, then a grid) with its columns, rows, frame count and FPS in the sidecar, so it
+  opens as frames again; **Split** cuts any sheet into frames. Resize applies to every frame. The
+  Sprite material (and `include/flipbook.glsl`) takes a **Frame Count**, so a grid's leftover cells don't play.
 - Each finished stroke shows on the texture in the level right away (the file changes on Save).
   **Sprite** makes `materials/<name>.mat.json` (the Sprite material with this picture, masked) and puts
   a sprite using it in the level.
 
+**Lights.** A **Light** component is a point light: color, intensity (brightness 1 m away), range,
+size and flicker (fire, candles). The lit shader uses the 16 point lights that matter most to each view
+(glowing moving meshes count too) and global illumination bounces them. The viewport shows a bulb in the
+light's color, and its range when selected. The quick menu's **Lights** section places presets: Warm,
+Cool, Bright, Candle, Torch (with a small flame) and Neon (`editor.placeLight("Torch")`).
+
+**Ctrl+Tab** cycles the tabs of the focused window's dock area (Ctrl+Shift+Tab backwards).
+
 **Ctrl+M** (any mode): a searchable list of materials (arrows, Enter) for the selected meshes.
 
 **Quick menu (hold Space over the viewport).** A radial menu for blocking out and building levels
-fast. It opens where the mouse is. Move toward a section (Shapes, Prefabs, World, VFX),
+fast. It opens where the mouse is. Move toward a section (Shapes, Prefabs, World, Lights, VFX),
 keep going toward an item, and let go of Space. Arrow keys and 1-9 pick too, and Esc closes it. It
 reopens on the last choice, and **a quick tap of Space does the last one again**.
 
@@ -492,7 +510,7 @@ Enter opens.
 **Play** focuses the viewport and hides the mouse for the game; **Esc stops Play**. Ctrl+S during
 Play saves the level as it was before Play (and keeps playing). **Shift+F1 frees the mouse to edit
 live**: click objects to select them (a yellow box that turns with the object, with fainter boxes
-around what's attached under it), move them with the gizmo (W/E/R), change anything in the inspector. The game keeps
+around what's attached under it), move them with the gizmo (W/E) or G/R, change anything in the inspector. The game keeps
 running but doesn't get input until you press Shift+F1 again or "Back to game".
 Turn capturing off under View > Capture Mouse in Play.
 
@@ -523,7 +541,7 @@ Settings > Game > Simulation > *Keep Play Changes by Default* is off), **Esc** d
 is kept as you left it, not where the game moved it afterwards, and what the game changed by itself
 is never kept. Keeping is one undo step. (Entities created or deleted during Play aren't carried over.)
 
-**Gizmos come back on a click.** With gizmos hidden (G), clicking an object in the viewport (in
+**Gizmos come back on a click.** With gizmos hidden (H), clicking an object in the viewport (in
 Play too, once the mouse is free) shows them again; clicking empty space or the sky hides them
 again. Pressing G decides for good either way.
 
@@ -578,7 +596,7 @@ prefabs and scenes (index parents, bare single-entity prefabs) are upgraded when
 
 **Prefab Editor:** double-click a prefab in the Content Browser (right-click > Place in Scene puts
 it in the level). The prefab opens in its own mini scene with an entity tree, a viewport with its own
-camera and gizmo (W/E/R, F to focus), an inspector, and its own undo. Ctrl+S saves while it's focused.
+camera and gizmo (W/E, F to focus), an inspector, and its own undo. Ctrl+S saves while it's focused.
 To save GPU time, the viewport only renders while the window is focused or hovered. Entities created
 at the top level are attached to the prefab's root when you save.
 
@@ -814,11 +832,16 @@ fires its burst again), the orange helper line shows its up axis (local +Y, wher
 - **Motion**: speed (+- random), spread (degrees off +Y; 180 = all around), gravity (x 9.81, negative
   rises), drag, spin, World Space (on: left behind when the emitter moves, trails; off: carried along).
 - **Life**: lifetime (+- random), Fade In / Fade Out seconds.
-- **Look**: size and color (with alpha) at birth and death, material:
+- **Look**: size (times the entity's scale: scale the emitter to scale its particles; up to 200 m on the
+  slider, more typed) and color (with alpha) at birth and death, material:
   - **Unlit** (`engine:materials/ParticleUnlit.material.glsl`): additive glow, no sorting. Brightness
     over 1 blooms.
   - **Lit** (`engine:materials/ParticleLit.material.glsl`): alpha-blended puffs lit by sun, sky and GI,
     sorted farthest first per emitter; Roundness shades the card like a ball.
+  - **Dithered** (`engine:materials/ParticleDithered.material.glsl`): masked dither (Unreal's, without
+    TAA): each pixel solid or left out by an 8x8 ordered dither of its alpha, so no blending and no sorting,
+    depth written. Lots of overlapping particles stay correct and cheap. Lit or unlit (Lighting), each
+    particle's pattern shifted (Vary Pattern). `include/dither.glsl` has `ditherAlpha()` for any material.
   - Both: shape (picture, soft dot, circle, ring, square, star; `include/shapes.glsl`), softness,
     flipbook (once over each particle's life, or at a frame rate). Make a material instance of either to
     change them, or write your own: its vertex section calls `particleVertex(v)` from

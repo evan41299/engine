@@ -32,6 +32,9 @@
 #include "EditActions.hpp"
 #include "modeling/EditMesh.hpp"
 #include "modeling/ModelingMode.hpp"
+#include "SelectionMode.hpp"
+#include "DockTabs.hpp"
+#include <imgui_internal.h>
 #include "paint/PixelEditor.hpp"
 #include "panels/Panels.hpp"
 #include "PlayChanges.hpp"
@@ -275,7 +278,7 @@ void modeling() {
     AudioEngine audio;
     Input input;
     ScriptSystem scripts(root / "assets", input, audio);
-    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}};
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}};
     EditActions actions(ctx);
     ctx.actions = &actions;
     auto& reg = scene.registry();
@@ -337,8 +340,38 @@ void modeling() {
     ctx.selection.set(a);
     tap(KEY_G), tap(KEY_X), type("3"), tap(KEY_ENTER);
     check(std::fabs(reg.get<TransformComponent>(a).position.x - 3.0f) < 1e-4f && !mode.busy(), "Modeling: G X 3 Enter moves the object 3 m along X");
+    tap(KEY_G), tap(KEY_Z), type("2"), tap(KEY_ENTER);
+    const float up = reg.get<TransformComponent>(a).position.y;
+    tap(KEY_G), tap(KEY_Y), type("1"), tap(KEY_ENTER);
+    const float forward = reg.get<TransformComponent>(a).position.z;
+    tap(KEY_G), tap(KEY_Z), type("-2"), tap(KEY_ENTER), tap(KEY_G), tap(KEY_Y), type("-1"), tap(KEY_ENTER);
+    check(std::fabs(up - 2.0f) < 1e-4f && std::fabs(forward - 1.0f) < 1e-4f && std::fabs(reg.get<TransformComponent>(a).position.y) < 1e-4f,
+          "Blender's axes: G Z moves up (the engine's Y), G Y along the engine's Z");
     tap(KEY_R), tap(KEY_Z), type("90"), tap(KEY_ESCAPE);
     check(std::fabs(reg.get<TransformComponent>(a).rotation.w - 1.0f) < 1e-4f, "...Esc cancels a rotation");
+
+    { // Selection mode has Blender's G and R too (the gizmo's toggle is H now)
+        editor::SelectionMode select;
+        const auto selFrame = [&] {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos({0, 0});
+            ImGui::SetNextWindowSize({800, 600});
+            ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoInputs);
+            select.frame({ctx, cam, {0, 0}, {800, 600}, true, true, {}});
+            ImGui::End();
+            ImGui::Render();
+            gPressed.clear();
+        };
+        const auto selTap = [&](int key) { gPressed.insert(key), selFrame(), selFrame(); };
+        selTap(KEY_G), selTap(KEY_X), selTap(KEY_FIVE), selTap(KEY_ENTER);
+        const float x = reg.get<TransformComponent>(a).position.x;
+        selTap(KEY_R), selTap(KEY_Z), selTap(KEY_NINE), selTap(KEY_ZERO), selTap(KEY_ENTER);
+        const Vector3 turned = Vector3RotateByQuaternion({1, 0, 0}, reg.get<TransformComponent>(a).rotation);
+        check(std::fabs(x - 8.0f) < 1e-4f && std::fabs(turned.y) < 1e-4f && std::fabs(std::fabs(turned.z) - 1.0f) < 1e-4f && !select.busy(),
+              "Selection mode: G X 5 Enter moves it, R Z 90 Enter turns it about the up axis");
+        selTap(KEY_G), selTap(KEY_X), selTap(KEY_MINUS), selTap(KEY_FIVE), selTap(KEY_ENTER);
+        selTap(KEY_R), selTap(KEY_Z), selTap(KEY_MINUS), selTap(KEY_NINE), selTap(KEY_ZERO), selTap(KEY_ENTER);
+    }
 
     // Tab: edit a copy; the other users of the built-in cube keep theirs.
     tap(KEY_TAB);
@@ -354,6 +387,16 @@ void modeling() {
     const size_t undone = mode.editMesh()->faces.size();
     mode.redo(ctx);
     check(ownUndo && undone == 6 && mode.editMesh()->faces.size() == 10, "Ctrl+Z takes the extrude back (the mesh's undo, not the level's), Ctrl+Shift+Z brings it again");
+    // Ctrl+Z after a plain move (G) in edit mode, and Esc on a move takes back just that move.
+    const float topBefore = extent(1);
+    tap(KEY_A), tap(KEY_G), tap(KEY_Z), type("1"), tap(KEY_ENTER);
+    const float moved = extent(1);
+    tap(KEY_G), tap(KEY_Z), type("5"), tap(KEY_ESCAPE);
+    const float afterEsc = extent(1);
+    mode.undo(ctx);
+    check(std::fabs(moved - topBefore - 1.0f) < 1e-4f && std::fabs(afterEsc - moved) < 1e-4f && std::fabs(extent(1) - topBefore) < 1e-4f,
+          "edit mode: Ctrl+Z undoes a G move; Esc on another move takes back only that one");
+    mode.redo(ctx), mode.undo(ctx);
     tap(KEY_TAB);
     const auto saved = editor::mesh::fromObj(slurp(root / "assets" / copy));
     check(!mode.editing() && saved && saved->faces.size() == 10 && slurp(root / "assets" / copy).find("# source: builtin:cube") != std::string::npos,
@@ -377,6 +420,19 @@ void modeling() {
               !std::filesystem::exists(root / "assets" / copyC),
           "Shift+P writes the edit into Box.obj (C and D both have it) and drops the spent copy");
     tap(KEY_TAB);
+
+    // Edit + push, again and again: no copies pile up in meshes/.
+    const auto objCount = [&] {
+        int n = 0;
+        for (const auto& e : std::filesystem::directory_iterator(root / "assets" / "meshes")) n += e.path().extension() == ".obj" ? 1 : 0;
+        return n;
+    };
+    const int filesBefore = objCount();
+    for (int round = 0; round < 3; ++round) {
+        ctx.selection.set(b); // B shares A's mesh (since the built-in push)
+        tap(KEY_TAB), tap(KEY_A), tap(KEY_S), type("1.1"), tap(KEY_ENTER), tap(KEY_P, {KEY_LEFT_SHIFT}), tap(KEY_TAB);
+    }
+    check(objCount() == filesBefore && keyOf(b) == copy && keyOf(a) == copy, "edit + Shift+P three times over: back on the shared mesh, no copies left behind");
 
     // Shift+A's menu choice: a new mesh entity; Ctrl+R loop cuts round a cylinder.
     ctx.selection.clear();
@@ -448,7 +504,7 @@ void pixelEditor() {
     AudioEngine audio;
     Input input;
     ScriptSystem scripts(root / "assets", input, audio);
-    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}};
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}};
     EditActions actions(ctx);
     ctx.actions = &actions;
     editor::PixelEditor px;
@@ -508,7 +564,90 @@ void pixelEditor() {
     editor::PixelEditor other;
     check(other.open(ctx, "textures/Hero.png") && other.canvas() == px.canvas() && other.canvas().at(0, 0).r == 1 && !other.dirty(),
           "opening it again gives the same pixels, alpha and all");
+
+    // Flipbook: frames save as one sheet (with its layout in the sidecar) and open as frames again.
+    editor::PixelEditor fb;
+    fb.newPicture("Walk", 8, 8);
+    fb.canvas().set(0, 0, Color{255, 0, 0, 255});
+    fb.addFrame(true);  // a copy...
+    fb.canvas().set(1, 0, Color{0, 255, 0, 255});
+    fb.addFrame(false); // ...and a blank one
+    fb.canvas().set(2, 0, Color{0, 0, 255, 255});
+    int cols = 0, rows = 0;
+    const editor::paint::Canvas strip = fb.sheet(cols, rows);
+    check(fb.frameCount() == 3 && fb.frame() == 2 && cols == 3 && rows == 1 && strip.width() == 24 && strip.at(8, 0).r == 255 && strip.at(9, 0).g == 255 &&
+              strip.at(16, 0).r == 0 && strip.at(18, 0).b == 255,
+          "Flipbook: three frames (a copy, a blank) lay out as a 24x8 strip");
+    fb.moveFrame(-1);
+    check(fb.frame() == 1 && fb.canvas().at(2, 0).b == 255, "...a frame moves earlier in the order");
+    fb.undo();
+    check(fb.frame() == 2 && fb.canvas().at(2, 0).b == 255 && fb.frameCount() == 3, "...and undo puts it back");
+    fb.save(ctx);
+    const std::string sideText = slurp(root / "assets" / "textures" / "Walk.png.texture.json");
+    editor::PixelEditor back;
+    check(sideText.find("\"flipbook\"") != std::string::npos && back.open(ctx, "textures/Walk.png") && back.frameCount() == 3 && back.canvas().at(0, 0).r == 255,
+          "saved as a sheet with its layout; opening it gives the 3 frames back");
+    for (int i = 0; i < 7; ++i) back.addFrame(false);
+    (void)back.sheet(cols, rows);
+    check(back.frameCount() == 10 && cols == 4 && rows == 3, "past 8 frames the sheet is a grid (4x3, the last cells left over)");
+    editor::PixelEditor cut;
+    cut.newPicture("Sheet", 32, 16);
+    cut.canvas().set(17, 9, Color{9, 9, 9, 255});
+    cut.split(4, 2, 7);
+    check(cut.frameCount() == 7 && cut.canvas().width() == 8 && cut.canvas().height() == 8, "Split cuts a 32x16 sheet into 7 frames of 8x8");
+    cut.setFrame(6);
+    check(cut.canvas().at(1, 1).r == 9, "...in reading order (the 7th frame: second row, third column)");
     std::filesystem::remove_all(root);
+}
+
+// ---- Ctrl+Tab: the focused dock area's tabs --------------------------------------------------------
+
+void dockTabs() {
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    const char* names[]{"Tab A", "Tab B", "Tab C"};
+    bool cycled = false;
+    const auto frame = [&](bool build, int cycle = 0) { // cycle: +1 / -1 at the frame's start, as the editor does
+        ImGui::NewFrame();
+        if (cycle) cycled = editor::cycleDockTabs(cycle > 0);
+        const ImGuiID space = ImGui::GetID("TestDock");
+        if (build) { // three windows docked as tabs of one area
+            ImGui::DockBuilderRemoveNode(space);
+            ImGui::DockBuilderAddNode(space, ImGuiDockNodeFlags_DockSpace);
+            ImGui::DockBuilderSetNodeSize(space, {800, 600});
+            for (const char* n : names) ImGui::DockBuilderDockWindow(n, space);
+            ImGui::DockBuilderFinish(space);
+        }
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize({800, 600});
+        ImGui::Begin("Host", nullptr, ImGuiWindowFlags_NoDecoration);
+        ImGui::DockSpace(space);
+        ImGui::End();
+        for (const char* n : names) {
+            ImGui::Begin(n);
+            ImGui::TextUnformatted(n);
+            ImGui::End();
+        }
+        ImGui::Render();
+    };
+    frame(true), frame(false);
+    ImGui::SetWindowFocus("Tab A");
+    frame(false), frame(false);
+    const auto focused = [] { return std::string(GImGui->NavWindow ? GImGui->NavWindow->Name : ""); };
+    const std::string first = focused();
+    const auto cycle = [&](bool fwd) {
+        frame(false, fwd ? 1 : -1), frame(false), frame(false);
+        return cycled;
+    };
+    const bool a = cycle(true);
+    const std::string second = focused();
+    cycle(true), cycle(true);
+    const std::string wrapped = focused();
+    cycle(false);
+    const std::string back = focused();
+    std::printf("     tabs: %s -> %s, round to %s, back to %s\n", first.c_str(), second.c_str(), wrapped.c_str(), back.c_str());
+    check(a && first == "Tab A" && second == "Tab B" && wrapped == "Tab A" && back == "Tab C", "Ctrl+Tab cycles the focused dock area's tabs (Shift: backwards), wrapping round");
+    io.ConfigFlags &= ~ImGuiConfigFlags_DockingEnable;
 }
 
 /// Placing by pointing (the quick menu's shapes): sits on what's under the mouse, snaps, turns, sizes,
@@ -600,6 +739,7 @@ int main() {
         placement(assets);
         modeling();
         pixelEditor();
+        dockTabs();
         ImGui::DestroyContext();
     }
     CloseWindow();

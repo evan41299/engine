@@ -112,12 +112,15 @@ void build(const Job& j) {
     const size_t n = p.count();
     p.instances.resize(n);
     Vector3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    // The entity's scale scales its particles (its biggest axis: a squashed emitter keeps round cards).
+    const float scale = std::max({Vector3Length({j.world.m0, j.world.m1, j.world.m2}), Vector3Length({j.world.m4, j.world.m5, j.world.m6}),
+                                  Vector3Length({j.world.m8, j.world.m9, j.world.m10})});
     const float a0[4]{c.colorStart.r / 255.0f, c.colorStart.g / 255.0f, c.colorStart.b / 255.0f, c.colorStart.a / 255.0f};
     const float a1[4]{c.colorEnd.r / 255.0f, c.colorEnd.g / 255.0f, c.colorEnd.b / 255.0f, c.colorEnd.a / 255.0f};
     for (size_t i = 0; i < n; ++i) {
         const float age = p.age[i], life = p.life[i], t = age / life;
         const float fade = (c.fadeIn > 0.0f ? std::min(age / c.fadeIn, 1.0f) : 1.0f) * (c.fadeOut > 0.0f ? std::min((life - age) / c.fadeOut, 1.0f) : 1.0f);
-        const float s = std::max((c.sizeStart + (c.sizeEnd - c.sizeStart) * t) * p.size[i], 0.0f);
+        const float s = std::max((c.sizeStart + (c.sizeEnd - c.sizeStart) * t) * p.size[i] * scale, 0.0f);
         const Vector3 at = c.worldSpace ? p.position[i] : Vector3Transform(p.position[i], j.world);
         Instance& in = p.instances[i];
         std::fill(std::begin(in.model), std::end(in.model), 0.0f);

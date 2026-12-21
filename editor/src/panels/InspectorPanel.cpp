@@ -378,6 +378,20 @@ bool colorField(const char* key, const char* label, Color& c) {
     });
 }
 
+bool editLight(Light& l) {
+    bool changed = colorField("color", "Color", l.color);
+    changed |= editor::property("intensity", [&] { return ui::SliderFloat("Intensity", &l.intensity, 0.0f, 200.0f, "%.1f", ImGuiSliderFlags_Logarithmic); });
+    ImGui::SetItemTooltip("Brightness 1 m away");
+    changed |= editor::property("range", [&] { return ui::SliderFloat("Range", &l.range, 0.1f, 100.0f, "%.1f m", ImGuiSliderFlags_Logarithmic); });
+    ImGui::SetItemTooltip("Where it fades to nothing");
+    changed |= editor::property("radius", [&] { return ui::SliderFloat("Size", &l.radius, 0.01f, 2.0f, "%.2f m", ImGuiSliderFlags_Logarithmic); });
+    ImGui::SetItemTooltip("The bulb's size: closer than this it gets no brighter (softer near walls)");
+    changed |= editor::property("flicker", [&] { return ui::SliderFloat("Flicker", &l.flicker, 0.0f, 1.0f, "%.2f"); });
+    ImGui::SetItemTooltip("0 steady .. 1 a lot: fire, candles, a dodgy bulb");
+    ImGui::TextDisabled("Each view uses the 16 point lights that matter most to it.");
+    return changed;
+}
+
 bool editEmitter(EditorContext& ctx, std::span<const entt::entity> sel, ParticleEmitter& p) {
     Scene& scene = ctx.scene;
     using P = ParticleEmitter;
@@ -447,20 +461,22 @@ bool editEmitter(EditorContext& ctx, std::span<const entt::entity> sel, Particle
     ImGui::SetItemTooltip("Seconds over which each particle appears / disappears");
 
     ImGui::SeparatorText("Look");
-    changed |= editor::property("sizeStart", [&] { return ui::SliderFloat("Size Start", &p.sizeStart, 0.0f, 10.0f, "%.2f m", ImGuiSliderFlags_Logarithmic); });
-    changed |= editor::property("sizeEnd", [&] { return ui::SliderFloat("Size End", &p.sizeEnd, 0.0f, 10.0f, "%.2f m", ImGuiSliderFlags_Logarithmic); });
+    changed |= editor::property("sizeStart", [&] { return ui::SliderFloat("Size Start", &p.sizeStart, 0.0f, 200.0f, "%.2f m", ImGuiSliderFlags_Logarithmic); });
+    changed |= editor::property("sizeEnd", [&] { return ui::SliderFloat("Size End", &p.sizeEnd, 0.0f, 200.0f, "%.2f m", ImGuiSliderFlags_Logarithmic); });
+    ImGui::SetItemTooltip("Times the entity's scale too: scale the emitter to scale its particles");
     changed |= editor::property("sizeRandom", [&] { return ui::SliderFloat("Size Random", &p.sizeRandom, 0.0f, 1.0f, "+-%.2f"); });
     changed |= colorField("colorStart", "Color Start", p.colorStart);
     changed |= colorField("colorEnd", "Color End", p.colorEnd);
     ImGui::SetItemTooltip("Color over each particle's life (alpha too)");
     changed |= editor::property("material", [&] {
-        static constexpr std::array kLooks{"Unlit (glow)", "Lit (smoke)", "Custom material"};
-        int look = p.material == P::kUnlit ? 0 : p.material == P::kLit ? 1 : 2;
+        static constexpr std::array kLooks{"Unlit (glow)", "Lit (smoke)", "Dithered (masked)", "Custom material"};
+        int look = p.material == P::kUnlit ? 0 : p.material == P::kLit ? 1 : p.material == P::kDithered ? 2 : 3;
         bool c = ImGui::Combo("Material", &look, kLooks.data(), static_cast<int>(kLooks.size()));
-        if (c && look < 2) p.material = look == 0 ? P::kUnlit : P::kLit;
+        if (c && look < 3) p.material = look == 0 ? P::kUnlit : look == 1 ? P::kLit : P::kDithered;
         ImGui::SetItemTooltip("Unlit: bright cards added on top (fire, sparks, magic). Lit: see-through puffs the light shades (smoke, dust).\n"
+                              "Dithered: solid-or-nothing pixels by a dither pattern: no sorting, writes depth, cheap for lots of overlap.\n"
                               "Custom: any material (instance) whose vertex section uses include/particle.glsl");
-        if (look == 2 || (c && look == 2)) {
+        if (look == 3) {
             static constexpr AssetKind kMaterials[]{AssetKind::MaterialInstance, AssetKind::MasterMaterial};
             c |= editor::assetField("##custom", p.material, {.kinds = kMaterials, .none = "Unlit (glow)"}, scene.assets());
             if (p.material.empty()) p.material = P::kUnlit;
@@ -588,6 +604,7 @@ void inspectorContents(EditorContext& ctx) {
     section<PlayerStart>(scene, sel, true, editPlayerStart, removed);
     section<PlanarReflection>(scene, sel, true, editReflection, removed);
     section<Streaming>(scene, sel, true, editStreaming, removed);
+    section<Light>(scene, sel, true, editLight, removed);
     section<ParticleEmitter>(scene, sel, true, [&](ParticleEmitter& p) { return editEmitter(ctx, sel, p); }, removed);
     gameComponents(scene, sel);
     if (!editRequest.empty()) ctx.openCode(std::exchange(editRequest, {}), 0);
@@ -611,6 +628,7 @@ void inspectorContents(EditorContext& ctx) {
         addItem<PlanarReflection>(reg, sel, [] { return PlanarReflection{}; });
         addItem<Streaming>(reg, sel, [] { return Streaming{}; });
         addItem<ParticleEmitter>(reg, sel, [] { return ParticleEmitter{}; });
+        addItem<Light>(reg, sel, [] { return Light{}; });
         bool first = true;
         for (const game::ComponentType& type : game::registry().components()) {
             if (std::ranges::all_of(sel, [&](entt::entity x) { return type.get(reg, x) != nullptr; })) continue;

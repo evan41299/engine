@@ -7,15 +7,17 @@
 //     void vertex(inout Vertex v) { particleVertex(v); }
 //     #pragma endvertex
 //
-// The pixel side reads the age back with particleAge(i) (0 just born .. 1 about to die).
+// The pixel side reads the age back from i.vertexColor.a (0 just born .. 1 about to die), and a
+// per-particle random 0..1 from i.vertexColor.r (e.g. to offset a dither pattern).
 #include "billboard.glsl"
 
 float particleAngle() { return instanceExtra().x; }
 float particleAge() { return instanceExtra().y; }
 
-// Faces the camera, turned by the particle's rotation; hands the age to the pixel side (in the
-// vertex color's alpha: builtin:quad has no vertex colors of its own).
+// Faces the camera, turned by the particle's rotation; hands the age (alpha) and a per-particle
+// random (red: from its random starting angle) to the pixel side in the vertex color (builtin:quad
+// has no vertex colors of its own).
 void particleVertex(inout Vertex v) {
     faceCamera(v, particleAngle());
-    v.color = vec4(1.0, 1.0, 1.0, particleAge());
+    v.color = vec4(fract(particleAngle() * 0.1591549), 1.0, 1.0, particleAge());
 }

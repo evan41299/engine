@@ -1324,6 +1324,86 @@ void particlesDemo(AssetManager& assets, MaterialLibrary& materials) {
     }
 }
 
+
+/// A Light component lights what's around it; the Dithered particle material draws solid-or-nothing
+/// (no blending) and writes depth.
+void lightsAndDither(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().background = {0, 0, 0, 255};
+    scene.world().sky.timeOfDay = 0.0f; // night: the sun out of it
+    auto& reg = scene.registry();
+    const entt::entity floor = scene.create("Floor");
+    reg.emplace<MeshRenderer>(floor, assets.model("builtin:plane"), Color{200, 200, 200, 255});
+    reg.get<TransformComponent>(floor).scale = {20, 1, 20};
+    ProjectSettings settings;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    constexpr int kW = 120, kH = 90;
+    const Camera3D cam{{0, 4, 6}, {0, 0, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    const auto centre = [&] {
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        const Color c = GetImageColor(img, kW / 2, kH / 2);
+        UnloadImage(img);
+        return c.r + c.g + c.b;
+    };
+    const int dark = centre();
+    const entt::entity lamp = scene.create("Lamp");
+    reg.get<TransformComponent>(lamp).position = {0, 1, 0};
+    reg.emplace<Light>(lamp, Light{{255, 255, 255, 255}, 10.0f, 8.0f, 0.1f, 0.0f});
+    const int lit = centre();
+    std::printf("     floor under a light: %d -> %d\n", dark, lit);
+    check(lit > dark + 60, "a Light component lights the floor under it");
+    reg.destroy(lamp);
+
+    using P = ParticleEmitter;
+    const auto& diag = materials.program(P::kDithered).diagnostics;
+    for (const auto& d : diag) std::printf("     %s:%d %s\n", d.file.c_str(), d.line, d.message.c_str());
+    check(std::ranges::none_of(diag, &shader::Diagnostic::error) && materials.instanceable(P::kDithered) && materials.blend(P::kDithered) == shader::Blend::Opaque,
+          "Particle Dithered compiles (instanced) and doesn't blend");
+    scene.world().sky.enabled = false;
+    const entt::entity e = scene.create("Dust");
+    reg.get<TransformComponent>(e).position = {0, 1, 0};
+    P& p = reg.emplace<P>(e);
+    p.mode = P::Mode::Burst, p.burstCount = 1, p.burstInterval = 0.0f, p.speed = 0.0f, p.sizeStart = p.sizeEnd = 3.0f, p.sizeRandom = 0.0f;
+    p.lifetime = 100.0f, p.fadeIn = 0.0f, p.colorStart = p.colorEnd = {255, 40, 40, 128}; // half see-through
+    p.material = P::kDithered;
+    material::ParamValue square;
+    square.v[0] = 4; // Square, hard edge: the same alpha all over
+    materials.instance(P::kDithered)->set("shape", square);
+    material::ParamValue hard;
+    hard.v[0] = 0.0f;
+    materials.instance(P::kDithered)->set("softness", hard);
+    const Vector2 card = GetWorldToScreenEx({0, 1, 0}, cam, kW, kH);
+    const int cx = static_cast<int>(card.x), cy = kH - 1 - static_cast<int>(card.y); // render textures read back upside down
+    const auto shot = [&] {
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        return LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+    };
+    reg.get<P>(e).playing = false;
+    particles::update(reg, 1.0f / 60.0f);
+    Image without = shot();
+    reg.get<P>(e).playing = true;
+    particles::reset(reg, e);
+    particles::update(reg, 1.0f / 60.0f);
+    Image with = shot();
+    int drawn = 0, left = 0;
+    for (int y = cy - 8; y < cy + 8; ++y)
+        for (int x = cx - 8; x < cx + 8; ++x) {
+            const Color a = GetImageColor(without, x, y), b = GetImageColor(with, x, y);
+            (std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b) > 30 ? drawn : left) += 1;
+        }
+    if (const char* dir = std::getenv("ENGINE_TEST_SHOTS")) {
+        ImageFlipVertical(&with);
+        ExportImage(with, TextFormat("%s/dither.png", dir));
+    }
+    UnloadImage(without), UnloadImage(with);
+    std::printf("     dithered half-alpha card: %d pixels drawn, %d left out\n", drawn, left);
+    check(drawn > 100 && left > 100, "a half see-through dithered card: about half its pixels drawn, the rest left out");
+    materials.instance(P::kDithered)->reset("shape"), materials.instance(P::kDithered)->reset("softness");
+}
+
 /// The debug overlay: debug drawing (on top or hidden by walls, channels), "Debug only" meshes (no
 /// shadow, no GI) and collision show only in views that ask for them, after post processing.
 void debugOverlay(AssetManager& assets, MaterialLibrary& materials) {
@@ -1441,6 +1521,7 @@ int main() {
         sprites(assets, materials);
         particleDraws(assets, materials);
         particlesDemo(assets, materials);
+        lightsAndDither(assets, materials);
         debugOverlay(assets, materials);
     }
     CloseWindow();

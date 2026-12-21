@@ -552,6 +552,39 @@ void pixelEditor() {
     editor::PixelEditor other;
     check(other.open(ctx, "textures/Hero.png") && other.canvas() == px.canvas() && other.canvas().at(0, 0).r == 1 && !other.dirty(),
           "opening it again gives the same pixels, alpha and all");
+
+    // Flipbook: frames save as one sheet (with its layout in the sidecar) and open as frames again.
+    editor::PixelEditor fb;
+    fb.newPicture("Walk", 8, 8);
+    fb.canvas().set(0, 0, Color{255, 0, 0, 255});
+    fb.addFrame(true);  // a copy...
+    fb.canvas().set(1, 0, Color{0, 255, 0, 255});
+    fb.addFrame(false); // ...and a blank one
+    fb.canvas().set(2, 0, Color{0, 0, 255, 255});
+    int cols = 0, rows = 0;
+    const editor::paint::Canvas strip = fb.sheet(cols, rows);
+    check(fb.frameCount() == 3 && fb.frame() == 2 && cols == 3 && rows == 1 && strip.width() == 24 && strip.at(8, 0).r == 255 && strip.at(9, 0).g == 255 &&
+              strip.at(16, 0).r == 0 && strip.at(18, 0).b == 255,
+          "Flipbook: three frames (a copy, a blank) lay out as a 24x8 strip");
+    fb.moveFrame(-1);
+    check(fb.frame() == 1 && fb.canvas().at(2, 0).b == 255, "...a frame moves earlier in the order");
+    fb.undo();
+    check(fb.frame() == 2 && fb.canvas().at(2, 0).b == 255 && fb.frameCount() == 3, "...and undo puts it back");
+    fb.save(ctx);
+    const std::string sideText = slurp(root / "assets" / "textures" / "Walk.png.texture.json");
+    editor::PixelEditor back;
+    check(sideText.find("\"flipbook\"") != std::string::npos && back.open(ctx, "textures/Walk.png") && back.frameCount() == 3 && back.canvas().at(0, 0).r == 255,
+          "saved as a sheet with its layout; opening it gives the 3 frames back");
+    for (int i = 0; i < 7; ++i) back.addFrame(false);
+    (void)back.sheet(cols, rows);
+    check(back.frameCount() == 10 && cols == 4 && rows == 3, "past 8 frames the sheet is a grid (4x3, the last cells left over)");
+    editor::PixelEditor cut;
+    cut.newPicture("Sheet", 32, 16);
+    cut.canvas().set(17, 9, Color{9, 9, 9, 255});
+    cut.split(4, 2, 7);
+    check(cut.frameCount() == 7 && cut.canvas().width() == 8 && cut.canvas().height() == 8, "Split cuts a 32x16 sheet into 7 frames of 8x8");
+    cut.setFrame(6);
+    check(cut.canvas().at(1, 1).r == 9, "...in reading order (the 7th frame: second row, third column)");
     std::filesystem::remove_all(root);
 }
 

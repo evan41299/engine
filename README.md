@@ -441,6 +441,12 @@ and textures.
 - **Color**: primary and secondary swatches (click for a picker with alpha), hex and alpha fields, a
   32-color palette and recent colors.
 - **View**: wheel zooms at the mouse, middle-drag (or Space+drag) pans, **F** fits, **Ctrl+G** grid.
+- **Flipbooks**: the strip under the canvas shows every frame (click one). **N** new frame, **D** duplicate,
+  **,** / **.** previous / next, **<** **>** reorder, **P** play at the FPS, **O** onion skin (the frame
+  before in red and after in green, faint, under this one). Several frames save as one sprite sheet (a
+  row up to 8 frames, then a grid) with its columns, rows, frame count and FPS in the sidecar, so it
+  opens as frames again; **Split** cuts any sheet into frames. Resize applies to every frame. The
+  Sprite material (and `include/flipbook.glsl`) takes a **Frame Count**, so a grid's leftover cells don't play.
 - Each finished stroke shows on the texture in the level right away (the file changes on Save).
   **Sprite** makes `materials/<name>.mat.json` (the Sprite material with this picture, masked) and puts
   a sprite using it in the level.

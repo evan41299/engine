@@ -10,6 +10,10 @@
 // X delete, Shift+D duplicate, Shift+A add a shape, Shift+N recalculate normals, Alt+N flip, Alt+Z x-ray,
 // Numpad . frame the selection, Ctrl+Z/Ctrl+Shift+Z its own undo, Tab done.
 //
+// Esc (when nothing is being moved or cut) leaves for Selection mode; while editing a mesh it cancels
+// the whole edit first: the mesh is as it was before Tab (a copy Tab made is dropped, the entity back on
+// its original).
+//
 // Editing never changes a mesh other entities share: the first Tab makes this entity its own copy
 // (meshes/<name>.obj, with `# source:` naming what it came from). Shift+P pushes the edit back: into
 // the original file when it's a project .obj (every entity using it changes), else (a built-in or an
@@ -48,6 +52,7 @@ public:
     void drawWorld(EditorContext& ctx, const Camera3D& cam) override;
     [[nodiscard]] bool picking() const override { return !edit_ && modal_.kind == Modal::None; }
     [[nodiscard]] bool gizmo() const override { return false; }
+    [[nodiscard]] bool selectionBoxes() const override { return false; } // selected meshes show as an orange wireframe
     [[nodiscard]] bool editorKeys() const override { return false; }
     [[nodiscard]] bool busy() const override { return modal_.kind != Modal::None || box_ || cutting_; }
     bool undo(EditorContext& ctx) override;
@@ -64,6 +69,8 @@ private:
         eng::EntityId entity;
         std::string key;    // the mesh asset being edited (this entity's own)
         std::string source; // what it was copied from ("" = it's an original)
+        std::string startKey;     // the entity's mesh when Tab began (Esc goes back to it)
+        mesh::EditMesh initial;   // ...and that mesh's shape
         mesh::EditMesh mesh;
         mesh::Selection sel;
         mesh::Mode mode = mesh::Mode::Verts;
@@ -90,6 +97,7 @@ private:
     // edit mode
     bool beginEdit(EditorContext& ctx, entt::entity e);
     void endEdit(EditorContext& ctx);
+    void cancelEdit(EditorContext& ctx); // Esc: as if Tab had never been pressed
     void editKeys(const ModeFrame& f);
     void editMouse(const ModeFrame& f);
     void push();                 // an undo step (before a change)

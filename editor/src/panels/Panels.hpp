@@ -39,6 +39,8 @@ struct EditorContext {
     std::function<void(const std::string& name)> openPanel;
     /// Open a .prefab.json in the Prefab Editor.
     std::function<void(const std::filesystem::path&)> openPrefab;
+    /// Switch editor mode (EditorMode.hpp) by name, at the start of the next frame (safe from inside a mode).
+    std::function<void(const std::string& name)> setMode;
     /// Fly the viewport camera to look at a sphere (world space).
     std::function<void(Vector3 center, float radius)> focus;
 

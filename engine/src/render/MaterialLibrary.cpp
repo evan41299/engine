@@ -356,6 +356,10 @@ void MaterialLibrary::setReflection(const ReflectionFrame* reflection) noexcept 
 }
 
 void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float time) noexcept {
+    if (assets_.textureRevision() != textureRevision_) { // a texture was swapped for a new one: bind it again
+        textureRevision_ = assets_.textureRevision();
+        for (auto& [key, inst] : instances_) ++inst->revision;
+    }
     viewPos_ = viewPos;
     viewForward_ = Vector3Normalize(viewForward);
     time_ = time;

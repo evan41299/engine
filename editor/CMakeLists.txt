@@ -15,6 +15,8 @@ add_executable(editor
     src/ViewportTools.cpp
     src/modeling/EditMesh.cpp
     src/modeling/ModelingMode.cpp
+    src/paint/PixelCanvas.cpp
+    src/paint/PixelEditor.cpp
     src/PrefabEditor.cpp
     src/AssetCatalog.cpp
     src/AssetPicker.cpp

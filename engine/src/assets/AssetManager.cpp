@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <fstream>
+
+#include <nlohmann/json.hpp>
 #include <vector>
 
 #include <raymath.h>
@@ -239,16 +241,55 @@ const LodChain& AssetManager::lods(ModelHandle h) const {
     return lods_.emplace(h.id, std::move(chain)).first->second;
 }
 
+namespace {
+
+/// Mipmapped and smooth, or (pixel art, per its sidecar) sharp.
+void finishTexture(Texture2D& t, bool point) {
+    if (t.id == 0) return;
+    if (point) return SetTextureFilter(t, TEXTURE_FILTER_POINT);
+    if (t.mipmaps == 1) GenTextureMipmaps(&t);
+    SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+}
+
+} // namespace
+
+bool AssetManager::pointFiltered(const std::filesystem::path& picture) {
+    std::filesystem::path side = picture;
+    side += ".texture.json";
+    std::ifstream in(side);
+    if (!in) return false;
+    const nlohmann::json j = nlohmann::json::parse(in, nullptr, false);
+    return j.is_object() && j.value("filter", std::string{}) == "point";
+}
+
 TextureHandle AssetManager::texture(std::string_view key) {
     return textures_.acquire(key, [this](std::string_view k) {
         const std::filesystem::path path = this->path(k);
         Texture2D t = LoadTexture(eng::utf8(path).c_str());
-        if (t.id != 0 && t.mipmaps == 1) {
-            GenTextureMipmaps(&t);
-            SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
-        }
+        finishTexture(t, pointFiltered(path));
         return t;
     });
+}
+
+TextureHandle AssetManager::replaceTexture(std::string_view key, const Image& image) {
+    const TextureHandle h = texture(key);
+    Texture2D* slot = textures_.slot(h);
+    if (!slot || !image.data) return h;
+    Image copy = ImageCopy(image);
+    ImageFormat(&copy, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    const bool point = pointFiltered(path(key));
+    if (slot->id && slot->width == copy.width && slot->height == copy.height && slot->format == copy.format && (point ? slot->mipmaps == 1 : true)) {
+        UpdateTexture(*slot, copy.data); // same texture: materials holding it see the change
+        if (!point && slot->mipmaps > 1) GenTextureMipmaps(slot);
+        SetTextureFilter(*slot, point ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_TRILINEAR);
+    } else {
+        if (slot->id) UnloadTexture(*slot);
+        *slot = LoadTextureFromImage(copy);
+        finishTexture(*slot, point);
+        ++textureRevision_;
+    }
+    UnloadImage(copy);
+    return h;
 }
 
 } // namespace eng

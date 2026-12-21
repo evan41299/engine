@@ -19,6 +19,7 @@
 
 #include "EditActions.hpp"
 #include "EditorMode.hpp"
+#include "paint/PixelEditor.hpp"
 #include "EditorCamera.hpp"
 #include "ViewportTools.hpp"
 #include "WindowChrome.hpp"
@@ -106,7 +107,9 @@ private:
     void modeMenu();
     [[nodiscard]] editor::EditorMode& mode() noexcept { return *mode_; }
     std::string modeName_ = "Selection";
-    std::string modeBeforePlay_;              // Play switches to Selection; Stop comes back
+    std::string modeBeforePlay_;
+    std::string pendingMode_;
+    editor::PixelEditor pixel_;               // Window > Pixel Editor (Paint mode brings it forward)                 // ctx.setMode: switched at the start of the next frame              // Play switches to Selection; Stop comes back
     // Ctrl+M: a searchable list of materials for the selected meshes (any mode)
     void materialPicker();
     bool materialPick_ = false;

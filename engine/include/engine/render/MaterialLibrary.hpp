@@ -184,6 +184,7 @@ private:
 
     AssetManager& assets_;
     uint32_t generation_ = 0;
+    uint64_t textureRevision_ = 0; // AssetManager::textureRevision() the instances' textures were bound at
     std::unordered_map<std::string, std::unique_ptr<MaterialProgram>> programs_;
     std::unordered_map<std::string, std::unique_ptr<MaterialInstance>> instances_;
     std::unordered_map<std::string, Texture2D> fallbacks_;

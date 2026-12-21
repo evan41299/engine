@@ -170,12 +170,21 @@ void worldSection(EditorContext& ctx) {
     }
 }
 
+/// Landscape mode (Shift+2, as in Unreal): the Terrain window comes forward. Picking and gizmos stay
+/// (terrain features are moved with the gizmo).
+struct LandscapeMode final : editor::EditorMode {
+    void enter(EditorContext& ctx) override { ctx.openPanel("Terrain"); }
+    [[nodiscard]] std::string status() const override { return "Landscape: the Terrain window shapes the level's terrain (presets, features, layers)"; }
+};
+
 struct TerrainEditorModule final : eng::plugins::Module {
     void startup() override {
         editor::extensions::addPanel({"Terrain", terrainPanel});
         editor::extensions::addWorldSettingsSection({"Terrain", worldSection});
+        editor::extensions::addMode({"Landscape", 2, "Shape the level's terrain (the Terrain window)", [] { return std::make_unique<LandscapeMode>(); }});
     }
     void shutdown() override {
+        editor::extensions::removeMode("Landscape");
         editor::extensions::removePanel("Terrain");
         editor::extensions::removeWorldSettingsSection("Terrain");
     }

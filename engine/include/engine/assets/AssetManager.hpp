@@ -53,6 +53,8 @@ public:
         return valid(h) ? std::string_view{keys_[h.id - 1]} : std::string_view{};
     }
     [[nodiscard]] const std::vector<std::string>& keys() const noexcept { return keys_; }
+    /// The item behind a handle, to swap in place (handles and pointers stay valid).
+    [[nodiscard]] T* slot(Handle<T> h) noexcept { return valid(h) ? &items_[h.id - 1] : nullptr; }
 
     template <class Unload>
     void clear(Unload&& unload) {
@@ -113,6 +115,13 @@ public:
     [[nodiscard]] const std::vector<std::string>& modelKeys() const noexcept { return models_.keys(); }
     [[nodiscard]] const std::filesystem::path& root() const noexcept { return root_; }
 
+    /// Puts `model` in place of what `key` holds (loading it first if needed): every entity using the
+    /// key shows the new mesh; handles and Model pointers stay valid. Takes ownership; the old one is
+    /// unloaded. The Modeling mode's live edits use this.
+    ModelHandle replaceModel(std::string_view key, Model model);
+    /// Increments on replaceModel(): caches of anything derived from model data (bounds, LODs) drop it.
+    [[nodiscard]] uint64_t modelRevision() const noexcept { return modelRevision_; }
+
     /// The model's LOD chain (Lods.hpp), built the first time it's asked for: read from the project's
     /// .engine/cache/lod when the file and its settings haven't changed, else generated and cached.
     [[nodiscard]] const LodChain& lods(ModelHandle h) const;
@@ -121,6 +130,7 @@ private:
     std::filesystem::path root_;
     mutable files::CaseFix caseFix_; // path() stays const: the cache is an implementation detail
     uint32_t generation_ = 0;
+    uint64_t modelRevision_ = 0;
     detail::AssetCache<Model> models_;
     detail::AssetCache<Texture2D> textures_;
     mutable std::unordered_map<uint32_t, LodChain> lods_; // by model handle: a cache, so const access builds it

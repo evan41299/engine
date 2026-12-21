@@ -280,6 +280,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     if (!view_.fog) env_.fogDensity = 0.0f;
 
     ENG_PROFILE("Collect Draws");
+    if (assets.modelRevision() != boundsRevision_) bounds_.clear(), boundsRevision_ = assets.modelRevision(); // a mesh was edited
     // Load what particles draw with before taking any Model pointers: loading can move the others.
     if (!quad_) quad_ = materials_.assets().model("builtin:quad");
     draws_.clear();

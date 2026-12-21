@@ -18,6 +18,7 @@
 #include <engine/script/ScriptSystem.hpp>
 
 #include "EditActions.hpp"
+#include "EditorMode.hpp"
 #include "EditorCamera.hpp"
 #include "ViewportTools.hpp"
 #include "WindowChrome.hpp"
@@ -99,6 +100,14 @@ private:
     void drawGizmo(Vector2 origin, Vector2 size);
     [[nodiscard]] entt::entity hitTest(Vector2 local) const; // entity under a viewport point
     viewport::Picker picker_;
+
+    // ---- editor modes (EditorMode.hpp): the toolbar's Mode menu, Shift+1..9 ----
+    void setMode(std::string_view name);
+    void modeMenu();
+    [[nodiscard]] editor::EditorMode& mode() noexcept { return *mode_; }
+    std::string modeName_ = "Selection";
+    std::string modeBeforePlay_;              // Play switches to Selection; Stop comes back
+    std::unique_ptr<editor::EditorMode> mode_ = std::make_unique<editor::EditorMode>();
 
     // ---- the quick menu (hold Space in the viewport) and placing by pointing: EditorQuickMenu.cpp ----
     /// Space held / tapped, the wheel, and placement, inside the viewport window. True while it has the mouse.

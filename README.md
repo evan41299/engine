@@ -384,6 +384,15 @@ drag-to-attach in the Hierarchy and Add Component work on the whole selection.
 (a value copied from one entity pastes onto others of the same kind). A mark in the left margin
 shows values that aren't the default; click it to reset. Works for C++ components too.
 
+**Editor modes (Unreal's).** The toolbar's Mode menu, or **Shift+number**, switches what the viewport's
+tools and keys do: **Shift+1 Selection** (the usual editor: pick, gizmo, W/E/R, Delete...), **Shift+2
+Landscape** (from the Terrain plugin: brings the Terrain window forward), **Shift+5 Modeling** (meshes in
+the level with Blender's keys: in progress). Each mode decides whether the editor's picking, gizmo and
+viewport keys stay on, and adds its own keys, mouse tools, 3D drawing and a hint line along the
+viewport's bottom; Ctrl+Z goes to the mode first (a mode with its own undo). Play switches to Selection
+and Stop comes back. A plugin adds a mode with `editor::extensions::addMode({"Name", slot, tip, make})`,
+an `editor::EditorMode` (`editor/src/EditorMode.hpp`).
+
 **Quick menu (hold Space over the viewport).** A radial menu for blocking out and building levels
 fast. It opens where the mouse is. Move toward a section (Shapes, Prefabs, World, VFX),
 keep going toward an item, and let go of Space. Arrow keys and 1-9 pick too, and Esc closes it. It

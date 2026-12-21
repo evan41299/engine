@@ -214,6 +214,7 @@ private:
     AOFrame ao_;
     std::vector<Draw> draws_;                      // reused every frame
     std::unordered_map<const Model*, BoundingBox> bounds_; // model space, for culling
+    uint64_t boundsRevision_ = 0;                          // AssetManager::modelRevision() they were made at
     std::vector<SubsystemDraw> extraDraws_; // plugins' (SceneSubsystem::collectDraws)
     uint32_t culled_ = 0;
     std::vector<ShadowRenderer::Caster> casters_;  // ditto

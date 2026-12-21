@@ -1,8 +1,11 @@
 #pragma once
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "EditorMode.hpp"
 
 struct EditorContext;
 
@@ -34,5 +37,19 @@ struct WorldSettingsSection {
 void addWorldSettingsSection(WorldSettingsSection section);
 void removeWorldSettingsSection(std::string_view name);
 [[nodiscard]] const std::vector<WorldSettingsSection>& worldSettingsSections();
+
+/// An editor mode (EditorMode.hpp): in the toolbar's Mode menu, and Shift+slot switches to it (Unreal's
+/// numbers: 1 Selection, 2 Landscape, 3 Foliage, 4 Mesh Paint, 5 Modeling...). One mode per slot; the
+/// mode is made when switched to and destroyed when left.
+struct Mode {
+    std::string name;
+    int slot = 0; // 1..9
+    std::string tip;
+    std::function<std::unique_ptr<EditorMode>()> make;
+};
+void addMode(Mode mode);
+void removeMode(std::string_view name);
+/// In slot order.
+[[nodiscard]] const std::vector<Mode>& modes();
 
 } // namespace editor::extensions

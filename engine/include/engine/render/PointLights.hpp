@@ -45,6 +45,7 @@ private:
     MaterialLibrary& materials_;
     std::unordered_map<std::string, CachedSurface> surfaces_;
     std::unordered_map<const Model*, BoundingBox> bounds_;
+    uint64_t boundsRevision_ = 0; // AssetManager::modelRevision()
     std::vector<PointLight> lights_;
 };
 

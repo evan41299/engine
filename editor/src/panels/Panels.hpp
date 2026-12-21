@@ -39,6 +39,8 @@ struct EditorContext {
     std::function<void(const std::string& name)> openPanel;
     /// Open a .prefab.json in the Prefab Editor.
     std::function<void(const std::filesystem::path&)> openPrefab;
+    /// Fly the viewport camera to look at a sphere (world space).
+    std::function<void(Vector3 center, float radius)> focus;
 
     /// The Console between frames: a tab to bring forward (the menu bar's error counts ask for one),
     /// and how many log errors had been logged when its Log tab was last on screen.

@@ -26,6 +26,7 @@ const std::vector<PointLight>& EmitterLights::collect(const Scene& scene, float 
     lights_.clear();
     const auto& reg = scene.registry();
     const AssetManager& assets = scene.assets();
+    if (assets.modelRevision() != boundsRevision_) bounds_.clear(), boundsRevision_ = assets.modelRevision();
     for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each()) {
         if (mr.isStatic) continue;
         const material::GISurface& s = surfaceOf(mr.material);

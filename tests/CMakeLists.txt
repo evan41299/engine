@@ -59,7 +59,8 @@ if(ENGINE_RENDER_TESTS)
     # Editor tools on a scene: selection, multi-entity property edits, drop to surface, box select.
     add_executable(editor_tests editor_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/PropertyEdit.cpp ${PROJECT_SOURCE_DIR}/editor/src/ViewportTools.cpp
         ${PROJECT_SOURCE_DIR}/editor/src/PlayChanges.cpp ${PROJECT_SOURCE_DIR}/editor/src/quickmenu/PlacementTool.cpp
-        ${PROJECT_SOURCE_DIR}/editor/src/EditActions.cpp ${PROJECT_SOURCE_DIR}/editor/src/modeling/EditMesh.cpp ${PROJECT_SOURCE_DIR}/editor/src/modeling/ModelingMode.cpp)
+        ${PROJECT_SOURCE_DIR}/editor/src/EditActions.cpp ${PROJECT_SOURCE_DIR}/editor/src/modeling/EditMesh.cpp ${PROJECT_SOURCE_DIR}/editor/src/modeling/ModelingMode.cpp
+        ${PROJECT_SOURCE_DIR}/editor/src/paint/PixelCanvas.cpp ${PROJECT_SOURCE_DIR}/editor/src/paint/PixelEditor.cpp ${PROJECT_SOURCE_DIR}/editor/src/AssetPicker.cpp ${PROJECT_SOURCE_DIR}/editor/src/AssetCatalog.cpp)
     target_include_directories(editor_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
     target_link_libraries(editor_tests PRIVATE eng::engine deps_imgui nlohmann_json::nlohmann_json eng::warnings)
     add_test(NAME editor_tests COMMAND editor_tests)
@@ -109,3 +110,9 @@ add_executable(editmesh_tests editmesh_test.cpp ${PROJECT_SOURCE_DIR}/editor/src
 target_include_directories(editmesh_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
 target_link_libraries(editmesh_tests PRIVATE raylib eng::warnings)
 add_test(NAME editmesh_tests COMMAND editmesh_tests)
+
+# The Pixel Editor's canvas and tools (no window).
+add_executable(pixel_tests pixel_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/paint/PixelCanvas.cpp)
+target_include_directories(pixel_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
+target_link_libraries(pixel_tests PRIVATE raylib eng::warnings)
+add_test(NAME pixel_tests COMMAND pixel_tests)

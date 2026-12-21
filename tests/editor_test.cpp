@@ -32,6 +32,7 @@
 #include "EditActions.hpp"
 #include "modeling/EditMesh.hpp"
 #include "modeling/ModelingMode.hpp"
+#include "paint/PixelEditor.hpp"
 #include "panels/Panels.hpp"
 #include "PlayChanges.hpp"
 #include "PropertyEdit.hpp"
@@ -435,6 +436,81 @@ void modeling() {
 
 } // namespace
 
+
+// ---- Pixel Editor: paint with the mouse, save, open, the level's texture follows ---------------------
+
+void pixelEditor() {
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "eng_pixel_test";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "assets");
+    AssetManager assets(root / "assets");
+    Scene scene(assets);
+    AudioEngine audio;
+    Input input;
+    ScriptSystem scripts(root / "assets", input, audio);
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}};
+    EditActions actions(ctx);
+    ctx.actions = &actions;
+    editor::PixelEditor px;
+    px.newPicture("Hero", 16, 16);
+    ImGuiIO& io = ImGui::GetIO();
+    bool open = true;
+    const auto frame = [&] {
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize({800, 600});
+        px.draw(ctx, &open);
+        ImGui::Render();
+    };
+    frame(), frame();
+    // The picture fits the canvas, centred: its middle is about the canvas's middle (right of the toolbox).
+    const float canvasMidX = (ImGui::GetFontSize() * 15.5f + 800.0f) * 0.5f, canvasMidY = 315.0f;
+    io.AddMousePosEvent(canvasMidX, canvasMidY);
+    frame();
+    io.AddMouseButtonEvent(0, true);
+    frame();
+    io.AddMousePosEvent(canvasMidX + 60, canvasMidY);
+    frame();
+    io.AddMouseButtonEvent(0, false);
+    frame();
+    int painted = 0;
+    for (const Color p : px.canvas().pixels()) painted += p.a == 255 ? 1 : 0;
+    std::printf("     painted %d pixels\n", painted);
+    check(painted >= 3 && px.dirty(), "Pixel Editor: a drag with the pencil paints a run of pixels");
+    io.AddKeyEvent(ImGuiMod_Ctrl, true), io.AddKeyEvent(ImGuiKey_Z, true);
+    frame();
+    io.AddKeyEvent(ImGuiKey_Z, false), io.AddKeyEvent(ImGuiMod_Ctrl, false);
+    frame();
+    int after = 0;
+    for (const Color p : px.canvas().pixels()) after += p.a == 255 ? 1 : 0;
+    check(after == 0 && px.redo(), "Ctrl+Z (window focused) takes the stroke back; redo brings it again");
+    io.AddKeyEvent(ImGuiMod_Ctrl, true), io.AddKeyEvent(ImGuiKey_S, true);
+    frame();
+    io.AddKeyEvent(ImGuiKey_S, false), io.AddKeyEvent(ImGuiMod_Ctrl, false);
+    frame();
+    const std::filesystem::path png = root / "assets" / "textures" / "Hero.png";
+    check(px.key() == "textures/Hero.png" && !px.dirty() && std::filesystem::exists(png) && AssetManager::pointFiltered(png),
+          "Ctrl+S saves textures/Hero.png with sharp (point) filtering");
+
+    // The level's texture follows: same size updates the same GL texture; a resize makes a new one.
+    const Texture2D before = *assets.get(assets.texture("textures/Hero.png"));
+    px.push();
+    px.canvas().set(0, 0, Color{1, 2, 3, 255});
+    px.save(ctx);
+    const Texture2D same = *assets.get(assets.texture("textures/Hero.png"));
+    const uint64_t rev = assets.textureRevision();
+    px.push();
+    px.canvas() = px.canvas().resized(32, 16);
+    px.save(ctx);
+    const Texture2D bigger = *assets.get(assets.texture("textures/Hero.png"));
+    check(same.id == before.id && bigger.width == 32 && assets.textureRevision() == rev + 1, "saving updates the level's texture (a new one when its size changed)");
+
+    editor::PixelEditor other;
+    check(other.open(ctx, "textures/Hero.png") && other.canvas() == px.canvas() && other.canvas().at(0, 0).r == 1 && !other.dirty(),
+          "opening it again gives the same pixels, alpha and all");
+    std::filesystem::remove_all(root);
+}
+
 /// Placing by pointing (the quick menu's shapes): sits on what's under the mouse, snaps, turns, sizes,
 /// places, cancels; blockout ramps and stairs collide as their own shape (convex hulls).
 void placement(AssetManager& assets) {
@@ -523,6 +599,7 @@ int main() {
         viewportTools(assets);
         placement(assets);
         modeling();
+        pixelEditor();
         ImGui::DestroyContext();
     }
     CloseWindow();

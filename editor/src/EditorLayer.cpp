@@ -95,6 +95,12 @@ void EditorLayer::onAttach(Application& app) {
     // Built-in modes (plugins add theirs, e.g. Landscape on 2). Unreal's numbers.
     editor::extensions::addMode({"Selection", 1, "Select, move, rotate and scale things (the gizmo, W/E/R)",
                                  [] { return std::make_unique<editor::EditorMode>(); }});
+    editor::extensions::addPanel({"Pixel Editor", [this](EditorContext& c, bool* open) { pixel_.draw(c, open); }});
+    struct PaintMode final : editor::EditorMode { // Unreal's Mesh Paint slot: painting textures, in the Pixel Editor
+        void enter(EditorContext& c) override { c.openPanel("Pixel Editor"); }
+        [[nodiscard]] std::string status() const override { return "Paint: draw pixel art and sprite textures in the Pixel Editor (Ctrl+N new, Ctrl+O open, Ctrl+S save)"; }
+    };
+    editor::extensions::addMode({"Paint", 4, "Paint pixel art and sprite textures (the Pixel Editor)", [] { return std::make_unique<PaintMode>(); }});
     editor::extensions::addMode({"Modeling", 5, "Build and edit meshes in the level, with Blender's keys (Tab: edit the mesh)",
                                  [] { return std::make_unique<editor::ModelingMode>(); }});
     app.events().sink<FileDropped>().connect<&EditorLayer::onFileDropped>(*this);
@@ -253,7 +259,7 @@ void EditorLayer::modeMenu() {
     ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(modeName_ == "Selection" ? ImGuiCol_Button : ImGuiCol_ButtonActive));
     if (ImGui::Button(label.c_str())) ImGui::OpenPopup("##modes");
     ImGui::PopStyleColor();
-    ImGui::SetItemTooltip("Editor mode: what the viewport's tools and keys do. Shift+1 Selection, Shift+2 Landscape, Shift+5 Modeling (Unreal's keys)");
+    ImGui::SetItemTooltip("Editor mode: what the viewport's tools and keys do. Shift+1 Selection, Shift+2 Landscape, Shift+4 Paint, Shift+5 Modeling (Unreal's keys)");
     if (ImGui::BeginPopup("##modes")) {
         for (const auto& m : editor::extensions::modes()) {
             const std::string keys = "Shift+" + std::to_string(m.slot);
@@ -527,7 +533,7 @@ void EditorLayer::shortcuts() {
 
     if (quickMenuBusy() || spaceHeld_) return; // the quick menu and placing have the keys (Esc, Enter, arrows, numbers)
     // Typing: keys belong to the field / code. The prefab editor handles its own keys.
-    if (ImGui::GetIO().WantTextInput || code_.focused() || prefab_->focused()) return;
+    if (ImGui::GetIO().WantTextInput || code_.focused() || prefab_->focused() || pixel_.focused()) return; // the Pixel Editor has its own (Ctrl+S, Ctrl+Z...)
     const bool ctrl = ctrlDown();
     if (shiftDown() && !ctrl && !playing() && !mode().busy()) // modes: Shift+1..9, Unreal's
         for (const auto& m : editor::extensions::modes())

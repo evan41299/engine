@@ -386,7 +386,8 @@ shows values that aren't the default; click it to reset. Works for C++ component
 
 **Editor modes (Unreal's).** The toolbar's Mode menu, or **Shift+number**, switches what the viewport's
 tools and keys do: **Shift+1 Selection** (the usual editor: pick, gizmo, W/E/R, Delete...), **Shift+2
-Landscape** (from the Terrain plugin: brings the Terrain window forward), **Shift+5 Modeling** (meshes in
+Landscape** (from the Terrain plugin: brings the Terrain window forward), **Shift+4 Paint** (the Pixel
+Editor), **Shift+5 Modeling** (meshes in
 the level with Blender's keys, below). Each mode decides whether the editor's picking, gizmo and
 viewport keys stay on, and adds its own keys, mouse tools, 3D drawing and a hint line along the
 viewport's bottom; Ctrl+Z goes to the mode first (a mode with its own undo). Play switches to Selection
@@ -419,6 +420,26 @@ an `editor::EditorMode` (`editor/src/EditorMode.hpp`).
   original switches to this mesh.
 - Meshes are `.obj`: triangles for drawing and other tools, plus `#ngon` lines keeping the real polygons.
   Each change is saved; Hull colliders follow the new shape.
+
+**Pixel Editor (Paint mode, Shift+4, or Window > Pixel Editor).** Pixel art with alpha, for sprites
+and textures.
+
+- **Picture menu** (like Blender's image menu): **New** (Ctrl+N: name, width and height from 8 to 1024,
+  transparent / white / color background), **Open** (Ctrl+O: any picture in the project), recent
+  pictures, **Save** (Ctrl+S, to `textures/<name>.png`), **Save As**. **Resize** scales the pixels (stays
+  sharp) or crops / extends the canvas; **Flip** mirrors it.
+- **Sharp pixels** (on for new pictures): the engine draws it with point filtering, no blur or mipmaps:
+  a `<file>.png.texture.json` sidecar with `{"filter": "point"}` (works for any picture).
+- **Tools**: **B** pencil, **E** eraser, **G** fill, **I** color picker (or Alt+click), **L** line, **U**
+  rectangle (Shift or Filled: solid). Left button paints the primary color, right the secondary
+  (transparent to start, so right-click erases). Shift+click draws a line from the last point. **[ ]**
+  brush size, **M** mirror (left-right symmetry), **X** swap colors, **Ctrl+Z / Ctrl+Y**.
+- **Color**: primary and secondary swatches (click for a picker with alpha), hex and alpha fields, a
+  32-color palette and recent colors.
+- **View**: wheel zooms at the mouse, middle-drag (or Space+drag) pans, **F** fits, **Ctrl+G** grid.
+- Each finished stroke shows on the texture in the level right away (the file changes on Save).
+  **Sprite** makes `materials/<name>.mat.json` (the Sprite material with this picture, masked) and puts
+  a sprite using it in the level.
 
 **Ctrl+M** (any mode): a searchable list of materials (arrows, Enter) for the selected meshes.
 

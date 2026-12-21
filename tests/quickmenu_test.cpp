@@ -113,9 +113,13 @@ void settings() {
     auto p = eng::Project::create(dir, "Q");
     check(p && p->quickMenu == eng::QuickMenu::defaults(), "a project starts with the default quick menu");
     const auto d = eng::QuickMenu::defaults();
-    check(d.sections.size() == 4 && d.sections[0].name == "Shapes" && !d.sections[3].hidden && d.sections[0].items.size() == 8,
-          "defaults: Shapes, Prefabs, World and VFX");
-    for (const auto& i : d.sections[3].items)
+    check(d.sections.size() == 5 && d.sections[0].name == "Shapes" && d.sections[3].name == "Lights" && !d.sections[4].hidden && d.sections[0].items.size() == 8,
+          "defaults: Shapes, Prefabs, World, Lights and VFX");
+    bool lights = !d.sections[3].items.empty();
+    for (const auto& i : d.sections[3].items) lights = lights && parsePlaceLight(i.command) && lightPreset(*parsePlaceLight(i.command));
+    check(lights && placeLightCommand("Torch") == R"(editor.placeLight("Torch"))" && lightPreset("torch") && lightPreset("Torch")->flame,
+          "every default Lights item places a preset (Torch with a flame)");
+    for (const auto& i : d.sections[4].items)
         if (!parsePlaceVfx(i.command) || !eng::particles::preset(*parsePlaceVfx(i.command))) check(false, "every default VFX item places a built-in effect");
     check(parsePlaceVfx(R"(editor.placeVfx("Fire"))") == "Fire" && placeVfxCommand("Smoke") == R"(editor.placeVfx("Smoke"))" &&
               !parsePlaceVfx(R"(editor.place("Fire"))"),

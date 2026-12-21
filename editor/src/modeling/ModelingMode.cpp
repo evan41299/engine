@@ -437,6 +437,7 @@ void ModelingMode::beginModal(const ModeFrame& f, Modal::Kind kind, std::optiona
             m.verts = edit_->sel.selectedVerts();
             if (m.verts.empty()) {
                 note_ = "Nothing selected";
+                if (!edit_->undo.empty()) edit_->undo.pop_back(); // the step pushed for it
                 return;
             }
             for (const uint32_t v : m.verts) m.base.push_back(Vector3Transform(edit_->mesh.verts[v], w)), pivot = Vector3Add(pivot, m.base.back());
@@ -584,9 +585,9 @@ void ModelingMode::editKeys(const ModeFrame& f) {
             if (vs.empty() || s.sel.vert(v)) box = {Vector3Min(box.min, worldVerts_[v]), Vector3Max(box.max, worldVerts_[v])};
         if (box.min.x <= box.max.x && ctx.focus) ctx.focus(Vector3Lerp(box.min, box.max, 0.5f), Vector3Distance(box.min, box.max) * 0.5f);
     }
-    if (plain() && pressed(KEY_G)) return beginModal(f, Modal::Kind::Grab);
-    if (plain() && pressed(KEY_R)) return beginModal(f, Modal::Kind::Rotate);
-    if (plain() && pressed(KEY_S)) return beginModal(f, Modal::Kind::Scale);
+    if (plain() && pressed(KEY_G)) return push(), beginModal(f, Modal::Kind::Grab); // an undo step for each move (Esc takes just it back)
+    if (plain() && pressed(KEY_R)) return push(), beginModal(f, Modal::Kind::Rotate);
+    if (plain() && pressed(KEY_S)) return push(), beginModal(f, Modal::Kind::Scale);
     if (!s.sel.any() && !(ctrl() && pressed(KEY_R)) && !(shift() && pressed(KEY_N))) return; // the rest work on a selection
     if (plain() && pressed(KEY_E)) {
         push();

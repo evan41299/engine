@@ -33,6 +33,8 @@
 #include "modeling/EditMesh.hpp"
 #include "modeling/ModelingMode.hpp"
 #include "SelectionMode.hpp"
+#include "DockTabs.hpp"
+#include <imgui_internal.h>
 #include "paint/PixelEditor.hpp"
 #include "panels/Panels.hpp"
 #include "PlayChanges.hpp"
@@ -385,6 +387,16 @@ void modeling() {
     const size_t undone = mode.editMesh()->faces.size();
     mode.redo(ctx);
     check(ownUndo && undone == 6 && mode.editMesh()->faces.size() == 10, "Ctrl+Z takes the extrude back (the mesh's undo, not the level's), Ctrl+Shift+Z brings it again");
+    // Ctrl+Z after a plain move (G) in edit mode, and Esc on a move takes back just that move.
+    const float topBefore = extent(1);
+    tap(KEY_A), tap(KEY_G), tap(KEY_Z), type("1"), tap(KEY_ENTER);
+    const float moved = extent(1);
+    tap(KEY_G), tap(KEY_Z), type("5"), tap(KEY_ESCAPE);
+    const float afterEsc = extent(1);
+    mode.undo(ctx);
+    check(std::fabs(moved - topBefore - 1.0f) < 1e-4f && std::fabs(afterEsc - moved) < 1e-4f && std::fabs(extent(1) - topBefore) < 1e-4f,
+          "edit mode: Ctrl+Z undoes a G move; Esc on another move takes back only that one");
+    mode.redo(ctx), mode.undo(ctx);
     tap(KEY_TAB);
     const auto saved = editor::mesh::fromObj(slurp(root / "assets" / copy));
     check(!mode.editing() && saved && saved->faces.size() == 10 && slurp(root / "assets" / copy).find("# source: builtin:cube") != std::string::npos,
@@ -588,6 +600,56 @@ void pixelEditor() {
     std::filesystem::remove_all(root);
 }
 
+// ---- Ctrl+Tab: the focused dock area's tabs --------------------------------------------------------
+
+void dockTabs() {
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    const char* names[]{"Tab A", "Tab B", "Tab C"};
+    bool cycled = false;
+    const auto frame = [&](bool build, int cycle = 0) { // cycle: +1 / -1 at the frame's start, as the editor does
+        ImGui::NewFrame();
+        if (cycle) cycled = editor::cycleDockTabs(cycle > 0);
+        const ImGuiID space = ImGui::GetID("TestDock");
+        if (build) { // three windows docked as tabs of one area
+            ImGui::DockBuilderRemoveNode(space);
+            ImGui::DockBuilderAddNode(space, ImGuiDockNodeFlags_DockSpace);
+            ImGui::DockBuilderSetNodeSize(space, {800, 600});
+            for (const char* n : names) ImGui::DockBuilderDockWindow(n, space);
+            ImGui::DockBuilderFinish(space);
+        }
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize({800, 600});
+        ImGui::Begin("Host", nullptr, ImGuiWindowFlags_NoDecoration);
+        ImGui::DockSpace(space);
+        ImGui::End();
+        for (const char* n : names) {
+            ImGui::Begin(n);
+            ImGui::TextUnformatted(n);
+            ImGui::End();
+        }
+        ImGui::Render();
+    };
+    frame(true), frame(false);
+    ImGui::SetWindowFocus("Tab A");
+    frame(false), frame(false);
+    const auto focused = [] { return std::string(GImGui->NavWindow ? GImGui->NavWindow->Name : ""); };
+    const std::string first = focused();
+    const auto cycle = [&](bool fwd) {
+        frame(false, fwd ? 1 : -1), frame(false), frame(false);
+        return cycled;
+    };
+    const bool a = cycle(true);
+    const std::string second = focused();
+    cycle(true), cycle(true);
+    const std::string wrapped = focused();
+    cycle(false);
+    const std::string back = focused();
+    std::printf("     tabs: %s -> %s, round to %s, back to %s\n", first.c_str(), second.c_str(), wrapped.c_str(), back.c_str());
+    check(a && first == "Tab A" && second == "Tab B" && wrapped == "Tab A" && back == "Tab C", "Ctrl+Tab cycles the focused dock area's tabs (Shift: backwards), wrapping round");
+    io.ConfigFlags &= ~ImGuiConfigFlags_DockingEnable;
+}
+
 /// Placing by pointing (the quick menu's shapes): sits on what's under the mouse, snaps, turns, sizes,
 /// places, cancels; blockout ramps and stairs collide as their own shape (convex hulls).
 void placement(AssetManager& assets) {
@@ -677,6 +739,7 @@ int main() {
         placement(assets);
         modeling();
         pixelEditor();
+        dockTabs();
         ImGui::DestroyContext();
     }
     CloseWindow();

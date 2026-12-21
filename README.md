@@ -451,10 +451,18 @@ and textures.
   **Sprite** makes `materials/<name>.mat.json` (the Sprite material with this picture, masked) and puts
   a sprite using it in the level.
 
+**Lights.** A **Light** component is a point light: color, intensity (brightness 1 m away), range,
+size and flicker (fire, candles). The lit shader uses the 16 point lights that matter most to each view
+(glowing moving meshes count too) and global illumination bounces them. The viewport shows a bulb in the
+light's color, and its range when selected. The quick menu's **Lights** section places presets: Warm,
+Cool, Bright, Candle, Torch (with a small flame) and Neon (`editor.placeLight("Torch")`).
+
+**Ctrl+Tab** cycles the tabs of the focused window's dock area (Ctrl+Shift+Tab backwards).
+
 **Ctrl+M** (any mode): a searchable list of materials (arrows, Enter) for the selected meshes.
 
 **Quick menu (hold Space over the viewport).** A radial menu for blocking out and building levels
-fast. It opens where the mouse is. Move toward a section (Shapes, Prefabs, World, VFX),
+fast. It opens where the mouse is. Move toward a section (Shapes, Prefabs, World, Lights, VFX),
 keep going toward an item, and let go of Space. Arrow keys and 1-9 pick too, and Esc closes it. It
 reopens on the last choice, and **a quick tap of Space does the last one again**.
 
@@ -824,11 +832,16 @@ fires its burst again), the orange helper line shows its up axis (local +Y, wher
 - **Motion**: speed (+- random), spread (degrees off +Y; 180 = all around), gravity (x 9.81, negative
   rises), drag, spin, World Space (on: left behind when the emitter moves, trails; off: carried along).
 - **Life**: lifetime (+- random), Fade In / Fade Out seconds.
-- **Look**: size and color (with alpha) at birth and death, material:
+- **Look**: size (times the entity's scale: scale the emitter to scale its particles; up to 200 m on the
+  slider, more typed) and color (with alpha) at birth and death, material:
   - **Unlit** (`engine:materials/ParticleUnlit.material.glsl`): additive glow, no sorting. Brightness
     over 1 blooms.
   - **Lit** (`engine:materials/ParticleLit.material.glsl`): alpha-blended puffs lit by sun, sky and GI,
     sorted farthest first per emitter; Roundness shades the card like a ball.
+  - **Dithered** (`engine:materials/ParticleDithered.material.glsl`): masked dither (Unreal's, without
+    TAA): each pixel solid or left out by an 8x8 ordered dither of its alpha, so no blending and no sorting,
+    depth written. Lots of overlapping particles stay correct and cheap. Lit or unlit (Lighting), each
+    particle's pattern shifted (Vary Pattern). `include/dither.glsl` has `ditherAlpha()` for any material.
   - Both: shape (picture, soft dot, circle, ring, square, star; `include/shapes.glsl`), softness,
     flipbook (once over each particle's life, or at a frame rate). Make a material instance of either to
     change them, or write your own: its vertex section calls `particleVertex(v)` from

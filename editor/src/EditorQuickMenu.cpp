@@ -12,6 +12,8 @@
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Particles.hpp>
+
+#include "quickmenu/QuickMenuSettings.hpp"
 #include <engine/scene/SceneSerializer.hpp>
 
 #include "Assets.hpp"
@@ -59,6 +61,15 @@ const std::vector<CommandDevice>& EditorLayer::editorDevices() {
                      return place(std::get<std::string>(a[0]),
                                   {static_cast<float>(std::get<double>(a[1])), static_cast<float>(std::get<double>(a[2])), static_cast<float>(std::get<double>(a[3]))},
                                   err);
+                 }});
+    f.push_back({"placeLight", {"preset:string"}, "", "Place a point light by pointing: Warm, Cool, Bright, Candle, Torch (with a flame), Neon",
+                 [this](Args a, std::string& err) -> CommandResult {
+                     const std::string& name = std::get<std::string>(a[0]);
+                     const quickmenu::LightPreset* p = quickmenu::lightPreset(name);
+                     if (!p) err = "There's no light preset called '" + name + "'";
+                     else if (!placement_.begin(*scene_, {"light:" + std::string(p->name), {1, 1, 1}, pendingLabel_.empty() ? std::string(p->name) + " Light" : pendingLabel_}))
+                         err = "Can't place '" + name + "'";
+                     return {};
                  }});
     f.push_back({"placeVfx", {"effect:string"}, "",
                  "Place a particle effect by pointing: a built-in one (Fire, Smoke, Sparks, Embers, Magic, Dust, Confetti, Explosion, Poof) or a prefab (vfx/Torch)",
@@ -131,6 +142,18 @@ void EditorLayer::runEditorCommand(const std::string& command, const std::string
 
 entt::entity EditorLayer::spawnForPlacement(Scene& scene, const quickmenu::PlacementRequest& r) {
     auto& reg = scene.registry();
+    if (r.asset.starts_with("light:")) { // a point light preset (quickmenu::lightPreset)
+        const quickmenu::LightPreset* p = quickmenu::lightPreset(r.asset.substr(6));
+        if (!p) return entt::null;
+        const entt::entity e = scene.create(r.label.empty() ? std::string(p->name) + " Light" : r.label);
+        reg.emplace<Light>(e, p->light);
+        if (p->flame) { // a small flame: the Fire effect, torch-sized
+            ParticleEmitter fire = *particles::preset("Fire");
+            fire.sizeStart *= 0.45f, fire.sizeEnd *= 0.45f, fire.radius *= 0.4f, fire.speed *= 0.7f, fire.rate *= 0.6f;
+            reg.emplace<ParticleEmitter>(e, fire);
+        }
+        return e;
+    }
     if (r.asset.starts_with("vfx:")) { // a built-in particle effect (particles::preset)
         const auto fx = particles::preset(r.asset.substr(4));
         if (!fx) return entt::null;

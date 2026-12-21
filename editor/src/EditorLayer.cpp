@@ -4,6 +4,7 @@
 #include "EditorExtensions.hpp"
 #include "modeling/ModelingMode.hpp"
 #include "SelectionMode.hpp"
+#include "DockTabs.hpp"
 #include "quickmenu/QuickMenuSettings.hpp"
 #include "PluginsWindow.hpp"
 #include <engine/plugin/Plugins.hpp>
@@ -1456,6 +1457,7 @@ void EditorLayer::onBeforeImGui() { workspace_->beforeFrame(); }
 void EditorLayer::onImGui() {
     chrome_.setCustom(workspace_->prefs().customTitleBar);
     ImGuizmo::BeginFrame();
+    editor::dockTabKeys(); // Ctrl+Tab: the focused dock area's next tab
 
     menuBar();
     toolBar();

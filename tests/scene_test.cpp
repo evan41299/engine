@@ -861,6 +861,7 @@ void commands() {
                                  {{"place", {"asset:string"}, "", "", none},
                                   {"placeScaled", {"asset:string", "x:float", "y:float", "z:float"}, "", "", none},
                                   {"placeVfx", {"effect:string"}, "", "", none},
+                                  {"placeLight", {"preset:string"}, "", "", none},
                                   {"dropSelection", {}, "", "", none},
                                   {"getSelection", {}, "entities", "", none},
                                   {"getSnap", {}, "bool", "", none},
@@ -1140,10 +1141,31 @@ void particleEmitters() {
               std::ranges::find(done, a) == done.end(),
           "one-shot effects (a burst, a second of a continuous one) report finished once their particles are gone");
 
+    P sized;
+    sized.mode = P::Mode::Burst, sized.burstCount = 1, sized.burstInterval = 0.0f, sized.speed = 0.0f, sized.sizeStart = sized.sizeEnd = 2.0f, sized.sizeRandom = 0.0f;
+    const entt::entity big = make(sized);
+    reg.get<TransformComponent>(big).scale = {3, 3, 3};
+    particles::update(reg, 1.0f / 60.0f);
+    check(std::fabs(reg.get<ParticleState>(big).instances.at(0).model[0] - 6.0f) < 1e-4f, "the emitter's scale scales its particles (2 m x 3)");
+    reg.get<P>(big).sizeStart = 500.0f;
+    const std::string bigText = scene_io::toJson(scene);
+    scene_io::fromJson(scene, bigText);
+    bool kept = false;
+    for (auto [e, pe] : reg.view<const P>().each()) kept |= pe.sizeStart == 500.0f;
+    check(kept, "...and sizes go well past 100 m (a 500 m particle saves and loads)");
+
     reg.remove<P>(l);
     particles::update(reg, 1.0f / 60.0f);
     check(!reg.all_of<ParticleState>(l), "removing the emitter drops its particles");
     check(particles::alive(reg) > 0, "particles::alive counts them");
+
+    // Light components round-trip.
+    const entt::entity lamp = scene.create("Lamp");
+    reg.emplace<Light>(lamp, Light{{10, 20, 30, 255}, 12.5f, 20.0f, 0.3f, 0.4f});
+    const EntityId lampId = scene.idOf(lamp);
+    scene_io::fromJson(scene, scene_io::toJson(scene));
+    const Light& lampBack = reg.get<Light>(scene.find(lampId));
+    check(lampBack.color.g == 20 && lampBack.intensity == 12.5f && lampBack.range == 20.0f && lampBack.radius == 0.3f && lampBack.flicker == 0.4f, "Light round-trips");
 }
 
 int main() {

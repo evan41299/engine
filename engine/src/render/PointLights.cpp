@@ -47,6 +47,18 @@ const std::vector<PointLight>& EmitterLights::collect(const Scene& scene, float 
         const float radius = std::max((size.x + size.y + size.z) / 6.0f, 0.01f);
         lights_.push_back({Vector3Scale(Vector3Add(mn, mx), 0.5f), Vector3Scale(radiance, PI * radius * radius), radius, range});
     }
+    // Light components: colour (sRGB) times intensity; flicker wobbles it like a flame.
+    const float t = static_cast<float>(GetTime());
+    for (auto [e, l] : reg.view<const Light>(entt::exclude<Inactive>).each()) {
+        const Vector3 c{material::toLinear(l.color.r / 255.0f), material::toLinear(l.color.g / 255.0f), material::toLinear(l.color.b / 255.0f)};
+        float k = l.intensity;
+        if (l.flicker > 0.0f) {
+            const float seed = static_cast<float>(entt::to_integral(e) % 97u);
+            const float wobble = 0.5f * std::sin(t * 13.0f + seed) + 0.3f * std::sin(t * 23.7f + seed * 1.7f) + 0.2f * std::sin(t * 7.3f + seed * 0.3f);
+            k *= std::max(1.0f + l.flicker * 0.5f * wobble, 0.0f);
+        }
+        lights_.push_back({hierarchy::worldPose(reg, e).position, Vector3Scale(c, k), std::max(l.radius, 0.01f), std::max(l.range, 0.1f)});
+    }
     return lights_;
 }
 

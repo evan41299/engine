@@ -21,9 +21,9 @@ using namespace eng;
 namespace {
 
 constexpr const char* kIcons[] = {"cube", "wall",   "floor", "ramp", "stairs", "cylinder", "pillar", "sphere", "cone",
-                                  "prefab", "sun", "sunset", "moon", "drop",   "rotate",   "grid",   "vfx",    "action"};
-constexpr const char* kKinds[] = {"shape", "prefab", "vfx", "action"};
-constexpr const char* kKindLabels[] = {"Shape", "Prefab", "VFX", "Action (Swag)"};
+                                  "prefab", "sun", "sunset", "moon", "drop",   "rotate",   "grid",   "vfx",    "light", "action"};
+constexpr const char* kKinds[] = {"shape", "prefab", "vfx", "light", "action"};
+constexpr const char* kKindLabels[] = {"Shape", "Prefab", "VFX", "Light", "Action (Swag)"};
 
 int indexOf(const auto& list, const std::string& value) {
     for (int i = 0; i < static_cast<int>(std::size(list)); ++i)
@@ -66,13 +66,14 @@ bool itemEditor(QuickMenuItem& item, const SettingsContext& ctx, bool& remove, i
     done |= ImGui::IsItemDeactivatedAfterEdit();
     ImGui::SameLine();
     int kind = indexOf(kKinds, item.kind);
-    if (kind < 0) kind = 3; // anything else: an action
+    if (kind < 0) kind = 4; // anything else: an action
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8);
     if (ImGui::Combo("##kind", &kind, kKindLabels, IM_ARRAYSIZE(kKindLabels))) {
         item.kind = kKinds[kind];
         if (item.kind == "shape" && !parsePlace(item.command)) item.command = R"(editor.place("builtin:cube"))", item.icon = "cube";
         if (item.kind == "prefab") item.icon = "prefab";
         if (item.kind == "vfx" && !parsePlaceVfx(item.command)) item.command = placeVfxCommand("Fire"), item.icon = "vfx";
+        if (item.kind == "light" && !parsePlaceLight(item.command)) item.command = placeLightCommand("Warm"), item.icon = "light";
         done = true;
     }
     ImGui::SameLine();
@@ -108,6 +109,18 @@ bool itemEditor(QuickMenuItem& item, const SettingsContext& ctx, bool& remove, i
             if (item.label.empty() || item.label == "New Item") item.label = std::filesystem::path(p.asset).stem().stem().string();
             done = true;
         }
+    } else if (item.kind == "light") {
+        const std::string preset = parsePlaceLight(item.command).value_or("Warm");
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9);
+        if (ImGui::BeginCombo("##light", preset.c_str())) {
+            for (const LightPreset& p : lightPresets())
+                if (ImGui::Selectable(std::string(p.name).c_str(), preset == p.name)) {
+                    if (item.label.empty() || item.label == "New Item" || lightPreset(item.label)) item.label = p.name;
+                    item.command = placeLightCommand(p.name), done = true;
+                }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("A point light preset (Torch has a flame too). Its color, intensity and range are on its Light component after");
     } else if (item.kind == "vfx") {
         std::string effect = parsePlaceVfx(item.command).value_or("");
         const auto presets = particles::presetNames();
@@ -173,7 +186,7 @@ bool drawSettings(QuickMenu& menu, const SettingsContext& ctx) {
         done = true;
     }
     if (ImGui::Button("Reset to Defaults", {-1, 0})) menu = QuickMenu::defaults(), selected = 0, done = true;
-    ImGui::SetItemTooltip("The engine's sections: Shapes, Prefabs, World and VFX");
+    ImGui::SetItemTooltip("The engine's sections: Shapes, Prefabs, World, Lights and VFX");
     ImGui::EndChild();
     ImGui::SameLine();
 

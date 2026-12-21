@@ -119,6 +119,14 @@ public:
     /// key shows the new mesh; handles and Model pointers stay valid. Takes ownership; the old one is
     /// unloaded. The Modeling mode's live edits use this.
     ModelHandle replaceModel(std::string_view key, Model model);
+    /// Puts `image`'s pixels in place of what `key` holds (loading it first if needed), filtered as its
+    /// file's settings say. Same size: the same GL texture, updated; else a new one (textureRevision()
+    /// bumps so materials pick it up). Doesn't take `image`. The Pixel Editor's live edits use this.
+    TextureHandle replaceTexture(std::string_view key, const Image& image);
+    [[nodiscard]] uint64_t textureRevision() const noexcept { return textureRevision_; }
+    /// A picture's `<file>.texture.json` says {"filter": "point"}: sharp pixels (pixel art), no mipmaps.
+    [[nodiscard]] static bool pointFiltered(const std::filesystem::path& picture);
+
     /// Increments on replaceModel(): caches of anything derived from model data (bounds, LODs) drop it.
     [[nodiscard]] uint64_t modelRevision() const noexcept { return modelRevision_; }
 
@@ -131,6 +139,7 @@ private:
     mutable files::CaseFix caseFix_; // path() stays const: the cache is an implementation detail
     uint32_t generation_ = 0;
     uint64_t modelRevision_ = 0;
+    uint64_t textureRevision_ = 0;
     detail::AssetCache<Model> models_;
     detail::AssetCache<Texture2D> textures_;
     mutable std::unordered_map<uint32_t, LodChain> lods_; // by model handle: a cache, so const access builds it

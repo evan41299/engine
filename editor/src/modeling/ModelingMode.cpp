@@ -247,6 +247,7 @@ bool ModelingMode::beginEdit(EditorContext& ctx, entt::entity e) {
     std::optional<EditMesh> geometry = text.empty() ? std::nullopt : mesh::fromObj(text);
     if (!geometry) geometry = fromModel(*model);
     s.mesh = std::move(*geometry);
+    s.startKey = key, s.initial = s.mesh;
     // Its own already (made here, nobody else in the level uses it): edit in place. Else a copy, so
     // the entities sharing the original stay as they are.
     const bool own = writable(key) && text.starts_with(kMarker) && usersOf(ctx.scene, key).size() == 1;
@@ -275,6 +276,30 @@ void ModelingMode::endEdit(EditorContext& ctx) {
     save(ctx);
     refreshBodies(ctx.scene, edit_->key);
     edit_.reset();
+}
+
+void ModelingMode::cancelEdit(EditorContext& ctx) {
+    if (!edit_) return;
+    if (modal_.kind != Modal::None) endModal(ctx, false);
+    cutting_ = box_ = pressed_ = false;
+    Scene& scene = ctx.scene;
+    AssetManager& assets = scene.assets();
+    if (edit_->key != edit_->startKey) { // Tab made a copy: everyone on it goes back to the original, the copy goes
+        const std::string copy = edit_->key;
+        for (const entt::entity e : usersOf(scene, copy)) {
+            scene.registry().get<MeshRenderer>(e).model = assets.model(edit_->startKey);
+            if (scene.registry().all_of<Collider>(e)) scene.invalidateBody(e);
+        }
+        std::error_code ec;
+        std::filesystem::remove(assets.path(copy), ec);
+        ctx.actions->commit();
+    } else { // it was this entity's own: back to its shape before Tab (a push included)
+        edit_->mesh = edit_->initial;
+        upload(ctx), save(ctx);
+        refreshBodies(scene, edit_->key);
+    }
+    edit_.reset();
+    note_ = "Edit cancelled";
 }
 
 void ModelingMode::exit(EditorContext& ctx) {
@@ -793,7 +818,11 @@ void ModelingMode::frame(const ModeFrame& f) {
 
     if (modal_.kind != Modal::None) updateModal(f);
     else if (cutting_ && edit_) cutFrame(f);
-    else if (f.keys && !ImGui::IsPopupOpen("##modelingAdd")) {
+    else if (f.keys && !ImGui::IsPopupOpen("##modelingAdd") && plain() && pressed(KEY_ESCAPE)) {
+        cancelEdit(ctx); // Esc: drop the edit, back to Selection mode
+        if (ctx.setMode) ctx.setMode("Selection");
+        return;
+    } else if (f.keys && !ImGui::IsPopupOpen("##modelingAdd")) {
         if (shift() && pressed(KEY_A)) press_ = mouse();
         edit_ ? editKeys(f) : objectKeys(f);
     }
@@ -826,6 +855,17 @@ void ModelingMode::frame(const ModeFrame& f) {
 }
 
 void ModelingMode::drawWorld(EditorContext& ctx, const Camera3D& cam) {
+    if (!edit_) { // object mode: the selected meshes as a light orange wireframe (no boxes)
+        const auto& reg = ctx.scene.registry();
+        for (const entt::entity e : ctx.selection.all()) {
+            const auto* mr = reg.valid(e) ? reg.try_get<MeshRenderer>(e) : nullptr;
+            const Model* model = mr ? ctx.scene.assets().get(mr->model) : nullptr;
+            if (!model) continue;
+            Model m = *model;
+            m.transform = MatrixMultiply(model->transform, hierarchy::worldMatrix(reg, e));
+            DrawModelWires(m, {0, 0, 0}, 1.0f, Color{255, 160, 40, e == ctx.selection.primary() ? uint8_t{170} : uint8_t{90}});
+        }
+    }
     if (modal_.kind != Modal::None && modal_.axis >= 0) { // the locked axis through the pivot
         const Vector3 a = Vector3Scale(axisVector(modal_.axis), 1000.0f);
         DrawLine3D(Vector3Subtract(modal_.pivot, a), Vector3Add(modal_.pivot, a), kAxis[modal_.axis]);
@@ -871,12 +911,12 @@ std::string ModelingMode::status() const {
     if (cutting_) return "Loop cut: point at an edge, click to cut the ring across it. Esc/right-click cancels";
     std::string line;
     if (!edit_) {
-        line = "Modeling: click/drag to select, Tab edit the mesh, G/R/S move/rotate/scale, Shift+A add, Shift+D duplicate, X delete, Ctrl+M material";
+        line = "Modeling: click/drag to select, Tab edit the mesh, G/R/S move/rotate/scale, Shift+A add, Shift+D duplicate, X delete, Ctrl+M material, Esc back to Selection";
     } else {
         static constexpr const char* kSel[]{"Vertex", "Edge", "Face"};
         line = std::string("Edit Mesh (") + kSel[static_cast<int>(edit_->mode)] +
                "): 1/2/3 select, G/R/S, E extrude, I inset, Ctrl+R loop cut, F fill, M merge, X delete, Shift+D duplicate, Ctrl+L linked, "
-               "Shift+N normals, Alt+Z x-ray, Tab done";
+               "Shift+N normals, Alt+Z x-ray, Tab done, Esc cancel";
         if (!edit_->source.empty()) line += ", Shift+P push to original";
     }
     return note_.empty() ? line : line + "\n" + note_;

@@ -274,7 +274,7 @@ void modeling() {
     AudioEngine audio;
     Input input;
     ScriptSystem scripts(root / "assets", input, audio);
-    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}};
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}};
     EditActions actions(ctx);
     ctx.actions = &actions;
     auto& reg = scene.registry();
@@ -410,6 +410,26 @@ void modeling() {
         UnloadImage(img);
     }
     tap(KEY_TAB);
+
+    // Esc: cancel the whole edit and go back to Selection mode.
+    std::string askedMode;
+    ctx.setMode = [&](const std::string& name) { askedMode = name; };
+    ctx.selection.set(d);
+    tap(KEY_TAB);
+    const std::string copyD = keyOf(d);
+    tap(KEY_A), tap(KEY_S), type("3"), tap(KEY_ENTER);
+    tap(KEY_ESCAPE);
+    check(!mode.editing() && keyOf(d) == "meshes/Box.obj" && copyD != keyOf(d) && !std::filesystem::exists(root / "assets" / copyD) && askedMode == "Selection",
+          "Esc while editing a copy: back on the original, the copy gone, back to Selection mode");
+    const std::string cylFile = slurp(root / "assets" / keyOf(cyl));
+    ctx.selection.set(cyl);
+    askedMode.clear();
+    tap(KEY_TAB), tap(KEY_A), tap(KEY_G), tap(KEY_Y), type("2"), tap(KEY_ENTER), tap(KEY_ESCAPE);
+    check(slurp(root / "assets" / keyOf(cyl)) == cylFile && askedMode == "Selection", "Esc while editing its own mesh: the shape before Tab comes back");
+    askedMode.clear();
+    tap(KEY_ESCAPE);
+    check(askedMode == "Selection", "Esc in object mode goes back to Selection too");
+    check(!mode.selectionBoxes(), "Modeling hides the selection boxes (selected meshes show as a wireframe)");
     std::filesystem::remove_all(root);
 }
 

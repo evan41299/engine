@@ -38,6 +38,8 @@ public:
 
     /// The editor's click/box selection of entities.
     [[nodiscard]] virtual bool picking() const { return true; }
+    /// The editor's boxes around selected things (a mode can show the selection its own way).
+    [[nodiscard]] virtual bool selectionBoxes() const { return true; }
     /// The transform gizmo and its toolbar buttons.
     [[nodiscard]] virtual bool gizmo() const { return true; }
     /// The editor's viewport keys: W/E/R, G, F, Delete, Esc, Ctrl+C/V/D/G/A, F2, End. Off: the mode's own.

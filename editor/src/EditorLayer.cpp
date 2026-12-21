@@ -67,7 +67,8 @@ void EditorLayer::onAttach(Application& app) {
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}, {}, {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}, {}, {}, {}});
+    ctx_->setMode = [this](const std::string& name) { pendingMode_ = name; };
     ctx_->focus = [this](Vector3 center, float radius) { camera_.focus(center, std::max(radius, 0.25f)); };
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
@@ -498,6 +499,7 @@ void EditorLayer::onFixedUpdate(float dt) {
 }
 
 void EditorLayer::onUpdate(float dt) {
+    if (!pendingMode_.empty()) setMode(std::exchange(pendingMode_, {})); // asked for from inside a mode: not under its feet
     scripts_->pollHotReload(dt);
     if (playing() && !paused_) session_->frame(dt); // presentation-only C++ systems
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
@@ -759,7 +761,9 @@ void EditorLayer::onRender(float alpha) {
                 const auto away = session_->partition().unloadedCells();
                 viewport::drawPartition(*scene_, renderCam_.position, away);
             }
-            viewport::drawHelpers(*scene_, ctx_->selection, flags);
+            viewport::OverlayFlags shown = flags;
+            if (!playing() && !mode().selectionBoxes()) shown.selection = false; // the mode shows it its own way
+            viewport::drawHelpers(*scene_, ctx_->selection, shown);
             if (!playing()) mode().drawWorld(*ctx_, renderCam_);
         };
     if (playing())

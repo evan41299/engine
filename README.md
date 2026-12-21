@@ -404,6 +404,9 @@ an `editor::EditorMode` (`editor/src/EditorMode.hpp`).
   an edge; more: a face), **M** merge at the middle, **X** delete, **Shift+D** duplicate, **Shift+A** add a
   shape into this mesh, **Shift+N** recalculate normals, **Alt+N** flip, **Alt+Z** x-ray, **Numpad .**,
   **Ctrl+Z / Ctrl+Shift+Z** the mesh's own undo, **Tab** done.
+- **Esc** (when nothing is being moved or cut) goes back to Selection mode; while editing a mesh it
+  cancels the whole edit first (the mesh as it was before Tab; a copy Tab made is dropped and the entity
+  is back on its original). Modeling shows selected meshes as an orange wireframe instead of boxes.
 - **While moving** (G/R/S/E/I): **X/Y/Z** lock an axis (again: free; **Shift+X** everything but X), type
   a number (metres, degrees, a factor; `-` flips it), **Ctrl** snaps (the toolbar's steps), **Enter** or
   click confirms, **Esc** or right-click cancels.

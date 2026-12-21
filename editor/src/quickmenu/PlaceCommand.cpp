@@ -34,6 +34,9 @@ std::span<const LightPreset> lightPresets() {
         {"Candle", {{255, 165, 80, 255}, 1.5f, 3.5f, 0.05f, 0.3f}},
         {"Torch", {{255, 140, 60, 255}, 6.0f, 8.0f, 0.15f, 0.35f}, true},
         {"Neon", {{255, 60, 200, 255}, 8.0f, 6.0f, 0.1f, 0.0f}},
+        {"Spot", {{255, 240, 220, 255}, 30.0f, 14.0f, 0.1f, 0.0f, eng::Light::Type::Spot, 18.0f, 30.0f}},
+        {"Leafy", {{255, 236, 200, 255}, 20.0f, 14.0f, 0.1f, 0.0f, eng::Light::Type::Spot, 30.0f, 50.0f, eng::Light::Function::Leaves, 1.0f, 1.0f}},
+        {"Siren", {{255, 50, 30, 255}, 25.0f, 12.0f, 0.1f, 0.0f, eng::Light::Type::Point, 20.0f, 30.0f, eng::Light::Function::Siren, 1.0f, 0.8f}},
     };
     return presets;
 }

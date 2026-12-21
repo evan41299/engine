@@ -278,7 +278,7 @@ void modeling() {
     AudioEngine audio;
     Input input;
     ScriptSystem scripts(root / "assets", input, audio);
-    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}};
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}};
     EditActions actions(ctx);
     ctx.actions = &actions;
     auto& reg = scene.registry();
@@ -504,7 +504,7 @@ void pixelEditor() {
     AudioEngine audio;
     Input input;
     ScriptSystem scripts(root / "assets", input, audio);
-    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}};
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}};
     EditActions actions(ctx);
     ctx.actions = &actions;
     editor::PixelEditor px;

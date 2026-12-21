@@ -71,6 +71,7 @@ private:
     PlacementRequest request_;
     entt::entity ghost_ = entt::null, placed_ = entt::null;
     float yaw_ = 0.0f, scale_ = 1.0f, raise_ = 0.0f;
+    Quaternion base_{0, 0, 0, 1}; // the spawned ghost's own rotation
     bool align_ = false, again_ = false;
     std::optional<Vector3> surface_;
     Vector3 normal_{0, 1, 0};

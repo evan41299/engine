@@ -309,7 +309,16 @@ Unreal's material → material instance split, in GLSL:
   code editor and hot-reload. A `// @stage(output)` line runs an effect after the upscale, at window
   resolution (the CRT's scanlines and mask need real screen pixels). Built in: `Retro` (bits per
   channel or a palette image, with 4x4 Bayer dithering) and `CRT` (curvature, scanlines on the
-  render's rows, aperture grille, color fringe, vignette). Content Browser > New Post Effect starts
+  render's rows, aperture grille, color fringe, vignette), plus three that read the depth + normal
+  prepass: `Outline` (ink silhouettes and creases; the second difference of inverse depth is zero on
+  any flat surface, so grazing floors don't outline), `HeightFog` (exponential height fog, integrated
+  exactly along each ray) and `ScanPulse` (a scanner ring sweeping out over the world). Effects get
+  `sceneDepth(uv)` (metres; 0 = sky), `sceneNormal(uv)`, `viewRay(uv)` and `sceneWorldPos(uv)`.
+  **Depth of field** comes from the camera (below) and runs on the HDR image before bloom: a
+  prefilter to half resolution carrying each pixel's signed circle of confusion, one gather pass (a
+  golden-angle spiral of ~48 taps whatever the radius, each tap counting only where its own blur
+  reaches: in-focus things stay sharp, near ones bleed over what's behind), and a full-res composite.
+  Three passes, the expensive one at a quarter of the pixels. Content Browser > New Post Effect starts
   one. Presets set resolution and chain together: *Clean*, *Retro* (240 lines, pixelated, 15-bit
   color) and *Retro CRT*. Post processing off = materials tonemap themselves and nothing else runs.
   Code: `engine/render/RenderPipeline.*` (one view's frame), `PostChain.*` (targets and passes),
@@ -451,11 +460,26 @@ and textures.
   **Sprite** makes `materials/<name>.mat.json` (the Sprite material with this picture, masked) and puts
   a sprite using it in the level.
 
-**Lights.** A **Light** component is a point light: color, intensity (brightness 1 m away), range,
-size and flicker (fire, candles). The lit shader uses the 16 point lights that matter most to each view
-(glowing moving meshes count too) and global illumination bounces them. The viewport shows a bulb in the
-light's color, and its range when selected. The quick menu's **Lights** section places presets: Warm,
-Cool, Bright, Candle, Torch (with a small flame) and Neon (`editor.placeLight("Torch")`).
+**Lights.** A **Light** component is a point or **spot** light: color, intensity (brightness 1 m
+away), range, size and flicker (fire, candles); a spot shines along the entity's forward (-Z) with an
+inner cone (full brightness) fading out to its outer cone. The lit shader uses the 16 lights that matter
+most to each view (glowing moving meshes count too) and global illumination bounces them (spots as
+spots). **Light functions** (Unreal's): *Pulse*, *Strobe* and *Siren* (a beam turning round the
+entity's up) change the light over time; *Blinds*, *Leaves* (dappled shade, drifting) and *Caustics*
+(light through water) pattern what it lights, projected from the light (a spot's cross-section, or
+straight down for a point light), with a size and a speed. The viewport shows a bulb in the light's
+color, its range or cone. The quick menu's **Lights** section places presets: Warm, Cool, Bright,
+Candle, Torch (with a small flame), Neon, Spot and Siren (`editor.placeLight("Leafy")` too); spots
+come in facing down.
+
+**Cameras.** A **Camera** can be **physical** (Unreal's Cine Camera): a sensor (Full Frame, Super 35,
+APS-C, Micro Four Thirds, Super 16, IMAX, Medium Format, Phone or your own mm) and a focal length set
+the view; the sensor fills the screen, cropping its long side to the view's shape. **Depth of field**
+uses the thin-lens circle of confusion from the focal length, aperture (f-stop) and focus distance
+(or **autofocus** on the middle of the view), capped at a max blur; a plain camera's fov works as its
+lens. The Inspector shows the field of view and the hyperfocal distance. **Pilot** (Ctrl+Shift+P on
+a selected camera) looks through it in the viewport, lens and depth of field included, and flying
+moves it (one undo step when you stop). Maths: `engine/scene/CameraLens.hpp`.
 
 **Ctrl+Tab** cycles the tabs of the focused window's dock area (Ctrl+Shift+Tab backwards).
 

@@ -1,6 +1,7 @@
 #include "engine/scene/SceneSerializer.hpp"
 #include "engine/core/Platform.hpp"
 
+#include <array>
 #include <optional>
 #include <algorithm>
 #include <fstream>
@@ -53,6 +54,7 @@ namespace scene_io {
 namespace {
 
 constexpr int kVersion = 2;
+constexpr std::array<const char*, 7> kLightFunctions{"none", "pulse", "strobe", "siren", "blinds", "leaves", "caustics"};
 
 // ---- Format history: each step upgrades a document one version; readers only see kVersion ----
 
@@ -177,7 +179,13 @@ struct Codec {
         c.collide = j.value("collide", c.collide);
     }
 
-    json write(const CameraComponent& c) const { return {{"fov", c.fov}, {"primary", c.primary}}; }
+    json write(const CameraComponent& c) const {
+        json j{{"fov", c.fov}, {"primary", c.primary}};
+        if (c.physical) j["physical"] = true, j["sensor"] = {c.sensorWidth, c.sensorHeight}, j["focalLength"] = c.focalLength;
+        if (c.depthOfField)
+            j["depthOfField"] = {{"aperture", c.aperture}, {"focusDistance", c.focusDistance}, {"autoFocus", c.autoFocus}, {"maxBlur", c.maxBlur}};
+        return j;
+    }
 
     json write(const Owner& c) const { return {{"player", c.player + 1}}; } // people count players from 1
     void read(const json& j, Owner& c) const { c.player = static_cast<PlayerId>(std::clamp(j.value("player", 1), 1, kMaxPlayers) - 1); }
@@ -189,7 +197,11 @@ struct Codec {
     }
 
     json write(const Light& c) const {
-        return {{"color", c.color}, {"intensity", c.intensity}, {"range", c.range}, {"radius", c.radius}, {"flicker", c.flicker}};
+        json j{{"color", c.color}, {"intensity", c.intensity}, {"range", c.range}, {"radius", c.radius}, {"flicker", c.flicker}};
+        if (c.type == Light::Type::Spot) j["type"] = "spot", j["innerAngle"] = c.innerAngle, j["outerAngle"] = c.outerAngle;
+        if (c.function != Light::Function::None)
+            j["function"] = kLightFunctions[static_cast<size_t>(c.function)], j["functionScale"] = c.functionScale, j["functionSpeed"] = c.functionSpeed;
+        return j;
     }
     void read(const json& j, Light& c) const {
         c.color = j.value("color", c.color);
@@ -197,6 +209,14 @@ struct Codec {
         c.range = std::clamp(j.value("range", c.range), 0.1f, 1000.0f);
         c.radius = std::clamp(j.value("radius", c.radius), 0.01f, 100.0f);
         c.flicker = std::clamp(j.value("flicker", c.flicker), 0.0f, 1.0f);
+        c.type = j.value("type", "point") == "spot" ? Light::Type::Spot : Light::Type::Point;
+        c.outerAngle = std::clamp(j.value("outerAngle", c.outerAngle), 1.0f, 89.0f);
+        c.innerAngle = std::clamp(j.value("innerAngle", c.innerAngle), 0.0f, c.outerAngle);
+        const std::string fn = j.value("function", "none");
+        for (size_t i = 0; i < kLightFunctions.size(); ++i)
+            if (fn == kLightFunctions[i]) c.function = static_cast<Light::Function>(i);
+        c.functionScale = std::clamp(j.value("functionScale", c.functionScale), 0.01f, 1000.0f);
+        c.functionSpeed = std::clamp(j.value("functionSpeed", c.functionSpeed), -100.0f, 100.0f);
     }
 
     json write(const ParticleEmitter& c) const {
@@ -253,6 +273,18 @@ struct Codec {
     }
     void read(const json& j, CameraComponent& c) const {
         c.fov = j.value("fov", c.fov);
+        c.physical = j.value("physical", false);
+        if (const auto s = j.find("sensor"); s != j.end() && s->is_array() && s->size() == 2)
+            c.sensorWidth = std::clamp(s->at(0).get<float>(), 1.0f, 200.0f), c.sensorHeight = std::clamp(s->at(1).get<float>(), 1.0f, 200.0f);
+        c.focalLength = std::clamp(j.value("focalLength", c.focalLength), 1.0f, 5000.0f);
+        const auto d = j.find("depthOfField");
+        c.depthOfField = d != j.end() && d->is_object();
+        if (c.depthOfField) {
+            c.aperture = std::clamp(d->value("aperture", c.aperture), 0.5f, 64.0f);
+            c.focusDistance = std::clamp(d->value("focusDistance", c.focusDistance), 0.01f, 100000.0f);
+            c.autoFocus = d->value("autoFocus", false);
+            c.maxBlur = std::clamp(d->value("maxBlur", c.maxBlur), 0.1f, 10.0f);
+        }
         c.primary = j.value("primary", c.primary);
     }
 };

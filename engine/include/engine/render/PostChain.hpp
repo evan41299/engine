@@ -9,6 +9,7 @@
 
 #include "engine/render/MaterialLibrary.hpp"
 #include "engine/render/PostSettings.hpp"
+#include "engine/scene/CameraLens.hpp"
 
 namespace eng {
 
@@ -18,9 +19,18 @@ namespace eng {
 /// Frees a target. Shared depth is detached first so it survives (raylib deletes attached depth).
 void freeTarget(RenderTexture2D& t, bool sharedDepth = false);
 
+/// This frame's view, for the passes that read depth: depth of field and effects using sceneDepth()
+/// / sceneNormal() / sceneWorldPos() (content/shaders/post.fs).
+struct PostView {
+    unsigned gbuffer = 0; // the prepass G-buffer (ViewBuffers): 0 = none this frame (depth reads give "nothing")
+    Vector3 position{}, forward{0, 0, -1};
+    Vector3 right{1, 0, 0}, up{0, 1, 0}; // scaled by the tangent of the half field of view
+    std::optional<lens::DepthOfField> dof;
+};
+
 /// Post processing for one view: owns its render targets and runs
 ///
-///   scene (HDR) -> bloom -> tonemap -> effects -> [upscale -> @stage(output) effects]
+///   scene (HDR) -> [depth of field] -> bloom -> tonemap -> effects -> [upscale -> @stage(output) effects]
 ///
 /// Effects are .post.glsl files compiled by the MaterialLibrary (hot reload, parameters, errors).
 /// Every render-stage pass writes a target that shares the scene's depth buffer, so editor
@@ -33,6 +43,8 @@ public:
     PostChain& operator=(const PostChain&) = delete;
 
     void setSettings(const PostSettings& settings);
+    void setView(const PostView& view) noexcept { view_ = view; }
+    [[nodiscard]] const PostView& view() const noexcept { return view_; }
     [[nodiscard]] const PostSettings& settings() const noexcept { return settings_; }
 
     /// The target to render the scene into (color + depth), sized w x h. Float when HDR is on
@@ -59,6 +71,7 @@ private:
     struct Locs { // engine uniforms of one post program, refreshed when it recompiles
         uint64_t revision = ~0ull;
         int resolution = -1, renderResolution = -1, time = -1, exposure = -1, bloomTex = -1, bloomIntensity = -1;
+        int depthTex = -1, hasDepth = -1, cameraPos = -1, cameraForward = -1, cameraRight = -1, cameraUp = -1;
     };
     struct Frame { // what every pass of this frame shares
         float time, exposure;
@@ -68,8 +81,10 @@ private:
     void syncEffect(Effect& e, const PostEffect& s);
     bool pass(Effect& e, const Texture2D& src, RenderTexture2D& dst, const Frame& f, Vector2 size);
     void bloom(const Texture2D& scene);
+    bool depthOfField(); // scene_ -> dofOut_; false: not run
     void ensureBloom(int w, int h, int format);
     bool compileBloom();
+    [[nodiscard]] Shader compileInternal(const char* fs) const; // content/shaders/<fs> with post.vs; {} on failure
     void releaseTargets();
 
     MaterialLibrary& materials_;
@@ -82,12 +97,18 @@ private:
     std::array<RenderTexture2D, 2> ldr_{}; // ping-pong at render size, sharing scene_'s depth
     std::array<RenderTexture2D, 2> out_{}; // ping-pong at output size (no depth)
     std::vector<RenderTexture2D> bloom_;   // half, quarter, ... resolution
+    std::array<RenderTexture2D, 2> dofHalf_{}; // depth of field: prefiltered, gathered (half resolution)
+    RenderTexture2D dofOut_{};             // depth of field result (render size, sharing scene_'s depth)
     bool hdrActive_ = false, hdrFailed_ = false;
     int sceneFormat_ = 0;
 
     Shader bloomShader_{};
     bool bloomTried_ = false;
     int bloomTexel_ = -1, bloomMode_ = -1, bloomThreshold_ = -1;
+    Shader dofShader_{};
+    bool dofTried_ = false;
+    int dofTexel_ = -1, dofMode_ = -1, dofParams_ = -1, dofHeight_ = -1, dofGBuffer_ = -1, dofBlur_ = -1;
+    PostView view_;
     uint32_t passes_ = 0;
 };
 

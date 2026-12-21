@@ -189,6 +189,10 @@ private:
     WindowChrome chrome_;
 
     EditorCamera camera_;
+    std::optional<std::pair<Vector3, Vector3>> pilotPose_; // the piloted camera's position, forward as last synced
+    void pilot(entt::entity e);
+    void updatePilot();
+    [[nodiscard]] float viewportAspect() const noexcept;
     Camera3D renderCam_{}; // what the viewport shows this frame (editor or game camera)
     bool gameCamActive_ = false;
 

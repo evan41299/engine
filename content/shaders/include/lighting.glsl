@@ -25,6 +25,27 @@ uniform float time;
 uniform int pointLightCount;
 uniform vec4 pointLightPos[MAX_POINT_LIGHTS];   // xyz, radius of the glowing object
 uniform vec4 pointLightColor[MAX_POINT_LIGHTS]; // linear rgb x intensity, range
+uniform vec4 pointLightSpot[MAX_POINT_LIGHTS];  // spot direction, cos of the outer half-angle (-1: a point light)
+uniform vec4 pointLightFn[MAX_POINT_LIGHTS];    // cos inner, light function pattern (0 none), its scale, speed
+
+float lfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float lfNoise(vec2 p) {
+    vec2 f = fract(p), u = f * f * (3.0 - 2.0 * f), c = floor(p);
+    return mix(mix(lfHash(c), lfHash(c + vec2(1, 0)), u.x), mix(lfHash(c + vec2(0, 1)), lfHash(c + vec2(1, 1)), u.x), u.y);
+}
+// A light function (Unreal's): a pattern projected from the light. uv: where the surface sits seen from
+// it, in metres-ish (the light's planar projection; a spot's cross-section).
+float lightFunction(int pattern, vec2 uv, float t) {
+    if (pattern == 1) return smoothstep(0.35, 0.45, abs(fract(uv.y * 2.0) - 0.5) * 2.0);                    // blinds
+    if (pattern == 2) {                                                                                       // leaves: dappled shade
+        vec2 q = uv * 1.5 + vec2(sin(t * 0.7), cos(t * 0.5)) * 0.15;
+        float n = lfNoise(q * 2.0) * 0.6 + lfNoise(q * 5.0 + 3.1) * 0.4;
+        return smoothstep(0.42, 0.58, n);
+    }
+    vec2 q = uv * 3.0; float c = 0.0;                                                                         // caustics: light through water
+    for (int k = 0; k < 3; ++k) { q += vec2(sin(q.y + t * 0.9), cos(q.x - t * 0.7)) * 0.6; c += abs(sin(q.x + q.y)); }
+    return 0.25 + 1.1 * pow(1.0 - c / 3.0, 3.0) * 2.0;
+}
 
 uniform int giEnabled;     // 1: indirect light from the GI probes instead of the flat ambient
 #include "gi.glsl"
@@ -178,6 +199,21 @@ ShadeTerms shadeTerms(Surface s, SurfaceInput i) {
         if (NoLk <= 0.0) continue;
         float r = pointLightPos[k].w;
         float atten = (1.0 - d / range) / max(d2, r * r); // no brighter than at the object's own surface
+        vec4 spot = pointLightSpot[k], fn = pointLightFn[k];
+        if (spot.w > -1.0) { // a spot: full inside the inner cone, fading out to the outer
+            float c = dot(-lk, spot.xyz);
+            if (c <= spot.w) continue;
+            float e = clamp((c - spot.w) / max(fn.x - spot.w, 1e-4), 0.0, 1.0);
+            atten *= e * e;
+        }
+        if (fn.y > 0.5) { // project the pattern: a spot's cross-section (scaled with distance) or a top-down plane
+            vec3 ax = spot.w > -1.0 ? spot.xyz : vec3(0.0, -1.0, 0.0);
+            vec3 side = normalize(cross(ax, abs(ax.y) > 0.99 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+            vec3 up = cross(side, ax), rel = -toLight;
+            vec2 uv = vec2(dot(rel, side), dot(rel, up)) / max(fn.z, 1e-3);
+            if (spot.w > -1.0) uv /= max(dot(rel, ax), 0.1) * 0.5; // angular, so it spreads with the cone
+            atten *= lightFunction(int(fn.y + 0.5), uv, time * fn.w);
+        }
         vec3 hk = normalize(v + lk);
         vec3 Fk = fresnelSchlick(f0, max(dot(v, hk), 0.0));
         vec3 specK = distributionGgx(max(dot(n, hk), 0.0), a) * visibilitySmithGgx(NoV, NoLk, a) * Fk;

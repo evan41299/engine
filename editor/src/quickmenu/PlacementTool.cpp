@@ -22,6 +22,7 @@ bool PlacementTool::begin(Scene& scene, PlacementRequest request) {
     request_ = std::move(request);
     ghost_ = spawner_ ? spawner_(scene, request_) : entt::null;
     if (ghost_ != entt::null && !scene.registry().valid(ghost_)) ghost_ = entt::null;
+    if (const auto* t = ghost_ != entt::null ? scene.registry().try_get<TransformComponent>(ghost_) : nullptr) base_ = t->rotation; // kept under the yaw (a spot pointing down)
     surface_.reset();
     return ghost_ != entt::null;
 }
@@ -73,7 +74,7 @@ PlacementTool::Result PlacementTool::update(Scene& scene, const PlacementInput& 
     TransformComponent& t = reg.get<TransformComponent>(ghost_);
     const Quaternion yaw = QuaternionFromAxisAngle({0, 1, 0}, yaw_ * DEG2RAD);
     const Vector3 up = align_ ? normal : Vector3{0, 1, 0};
-    t.rotation = align_ ? QuaternionMultiply(QuaternionFromVector3ToVector3({0, 1, 0}, normal), yaw) : yaw;
+    t.rotation = QuaternionMultiply(align_ ? QuaternionMultiply(QuaternionFromVector3ToVector3({0, 1, 0}, normal), yaw) : yaw, base_);
     t.scale = Vector3Scale(request_.scale, scale_);
     t.position = point;
     // Sit on it: lift by how far its bounds reach below its origin, along the up it stands on.

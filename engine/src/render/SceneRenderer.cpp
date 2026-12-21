@@ -17,13 +17,14 @@
 #include "engine/render/PostChain.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/CameraRig.hpp"
+#include "engine/scene/CameraLens.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Particles.hpp"
 #include "engine/scene/Scene.hpp"
 
 namespace eng {
 
-std::optional<Camera3D> playerCamera(const Scene& scene, PlayerId player, float alpha) {
+entt::entity playerCameraEntity(const Scene& scene, PlayerId player) {
     const auto& reg = scene.registry();
     entt::entity best = entt::null;
     int bestRank = 1 << 30;
@@ -34,10 +35,16 @@ std::optional<Camera3D> playerCamera(const Scene& scene, PlayerId player, float 
         const int rank = (owner == player ? 0 : owner == kAnyPlayer ? 2 : 4) + (cam.primary ? 0 : 1);
         if (rank < bestRank || (rank == bestRank && entt::to_integral(e) < entt::to_integral(best))) best = e, bestRank = rank;
     }
+    return best;
+}
+
+std::optional<Camera3D> playerCamera(const Scene& scene, PlayerId player, float alpha, float aspect) {
+    const auto& reg = scene.registry();
+    const entt::entity best = playerCameraEntity(scene, player);
     if (best == entt::null) return std::nullopt;
     const auto pose = hierarchy::worldPose(reg, best, alpha); // a camera attached to a player follows it
     const Camera3D c{pose.position, Vector3Add(pose.position, forwardOf(pose.rotation)),
-                     Vector3RotateByQuaternion({0, 1, 0}, pose.rotation), reg.get<CameraComponent>(best).fov, CAMERA_PERSPECTIVE};
+                     Vector3RotateByQuaternion({0, 1, 0}, pose.rotation), lens::verticalFov(reg.get<CameraComponent>(best), aspect), CAMERA_PERSPECTIVE};
     const auto* shake = reg.try_get<CameraShake>(best);
     return shake ? applyShake(c, shake->trauma, GetTime()) : c;
 }

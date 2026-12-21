@@ -66,6 +66,20 @@ public:
         focusing_ = true;
     }
 
+    /// Jump to look from `eye` along `forward` (piloting a camera entity); the pivot stays the same
+    /// distance ahead, so orbit and zoom keep working.
+    void lookFrom(Vector3 eye, Vector3 forward) noexcept {
+        const Vector3 f = Vector3Normalize(forward);
+        pitch_ = std::clamp(std::asin(std::clamp(-f.y, -1.0f, 1.0f)), -1.55f, 1.55f);
+        yaw_ = std::atan2(-f.x, -f.z);
+        focusing_ = false;
+        target_ = eye - offset() * distance_;
+        cam_.target = target_;
+        cam_.position = eye;
+    }
+    void setFov(float fovy) noexcept { cam_.fovy = fovy; }
+    static constexpr float kDefaultFov = 50.0f;
+
     [[nodiscard]] bool capturingMouse() const noexcept { return flying_ || panning_ || orbiting_; }
     [[nodiscard]] float flySpeed() const noexcept { return flySpeed_; }
     [[nodiscard]] const Camera3D& camera() const noexcept { return cam_; }
@@ -94,5 +108,5 @@ private:
     Vector3 focusTarget_{};
     float focusDistance_ = 0.0f;
 
-    Camera3D cam_{{0, 0, 0}, {0, 0, 0}, {0, 1, 0}, 50.0f, CAMERA_PERSPECTIVE};
+    Camera3D cam_{{0, 0, 0}, {0, 0, 0}, {0, 1, 0}, kDefaultFov, CAMERA_PERSPECTIVE};
 };

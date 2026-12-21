@@ -33,6 +33,7 @@ struct GameViewport {
     PlayerId player = 0; ///< kAnyPlayer: a view everyone shares
     Rectangle rect{};
     Camera3D camera{};
+    std::optional<lens::DepthOfField> dof; ///< its camera's depth of field
 };
 
 /// The game's picture: with several local players and split screen on, a view per player (each

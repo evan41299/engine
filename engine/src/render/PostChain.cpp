@@ -60,6 +60,7 @@ void blit(const Texture2D& src, Vector2 size) {
 PostChain::~PostChain() {
     releaseTargets();
     if (bloomShader_.id) UnloadShader(bloomShader_);
+    if (dofShader_.id) UnloadShader(dofShader_);
 }
 
 void PostChain::releaseTargets() {
@@ -67,6 +68,8 @@ void PostChain::releaseTargets() {
     for (auto& t : out_) freeTarget(t);
     for (auto& t : bloom_) freeTarget(t);
     bloom_.clear();
+    for (auto& t : dofHalf_) freeTarget(t);
+    freeTarget(dofOut_, true);
     freeTarget(scene_); // owns the depth
 }
 
@@ -113,7 +116,9 @@ bool PostChain::pass(Effect& e, const Texture2D& src, RenderTexture2D& dst, cons
     Locs& l = locs_[p->key];
     if (l.revision != p->revision) {
         const auto loc = [&](const char* n) { return GetShaderLocation(p->shader, n); };
-        l = {p->revision, loc("resolution"), loc("renderResolution"), loc("time"), loc("exposure"), loc("bloomTex"), loc("bloomIntensity")};
+        l = {p->revision,          loc("resolution"),     loc("renderResolution"), loc("time"),      loc("exposure"),
+             loc("bloomTex"),      loc("bloomIntensity"), loc("depthNormalTex"),   loc("hasDepth"),  loc("cameraPos"),
+             loc("cameraForward"), loc("cameraRight"),    loc("cameraUp")};
     }
     const float bloomOn = hdrActive_ && settings_.bloom.intensity > 0.0f && !bloom_.empty() ? settings_.bloom.intensity / static_cast<float>(bloom_.size()) : 0.0f;
     BeginTextureMode(dst);
@@ -124,6 +129,15 @@ bool PostChain::pass(Effect& e, const Texture2D& src, RenderTexture2D& dst, cons
     if (l.exposure >= 0) SetShaderValue(p->shader, l.exposure, &f.exposure, SHADER_UNIFORM_FLOAT);
     if (l.bloomIntensity >= 0) SetShaderValue(p->shader, l.bloomIntensity, &bloomOn, SHADER_UNIFORM_FLOAT);
     if (l.bloomTex >= 0) SetShaderValueTexture(p->shader, l.bloomTex, bloomOn > 0.0f ? bloom_.front().texture : src);
+    if (l.depthTex >= 0) { // the prepass G-buffer: depth effects (an unused sampler still needs a texture)
+        const int has = view_.gbuffer ? 1 : 0;
+        if (l.hasDepth >= 0) SetShaderValue(p->shader, l.hasDepth, &has, SHADER_UNIFORM_INT);
+        Texture2D g = src;
+        if (view_.gbuffer) g.id = view_.gbuffer;
+        SetShaderValueTexture(p->shader, l.depthTex, g);
+        for (const auto& [loc, v] : {std::pair{l.cameraPos, view_.position}, std::pair{l.cameraForward, view_.forward}, std::pair{l.cameraRight, view_.right}, std::pair{l.cameraUp, view_.up}})
+            if (loc >= 0) SetShaderValue(p->shader, loc, &v, SHADER_UNIFORM_VEC3);
+    }
     for (const auto& [slot, tex] : e.instance.textures)
         SetShaderValueTexture(p->shader, p->shader.locs[SHADER_LOC_MAP_DIFFUSE + slot], tex);
     blit(src, size);
@@ -133,17 +147,20 @@ bool PostChain::pass(Effect& e, const Texture2D& src, RenderTexture2D& dst, cons
     return true;
 }
 
-bool PostChain::compileBloom() {
-    bloomTried_ = true;
+Shader PostChain::compileInternal(const char* file) const {
     const shader::Reader read = [this](const std::string& k) { return materials_.read(k); };
     const auto vs = shader::preprocess("engine:shaders/post.vs", read, shader::native());
-    const auto fs = shader::preprocess("engine:shaders/bloom.fs", read, shader::native());
-    if (!vs.problems.empty() || !fs.problems.empty()) return TraceLog(LOG_WARNING, "POST: content/shaders/bloom.fs missing: no bloom"), false;
-    bloomShader_ = LoadShaderFromMemory(vs.code.c_str(), fs.code.c_str());
-    if (!bloomShader_.id || bloomShader_.id == rlGetShaderIdDefault()) {
-        bloomShader_ = {};
-        return TraceLog(LOG_WARNING, "POST: bloom shader failed to compile: no bloom"), false;
-    }
+    const auto fs = shader::preprocess(std::string("engine:shaders/") + file, read, shader::native());
+    if (!vs.problems.empty() || !fs.problems.empty()) return TraceLog(LOG_WARNING, "POST: content/shaders/%s missing", file), Shader{};
+    Shader s = LoadShaderFromMemory(vs.code.c_str(), fs.code.c_str());
+    if (!s.id || s.id == rlGetShaderIdDefault()) return TraceLog(LOG_WARNING, "POST: content/shaders/%s failed to compile", file), Shader{};
+    return s;
+}
+
+bool PostChain::compileBloom() {
+    bloomTried_ = true;
+    bloomShader_ = compileInternal("bloom.fs");
+    if (!bloomShader_.id) return false;
     bloomTexel_ = GetShaderLocation(bloomShader_, "texel");
     bloomMode_ = GetShaderLocation(bloomShader_, "mode");
     bloomThreshold_ = GetShaderLocation(bloomShader_, "threshold");
@@ -190,25 +207,76 @@ void PostChain::bloom(const Texture2D& scene) {
     for (size_t i = bloom_.size() - 1; i > 0; --i) run(bloom_[i].texture, bloom_[i - 1], 2, true); // each level adds the blurrier one below
 }
 
+bool PostChain::depthOfField() {
+    if (!view_.dof || !view_.gbuffer || !scene_.id) return false;
+    if (!dofTried_) {
+        dofTried_ = true;
+        dofShader_ = compileInternal("dof.fs");
+        const auto loc = [&](const char* n) { return GetShaderLocation(dofShader_, n); };
+        if (dofShader_.id)
+            dofTexel_ = loc("texel"), dofMode_ = loc("mode"), dofParams_ = loc("dof"), dofHeight_ = loc("height"), dofGBuffer_ = loc("gbuffer"), dofBlur_ = loc("blurTex");
+    }
+    if (!dofShader_.id) return false;
+    const int w = scene_.texture.width, h = scene_.texture.height, hw = std::max(w / 2, 1), hh = std::max(h / 2, 1);
+    for (auto& t : dofHalf_)
+        if (!sized(t, hw, hh) || t.texture.format != sceneFormat_) freeTarget(t), t = makeTarget(hw, hh, sceneFormat_, false);
+    if (!sized(dofOut_, w, h) || dofOut_.texture.format != sceneFormat_) freeTarget(dofOut_, true), dofOut_ = makeTarget(w, h, sceneFormat_, true, scene_.depth.id);
+    if (!dofHalf_[0].id || !dofHalf_[1].id || !dofOut_.id) return false;
+
+    const lens::DepthOfField& d = *view_.dof;
+    // Blur radius cap in half res pixels; the spiral's step keeps the tap count near 48 whatever the radius.
+    const float maxHalf = std::max(d.maxBlur * static_cast<float>(h) * 0.5f, 1.0f);
+    const Vector4 params{d.autoFocus ? 0.0f : d.focusDistance, d.cocScale, maxHalf, std::max(maxHalf * maxHalf / 96.0f, 0.5f)};
+    const float height = static_cast<float>(h);
+    Texture2D gbuffer = scene_.texture;
+    gbuffer.id = view_.gbuffer;
+    const auto run = [&](const Texture2D& src, RenderTexture2D& dst, int mode) {
+        const Vector2 texel{1.0f / static_cast<float>(src.width), 1.0f / static_cast<float>(src.height)};
+        BeginTextureMode(dst);
+        BeginShaderMode(dofShader_);
+        rlDisableColorBlend(); // alpha carries the blur radius: written, not blended
+        SetShaderValue(dofShader_, dofTexel_, &texel, SHADER_UNIFORM_VEC2);
+        SetShaderValue(dofShader_, dofMode_, &mode, SHADER_UNIFORM_INT);
+        SetShaderValue(dofShader_, dofParams_, &params, SHADER_UNIFORM_VEC4);
+        SetShaderValue(dofShader_, dofHeight_, &height, SHADER_UNIFORM_FLOAT);
+        SetShaderValueTexture(dofShader_, dofGBuffer_, gbuffer);
+        SetShaderValueTexture(dofShader_, dofBlur_, mode == 2 ? dofHalf_[1].texture : src);
+        blit(src, {static_cast<float>(dst.texture.width), static_cast<float>(dst.texture.height)});
+        EndShaderMode(); // draws (with blending off)
+        rlEnableColorBlend();
+        EndTextureMode();
+        ++passes_;
+    };
+    run(scene_.texture, dofHalf_[0], 0);
+    run(dofHalf_[0].texture, dofHalf_[1], 1);
+    run(scene_.texture, dofOut_, 2);
+    return true;
+}
+
 RenderTexture2D& PostChain::runRender(float time, float exposure) {
     passes_ = 0;
     const Vector2 size{static_cast<float>(scene_.texture.width), static_cast<float>(scene_.texture.height)};
     const Frame f{time, exposure, size};
     RenderTexture2D* cur = &scene_;
+    {
+        ENG_PROFILE_GPU("Depth of Field");
+        if (depthOfField()) cur = &dofOut_;
+    }
+    RenderTexture2D* const hdrImage = cur;
     int next = 0;
     const auto apply = [&](Effect& e) {
         if (pass(e, cur->texture, ldr_[static_cast<size_t>(next)], f, size)) cur = &ldr_[static_cast<size_t>(next)], next ^= 1;
     };
     if (hdrActive_) {
         ENG_PROFILE_GPU("Bloom");
-        if (settings_.bloom.intensity > 0.0f) bloom(scene_.texture);
+        if (settings_.bloom.intensity > 0.0f) bloom(hdrImage->texture);
     }
     if (hdrActive_) {
         ENG_PROFILE_GPU("Tonemap");
         apply(tonemap_);
-        if (cur == &scene_) { // tonemapper missing/broken: a plain copy so effects still get display colors
+        if (cur == hdrImage) { // tonemapper missing/broken: a plain copy so effects still get display colors
             BeginTextureMode(ldr_[0]);
-            blit(scene_.texture, size);
+            blit(hdrImage->texture, size);
             EndTextureMode();
             cur = &ldr_[0], next = 1;
         }

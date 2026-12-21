@@ -104,7 +104,13 @@ void GlobalIllumination::update(const Scene& scene, const Environment& env, cons
         if (settings_.dynamicEmitters)
             for (const PointLight& p : emitters) {
                 SwagGI::Light l;
-                l.type = SwagGI::Light::Type::Point;
+                if (p.cosOuter > -1.0f) { // a spot (points keep the default dir: sameLight compares it)
+                    l.type = SwagGI::Light::Type::Spot;
+                    l.dir = vec(p.direction);
+                    l.innerCos = p.cosInner, l.outerCos = p.cosOuter;
+                } else {
+                    l.type = SwagGI::Light::Type::Point;
+                }
                 l.pos = vec(p.position);
                 l.color = {p.color.x, p.color.y, p.color.z};
                 l.range = p.range;

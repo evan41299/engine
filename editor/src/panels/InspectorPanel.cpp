@@ -20,6 +20,7 @@
 
 #include <engine/render/MaterialParams.hpp>
 #include <engine/script/ScriptValue.hpp>
+#include <engine/scene/CameraLens.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Particles.hpp>
@@ -379,7 +380,10 @@ bool colorField(const char* key, const char* label, Color& c) {
 }
 
 bool editLight(Light& l) {
-    bool changed = colorField("color", "Color", l.color);
+    static constexpr std::array<const char*, 2> kTypes{"Point", "Spot"};
+    static constexpr std::array<const char*, 7> kFunctions{"None", "Pulse", "Strobe", "Siren (turning beam)", "Blinds", "Leaves (dappled)", "Caustics (water)"};
+    bool changed = editor::property("type", [&] { return enumCombo("Type", l.type, kTypes); });
+    changed |= colorField("color", "Color", l.color);
     changed |= editor::property("intensity", [&] { return ui::SliderFloat("Intensity", &l.intensity, 0.0f, 200.0f, "%.1f", ImGuiSliderFlags_Logarithmic); });
     ImGui::SetItemTooltip("Brightness 1 m away");
     changed |= editor::property("range", [&] { return ui::SliderFloat("Range", &l.range, 0.1f, 100.0f, "%.1f m", ImGuiSliderFlags_Logarithmic); });
@@ -388,7 +392,20 @@ bool editLight(Light& l) {
     ImGui::SetItemTooltip("The bulb's size: closer than this it gets no brighter (softer near walls)");
     changed |= editor::property("flicker", [&] { return ui::SliderFloat("Flicker", &l.flicker, 0.0f, 1.0f, "%.2f"); });
     ImGui::SetItemTooltip("0 steady .. 1 a lot: fire, candles, a dodgy bulb");
-    ImGui::TextDisabled("Each view uses the 16 point lights that matter most to it.");
+    if (l.type == Light::Type::Spot) {
+        changed |= editor::property("outerAngle", [&] { return ui::SliderFloat("Cone", &l.outerAngle, 1.0f, 89.0f, "%.0f deg"); });
+        ImGui::SetItemTooltip("Half-angle of the cone; it points along the entity's forward (-Z)");
+        changed |= editor::property("innerAngle", [&] { return ui::SliderFloat("Inner cone", &l.innerAngle, 0.0f, l.outerAngle, "%.0f deg"); });
+        ImGui::SetItemTooltip("Full brightness inside this; it fades from here to the cone's edge");
+    }
+    changed |= editor::property("function", [&] { return enumCombo("Function", l.function, kFunctions); });
+    ImGui::SetItemTooltip("A light function: animate it (Pulse, Strobe, Siren) or pattern what it lights (Blinds, Leaves, Caustics)");
+    if (l.function != Light::Function::None) {
+        if (l.function >= Light::Function::Blinds)
+            changed |= editor::property("functionScale", [&] { return ui::SliderFloat("Pattern size", &l.functionScale, 0.05f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic); });
+        changed |= editor::property("functionSpeed", [&] { return ui::SliderFloat("Speed", &l.functionSpeed, -10.0f, 10.0f, "%.2f"); });
+    }
+    ImGui::TextDisabled("Each view uses the 16 lights that matter most to it.");
     return changed;
 }
 
@@ -488,9 +505,40 @@ bool editEmitter(EditorContext& ctx, std::span<const entt::entity> sel, Particle
     return changed;
 }
 
-bool editCamera(CameraComponent& c) {
-    bool changed = editor::property("fov", [&] { return ui::SliderFloat("FOV", &c.fov, 10.0f, 120.0f); });
-    changed |= editor::property("primary", [&] { return ImGui::Checkbox("Primary", &c.primary); });
+bool editCamera(EditorContext& ctx, entt::entity e, CameraComponent& c) {
+    const bool piloting = ctx.piloting == e;
+    if (ImGui::SmallButton(piloting ? "Stop Piloting" : "Pilot") && ctx.pilot) ctx.pilot(piloting ? entt::null : e);
+    ImGui::SetItemTooltip("Look through it in the viewport (its lens and depth of field); flying moves it. Ctrl+Shift+P");
+    bool changed = editor::property("primary", [&] { return ImGui::Checkbox("Primary", &c.primary); });
+    changed |= editor::property("physical", [&] { return ImGui::Checkbox("Physical (cine camera)", &c.physical); });
+    ImGui::SetItemTooltip("Sensor size and focal length set the view, like a real camera");
+    if (!c.physical) {
+        changed |= editor::property("fov", [&] { return ui::SliderFloat("FOV", &c.fov, 10.0f, 120.0f, "%.0f deg"); });
+    } else {
+        const auto& presets = lens::kSensorPresets;
+        const auto match = std::ranges::find_if(presets, [&](const lens::SensorPreset& p) { return std::abs(p.width - c.sensorWidth) < 0.01f && std::abs(p.height - c.sensorHeight) < 0.01f; });
+        if (ImGui::BeginCombo("Sensor", match != presets.end() ? match->name : "Custom")) {
+            for (const lens::SensorPreset& p : presets)
+                if (ImGui::Selectable(p.name, match != presets.end() && &p == &*match)) c.sensorWidth = p.width, c.sensorHeight = p.height, changed = true;
+            ImGui::EndCombo();
+        }
+        changed |= editor::property("sensorWidth", [&] { return ui::SliderFloat("Sensor width", &c.sensorWidth, 1.0f, 80.0f, "%.2f mm"); });
+        changed |= editor::property("sensorHeight", [&] { return ui::SliderFloat("Sensor height", &c.sensorHeight, 1.0f, 80.0f, "%.2f mm"); });
+        changed |= editor::property("focalLength", [&] { return ui::SliderFloat("Focal length", &c.focalLength, 4.0f, 1000.0f, "%.0f mm", ImGuiSliderFlags_Logarithmic); });
+        ImGui::TextDisabled("%.1f deg vertical view (fills the screen: the sensor's long side crops to fit)", lens::verticalFov(c));
+    }
+    changed |= editor::property("depthOfField", [&] { return ImGui::Checkbox("Depth of field", &c.depthOfField); });
+    ImGui::SetItemTooltip("Blur in front of and behind the focus distance (post processing, from the depth prepass)");
+    if (c.depthOfField) {
+        changed |= editor::property("aperture", [&] { return ui::SliderFloat("Aperture", &c.aperture, 0.7f, 32.0f, "f/%.1f", ImGuiSliderFlags_Logarithmic); });
+        ImGui::SetItemTooltip("f-stop: low = shallow focus, very blurry; high = most things sharp");
+        changed |= editor::property("autoFocus", [&] { return ImGui::Checkbox("Autofocus", &c.autoFocus); });
+        ImGui::SetItemTooltip("Focus on whatever is in the middle of the view");
+        if (!c.autoFocus) changed |= editor::property("focusDistance", [&] { return ui::SliderFloat("Focus distance", &c.focusDistance, 0.05f, 1000.0f, "%.2f m", ImGuiSliderFlags_Logarithmic); });
+        changed |= editor::property("maxBlur", [&] { return ui::SliderFloat("Max blur", &c.maxBlur, 0.2f, 6.0f, "%.1f %%"); });
+        ImGui::SetItemTooltip("The widest blur as a share of the screen's height (wider costs no more taps, but gets coarser)");
+        ImGui::TextDisabled("Hyperfocal %.1f m: focus there and everything past half of it looks sharp", lens::hyperfocal(c));
+    }
     return changed;
 }
 
@@ -598,7 +646,7 @@ void inspectorContents(EditorContext& ctx) {
     physicsDirty |= section<Collider>(scene, sel, true, editCollider, removed);
     if (section<Script>(scene, sel, true, [&](Script& sc) { return editScript(ctx.scripts, scene, e, sc); }, removed) || removed)
         if (!ctx.scripts.running()) ctx.scripts.validate(scene); // report errors as soon as a script is picked
-    section<CameraComponent>(scene, sel, true, editCamera, removed);
+    section<CameraComponent>(scene, sel, true, [&](CameraComponent& c) { return editCamera(ctx, e, c); }, removed);
     section<CameraArm>(scene, sel, true, editArm, removed);
     section<Owner>(scene, sel, true, editOwner, removed);
     section<PlayerStart>(scene, sel, true, editPlayerStart, removed);

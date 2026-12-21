@@ -37,7 +37,9 @@ QuickMenu QuickMenu::defaults() {
                            {"Bright", "light", "light", R"(editor.placeLight("Bright"))"},
                            {"Candle", "light", "light", R"(editor.placeLight("Candle"))"},
                            {"Torch", "light", "light", R"(editor.placeLight("Torch"))"},
-                           {"Neon", "light", "light", R"(editor.placeLight("Neon"))"}}});
+                           {"Neon", "light", "light", R"(editor.placeLight("Neon"))"},
+                           {"Spot", "light", "light", R"(editor.placeLight("Spot"))"},
+                           {"Siren", "light", "light", R"(editor.placeLight("Siren"))"}}});
     // Built-in effects (particles::presetNames), then any prefab saved in assets/vfx.
     m.sections.push_back({"VFX",
                           {190, 110, 200, 255},

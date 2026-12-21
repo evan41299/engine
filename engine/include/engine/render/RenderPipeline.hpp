@@ -45,6 +45,10 @@ public:
     /// lighting flags switch features off on top of the project's lighting, for this view only.
     void setView(const ViewOptions& view);
     [[nodiscard]] const ViewOptions& view() const noexcept { return renderer_.view(); }
+    /// Depth of field for the next frames (the camera's: lens::depthOfField); nullopt = off.
+    /// Runs the depth prepass for it even when the project turned the prepass off.
+    void setDepthOfField(const std::optional<lens::DepthOfField>& dof) noexcept { dof_ = dof; }
+    [[nodiscard]] const std::optional<lens::DepthOfField>& depthOfField() const noexcept { return dof_; }
 
     /// Renders and returns the image to show (outW x outH, or the render size when nothing runs
     /// at output resolution: stretch it, its filter is set for the upscale). Call outside
@@ -62,6 +66,7 @@ private:
     Resolution resolution_;
     RenderTexture2D plain_{}; // when post processing is off
     LightingSettings lighting_; // the project's, before the view's show flags
+    std::optional<lens::DepthOfField> dof_;
     void applyLighting();
     FrameStats stats_;
 };

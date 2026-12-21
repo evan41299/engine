@@ -304,7 +304,19 @@ void drawHelpers(const Scene& scene, const Selection& selection, const OverlayFl
         const bool emitter = reg.all_of<ParticleEmitter>(e);
         if (const auto* light = reg.try_get<Light>(e)) { // a bulb in its own colour, and how far it reaches (selected)
             DrawSphereWires(pose.position, 0.15f, 6, 8, Color{light->color.r, light->color.g, light->color.b, 255});
-            if (selection.contains(e)) DrawCircle3D(pose.position, light->range, {1, 0, 0}, 90.0f, Color{255, 230, 120, 90});
+            const Color tint{255, 230, 120, 90};
+            if (light->type == Light::Type::Spot) { // its cone, out to its range (selected) or a short stub
+                const Vector3 f = Vector3RotateByQuaternion({0, 0, -1}, pose.rotation), s = Vector3RotateByQuaternion({1, 0, 0}, pose.rotation),
+                              u = Vector3RotateByQuaternion({0, 1, 0}, pose.rotation);
+                const float len = selection.contains(e) ? light->range : 0.6f, r = len * std::tan(std::clamp(light->outerAngle, 1.0f, 89.0f) * DEG2RAD);
+                const Vector3 end = Vector3Add(pose.position, Vector3Scale(f, len));
+                for (int k = 0; k < 8; ++k) {
+                    const float a = k * PI / 4, b = (k + 1) * PI / 4;
+                    const auto rim = [&](float ang) { return Vector3Add(end, Vector3Add(Vector3Scale(s, r * std::cos(ang)), Vector3Scale(u, r * std::sin(ang)))); };
+                    if (k % 2 == 0) DrawLine3D(pose.position, rim(a), tint);
+                    DrawLine3D(rim(a), rim(b), tint);
+                }
+            } else if (selection.contains(e)) DrawCircle3D(pose.position, light->range, {1, 0, 0}, 90.0f, tint);
             if (!emitter) continue;
         }
         DrawCubeWiresV(pose.position, kHelperSize, reg.all_of<CameraComponent>(e) ? SKYBLUE : emitter ? Color{255, 150, 60, 255} : GRAY);

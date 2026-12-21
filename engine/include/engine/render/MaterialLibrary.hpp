@@ -22,7 +22,7 @@
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 61;
+inline constexpr size_t kGlobalCount = 63;
 
 /// Unbinds the texture units materials keep their engine textures on (7..9, 12..15: GI, AO,
 /// reflections). Call before rendering into a target one of them may be: sampling a texture while
@@ -204,6 +204,7 @@ private:
     uint64_t reflectionSerial_ = 1; // bumps whenever reflection_ changes: programs re-upload it
     int pointCount_ = 0;
     std::array<Vector4, kMaxPointLights> pointPos_{}, pointColor_{}; // xyz + radius, rgb + range
+    std::array<Vector4, kMaxPointLights> pointSpot_{}, pointFn_{};   // direction + cos outer, cos inner + pattern + scale + speed
     bool hdr_ = false;
     float time_ = 0.0f;
     double nextPoll_ = 0.0;

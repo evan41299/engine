@@ -47,19 +47,41 @@ const std::vector<PointLight>& EmitterLights::collect(const Scene& scene, float 
         const float radius = std::max((size.x + size.y + size.z) / 6.0f, 0.01f);
         lights_.push_back({Vector3Scale(Vector3Add(mn, mx), 0.5f), Vector3Scale(radiance, PI * radius * radius), radius, range});
     }
-    // Light components: colour (sRGB) times intensity; flicker wobbles it like a flame.
+    // Light components: colour (sRGB) times intensity; flicker wobbles it like a flame; the time-based
+    // light functions change it here, the patterns are drawn by the shader.
     const float t = static_cast<float>(GetTime());
     for (auto [e, l] : reg.view<const Light>(entt::exclude<Inactive>).each()) {
-        const Vector3 c{material::toLinear(l.color.r / 255.0f), material::toLinear(l.color.g / 255.0f), material::toLinear(l.color.b / 255.0f)};
-        float k = l.intensity;
-        if (l.flicker > 0.0f) {
-            const float seed = static_cast<float>(entt::to_integral(e) % 97u);
-            const float wobble = 0.5f * std::sin(t * 13.0f + seed) + 0.3f * std::sin(t * 23.7f + seed * 1.7f) + 0.2f * std::sin(t * 7.3f + seed * 0.3f);
-            k *= std::max(1.0f + l.flicker * 0.5f * wobble, 0.0f);
-        }
-        lights_.push_back({hierarchy::worldPose(reg, e).position, Vector3Scale(c, k), std::max(l.radius, 0.01f), std::max(l.range, 0.1f)});
+        lights_.push_back(pointLightOf(l, hierarchy::worldPose(reg, e), static_cast<float>(entt::to_integral(e) % 97u), t));
     }
     return lights_;
+}
+
+PointLight pointLightOf(const Light& l, const hierarchy::Pose& pose, float seed, float t) {
+    using F = Light::Function;
+    const Vector3 c{material::toLinear(l.color.r / 255.0f), material::toLinear(l.color.g / 255.0f), material::toLinear(l.color.b / 255.0f)};
+    float k = l.intensity;
+    if (l.flicker > 0.0f) {
+        const float wobble = 0.5f * std::sin(t * 13.0f + seed) + 0.3f * std::sin(t * 23.7f + seed * 1.7f) + 0.2f * std::sin(t * 7.3f + seed * 0.3f);
+        k *= std::max(1.0f + l.flicker * 0.5f * wobble, 0.0f);
+    }
+    const float speed = l.functionSpeed;
+    if (l.function == F::Pulse) k *= 0.5f + 0.5f * std::sin(t * speed * 2.0f * PI);
+    if (l.function == F::Strobe) k *= std::fmod(t * speed * 4.0f + seed, 1.0f) < 0.12f ? 1.0f : 0.0f;
+    PointLight p{pose.position, Vector3Scale(c, k), std::max(l.radius, 0.01f), std::max(l.range, 0.1f)};
+    const bool spot = l.type == Light::Type::Spot || l.function == F::Siren; // a siren is a turning beam
+    if (spot) {
+        Vector3 dir = Vector3RotateByQuaternion({0, 0, -1}, pose.rotation);
+        if (l.function == F::Siren) { // round and round the entity's up axis, level
+            const Vector3 up = Vector3RotateByQuaternion({0, 1, 0}, pose.rotation);
+            dir = Vector3RotateByAxisAngle(Vector3RotateByQuaternion({0, 0, -1}, pose.rotation), up, t * speed * 2.0f * PI);
+        }
+        const float outer = std::clamp(l.outerAngle, 1.0f, 89.0f), inner = std::clamp(std::min(l.innerAngle, outer - 0.5f), 0.0f, 89.0f);
+        p.direction = Vector3Normalize(dir);
+        p.cosInner = std::cos(inner * DEG2RAD), p.cosOuter = std::cos(outer * DEG2RAD);
+    }
+    if (l.function == F::Blinds || l.function == F::Leaves || l.function == F::Caustics)
+        p.pattern = static_cast<int>(l.function) - static_cast<int>(F::Siren), p.patternScale = std::max(l.functionScale, 0.01f), p.patternSpeed = speed;
+    return p;
 }
 
 void pickPointLights(const std::vector<PointLight>& all, Vector3 eye, std::vector<PointLight>& out) {

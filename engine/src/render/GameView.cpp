@@ -129,7 +129,10 @@ const Texture2D& GameView::render(const Scene& scene, float alpha, int w, int h,
         GameViewport& v = views_[i];
         v.player = split ? static_cast<PlayerId>(i) : players > 1 ? kAnyPlayer : PlayerId{0};
         v.rect = rects[i];
-        v.camera = playerCamera(scene, v.player, alpha).value_or(kFallback);
+        const float aspect = v.rect.height > 0.0f ? v.rect.width / v.rect.height : 0.0f;
+        v.camera = playerCamera(scene, v.player, alpha, aspect).value_or(kFallback);
+        const entt::entity cam = playerCameraEntity(scene, v.player);
+        v.dof = cam != entt::null ? lens::depthOfField(scene.registry().get<CameraComponent>(cam), aspect) : std::nullopt;
     }
     // Split-screen GI: players close together share one GI centred between them, players apart get
     // one each. A group's first view updates it (views render in order, so before the rest of its
@@ -174,6 +177,7 @@ const Texture2D& GameView::render(const Scene& scene, float alpha, int w, int h,
         p.scene().setViewer(v.player);
         RenderPipeline::Overlays overlays;
         if (!split) overlays.world = world;
+        p.setDepthOfField(v.dof);
         images[i] = &p.render(scene, alpha, v.camera, static_cast<int>(v.rect.width), static_cast<int>(v.rect.height), overlays);
     }
     // The editor's own view uses view 0's pipeline too: back to following its camera, with the full
@@ -182,6 +186,7 @@ const Texture2D& GameView::render(const Scene& scene, float alpha, int w, int h,
     first.setGIFocus(std::nullopt);
     first.setGIBudgetShare(1);
     first.setViewer(kAnyPlayer);
+    pipeline(0, split).setDepthOfField(std::nullopt);
 
     if (composite_.texture.width != w || composite_.texture.height != h) {
         freeTarget(composite_);

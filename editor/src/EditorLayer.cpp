@@ -1,6 +1,7 @@
 #include "ui/NumberFields.hpp"
 #include "AssetPicker.hpp"
 #include "EditorLayer.hpp"
+#include "engine/scene/CameraLens.hpp"
 #include "EditorExtensions.hpp"
 #include "modeling/ModelingMode.hpp"
 #include "SelectionMode.hpp"
@@ -69,10 +70,11 @@ void EditorLayer::onAttach(Application& app) {
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}, {}, {}, {}, {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}, {}, {}, {}, {}, entt::null, {}});
     ctx_->scenePath = [this] { return scenePath_; };
     ctx_->setMode = [this](const std::string& name) { pendingMode_ = name; };
     ctx_->focus = [this](Vector3 center, float radius) { camera_.focus(center, std::max(radius, 0.25f)); };
+    ctx_->pilot = [this](entt::entity e) { pilot(e); };
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
     ctx_->openScene = [this](const std::filesystem::path& f) { openScene(f); };
@@ -513,6 +515,7 @@ void EditorLayer::onUpdate(float dt) {
     if (playing() && !paused_) session_->frame(dt); // presentation-only C++ systems
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
     if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_ && !quickMenuBusy() && !mode().busy(), dt); // Alt+drag on the gizmo duplicates, not orbits
+    updatePilot();
     // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
     if (scene_->skyPreview() && !playing()) scene_->advanceSky(dt);
     if (!playing()) eng::particles::update(scene_->registry(), dt); // the editor previews emitters (Play: GameSession)
@@ -544,6 +547,10 @@ void EditorLayer::shortcuts() {
                 setMode(m.name);
                 return;
             }
+    if (ctrl && shiftDown() && IsKeyPressed(KEY_P)) { // pilot the selected camera (Unreal's Ctrl+Shift+P), again to stop
+        pilot(ctx_->piloting != entt::null ? entt::null : ctx_->selection.primary());
+        return;
+    }
     if (ctrl && IsKeyPressed(KEY_P)) palette_.open();
     if (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT)) // view modes, Unreal's keys
         for (const auto& [key, mode] : {std::pair{KEY_TWO, eng::ViewMode::Wireframe}, std::pair{KEY_THREE, eng::ViewMode::Unlit},
@@ -780,6 +787,9 @@ void EditorLayer::onRender(float alpha) {
             scripts_->setScreenSize(rw, rh);
             drawHud(scripts_->hud()); // what scripts drew with `hud`
         };
+    // Piloting a camera: its lens's depth of field (in Play without the game camera: none).
+    const auto* piloted = ctx_->piloting != entt::null && !playing() ? scene_->registry().try_get<eng::CameraComponent>(ctx_->piloting) : nullptr;
+    pipeline_->setDepthOfField(piloted ? eng::lens::depthOfField(*piloted, viewportAspect()) : std::nullopt);
     viewportImage_ = pipeline_->render(*scene_, blend, renderCam_, viewportW_, viewportH_, overlays);
 }
 
@@ -888,7 +898,10 @@ void EditorLayer::drawViewport() {
                 const Workspace::Prefs& wp = workspace_->prefs();
                 mode().frame({*ctx_, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay && !quick, keys,
                               {wp.snap, wp.snapMove, wp.snapRotate, wp.snapScale}});
-                if (const std::string status = mode().status(); !status.empty()) {
+                std::string status = mode().status();
+                if (const auto* tag = ctx_->piloting != entt::null ? scene_->registry().try_get<eng::Tag>(ctx_->piloting) : nullptr)
+                    status = "Piloting " + tag->name + ": fly to move it (Ctrl+Shift+P stops)" + (status.empty() ? "" : "   |   " + status);
+                if (!status.empty()) {
                     const ImVec2 at{min.x + 8.0f, min.y + size.y - ImGui::GetFrameHeight() - 4.0f};
                     ImDrawList* dl = ImGui::GetWindowDrawList();
                     const ImVec2 ts = ImGui::CalcTextSize(status.c_str());
@@ -1495,3 +1508,41 @@ void EditorLayer::onImGui() {
         ImGui::IsKeyReleased(ImGuiKey_KeypadEnter) || ImGui::IsKeyReleased(ImGuiKey_Tab))
         actions_->commit();
 }
+
+void EditorLayer::pilot(entt::entity e) {
+    auto& reg = scene_->registry();
+    if (ctx_->piloting != entt::null) { // stop: the camera keeps where it was flown to, one undo step
+        ctx_->piloting = entt::null;
+        camera_.setFov(EditorCamera::kDefaultFov);
+        actions_->commit();
+    }
+    if (e == entt::null || !reg.valid(e) || !reg.all_of<eng::CameraComponent, eng::TransformComponent>(e) || playing()) return;
+    ctx_->piloting = e;
+    pilotPose_.reset(); // updatePilot() jumps the view there
+}
+
+void EditorLayer::updatePilot() {
+    const entt::entity e = ctx_->piloting;
+    if (e == entt::null) return;
+    auto& reg = scene_->registry();
+    if (playing() || !reg.valid(e) || !reg.all_of<eng::CameraComponent, eng::TransformComponent>(e)) return pilot(entt::null);
+    const auto& cam = reg.get<eng::CameraComponent>(e);
+    camera_.setFov(eng::lens::verticalFov(cam, viewportAspect()));
+    const auto pose = eng::hierarchy::worldPose(reg, e);
+    const Camera3D& view = camera_.camera();
+    const auto same = [](Vector3 a, Vector3 b) { return Vector3DistanceSqr(a, b) < 1e-10f; };
+    if (!pilotPose_ || !same(pose.position, pilotPose_->first) || !same(eng::forwardOf(pose.rotation), pilotPose_->second)) {
+        camera_.lookFrom(pose.position, eng::forwardOf(pose.rotation)); // started, or moved some other way (gizmo, Inspector)
+    } else if (!same(view.position, pose.position) || !same(Vector3Normalize(Vector3Subtract(view.target, view.position)), pilotPose_->second)) {
+        // flown: the entity follows, upright (its -Z down the view)
+        const Quaternion q = QuaternionFromMatrix(MatrixInvert(MatrixLookAt(view.position, view.target, {0, 1, 0})));
+        eng::hierarchy::setWorldPose(reg, e, view.position, q);
+    }
+    const auto now = eng::hierarchy::worldPose(reg, e);
+    pilotPose_ = {now.position, eng::forwardOf(now.rotation)};
+}
+
+float EditorLayer::viewportAspect() const noexcept {
+    return viewportH_ > 0 ? static_cast<float>(viewportW_) / static_cast<float>(viewportH_) : 0.0f;
+}
+

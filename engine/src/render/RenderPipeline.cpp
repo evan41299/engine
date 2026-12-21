@@ -1,5 +1,7 @@
 #include "engine/render/RenderPipeline.hpp"
 
+#include <cmath>
+
 #include <raymath.h>
 
 #include "engine/core/Profiler.hpp"
@@ -50,6 +52,7 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     ENG_PROFILE("Render View");
     const auto [w, h] = resolution_.size(outW, outH);
     stats_.width = w, stats_.height = h;
+    unsigned gbuffer = 0; // the prepass G-buffer this frame, for depth-reading post passes
     const bool post = post_.settings().enabled && renderer_.view().post(); // debug views show raw values
     {
         ENG_PROFILE_GPU("Lighting Passes");
@@ -81,7 +84,9 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
         ClearBackground(bg);
         // Depth + normal prepass into the G-buffer (sharing this target's depth), then GI at half
         // resolution from it; the lit pass below draws over that depth, shading each pixel once.
-        if (renderer_.depthPrepass() && !wire && target->depth.id && buffers_.ensure(w, h, target->depth.id)) {
+        const bool wantDepth = post && dof_.has_value();
+        if ((renderer_.depthPrepass() || wantDepth) && !wire && target->depth.id && buffers_.ensure(w, h, target->depth.id)) {
+            gbuffer = buffers_.gbuffer().texture.id;
             EndTextureMode();
             {
                 ENG_PROFILE_GPU("Depth + Normal Prepass");
@@ -120,6 +125,11 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     stats_.postPasses = 0;
     if (post) {
         ENG_PROFILE_GPU("Post Processing");
+        // The frustum's corners for effects that rebuild world positions from depth.
+        const Vector3 fwd = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
+        const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, camera.up)), up = Vector3CrossProduct(right, fwd);
+        const float ty = std::tan(camera.fovy * 0.5f * DEG2RAD), tx = ty * static_cast<float>(w) / static_cast<float>(std::max(h, 1));
+        post_.setView({gbuffer, camera.position, fwd, Vector3Scale(right, tx), Vector3Scale(up, ty), dof_});
         image = &post_.runRender(static_cast<float>(GetTime()), renderer_.environment().exposure);
     }
     // Debug drawing goes in after post processing too: its colours stay exact (not tonemapped).

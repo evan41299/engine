@@ -13,6 +13,8 @@
 #include <nlohmann/json.hpp>
 
 #include <engine/assets/AssetManager.hpp>
+#include <engine/render/PointLights.hpp>
+#include <engine/scene/CameraLens.hpp>
 #include <engine/core/Input.hpp>
 #include <engine/core/Migration.hpp>
 #include <engine/audio/AudioEngine.hpp>
@@ -1166,6 +1168,55 @@ void particleEmitters() {
     scene_io::fromJson(scene, scene_io::toJson(scene));
     const Light& lampBack = reg.get<Light>(scene.find(lampId));
     check(lampBack.color.g == 20 && lampBack.intensity == 12.5f && lampBack.range == 20.0f && lampBack.radius == 0.3f && lampBack.flicker == 0.4f, "Light round-trips");
+
+    // Spot lights, light functions and the physical camera round-trip; the lens maths.
+    {
+        Light spot{{255, 255, 255, 255}, 5.0f, 9.0f, 0.1f, 0.0f, Light::Type::Spot, 12.0f, 25.0f, Light::Function::Leaves, 2.0f, 0.5f};
+        const entt::entity s = scene.create("Spot");
+        reg.emplace<Light>(s, spot);
+        const entt::entity c = scene.create("Cine");
+        CameraComponent cine;
+        cine.physical = true, cine.sensorWidth = 24.89f, cine.sensorHeight = 18.66f, cine.focalLength = 85.0f;
+        cine.depthOfField = true, cine.aperture = 1.8f, cine.focusDistance = 3.5f, cine.autoFocus = true, cine.maxBlur = 3.0f;
+        reg.emplace<CameraComponent>(c, cine);
+        const EntityId sid = scene.idOf(s), cid = scene.idOf(c);
+        scene_io::fromJson(scene, scene_io::toJson(scene));
+        const Light& sb = reg.get<Light>(scene.find(sid));
+        check(sb.type == Light::Type::Spot && sb.innerAngle == 12.0f && sb.outerAngle == 25.0f && sb.function == Light::Function::Leaves && sb.functionScale == 2.0f &&
+                  sb.functionSpeed == 0.5f,
+              "a spot light with a light function round-trips");
+        const auto& cb = reg.get<CameraComponent>(scene.find(cid));
+        check(cb.physical && cb.sensorWidth == 24.89f && cb.focalLength == 85.0f && cb.depthOfField && cb.aperture == 1.8f && cb.focusDistance == 3.5f && cb.autoFocus &&
+                  cb.maxBlur == 3.0f,
+              "a physical camera with depth of field round-trips");
+
+        CameraComponent ff;
+        ff.physical = true, ff.focalLength = 50.0f; // full frame 50 mm: 27 degrees vertical
+        check(std::abs(lens::verticalFov(ff) - 26.99f) < 0.05f, "full frame 50 mm sees 27 degrees vertically");
+        check(std::abs(lens::verticalFov(ff, 2.39f) - 2.0f * std::atan(36.0f / 2.39f / 100.0f) * RAD2DEG) < 0.01f, "a wider view crops the sensor's height");
+        CameraComponent plain; // non-physical: fov stays, and gives the matching lens
+        check(lens::verticalFov(plain, 1.5f) == plain.fov && std::abs(lens::focalLength(plain) - 24.0f / (2.0f * std::tan(30.0f * DEG2RAD))) < 0.01f, "a plain camera keeps its fov");
+        ff.depthOfField = true, ff.aperture = 2.0f, ff.focusDistance = 5.0f;
+        const auto d = lens::depthOfField(ff);
+        // thin lens: c = f^2 / (N (s - f)) * |d - s| / d; at infinity 0.05^2 / (2 * 4.95) = 0.2525 mm over 24 mm
+        check(d && std::abs(d->cocScale - 0.0025f / (2.0f * 4.95f) / 0.024f) < 1e-5f, "the circle of confusion is the thin lens's");
+        check(std::abs(lens::hyperfocal(ff) - (0.0025f / (2.0f * 0.000016f) + 0.05f)) < 0.5f, "hyperfocal distance");
+        check(!lens::depthOfField(plain), "no depth of field unless asked");
+
+        // Spot cone and the time-based light functions (pointLightOf).
+        const hierarchy::Pose down{{0, 3, 0}, QuaternionFromAxisAngle({1, 0, 0}, -PI / 2)};
+        const PointLight pl = pointLightOf(spot, down, 0.0f, 0.0f);
+        check(Vector3Distance(pl.direction, {0, -1, 0}) < 1e-4f && std::abs(pl.cosOuter - std::cos(25.0f * DEG2RAD)) < 1e-5f && pl.pattern == 2,
+              "a spot points along its forward with its cone, Leaves as pattern 2");
+        Light pulse{};
+        pulse.function = Light::Function::Pulse;
+        check(pointLightOf(pulse, down, 0.0f, 0.75f).color.x < 0.01f && pointLightOf(pulse, down, 0.0f, 0.25f).color.x > 1.0f, "Pulse goes dark and bright");
+        Light siren{};
+        siren.function = Light::Function::Siren;
+        const hierarchy::Pose level{{0, 1, 0}, QuaternionIdentity()};
+        check(Vector3Distance(pointLightOf(siren, level, 0.0f, 0.0f).direction, pointLightOf(siren, level, 0.0f, 0.25f).direction) > 1.0f,
+              "a Siren turns its beam");
+    }
 }
 
 int main() {

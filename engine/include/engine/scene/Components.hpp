@@ -118,11 +118,22 @@ struct Streaming {
     bool alwaysLoaded = true; // never put away (a boss, a quest giver, anything scripts must always reach)
 };
 
-/// Play renders through the primary camera (looking down the entity's local -Z).
+/// Play renders through the primary camera (looking down the entity's local -Z). Physical, it's a
+/// cine camera (Unreal's): a sensor (filmback) and a lens set the view, and with depth of field on,
+/// the lens's aperture and focus blur what's in front of and behind the focus distance
+/// (scene/CameraLens.hpp has the maths).
 struct CameraComponent {
     static constexpr const char* kName = "Camera";
-    float fov = 60.0f;
+    float fov = 60.0f; // vertical degrees (when not physical)
     bool primary = true;
+    bool physical = false;
+    float sensorWidth = 36.0f, sensorHeight = 24.0f; // mm: full frame
+    float focalLength = 35.0f;                        // mm
+    float aperture = 2.8f;                            // f-stop: lower = blurrier
+    float focusDistance = 5.0f;                       // metres
+    bool depthOfField = false; // a non-physical camera uses its fov as the lens (sensor size still counts)
+    bool autoFocus = false;    // focus on whatever's in the middle of the view
+    float maxBlur = 2.0f;      // the widest blur, % of the view's height (the cost grows with it)
 };
 
 /// Attached to another entity: this entity's TransformComponent is then relative to it.
@@ -147,15 +158,24 @@ struct CameraArm {
     bool collide = true;
 };
 
-/// A point light: lights surfaces around it (the lit shader's point lights, the 16 that matter most to
-/// each view) and global illumination bounces it. Shines from the entity's position.
+/// A point or spot light: lights surfaces around it (the lit shader's lights, the 16 that matter most
+/// to each view) and global illumination bounces it. Shines from the entity's position; a spot along
+/// the entity's forward (-Z, like a camera).
 struct Light {
     static constexpr const char* kName = "Light";
+    enum class Type : uint8_t { Point, Spot };
+    /// Light functions (Unreal's): change it over time (Pulse, Strobe, Siren: a turning beam) or
+    /// pattern it on what it lights (Blinds, Leaves: dappled shade, Caustics: light through water).
+    enum class Function : uint8_t { None, Pulse, Strobe, Siren, Blinds, Leaves, Caustics };
     Color color{255, 214, 170, 255}; // warm white
     float intensity = 6.0f;          // brightness 1 m away
     float range = 8.0f;              // metres: it fades to nothing there
     float radius = 0.1f;             // the bulb's size: closer than this it gets no brighter
     float flicker = 0.0f;            // 0 steady .. 1 a lot (fire, candles)
+    Type type = Type::Point;
+    float innerAngle = 20.0f, outerAngle = 35.0f; // spot: degrees off its axis, full inside, fading to the outer
+    Function function = Function::None;
+    float functionScale = 1.0f, functionSpeed = 1.0f; // the pattern's size (metres-ish) / how fast it moves
 };
 
 /// Sprays camera-facing particles (Particles.hpp simulates and draws them; the editor previews them).

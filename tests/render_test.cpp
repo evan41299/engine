@@ -29,6 +29,7 @@
 #include <engine/render/ViewBuffers.hpp>
 #include <engine/render/ShaderBuild.hpp>
 #include <engine/render/PointLights.hpp>
+#include <engine/scene/CameraLens.hpp>
 #include <engine/core/Log.hpp>
 #include <engine/render/BlobShadows.hpp>
 #include <engine/render/Reflections.hpp>
@@ -1327,6 +1328,132 @@ void particlesDemo(AssetManager& assets, MaterialLibrary& materials) {
 
 /// A Light component lights what's around it; the Dithered particle material draws solid-or-nothing
 /// (no blending) and writes depth.
+void spotsAndDepthOfField(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().background = {0, 0, 0, 255};
+    scene.world().sky.timeOfDay = 0.0f;
+    auto& reg = scene.registry();
+    const entt::entity floor = scene.create("Floor");
+    reg.emplace<MeshRenderer>(floor, assets.model("builtin:plane"), Color{200, 200, 200, 255});
+    reg.get<TransformComponent>(floor).scale = {20, 1, 20};
+    ProjectSettings settings;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    constexpr int kW = 120, kH = 90;
+    const Camera3D cam{{0, 6, 5}, {0, 0, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    const auto at = [&](Vector3 p) { // brightness of the floor at p
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        const Vector2 s = GetWorldToScreenEx(p, cam, kW, kH);
+        const Color c = GetImageColor(img, static_cast<int>(s.x), kH - 1 - static_cast<int>(s.y));
+        UnloadImage(img);
+        return c.r + c.g + c.b;
+    };
+    const int dark = at({0, 0, 0});
+    const entt::entity lamp = scene.create("Spot");
+    reg.get<TransformComponent>(lamp).position = {0, 3, 0};
+    reg.get<TransformComponent>(lamp).rotation = QuaternionFromAxisAngle({1, 0, 0}, -PI / 2); // facing down
+    Light spot{{255, 255, 255, 255}, 40.0f, 10.0f, 0.1f, 0.0f, Light::Type::Spot, 15.0f, 20.0f};
+    reg.emplace<Light>(lamp, spot);
+    const int inside = at({0, 0, 0}), outside = at({2.5f, 0, 0});
+    std::printf("     spot light: under it %d -> %d, outside its cone %d\n", dark, inside, outside);
+    check(inside > dark + 60 && outside < dark + 15, "a spot light lights its cone and nothing outside it");
+    reg.get<Light>(lamp).type = Light::Type::Point;
+    check(at({2.5f, 0, 0}) > outside + 30, "the same light as a point light reaches there");
+    reg.get<Light>(lamp).type = Light::Type::Spot;
+
+    // Blinds: stripes across the pool of light.
+    const auto stripes = [&] {
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        const Vector2 s = GetWorldToScreenEx({0, 0, 0}, cam, kW, kH);
+        if (const char* dir = std::getenv("ENGINE_TEST_SHOTS")) {
+            static int n = 0;
+            Image copy = ImageCopy(img);
+            ImageFlipVertical(&copy);
+            ExportImage(copy, TextFormat("%s/lightfn%d.png", dir, n++));
+            UnloadImage(copy);
+        }
+        int lo = 1 << 30, hi = 0;
+        for (int k = -6; k <= 6; ++k)
+            for (const Color c : {GetImageColor(img, static_cast<int>(s.x), kH - 1 - static_cast<int>(s.y) + k), GetImageColor(img, static_cast<int>(s.x) + k, kH - 1 - static_cast<int>(s.y))})
+                lo = std::min(lo, c.r + c.g + c.b), hi = std::max(hi, c.r + c.g + c.b);
+        UnloadImage(img);
+        return hi - lo;
+    };
+    const int plain = stripes();
+    reg.get<Light>(lamp).function = Light::Function::Blinds;
+    reg.get<Light>(lamp).functionScale = 0.15f;
+    const int blinds = stripes();
+    std::printf("     light function: brightness range across the pool %d -> %d with blinds\n", plain, blinds);
+    check(blinds > plain + 60, "a Blinds light function stripes what it lights");
+    for (const Light::Function fn : {Light::Function::Leaves, Light::Function::Caustics}) { // looked at in the shots
+        reg.get<Light>(lamp).function = fn, reg.get<Light>(lamp).functionScale = 1.0f, reg.get<Light>(lamp).outerAngle = 40.0f;
+        (void)stripes();
+    }
+    reg.destroy(lamp);
+
+    // Depth of field: a row of thin bright posts far away loses its contrast when focused near.
+    scene.world().sky.timeOfDay = 12.0f;
+    for (int i = -8; i <= 8; ++i) {
+        const entt::entity post = scene.create("Post");
+        reg.emplace<MeshRenderer>(post, assets.model("builtin:cube"), Color{255, 255, 255, 255});
+        auto& t = reg.get<TransformComponent>(post);
+        t.position = {static_cast<float>(i) * 0.9f, 1.0f, -14.0f}, t.scale = {0.35f, 2.0f, 0.35f};
+    }
+    constexpr int kDW = 240, kDH = 180;
+    const Camera3D view{{0, 1, 6}, {0, 1, -14}, {0, 1, 0}, 40, CAMERA_PERSPECTIVE};
+    const auto contrast = [&] {
+        (void)pipeline.render(scene, 1.0f, view, kDW, kDH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, view, kDW, kDH));
+        static int shotN = 0;
+        if (const char* dir = std::getenv("ENGINE_TEST_SHOTS")) {
+            Image copy = ImageCopy(img);
+            ImageFlipVertical(&copy);
+            ExportImage(copy, TextFormat("%s/dof%d.png", dir, shotN++));
+            UnloadImage(copy);
+        }
+        long sum = 0;
+        const int y = kDH / 2;
+        for (int x = 20; x < kDW - 21; ++x) {
+            const Color a = GetImageColor(img, x, y), b = GetImageColor(img, x + 1, y);
+            sum += std::abs(a.g - b.g);
+        }
+        UnloadImage(img);
+        return sum;
+    };
+    const long sharp = contrast();
+    CameraComponent lensCam;
+    lensCam.physical = true, lensCam.focalLength = 50.0f, lensCam.aperture = 1.4f, lensCam.focusDistance = 1.0f;
+    lensCam.depthOfField = true, lensCam.maxBlur = 5.0f;
+    const float aspect = static_cast<float>(kDW) / kDH;
+    pipeline.setDepthOfField(lens::depthOfField(lensCam, aspect));
+    const long blurred = contrast();
+    lensCam.focusDistance = 20.0f;
+    pipeline.setDepthOfField(lens::depthOfField(lensCam, aspect));
+    const long focused = contrast();
+    lensCam.autoFocus = true;
+    pipeline.setDepthOfField(lens::depthOfField(lensCam, aspect));
+    const long auto_ = contrast();
+    std::printf("     depth of field: edge contrast %ld sharp, %ld focused at 1 m, %ld at 20 m, %ld autofocus\n", sharp, blurred, focused, auto_);
+    check(blurred * 2 < sharp, "depth of field focused near blurs the far posts");
+    check(focused * 4 > sharp * 3 && auto_ * 4 > sharp * 3, "focused on them (or autofocus) they stay sharp");
+    check(pipeline.stats().postPasses >= 3, "depth of field runs its passes");
+    pipeline.setDepthOfField(std::nullopt);
+
+    // The depth effects compile.
+    for (const char* fx : {"engine:post/Outline.post.glsl", "engine:post/HeightFog.post.glsl", "engine:post/ScanPulse.post.glsl"}) {
+        settings.post.effects = {PostEffect::of(fx)};
+        pipeline.configure(settings);
+        const long before = contrast();
+        (void)before;
+        const auto& diag = materials.program(fx).diagnostics;
+        for (const auto& d : diag) std::printf("     %s:%d %s\n", d.file.c_str(), d.line, d.message.c_str());
+        check(std::ranges::none_of(diag, &shader::Diagnostic::error), TextFormat("%s compiles", fx));
+    }
+}
+
 void lightsAndDither(AssetManager& assets, MaterialLibrary& materials) {
     Scene scene(assets);
     scene.world().sky.enabled = false;
@@ -1522,6 +1649,7 @@ int main() {
         particleDraws(assets, materials);
         particlesDemo(assets, materials);
         lightsAndDither(assets, materials);
+        spotsAndDepthOfField(assets, materials);
         debugOverlay(assets, materials);
     }
     CloseWindow();

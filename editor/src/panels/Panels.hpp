@@ -45,6 +45,10 @@ struct EditorContext {
     std::function<void(const std::string& name)> setMode;
     /// Fly the viewport camera to look at a sphere (world space).
     std::function<void(Vector3 center, float radius)> focus;
+    /// Pilot a camera entity (Unreal's): the viewport looks through it, with its lens and depth of
+    /// field, and flying moves it. entt::null stops. `piloting` is the one piloted now.
+    std::function<void(entt::entity)> pilot;
+    entt::entity piloting = entt::null;
 
     /// The Console between frames: a tab to bring forward (the menu bar's error counts ask for one),
     /// and how many log errors had been logged when its Log tab was last on screen.

@@ -38,7 +38,7 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "shadowParams", "shadowMap",    "shadowMatrix[0]", "shadowMatrix[1]", "shadowMatrix[2]", "shadowMatrix[3]",
     "shadowMatrix[4]", "shadowFar", "hdrOutput",
     "giEnabled", "giIntensity", "swaggiAtlas", "swaggiLevelCount", "swaggiProbeDim", "swaggiLevelSpacing", "swaggiLevelBase",
-    "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin", "pointLightCount", "pointLightPos", "pointLightColor",
+    "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin", "pointLightCount", "pointLightPos", "pointLightColor", "pointLightSpot", "pointLightFn",
     "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus",
     "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce",
     "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane",
@@ -48,7 +48,7 @@ enum Global {
     ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
     ShadowFar = ShadowMatrix0 + 5, HdrOutput,
     GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
-    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, AOEnabled, AOBuffer, AOScale, AOMultiBounce,
+    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, PointLightSpot, PointLightFn, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, AOEnabled, AOBuffer, AOScale, AOMultiBounce,
     ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
     BlobCount, BlobCenter, BlobSize, BlobParams, BlobDir, LodFade, ViewModeG, LodLevel, ViewProj, GlobalEnd
 };
@@ -392,6 +392,8 @@ void MaterialLibrary::setPointLights(const std::vector<PointLight>& lights) noex
         const PointLight& l = lights[static_cast<size_t>(i)];
         pointPos_[static_cast<size_t>(i)] = {l.position.x, l.position.y, l.position.z, l.radius};
         pointColor_[static_cast<size_t>(i)] = {l.color.x, l.color.y, l.color.z, l.range};
+        pointSpot_[static_cast<size_t>(i)] = {l.direction.x, l.direction.y, l.direction.z, l.cosOuter};
+        pointFn_[static_cast<size_t>(i)] = {l.cosInner, static_cast<float>(l.pattern), l.patternScale, l.patternSpeed};
     }
     ++frame_;
 }
@@ -564,6 +566,8 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
             if (p->globals[PointLightPos] >= 0) SetShaderValueV(p->shader, p->globals[PointLightPos], pointPos_.data(), SHADER_UNIFORM_VEC4, pointCount_);
             if (p->globals[PointLightColor] >= 0)
                 SetShaderValueV(p->shader, p->globals[PointLightColor], pointColor_.data(), SHADER_UNIFORM_VEC4, pointCount_);
+            if (p->globals[PointLightSpot] >= 0) SetShaderValueV(p->shader, p->globals[PointLightSpot], pointSpot_.data(), SHADER_UNIFORM_VEC4, pointCount_);
+            if (p->globals[PointLightFn] >= 0) SetShaderValueV(p->shader, p->globals[PointLightFn], pointFn_.data(), SHADER_UNIFORM_VEC4, pointCount_);
         }
         const int gi = gi_.active() ? 1 : 0;
         set(GIEnabled, &gi, SHADER_UNIFORM_INT);

@@ -62,7 +62,7 @@ const std::vector<CommandDevice>& EditorLayer::editorDevices() {
                                   {static_cast<float>(std::get<double>(a[1])), static_cast<float>(std::get<double>(a[2])), static_cast<float>(std::get<double>(a[3]))},
                                   err);
                  }});
-    f.push_back({"placeLight", {"preset:string"}, "", "Place a point light by pointing: Warm, Cool, Bright, Candle, Torch (with a flame), Neon",
+    f.push_back({"placeLight", {"preset:string"}, "", "Place a point light by pointing: Warm, Cool, Bright, Candle, Torch (with a flame), Neon, Spot, Leafy (dappled spot), Siren (turning beam)",
                  [this](Args a, std::string& err) -> CommandResult {
                      const std::string& name = std::get<std::string>(a[0]);
                      const quickmenu::LightPreset* p = quickmenu::lightPreset(name);
@@ -147,6 +147,7 @@ entt::entity EditorLayer::spawnForPlacement(Scene& scene, const quickmenu::Place
         if (!p) return entt::null;
         const entt::entity e = scene.create(r.label.empty() ? std::string(p->name) + " Light" : r.label);
         reg.emplace<Light>(e, p->light);
+        if (p->light.type == Light::Type::Spot) reg.get<TransformComponent>(e).rotation = QuaternionFromAxisAngle({1, 0, 0}, -PI / 2); // facing down
         if (p->flame) { // a small flame: the Fire effect, torch-sized
             ParticleEmitter fire = *particles::preset("Fire");
             fire.sizeStart *= 0.45f, fire.sizeEnd *= 0.45f, fire.radius *= 0.4f, fire.speed *= 0.7f, fire.rate *= 0.6f;

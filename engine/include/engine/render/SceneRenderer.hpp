@@ -59,7 +59,10 @@ struct ReflectionInfo {
 [[nodiscard]] std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha);
 /// The camera a player looks through: one they own (Owner, inherited), else a shared one, else
 /// anyone's; primary first in each group. kAnyPlayer: a shared one first (a shared-screen view).
-[[nodiscard]] std::optional<Camera3D> playerCamera(const Scene& scene, PlayerId player, float alpha);
+/// `aspect` (the view's width / height; 0 unknown) fits a physical camera's sensor to the view.
+[[nodiscard]] std::optional<Camera3D> playerCamera(const Scene& scene, PlayerId player, float alpha, float aspect = 0.0f);
+/// The camera entity playerCamera looks through (entt::null: none).
+[[nodiscard]] entt::entity playerCameraEntity(const Scene& scene, PlayerId player);
 
 /// Draws every TransformComponent + MeshRenderer with its material, interpolating physics
 /// bodies between fixed steps. A frame is two calls:

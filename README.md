@@ -385,11 +385,11 @@ drag-to-attach in the Hierarchy and Add Component work on the whole selection.
 shows values that aren't the default; click it to reset. Works for C++ components too.
 
 **Quick menu (hold Space over the viewport).** A radial menu for blocking out and building levels
-fast. It opens where the mouse is. Move toward a section (Shapes, Prefabs, World; VFX comes later),
+fast. It opens where the mouse is. Move toward a section (Shapes, Prefabs, World, VFX),
 keep going toward an item, and let go of Space. Arrow keys and 1-9 pick too, and Esc closes it. It
 reopens on the last choice, and **a quick tap of Space does the last one again**.
 
-Shapes and prefabs then follow the mouse, sitting on whatever is under it (meshes, terrain, the
+Shapes, prefabs and effects then follow the mouse, sitting on whatever is under it (meshes, terrain, the
 ground), until you place them:
 
 - **Click** or Enter places one; **Shift+click** places it and keeps placing more.
@@ -409,6 +409,7 @@ whose prefabs appear automatically) and their items. Every item runs a little Sw
 editor.place("builtin:wedge")                      // place by pointing
 editor.placeScaled("builtin:cube", 4, 3, 0.25)     // ...at a size
 editor.place("prefabs/Tree")                       // a prefab (or a model)
+editor.placeVfx("Fire")                            // a built-in particle effect, or a prefab with emitters
 world.timeOfDay = 19.3                             // world settings: timeOfDay, clouds, fog
 foreach e in editor.selection                      // several lines are fine
     e.turn(math.rand(0, 360))
@@ -764,12 +765,40 @@ fires its burst again), the orange helper line shows its up axis (local +Y, wher
     change them, or write your own: its vertex section calls `particleVertex(v)` from
     `include/particle.glsl` (camera facing with the particle's rotation; `i.vertexColor.a` is its age 0..1).
 
+**Built-in effects** (`particles::preset`): Fire, Smoke, Sparks, Embers, Magic, Dust, Confetti, Explosion,
+Poof. The quick menu's **VFX** section places them (and any prefab saved in `assets/vfx`), and the
+inspector's **Load Preset** copies one into an emitter to start from. Their materials are
+`engine:materials/Particle{Fire,Spark,Dust,Confetti}.mat.json`. **Emit For** (seconds, 0 = forever) and
+**Destroy When Done** (Play: the entity goes once it has stopped and its last particle died) make one-shots.
+
+**From Swag** (on an entity with a ParticleEmitter):
+
+```swag
+me.burst()                          // fire its burst now (Burst Count), whatever its mode
+me.emit(25)                         // spawn 25 now
+me.emitting = false                 // stop spawning (the living ones finish); true starts again
+me.emitRate = 80                    // per second (Continuous)
+me.particleSpeed = 6                // how fast new ones fly
+me.setParticleColors(hsv(200, 1, 1), rgb(255, 255, 255, 0))   // birth and death colors
+me.setParticleSize(0.3, 0.05)       // birth and death sizes, meters
+n is me.particleCount               // alive now
+me.resetParticles()                 // clear and start over
+world.effect("Explosion", me.x, me.y, me.z)   // play an effect once, here; it removes itself when done
+```
+
+Changes apply to new particles; the living keep what they were born with. `world.effect` takes a
+built-in effect's name or a prefab name (its emitters made one-shot) and returns the entity, so you can
+`attachTo` it. In the demo level: `firepit.swag` (puts the fire out and lights it), `fountain.swag`
+(times its own bursts), `rainbow.swag` (colors and rate every tick), `cannon.swag` (a plate fires
+confetti, the HUD counts it) and `barrel.swag` (walk into one: `world.effect` explosion and smoke).
+
 How it runs: `engine/scene/Particles.hpp`. Each emitter keeps its particles in arrays (ParticleState,
 runtime only), updated once per rendered frame (visual only, not on the fixed step), several emitters in
 parallel on the job workers. SceneRenderer draws each emitter as **one instanced draw** of `builtin:quad`:
 per particle a position + size, color with fade, rotation and age. The demo level
-`scenes/Particles.scene.json` has a campfire (fire, embers, smoke), a spark fountain (bursts), a magic orb
-and an orbiting trail (press Play), dust motes and a confetti cannon.
+`scenes/Particles.scene.json` has a campfire with a plate that puts it out (fire, embers, smoke), a spark
+fountain, a magic orb and an orbiting trail, dust motes, a confetti cannon with a plate and explosive
+barrels; press Play for the scripted ones.
 
 ## Terrain and world partition
 

@@ -16,6 +16,16 @@ std::optional<PlaceCommand> parsePlace(std::string_view command) {
     return std::nullopt;
 }
 
+std::optional<std::string> parsePlaceVfx(std::string_view command) {
+    static const std::regex vfx(R"re(^\s*editor\.placeVfx\(\s*"([^"]*)"\s*\)\s*$)re");
+    std::cmatch m;
+    const std::string text(command);
+    if (std::regex_match(text.c_str(), m, vfx)) return m[1].str();
+    return std::nullopt;
+}
+
+std::string placeVfxCommand(std::string_view effect) { return "editor.placeVfx(\"" + std::string(effect) + "\")"; }
+
 std::string placeCommand(const PlaceCommand& p) {
     if (p.scale.x == 1.0f && p.scale.y == 1.0f && p.scale.z == 1.0f) return "editor.place(\"" + p.asset + "\")";
     char buf[256];

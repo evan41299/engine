@@ -1,7 +1,4 @@
 {
   "material": "engine:materials/ParticleUnlit.material.glsl",
-  "params": {
-    "shape": 1,
-    "intensity": 4.0
-  }
+  "params": {"shape": 1, "intensity": 4.0}
 }

@@ -369,7 +369,7 @@
     "fadeOut": 0.45,
     "spin": 1.5,
     "worldSpace": true,
-    "material": "materials/Fire.mat.json"
+    "material": "engine:materials/ParticleFire.mat.json"
    }
   },
   {
@@ -426,7 +426,7 @@
     "fadeOut": 0.8,
     "spin": 0,
     "worldSpace": true,
-    "material": "materials/Sparkle.mat.json"
+    "material": "engine:materials/ParticleSpark.mat.json"
    }
   },
   {
@@ -488,12 +488,70 @@
   },
   {
    "Id": "e8e25d940ed90475",
+   "Tag": "Firepit Plate",
+   "Transform": {
+    "position": [
+     -14,
+     0.05,
+     2.2
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.4,
+     0.1,
+     1.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     140,
+     40,
+     255
+    ]
+   },
+   "Script": {
+    "path": "firepit.swag",
+    "args": {
+     "fire": {
+      "entity": "d23f0824128b2f33"
+     },
+     "embers": {
+      "entity": "1818e811892f902b"
+     },
+     "smoke": {
+      "entity": "9531985d5d9dc9f8"
+     }
+    }
+   },
+   "RigidBody": {
+    "type": "static"
+   },
+   "Collider": {
+    "shape": "box",
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "trigger": true
+   }
+  },
+  {
+   "Id": "36f675cc81e74ef5",
    "Tag": "Sign",
    "Transform": {
     "position": [
      -14,
      0,
-     3
+     4
     ],
     "rotation": [
      0,
@@ -510,13 +568,13 @@
    "Script": {
     "path": "sign.swag",
     "args": {
-     "text": "Campfire: Fire (Unlit, additive) + Embers (Star) + Smoke (Lit, alpha, sorted)",
+     "text": "Campfire: step on the plate. firepit.swag sets fire.emitting, smoke.burst(), world.effect(\"Sparks\")",
      "radius": 4.0
     }
    }
   },
   {
-   "Id": "36f675cc81e74ef5",
+   "Id": "1600a35a099950d8",
    "Tag": "Fountain Base",
    "Transform": {
     "position": [
@@ -559,7 +617,7 @@
    }
   },
   {
-   "Id": "1600a35a099950d8",
+   "Id": "6b0d549b6f03675a",
    "Tag": "Sparks",
    "Transform": {
     "position": [
@@ -578,6 +636,9 @@
      1,
      1
     ]
+   },
+   "Script": {
+    "path": "fountain.swag"
    },
    "ParticleEmitter": {
     "playing": true,
@@ -618,7 +679,7 @@
    }
   },
   {
-   "Id": "6b0d549b6f03675a",
+   "Id": "3d9c172411e20b8f",
    "Tag": "Sign",
    "Transform": {
     "position": [
@@ -641,13 +702,13 @@
    "Script": {
     "path": "sign.swag",
     "args": {
-     "text": "Sparks: Burst mode every 1.5 s, gravity 1x. Inspector > Reset fires it now",
+     "text": "Fountain (Play): fountain.swag times me.burst() itself, each higher (me.particleSpeed) and recolored",
      "radius": 4.0
     }
    }
   },
   {
-   "Id": "3d9c172411e20b8f",
+   "Id": "8d116ece1738f7d9",
    "Tag": "Orb",
    "Transform": {
     "position": [
@@ -680,7 +741,7 @@
    }
   },
   {
-   "Id": "8d116ece1738f7d9",
+   "Id": "0f21ddb66cad4a26",
    "Tag": "Aura",
    "Transform": {
     "position": [
@@ -699,6 +760,9 @@
      1,
      1
     ]
+   },
+   "Script": {
+    "path": "rainbow.swag"
    },
    "ParticleEmitter": {
     "playing": true,
@@ -733,11 +797,11 @@
     "fadeOut": 0.8,
     "spin": 2.0,
     "worldSpace": true,
-    "material": "materials/Sparkle.mat.json"
+    "material": "engine:materials/ParticleSpark.mat.json"
    }
   },
   {
-   "Id": "0f21ddb66cad4a26",
+   "Id": "90c192cfd3ac94af",
    "Tag": "Trail",
    "Transform": {
     "position": [
@@ -802,7 +866,7 @@
    }
   },
   {
-   "Id": "90c192cfd3ac94af",
+   "Id": "f28c105d1fb17c23",
    "Tag": "Sign",
    "Transform": {
     "position": [
@@ -825,13 +889,13 @@
    "Script": {
     "path": "sign.swag",
     "args": {
-     "text": "Magic: Aura spawns in a Sphere; Trail (orbit.swag, press Play) leaves World Space particles behind",
+     "text": "Magic (Play): rainbow.swag recolors the Aura and breathes its rate; the Trail leaves World Space particles behind",
      "radius": 4.0
     }
    }
   },
   {
-   "Id": "f28c105d1fb17c23",
+   "Id": "a170b33839263059",
    "Tag": "Dust",
    "Transform": {
     "position": [
@@ -884,50 +948,7 @@
     "fadeOut": 2.0,
     "spin": 0,
     "worldSpace": true,
-    "material": "materials/Dust.mat.json"
-   }
-  },
-  {
-   "Id": "a170b33839263059",
-   "Tag": "Post",
-   "Transform": {
-    "position": [
-     5.2,
-     1.5,
-     -1.8
-    ],
-    "rotation": [
-     0,
-     0,
-     0,
-     1
-    ],
-    "scale": [
-     0.2,
-     3,
-     0.2
-    ]
-   },
-   "MeshRenderer": {
-    "material": "materials/Wood.mat.json",
-    "model": "builtin:cube",
-    "tint": [
-     255,
-     255,
-     255,
-     255
-    ]
-   },
-   "RigidBody": {
-    "type": "static"
-   },
-   "Collider": {
-    "shape": "box",
-    "halfExtents": [
-     0.5,
-     0.5,
-     0.5
-    ]
+    "material": "engine:materials/ParticleDust.mat.json"
    }
   },
   {
@@ -935,7 +956,7 @@
    "Tag": "Post",
    "Transform": {
     "position": [
-     8.8,
+     5.2,
      1.5,
      -1.8
     ],
@@ -978,6 +999,49 @@
    "Tag": "Post",
    "Transform": {
     "position": [
+     8.8,
+     1.5,
+     -1.8
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.2,
+     3,
+     0.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "type": "static"
+   },
+   "Collider": {
+    "shape": "box",
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "Id": "95e60af593bd04cf",
+   "Tag": "Post",
+   "Transform": {
+    "position": [
      5.2,
      1.5,
      1.8
@@ -1017,7 +1081,7 @@
    }
   },
   {
-   "Id": "95e60af593bd04cf",
+   "Id": "0cb1e29c658cda14",
    "Tag": "Post",
    "Transform": {
     "position": [
@@ -1060,7 +1124,7 @@
    }
   },
   {
-   "Id": "0cb1e29c658cda14",
+   "Id": "3898d190f9ebdacc",
    "Tag": "Sign",
    "Transform": {
     "position": [
@@ -1089,7 +1153,7 @@
    }
   },
   {
-   "Id": "3898d190f9ebdacc",
+   "Id": "8e81973e0becd7b0",
    "Tag": "Cannon",
    "Transform": {
     "position": [
@@ -1132,7 +1196,7 @@
    }
   },
   {
-   "Id": "8e81973e0becd7b0",
+   "Id": "2217beaddbc496cb",
    "Tag": "Confetti",
    "Transform": {
     "position": [
@@ -1185,19 +1249,71 @@
     "fadeOut": 0.7,
     "spin": 9,
     "worldSpace": true,
-    "material": "materials/Confetti.mat.json",
+    "material": "engine:materials/ParticleConfetti.mat.json",
     "burstCount": 140,
     "burstInterval": 3.0
    }
   },
   {
-   "Id": "2217beaddbc496cb",
+   "Id": "6b4cb2424a23d596",
+   "Tag": "Cannon Plate",
+   "Transform": {
+    "position": [
+     14,
+     0.05,
+     2.2
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.4,
+     0.1,
+     1.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     120,
+     200,
+     255
+    ]
+   },
+   "Script": {
+    "path": "cannon.swag",
+    "args": {
+     "confetti": {
+      "entity": "2217beaddbc496cb"
+     }
+    }
+   },
+   "RigidBody": {
+    "type": "static"
+   },
+   "Collider": {
+    "shape": "box",
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "trigger": true
+   }
+  },
+  {
+   "Id": "8a6a63ec24ede6a4",
    "Tag": "Sign",
    "Transform": {
     "position": [
      14,
      0,
-     3
+     4
     ],
     "rotation": [
      0,
@@ -1214,7 +1330,186 @@
    "Script": {
     "path": "sign.swag",
     "args": {
-     "text": "Confetti: Lit squares (Confetti.mat.json), spin, drag, gravity 0.35x",
+     "text": "Confetti: step on the plate. cannon.swag: confetti.setParticleColors(...), confetti.burst(), particleCount",
+     "radius": 4.0
+    }
+   }
+  },
+  {
+   "Id": "922766581e27a1c0",
+   "Tag": "Barrel",
+   "Transform": {
+    "position": [
+     -3,
+     0.6,
+     -7
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.8,
+     1.2,
+     0.8
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     200,
+     60,
+     40,
+     255
+    ]
+   },
+   "Script": {
+    "path": "barrel.swag",
+    "args": {
+     "respawn": 3.0
+    }
+   },
+   "RigidBody": {
+    "type": "static"
+   },
+   "Collider": {
+    "shape": "box",
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "trigger": true
+   }
+  },
+  {
+   "Id": "8f6d05584ef8aa38",
+   "Tag": "Barrel",
+   "Transform": {
+    "position": [
+     0,
+     0.6,
+     -7
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.8,
+     1.2,
+     0.8
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     200,
+     60,
+     40,
+     255
+    ]
+   },
+   "Script": {
+    "path": "barrel.swag",
+    "args": {
+     "respawn": 4.0
+    }
+   },
+   "RigidBody": {
+    "type": "static"
+   },
+   "Collider": {
+    "shape": "box",
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "trigger": true
+   }
+  },
+  {
+   "Id": "ae97ba94d0eda82f",
+   "Tag": "Barrel",
+   "Transform": {
+    "position": [
+     3,
+     0.6,
+     -7
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.8,
+     1.2,
+     0.8
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     200,
+     60,
+     40,
+     255
+    ]
+   },
+   "Script": {
+    "path": "barrel.swag",
+    "args": {
+     "respawn": 5.0
+    }
+   },
+   "RigidBody": {
+    "type": "static"
+   },
+   "Collider": {
+    "shape": "box",
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "trigger": true
+   }
+  },
+  {
+   "Id": "1a61dbe22e44158b",
+   "Tag": "Sign",
+   "Transform": {
+    "position": [
+     0,
+     0,
+     -4.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Script": {
+    "path": "sign.swag",
+    "args": {
+     "text": "Barrels: walk into one. barrel.swag calls world.effect(\"Explosion\", x, y, z): plays once, cleans up after itself",
      "radius": 4.0
     }
    }

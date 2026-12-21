@@ -27,7 +27,19 @@ QuickMenu QuickMenu::defaults() {
                            {"Drop to Ground", "drop", "action", "editor.dropSelection()"},
                            {"Random Turn", "rotate", "action", "foreach e in editor.selection\n    e.turn(math.rand(0, 360))"},
                            {"Toggle Snap", "grid", "action", "editor.snap = not editor.snap"}}});
-    m.sections.push_back({"VFX", {190, 110, 200, 255}, true, "", {}});
+    // Built-in effects (particles::presetNames), then any prefab saved in assets/vfx.
+    m.sections.push_back({"VFX",
+                          {190, 110, 200, 255},
+                          false,
+                          "vfx",
+                          {{"Fire", "vfx", "vfx", R"(editor.placeVfx("Fire"))"},
+                           {"Smoke", "vfx", "vfx", R"(editor.placeVfx("Smoke"))"},
+                           {"Sparks", "vfx", "vfx", R"(editor.placeVfx("Sparks"))"},
+                           {"Embers", "vfx", "vfx", R"(editor.placeVfx("Embers"))"},
+                           {"Magic", "vfx", "vfx", R"(editor.placeVfx("Magic"))"},
+                           {"Dust", "vfx", "vfx", R"(editor.placeVfx("Dust"))"},
+                           {"Confetti", "vfx", "vfx", R"(editor.placeVfx("Confetti"))"},
+                           {"Explosion", "vfx", "vfx", R"(editor.placeVfx("Explosion"))"}}});
     return m;
 }
 

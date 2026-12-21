@@ -860,6 +860,7 @@ void commands() {
         const CommandDevice fake{"editor",
                                  {{"place", {"asset:string"}, "", "", none},
                                   {"placeScaled", {"asset:string", "x:float", "y:float", "z:float"}, "", "", none},
+                                  {"placeVfx", {"effect:string"}, "", "", none},
                                   {"dropSelection", {}, "", "", none},
                                   {"getSelection", {}, "entities", "", none},
                                   {"getSnap", {}, "bool", "", none},
@@ -962,6 +963,84 @@ void devicesDemo() {
     session.stop();
     std::filesystem::remove_all(dir);
 }
+
+void particlesDemo() {
+    const std::filesystem::path src = ENGINE_DEMO_ASSETS, dir = std::filesystem::temp_directory_path() / "eng_particles_demo";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    std::filesystem::copy(src / "scripts", dir / "scripts", std::filesystem::copy_options::recursive);
+    AssetManager assets{dir};
+    Scene scene(assets);
+    json doc = json::parse(std::ifstream(src / "scenes" / "Particles.scene.json"));
+    for (json& e : doc["entities"]) e.erase("MeshRenderer"); // meshes need a window
+    scene_io::fromJson(scene, doc.dump());
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(dir, players, audio);
+    GameSession session(scene, scripts, players);
+    auto& reg = scene.registry();
+    const auto named = [&](std::string_view name) {
+        for (auto [e, tag] : reg.view<const Tag>().each())
+            if (tag.name == name) return e;
+        return entt::entity{entt::null};
+    };
+    const auto countNamed = [&](std::string_view name) {
+        int n = 0;
+        for (auto [e, tag] : reg.view<const Tag>().each()) n += tag.name == name ? 1 : 0;
+        return n;
+    };
+    for (auto [e, script] : reg.view<const Script>().each()) // scripts color their meshes: give them unloaded ones
+        if (script.path == "firepit.swag" || script.path == "cannon.swag") reg.emplace<MeshRenderer>(e);
+    const entt::entity hero = named("ThirdPersonPlayer");
+    const auto step = [&](int n) {
+        for (int i = 0; i < n; ++i) session.fixedUpdate(1.0f / 60.0f), session.frame(1.0f / 60.0f);
+    };
+    const auto walkTo = [&](float x, float z, int steps = 30) {
+        reg.get<TransformComponent>(hero).position = {x, 1.0f, z};
+        scene.syncBodyToTransform(hero);
+        step(steps);
+    };
+    const auto alive = [&](std::string_view name) {
+        const auto* st = reg.try_get<ParticleState>(named(name));
+        return st ? st->count() : size_t{0};
+    };
+    scene.setSimulating(true);
+    session.start(ProjectSettings{});
+    walkTo(0, 10, 60);
+    check(alive("Sparks") > 0 && !reg.get<ParticleEmitter>(named("Sparks")).playing, "Particles demo: fountain.swag fires the bursts itself (me.burst)");
+    const float speed = reg.get<ParticleEmitter>(named("Sparks")).speed;
+    const float rate = reg.get<ParticleEmitter>(named("Aura")).rate;
+    step(40);
+    check(reg.get<ParticleEmitter>(named("Sparks")).speed != speed && reg.get<ParticleEmitter>(named("Aura")).rate != rate,
+          "Particles demo: scripts change me.particleSpeed and me.emitRate as they go");
+
+    walkTo(-14, 2.2f, 10);
+    check(!reg.get<ParticleEmitter>(named("Fire")).playing && !reg.get<ParticleEmitter>(named("Embers")).playing,
+          "Particles demo: the firepit plate puts the fire out (fire.emitting = false)");
+    walkTo(-14, 6);
+    walkTo(-14, 2.2f, 5);
+    check(reg.get<ParticleEmitter>(named("Fire")).playing && countNamed("Sparks") == 2, "...and lights it again, with world.effect(\"Sparks\")");
+    walkTo(-14, 6, 200);
+    check(countNamed("Sparks") == 1, "a world.effect removes itself once its particles are gone");
+
+    walkTo(14, 2.2f, 10);
+    check(alive("Confetti") > 0, "Particles demo: the cannon plate fires confetti.burst()");
+
+    walkTo(0, 10);
+    const entt::entity barrel = named("Barrel");
+    const float y0 = reg.get<TransformComponent>(barrel).position.y;
+    walkTo(reg.get<TransformComponent>(barrel).position.x, -7, 10);
+    check(countNamed("Explosion") == 1 && countNamed("Smoke") == 2 && reg.get<TransformComponent>(barrel).position.y < y0 - 50,
+          "Particles demo: walking into a barrel plays Explosion and Smoke (world.effect) and hides it");
+    walkTo(0, 10, 300);
+    check(countNamed("Explosion") == 0 && reg.get<TransformComponent>(barrel).position.y == y0, "...the effects clean up and the barrel comes back");
+
+    for (const ScriptMessage& m : scripts.messages())
+        if (m.kind != ScriptMessage::Kind::Print) std::printf("     %s:%d %s\n", m.file.c_str(), m.line, m.text.c_str());
+    check(scripts.errorCount() == 0, "Particles demo: no script errors");
+    session.stop();
+    std::filesystem::remove_all(dir);
+}
 #endif
 
 void particleEmitters() {
@@ -1039,6 +1118,28 @@ void particleEmitters() {
     check(reg.get<ParticleState>(l).instances.at(0).model[12] == 5.0f && reg.get<ParticleState>(w).instances.at(0).model[12] == 0.0f,
           "World Space off: they move with the emitter; on: they stay behind");
 
+    bool presets = !particles::presetNames().empty() && !particles::preset("nope");
+    for (const std::string_view name : particles::presetNames()) presets = presets && particles::preset(name).has_value();
+    check(presets && particles::preset("fIrE").has_value(), "every built-in effect exists, found in any case");
+
+    P quiet;
+    quiet.playing = false, quiet.lifetime = 0.5f, quiet.lifetimeRandom = 0.0f;
+    const entt::entity q = make(quiet);
+    particles::update(reg, 1.0f / 60.0f);
+    particles::emit(reg, q, 12);
+    particles::update(reg, 1.0f / 60.0f);
+    check(count(q) == 12, "particles::emit spawns on demand, even while not emitting");
+
+    const entt::entity shot = make(particles::oneShot(*particles::preset("Sparks")));
+    const entt::entity steadyShot = make(particles::oneShot(*particles::preset("Fire")));
+    particles::update(reg, 1.0f / 60.0f);
+    const bool early = particles::finished(reg).empty();
+    run(3.0f);
+    const auto done = particles::finished(reg);
+    check(early && std::ranges::find(done, shot) != done.end() && std::ranges::find(done, steadyShot) != done.end() &&
+              std::ranges::find(done, a) == done.end(),
+          "one-shot effects (a burst, a second of a continuous one) report finished once their particles are gone");
+
     reg.remove<P>(l);
     particles::update(reg, 1.0f / 60.0f);
     check(!reg.all_of<ParticleState>(l), "removing the emitter drops its particles");
@@ -1051,6 +1152,7 @@ int main() {
     commands();
 #ifdef ENGINE_DEMO_ASSETS
     devicesDemo(); // before tests register C++ systems that would run in its session
+    particlesDemo();
 #endif
     debugDrawing();
     editorPieces();

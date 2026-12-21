@@ -174,6 +174,8 @@ struct ParticleEmitter {
     float fadeIn = 0.1f, fadeOut = 0.5f; // seconds to appear / disappear
     float spin = 0.0f;                 // radians per second, random +- this
     bool worldSpace = true;            // left behind when the emitter moves (off: they move with it)
+    float duration = 0.0f;             // seconds it emits for after starting (0: forever)
+    bool destroyWhenDone = false;      // Play: the entity goes once it has stopped emitting and its last particle died
     std::string material = kUnlit;     // a particle material (instance), see content/materials/Particle*
 };
 

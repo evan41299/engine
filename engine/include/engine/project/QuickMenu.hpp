@@ -24,7 +24,7 @@ struct QuickMenuItem {
 struct QuickMenuSection {
     std::string name;
     Color color{90, 140, 210, 255}; // its accent
-    bool hidden = false;            // kept, but not in the wheel (the VFX section until there are effects)
+    bool hidden = false;            // kept, but not in the wheel
     std::string folder;             // also every prefab in this folder (under assets/), after the items
     std::vector<QuickMenuItem> items;
     bool operator==(const QuickMenuSection& o) const {
@@ -38,7 +38,7 @@ struct QuickMenu {
     std::vector<QuickMenuSection> sections;
     bool operator==(const QuickMenu&) const = default;
 
-    /// Shapes for blockout, Prefabs (empty: add some), World actions, and VFX (hidden for now).
+    /// Shapes for blockout, Prefabs (empty: add some), World actions, and VFX (the built-in particle effects).
     [[nodiscard]] static QuickMenu defaults();
 };
 

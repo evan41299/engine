@@ -1,0 +1,10 @@
+// Drives a ParticleEmitter from a script every tick: its colors run through the rainbow and its
+// rate breathes in and out. Anything set here applies to new particles; the living keep theirs.
+arg cycleSeconds = 4.0   // @range(0.5,30) Seconds per trip around the rainbow
+arg calm = 15.0          // @range(0,500) Particles per second at the quietest
+arg busy = 120.0         // @range(0,500) ...and at the busiest
+
+when tick
+    hue is world.time / cycleSeconds * 360
+    me.setParticleColors(hsv(hue, 0.8, 1), hsv(hue + 120, 1, 1))
+    me.emitRate = calm + (busy - calm) * (0.5 + 0.5 * math.sin(world.time * 2))

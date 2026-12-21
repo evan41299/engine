@@ -33,5 +33,8 @@ struct PlaceCommand {
 };
 [[nodiscard]] std::optional<PlaceCommand> parsePlace(std::string_view command);
 [[nodiscard]] std::string placeCommand(const PlaceCommand& p);
+/// editor.placeVfx("Fire"): the effect it places (a built-in one, or a prefab with emitters).
+[[nodiscard]] std::optional<std::string> parsePlaceVfx(std::string_view command);
+[[nodiscard]] std::string placeVfxCommand(std::string_view effect);
 
 } // namespace quickmenu

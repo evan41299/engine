@@ -1,6 +1,9 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
 #include <vector>
 
 #include <entt/entity/registry.hpp>
@@ -23,6 +26,8 @@ struct ParticleState {
     Vector3 boundsMin{}, boundsMax{};
     MeshRenderer renderer; // the emitter's material, no shadow: what SceneRenderer draws builtin:quad with
     float spawnDebt = 0.0f; // fractional particles owed (Continuous)
+    float elapsed = 0.0f;   // seconds since it started (ParticleEmitter::duration)
+    int pending = 0;        // asked for by scripts (particles::emit), spawned at the next update
     float burstTimer = 0.0f;
     bool burstDone = false;
     uint32_t rng = 0;
@@ -39,6 +44,16 @@ void update(entt::registry& reg, float dt);
 void reset(entt::registry& reg, entt::entity e);
 /// Particles alive in the scene.
 [[nodiscard]] size_t alive(const entt::registry& reg);
+/// Spawns `count` more at the next update, whatever its mode, emitting or not (scripts: me.emit(n), me.burst()).
+void emit(entt::registry& reg, entt::entity e, int count);
+/// Emitters with destroyWhenDone that have stopped for good: nothing alive, nothing more coming.
+[[nodiscard]] std::vector<entt::entity> finished(const entt::registry& reg);
+
+/// Ready-made effects (the quick menu's VFX section, world.effect): Fire, Smoke, Sparks... by name, any case.
+[[nodiscard]] std::span<const std::string_view> presetNames();
+[[nodiscard]] std::optional<ParticleEmitter> preset(std::string_view name);
+/// The same effect, made to play once and go (world.effect): one burst, or a second of a continuous one.
+[[nodiscard]] ParticleEmitter oneShot(ParticleEmitter p);
 
 } // namespace particles
 } // namespace eng

@@ -389,7 +389,22 @@ bool editEmitter(EditorContext& ctx, std::span<const entt::entity> sel, Particle
     const auto* state = reg.try_get<ParticleState>(sel.front());
     ImGui::TextDisabled("%zu alive", state ? state->count() : size_t{0});
 
-    bool changed = editor::property("playing", [&] { return ImGui::Checkbox("Emitting", &p.playing); });
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7);
+    bool changed = false;
+    if (ImGui::BeginCombo("##preset", "Load Preset", ImGuiComboFlags_NoArrowButton)) {
+        for (const std::string_view name : particles::presetNames())
+            if (ImGui::Selectable(std::string(name).c_str()))
+                if (auto fx = particles::preset(name)) {
+                    fx->destroyWhenDone = p.destroyWhenDone; // what it's for stays; the look changes
+                    p = *fx;
+                    changed = true;
+                    for (const entt::entity x : sel) particles::reset(reg, x);
+                }
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("Replace every setting with a built-in effect's (the quick menu's VFX section has them too)");
+    changed |= editor::property("playing", [&] { return ImGui::Checkbox("Emitting", &p.playing); });
     ImGui::SetItemTooltip("Off: no new particles (the living ones finish)");
     ImGui::SeparatorText("Spawn");
     static constexpr std::array kModes{"Continuous", "Burst"};
@@ -403,6 +418,10 @@ bool editEmitter(EditorContext& ctx, std::span<const entt::entity> sel, Particle
         });
         ImGui::SetItemTooltip("Seconds between bursts. 0: just one (Reset fires it again)");
     }
+    changed |= editor::property("duration", [&] { return ui::SliderFloat("Emit For", &p.duration, 0.0f, 30.0f, p.duration == 0.0f ? "forever" : "%.1f s"); });
+    ImGui::SetItemTooltip("Seconds it emits after starting (or Reset). 0: forever");
+    changed |= editor::property("destroyWhenDone", [&] { return ImGui::Checkbox("Destroy When Done", &p.destroyWhenDone); });
+    ImGui::SetItemTooltip("Play: remove the entity once it has stopped emitting and its last particle is gone (one-shot effects)");
     changed |= editor::property("maxParticles", [&] { return ui::SliderInt("Max Alive", &p.maxParticles, 1, 20000, "%d", ImGuiSliderFlags_Logarithmic); });
     static constexpr std::array kEmitShapes{"Point", "Sphere", "Box"};
     changed |= editor::property("shape", [&] { return enumCombo("Shape", p.shape, kEmitShapes); });

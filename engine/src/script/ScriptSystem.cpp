@@ -27,6 +27,7 @@
 #include "engine/game/Registry.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
+#include "engine/scene/Particles.hpp"
 #include "engine/scene/Scene.hpp"
 #include "engine/scene/SceneSerializer.hpp"
 
@@ -1125,6 +1126,7 @@ struct ScriptSystem::Impl::Call {
         return args[i].IsHandle() ? sys.entityOfHandle(args[i].Bits) : entt::entity{entt::null};
     }
     [[nodiscard]] CameraArm* arm() const { return reg().try_get<CameraArm>(self); }
+    [[nodiscard]] ParticleEmitter* emitter() const { return reg().try_get<ParticleEmitter>(self); }
     /// The player the running script belongs to: its entity's owner (Owner, inherited down the tree).
     /// Whose input `input.*` reads and whose view `hud.*` draws in. (Not `self`: calls on global
     /// devices like input and hud have no entity of their own.)
@@ -1511,6 +1513,36 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
               return c.ok();
           });
 
+    // ---- particles (a ParticleEmitter on this entity) ----
+    const auto withEmitter = []<class F>(F) -> Fn { // F: a captureless lambda(Call&, ParticleEmitter&)
+        return [](Call& c) { return c.emitter() ? F{}(c, *c.emitter()) : c.fail("This entity has no ParticleEmitter (add one in the inspector)"); };
+    };
+    E.add("burst", {}, "", "Fire its burst now (Burst Count particles), whatever its mode",
+          withEmitter([](Call& c, ParticleEmitter& p) { particles::emit(c.reg(), c.self, p.burstCount); return c.ok(); }));
+    E.add("emit", {Param("count", EType::Int)}, "", "Spawn this many particles now",
+          withEmitter([](Call& c, ParticleEmitter&) { particles::emit(c.reg(), c.self, static_cast<int>(std::clamp<int64_t>(c.args[0].I, 0, 100000))); return c.ok(); }));
+    E.add("resetParticles", {}, "", "Clear its particles and start over (its burst fires again)",
+          withEmitter([](Call& c, ParticleEmitter&) { particles::reset(c.reg(), c.self); return c.ok(); }));
+    E.add("getEmitting", {}, "true/false", "Spawning particles on its own (off: the living ones finish)",
+          withEmitter([](Call& c, ParticleEmitter& p) { return c.retBool(p.playing); }));
+    E.add("setEmitting", {Param("on", EType::Bool)}, "", "",
+          withEmitter([](Call& c, ParticleEmitter& p) { p.playing = c.args[0].B; return c.ok(); }));
+    E.add("getEmitRate", {}, "float", "Particles per second (Continuous)", withEmitter([](Call& c, ParticleEmitter& p) { return c.retFloat(p.rate); }));
+    E.add("setEmitRate", {Param("perSecond", F)}, "", "",
+          withEmitter([](Call& c, ParticleEmitter& p) { p.rate = std::clamp(c.num(0), 0.0f, 100000.0f); return c.ok(); }));
+    E.add("getParticleSpeed", {}, "float", "How fast new particles fly, m/s", withEmitter([](Call& c, ParticleEmitter& p) { return c.retFloat(p.speed); }));
+    E.add("setParticleSpeed", {Param("metersPerSecond", F)}, "", "",
+          withEmitter([](Call& c, ParticleEmitter& p) { p.speed = std::max(c.num(0), 0.0f); return c.ok(); }));
+    E.add("getParticleCount", {}, "int", "Particles alive now",
+          withEmitter([](Call& c, ParticleEmitter&) {
+              const auto* st = c.reg().try_get<ParticleState>(c.self);
+              return c.retInt(st ? static_cast<int64_t>(st->count()) : 0);
+          }));
+    E.add("setParticleColors", {Param("start", EType::Color), Param("finish", EType::Color)}, "", "Color at birth and at death (new particles)",
+          withEmitter([](Call& c, ParticleEmitter& p) { p.colorStart = c.color(0), p.colorEnd = c.color(1); return c.ok(); }));
+    E.add("setParticleSize", {Param("start", F), Param("finish", F)}, "", "Size in meters at birth and at death",
+          withEmitter([](Call& c, ParticleEmitter& p) { p.sizeStart = std::max(c.num(0), 0.0f), p.sizeEnd = std::max(c.num(1), 0.0f); return c.ok(); }));
+
     E.add("destroy", {}, "", "Remove from the scene at the end of this step",
           [](Call& c) { c.sys.toDestroy.push_back(c.self); return c.ok(); });
 
@@ -1591,6 +1623,29 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
               const entt::entity e = c.sys.spawn(c.str(0), c.err);
               if (e == entt::null) return false;
               c.reg().get<TransformComponent>(e).position = c.vec(1);
+              return c.retDevice(e);
+          });
+    W.add("effect", {Param("name", S), Param("x", F), Param("y", F), Param("z", F)}, "device",
+          "Play a particle effect once at a position; it removes itself when done. A built-in one (Fire, Smoke, Sparks, Embers, Magic, Dust, "
+          "Confetti, Explosion, Poof) or a prefab with a ParticleEmitter",
+          [](Call& c) {
+              auto& reg = c.reg();
+              entt::entity e = entt::null;
+              if (const auto fx = particles::preset(c.str(0))) {
+                  e = c.sys.scene->create(c.str(0));
+                  reg.emplace<ParticleEmitter>(e, particles::oneShot(*fx));
+              } else {
+                  FString why;
+                  e = c.sys.spawn(c.str(0), why);
+                  if (e == entt::null) {
+                      std::string names;
+                      for (const std::string_view n : particles::presetNames()) names += (names.empty() ? "" : ", ") + std::string(n);
+                      return c.fail("There's no effect called '" + c.str(0) + "': try " + names + ", or a prefab name");
+                  }
+                  for (const entt::entity x : hierarchy::subtree(reg, e))
+                      if (auto* p = reg.try_get<ParticleEmitter>(x)) *p = particles::oneShot(*p);
+              }
+              reg.get<TransformComponent>(e).position = c.vec(1);
               return c.retDevice(e);
           });
     W.add("raycast", {Param("x", F), Param("y", F), Param("z", F), Param("dx", F), Param("dy", F), Param("dz", F)}, "device",
@@ -1975,6 +2030,7 @@ void ScriptSystem::fixedUpdate(float dt) { // the caller has called Input::begin
     s.current = entt::null;
     s.currentFile = nullptr;
     s.hudShown.swap(s.hudBuild); // what shows until the next step
+    for (const entt::entity e : particles::finished(s.scene->registry())) s.toDestroy.push_back(e); // one-shot effects that played out
     s.flushDestroyed();
 }
 

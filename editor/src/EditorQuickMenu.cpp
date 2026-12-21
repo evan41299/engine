@@ -11,6 +11,7 @@
 #include <engine/core/Platform.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
+#include <engine/scene/Particles.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 
 #include "Assets.hpp"
@@ -59,8 +60,13 @@ const std::vector<CommandDevice>& EditorLayer::editorDevices() {
                                   {static_cast<float>(std::get<double>(a[1])), static_cast<float>(std::get<double>(a[2])), static_cast<float>(std::get<double>(a[3]))},
                                   err);
                  }});
-    f.push_back({"placeVfx", {"asset:string"}, "", "Place a particle effect (coming soon)", [](Args, std::string& err) -> CommandResult {
-                     err = "Particle effects aren't in the engine yet: this section is ready for them";
+    f.push_back({"placeVfx", {"effect:string"}, "",
+                 "Place a particle effect by pointing: a built-in one (Fire, Smoke, Sparks, Embers, Magic, Dust, Confetti, Explosion, Poof) or a prefab (vfx/Torch)",
+                 [this, place](Args a, std::string& err) -> CommandResult {
+                     const std::string& effect = std::get<std::string>(a[0]);
+                     if (!particles::preset(effect)) return place(effect, {1, 1, 1}, err);
+                     if (!placement_.begin(*scene_, {"vfx:" + effect, {1, 1, 1}, pendingLabel_.empty() ? effect : pendingLabel_}))
+                         err = "Can't place '" + effect + "'";
                      return {};
                  }});
     f.push_back({"getSelection", {}, "entities", "Everything selected (foreach e in editor.selection)", [this](Args, std::string&) -> CommandResult {
@@ -125,6 +131,13 @@ void EditorLayer::runEditorCommand(const std::string& command, const std::string
 
 entt::entity EditorLayer::spawnForPlacement(Scene& scene, const quickmenu::PlacementRequest& r) {
     auto& reg = scene.registry();
+    if (r.asset.starts_with("vfx:")) { // a built-in particle effect (particles::preset)
+        const auto fx = particles::preset(r.asset.substr(4));
+        if (!fx) return entt::null;
+        const entt::entity e = scene.create(r.label.empty() ? r.asset.substr(4) : r.label);
+        reg.emplace<ParticleEmitter>(e, *fx);
+        return e;
+    }
     if (r.asset.starts_with("builtin:")) { // a blockout shape: grid material, static, with a collider that fits
         const std::string shape = r.asset.substr(8);
         if (std::ranges::find(AssetManager::kBuiltinModels, r.asset) == AssetManager::kBuiltinModels.end()) return entt::null;

@@ -7,6 +7,7 @@
 #include <imgui_stdlib.h>
 
 #include <engine/assets/AssetManager.hpp>
+#include <engine/scene/Particles.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
 #include "AssetPicker.hpp"
@@ -22,7 +23,7 @@ namespace {
 constexpr const char* kIcons[] = {"cube", "wall",   "floor", "ramp", "stairs", "cylinder", "pillar", "sphere", "cone",
                                   "prefab", "sun", "sunset", "moon", "drop",   "rotate",   "grid",   "vfx",    "action"};
 constexpr const char* kKinds[] = {"shape", "prefab", "vfx", "action"};
-constexpr const char* kKindLabels[] = {"Shape", "Prefab", "VFX (soon)", "Action (Swag)"};
+constexpr const char* kKindLabels[] = {"Shape", "Prefab", "VFX", "Action (Swag)"};
 
 int indexOf(const auto& list, const std::string& value) {
     for (int i = 0; i < static_cast<int>(std::size(list)); ++i)
@@ -71,7 +72,7 @@ bool itemEditor(QuickMenuItem& item, const SettingsContext& ctx, bool& remove, i
         item.kind = kKinds[kind];
         if (item.kind == "shape" && !parsePlace(item.command)) item.command = R"(editor.place("builtin:cube"))", item.icon = "cube";
         if (item.kind == "prefab") item.icon = "prefab";
-        if (item.kind == "vfx") item.command = R"(editor.placeVfx(""))", item.icon = "vfx";
+        if (item.kind == "vfx" && !parsePlaceVfx(item.command)) item.command = placeVfxCommand("Fire"), item.icon = "vfx";
         done = true;
     }
     ImGui::SameLine();
@@ -108,14 +109,35 @@ bool itemEditor(QuickMenuItem& item, const SettingsContext& ctx, bool& remove, i
             done = true;
         }
     } else if (item.kind == "vfx") {
-        ImGui::TextDisabled("Particle effects are coming: items here will place them (editor.placeVfx)");
+        std::string effect = parsePlaceVfx(item.command).value_or("");
+        const auto presets = particles::presetNames();
+        const bool builtIn = particles::preset(effect).has_value();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9);
+        if (ImGui::BeginCombo("##effect", builtIn ? effect.c_str() : "Prefab...")) {
+            for (const std::string_view name : presets)
+                if (ImGui::Selectable(std::string(name).c_str(), effect == name)) {
+                    if (item.label.empty() || item.label == "New Item" || particles::preset(item.label)) item.label = name;
+                    item.command = placeVfxCommand(name), done = true;
+                }
+            if (ImGui::Selectable("Prefab...", !builtIn)) item.command = placeVfxCommand(""), done = true;
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("A built-in effect, or a prefab with ParticleEmitters (save one in assets/vfx and it shows up here by itself)");
+        if (!builtIn) {
+            ImGui::SameLine();
+            static constexpr AssetKind kPrefabs[]{AssetKind::Prefab};
+            if (editor::assetField("Prefab", effect, {.kinds = kPrefabs, .engineContent = false}, ctx.assets)) {
+                item.command = placeVfxCommand(effect);
+                if (item.label.empty() || item.label == "New Item") item.label = std::filesystem::path(effect).stem().stem().string();
+                done = true;
+            }
+        }
     } else {
         ImGui::InputTextMultiline("##command", &item.command, {-1, ImGui::GetTextLineHeight() * 3.2f});
         done |= ImGui::IsItemDeactivatedAfterEdit();
         ImGui::TextDisabled("Swag with world, editor (place, selection, snap, grid...), math. e.g. world.timeOfDay = 18");
     }
-    if (item.kind != "vfx")
-        for (const ScriptMessage& m : ctx.check(item.command))
+    for (const ScriptMessage& m : ctx.check(item.command))
             ImGui::TextColored(m.kind == ScriptMessage::Kind::Error ? ImVec4{1.0f, 0.45f, 0.4f, 1.0f} : ImVec4{1.0f, 0.8f, 0.4f, 1.0f}, "%s", m.text.c_str());
     ImGui::Unindent(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x);
     return done;

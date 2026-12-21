@@ -8,6 +8,7 @@
 #include <imgui.h>
 
 #include <engine/project/Project.hpp>
+#include <engine/scene/Particles.hpp>
 
 #include "quickmenu/QuickMenuSettings.hpp"
 #include "quickmenu/RadialMenu.hpp"
@@ -111,8 +112,13 @@ void settings() {
     auto p = eng::Project::create(dir, "Q");
     check(p && p->quickMenu == eng::QuickMenu::defaults(), "a project starts with the default quick menu");
     const auto d = eng::QuickMenu::defaults();
-    check(d.sections.size() == 4 && d.sections[0].name == "Shapes" && d.sections[3].hidden && d.sections[0].items.size() == 8,
-          "defaults: Shapes, Prefabs, World and a hidden VFX");
+    check(d.sections.size() == 4 && d.sections[0].name == "Shapes" && !d.sections[3].hidden && d.sections[0].items.size() == 8,
+          "defaults: Shapes, Prefabs, World and VFX");
+    for (const auto& i : d.sections[3].items)
+        if (!parsePlaceVfx(i.command) || !eng::particles::preset(*parsePlaceVfx(i.command))) check(false, "every default VFX item places a built-in effect");
+    check(parsePlaceVfx(R"(editor.placeVfx("Fire"))") == "Fire" && placeVfxCommand("Smoke") == R"(editor.placeVfx("Smoke"))" &&
+              !parsePlaceVfx(R"(editor.place("Fire"))"),
+          "editor.placeVfx(...) parses and writes back");
     for (const auto& s : d.sections)
         for (const auto& i : s.items)
             if (i.kind == "shape" && !parsePlace(i.command)) check(false, "every default shape is a place command");

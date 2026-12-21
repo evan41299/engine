@@ -196,7 +196,8 @@ struct Codec {
                 {"spread", c.spread}, {"speed", c.speed}, {"speedRandom", c.speedRandom}, {"lifetime", c.lifetime},
                 {"lifetimeRandom", c.lifetimeRandom}, {"gravity", c.gravity}, {"drag", c.drag}, {"sizeStart", c.sizeStart},
                 {"sizeEnd", c.sizeEnd}, {"sizeRandom", c.sizeRandom}, {"colorStart", c.colorStart}, {"colorEnd", c.colorEnd},
-                {"fadeIn", c.fadeIn}, {"fadeOut", c.fadeOut}, {"spin", c.spin}, {"worldSpace", c.worldSpace}, {"material", c.material}};
+                {"fadeIn", c.fadeIn}, {"fadeOut", c.fadeOut}, {"spin", c.spin}, {"worldSpace", c.worldSpace}, {"material", c.material},
+                {"duration", c.duration}, {"destroyWhenDone", c.destroyWhenDone}};
     }
     void read(const json& j, ParticleEmitter& c) const {
         using P = ParticleEmitter;
@@ -227,6 +228,8 @@ struct Codec {
         c.colorEnd = j.value("colorEnd", c.colorEnd);
         c.worldSpace = j.value("worldSpace", c.worldSpace);
         c.material = j.value("material", c.material);
+        num("duration", c.duration, 0.0f, 3600.0f);
+        c.destroyWhenDone = j.value("destroyWhenDone", c.destroyWhenDone);
     }
 
     json write(const Streaming& c) const { return {{"alwaysLoaded", c.alwaysLoaded}}; }

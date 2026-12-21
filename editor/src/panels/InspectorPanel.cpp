@@ -405,6 +405,10 @@ bool editLight(Light& l) {
         if (l.function >= Light::Function::Blinds)
             changed |= editor::property("functionScale", [&] { return ui::SliderFloat("Pattern size", &l.functionScale, 0.05f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic); });
         changed |= editor::property("functionSpeed", [&] { return ui::SliderFloat("Speed", &l.functionSpeed, -10.0f, 10.0f, "%.2f"); });
+        if (l.function != Light::Function::Siren) {
+            changed |= editor::property("functionIntensity", [&] { return ui::SliderFloat("Function intensity", &l.functionIntensity, 0.0f, 1.0f, "%.2f"); });
+            ImGui::SetItemTooltip("How strong the function is: 0 none, 1 the full pattern (or the full pulse / strobe)");
+        }
     }
     ImGui::TextDisabled("Each view uses the 16 lights that matter most to it.");
     return changed;

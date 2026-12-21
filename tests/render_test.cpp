@@ -1388,6 +1388,10 @@ void spotsAndDepthOfField(AssetManager& assets, MaterialLibrary& materials) {
     const int blinds = stripes();
     std::printf("     light function: brightness range across the pool %d -> %d with blinds\n", plain, blinds);
     check(blinds > plain + 60, "a Blinds light function stripes what it lights");
+    reg.get<Light>(lamp).functionIntensity = 0.3f;
+    const int faint = stripes();
+    check(faint < blinds * 2 / 3 && faint > plain, "Function intensity makes the stripes fainter");
+    reg.get<Light>(lamp).functionIntensity = 1.0f;
     for (const Light::Function fn : {Light::Function::Leaves, Light::Function::Caustics}) { // looked at in the shots
         reg.get<Light>(lamp).function = fn, reg.get<Light>(lamp).functionScale = 1.0f, reg.get<Light>(lamp).outerAngle = 40.0f;
         (void)stripes();

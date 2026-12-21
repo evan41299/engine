@@ -483,7 +483,8 @@ most to each view (glowing moving meshes count too) and global illumination boun
 spots). **Light functions** (Unreal's): *Pulse*, *Strobe* and *Siren* (a beam turning round the
 entity's up) change the light over time; *Blinds*, *Leaves* (dappled shade, drifting) and *Caustics*
 (light through water) pattern what it lights, projected from the light (a spot's cross-section, or
-straight down for a point light), with a size and a speed. The viewport shows a bulb in the light's
+straight down for a point light), with a size, a speed and an intensity (0 none .. 1 the full
+pattern or the full pulse / strobe). The viewport shows a bulb in the light's
 color, its range or cone. The quick menu's **Lights** section places presets: Warm, Cool, Bright,
 Candle, Torch (with a small flame), Neon, Spot and Siren (`editor.placeLight("Leafy")` too); spots
 come in facing down.

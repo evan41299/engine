@@ -222,7 +222,7 @@ struct Codec {
         json j{{"color", c.color}, {"intensity", c.intensity}, {"range", c.range}, {"radius", c.radius}, {"flicker", c.flicker}};
         if (c.type == Light::Type::Spot) j["type"] = "spot", j["innerAngle"] = c.innerAngle, j["outerAngle"] = c.outerAngle;
         if (c.function != Light::Function::None)
-            j["function"] = kLightFunctions[static_cast<size_t>(c.function)], j["functionScale"] = c.functionScale, j["functionSpeed"] = c.functionSpeed;
+            j["function"] = kLightFunctions[static_cast<size_t>(c.function)], j["functionScale"] = c.functionScale, j["functionSpeed"] = c.functionSpeed, j["functionIntensity"] = c.functionIntensity;
         return j;
     }
     void read(const json& j, Light& c) const {
@@ -239,6 +239,7 @@ struct Codec {
             if (fn == kLightFunctions[i]) c.function = static_cast<Light::Function>(i);
         c.functionScale = std::clamp(j.value("functionScale", c.functionScale), 0.01f, 1000.0f);
         c.functionSpeed = std::clamp(j.value("functionSpeed", c.functionSpeed), -100.0f, 100.0f);
+        c.functionIntensity = std::clamp(j.value("functionIntensity", c.functionIntensity), 0.0f, 1.0f);
     }
 
     json write(const ParticleEmitter& c) const {

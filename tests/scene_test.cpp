@@ -1172,7 +1172,7 @@ void particleEmitters() {
 
     // Spot lights, light functions and the physical camera round-trip; the lens maths.
     {
-        Light spot{{255, 255, 255, 255}, 5.0f, 9.0f, 0.1f, 0.0f, Light::Type::Spot, 12.0f, 25.0f, Light::Function::Leaves, 2.0f, 0.5f};
+        Light spot{{255, 255, 255, 255}, 5.0f, 9.0f, 0.1f, 0.0f, Light::Type::Spot, 12.0f, 25.0f, Light::Function::Leaves, 2.0f, 0.5f, 0.6f};
         const entt::entity s = scene.create("Spot");
         reg.emplace<Light>(s, spot);
         const entt::entity c = scene.create("Cine");
@@ -1184,7 +1184,7 @@ void particleEmitters() {
         scene_io::fromJson(scene, scene_io::toJson(scene));
         const Light& sb = reg.get<Light>(scene.find(sid));
         check(sb.type == Light::Type::Spot && sb.innerAngle == 12.0f && sb.outerAngle == 25.0f && sb.function == Light::Function::Leaves && sb.functionScale == 2.0f &&
-                  sb.functionSpeed == 0.5f,
+                  sb.functionSpeed == 0.5f && sb.functionIntensity == 0.6f,
               "a spot light with a light function round-trips");
         const auto& cb = reg.get<CameraComponent>(scene.find(cid));
         check(cb.physical && cb.sensorWidth == 24.89f && cb.focalLength == 85.0f && cb.depthOfField && cb.aperture == 1.8f && cb.focusDistance == 3.5f && cb.autoFocus &&
@@ -1212,6 +1212,11 @@ void particleEmitters() {
         Light pulse{};
         pulse.function = Light::Function::Pulse;
         check(pointLightOf(pulse, down, 0.0f, 0.75f).color.x < 0.01f && pointLightOf(pulse, down, 0.0f, 0.25f).color.x > 1.0f, "Pulse goes dark and bright");
+        pulse.functionIntensity = 0.25f; // a quarter of the swing: never below 75%
+        check(std::abs(pointLightOf(pulse, down, 0.0f, 0.75f).color.x - 0.75f * pointLightOf(pulse, down, 0.0f, 0.25f).color.x) < 0.01f,
+              "Function intensity scales the pulse's depth");
+        spot.functionIntensity = 0.5f;
+        check(std::abs(pointLightOf(spot, down, 0.0f, 0.0f).patternIntensity - 0.5f) < 1e-6f, "and a pattern's");
         Light siren{};
         siren.function = Light::Function::Siren;
         const hierarchy::Pose level{{0, 1, 0}, QuaternionIdentity()};

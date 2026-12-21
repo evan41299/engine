@@ -177,6 +177,7 @@ struct Light {
     float innerAngle = 20.0f, outerAngle = 35.0f; // spot: degrees off its axis, full inside, fading to the outer
     Function function = Function::None;
     float functionScale = 1.0f, functionSpeed = 1.0f; // the pattern's size (metres-ish) / how fast it moves
+    float functionIntensity = 1.0f;                   // 0 = no effect .. 1 = full (pattern depth, pulse/strobe depth)
 };
 
 /// Sprays camera-facing particles (Particles.hpp simulates and draws them; the editor previews them).

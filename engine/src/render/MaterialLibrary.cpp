@@ -409,7 +409,8 @@ void MaterialLibrary::setPointLights(const std::vector<PointLight>& lights) noex
         pointPos_[static_cast<size_t>(i)] = {l.position.x, l.position.y, l.position.z, l.radius};
         pointColor_[static_cast<size_t>(i)] = {l.color.x, l.color.y, l.color.z, l.range};
         pointSpot_[static_cast<size_t>(i)] = {l.direction.x, l.direction.y, l.direction.z, l.cosOuter};
-        pointFn_[static_cast<size_t>(i)] = {l.cosInner, static_cast<float>(l.pattern), l.patternScale, l.patternSpeed};
+        // The pattern's number with its intensity in the fraction (0..0.9): one vec4 per light.
+        pointFn_[static_cast<size_t>(i)] = {l.cosInner, static_cast<float>(l.pattern) + std::clamp(l.patternIntensity, 0.0f, 1.0f) * 0.9f, l.patternScale, l.patternSpeed};
     }
     ++frame_;
 }

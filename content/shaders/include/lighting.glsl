@@ -26,7 +26,7 @@ uniform int pointLightCount;
 uniform vec4 pointLightPos[MAX_POINT_LIGHTS];   // xyz, radius of the glowing object
 uniform vec4 pointLightColor[MAX_POINT_LIGHTS]; // linear rgb x intensity, range
 uniform vec4 pointLightSpot[MAX_POINT_LIGHTS];  // spot direction, cos of the outer half-angle (-1: a point light)
-uniform vec4 pointLightFn[MAX_POINT_LIGHTS];    // cos inner, light function pattern (0 none), its scale, speed
+uniform vec4 pointLightFn[MAX_POINT_LIGHTS];    // cos inner, light function pattern (0 none) + intensity * 0.9, its scale, speed
 
 float lfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float lfNoise(vec2 p) {
@@ -216,13 +216,13 @@ ShadeTerms shadeTerms(Surface s, SurfaceInput i) {
             float e = clamp((c - spot.w) / max(fn.x - spot.w, 1e-4), 0.0, 1.0);
             atten *= e * e;
         }
-        if (fn.y > 0.5) { // project the pattern: a spot's cross-section (scaled with distance) or a top-down plane
+        if (fn.y >= 1.0) { // project the pattern: a spot's cross-section (scaled with distance) or a top-down plane
             vec3 ax = spot.w > -1.0 ? spot.xyz : vec3(0.0, -1.0, 0.0);
             vec3 side = normalize(cross(ax, abs(ax.y) > 0.99 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
             vec3 up = cross(side, ax), rel = -toLight;
             vec2 uv = vec2(dot(rel, side), dot(rel, up)) / max(fn.z, 1e-3);
             if (spot.w > -1.0) uv /= max(dot(rel, ax), 0.1) * 0.5; // angular, so it spreads with the cone
-            atten *= lightFunction(int(fn.y + 0.5), uv, time * fn.w);
+            atten *= mix(1.0, lightFunction(int(floor(fn.y)), uv, time * fn.w), fract(fn.y) / 0.9);
         }
         vec3 hk = normalize(v + lk);
         vec3 Fk = fresnelSchlick(f0, max(dot(v, hk), 0.0));

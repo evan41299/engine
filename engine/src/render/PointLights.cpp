@@ -64,9 +64,10 @@ PointLight pointLightOf(const Light& l, const hierarchy::Pose& pose, float seed,
         const float wobble = 0.5f * std::sin(t * 13.0f + seed) + 0.3f * std::sin(t * 23.7f + seed * 1.7f) + 0.2f * std::sin(t * 7.3f + seed * 0.3f);
         k *= std::max(1.0f + l.flicker * 0.5f * wobble, 0.0f);
     }
-    const float speed = l.functionSpeed;
-    if (l.function == F::Pulse) k *= 0.5f + 0.5f * std::sin(t * speed * 2.0f * PI);
-    if (l.function == F::Strobe) k *= std::fmod(t * speed * 4.0f + seed, 1.0f) < 0.12f ? 1.0f : 0.0f;
+    const float speed = l.functionSpeed, amount = std::clamp(l.functionIntensity, 0.0f, 1.0f);
+    const auto apply = [&](float f) { k *= 1.0f + (f - 1.0f) * amount; }; // amount 0: steady, 1: the full swing
+    if (l.function == F::Pulse) apply(0.5f + 0.5f * std::sin(t * speed * 2.0f * PI));
+    if (l.function == F::Strobe) apply(std::fmod(t * speed * 4.0f + seed, 1.0f) < 0.12f ? 1.0f : 0.0f);
     PointLight p{pose.position, Vector3Scale(c, k), std::max(l.radius, 0.01f), std::max(l.range, 0.1f)};
     const bool spot = l.type == Light::Type::Spot || l.function == F::Siren; // a siren is a turning beam
     if (spot) {
@@ -80,7 +81,7 @@ PointLight pointLightOf(const Light& l, const hierarchy::Pose& pose, float seed,
         p.cosInner = std::cos(inner * DEG2RAD), p.cosOuter = std::cos(outer * DEG2RAD);
     }
     if (l.function == F::Blinds || l.function == F::Leaves || l.function == F::Caustics)
-        p.pattern = static_cast<int>(l.function) - static_cast<int>(F::Siren), p.patternScale = std::max(l.functionScale, 0.01f), p.patternSpeed = speed;
+        p.pattern = static_cast<int>(l.function) - static_cast<int>(F::Siren), p.patternScale = std::max(l.functionScale, 0.01f), p.patternSpeed = speed, p.patternIntensity = amount;
     return p;
 }
 

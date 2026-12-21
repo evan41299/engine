@@ -27,6 +27,7 @@ struct PointLight {
     // A light function patterning it on surfaces (lighting.glsl): 0 none, 1 blinds, 2 leaves, 3 caustics.
     int pattern = 0;
     float patternScale = 1.0f, patternSpeed = 1.0f;
+    float patternIntensity = 1.0f; // 0..1: how much of the pattern shows
 };
 
 /// Point lights a view's shaders take (lighting.glsl's MAX_POINT_LIGHTS): the ones that matter most.

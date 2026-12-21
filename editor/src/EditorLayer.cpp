@@ -216,6 +216,24 @@ void EditorLayer::newScene() {
     mode_->enter(*ctx_);
 }
 
+void EditorLayer::materialPicker() {
+    auto& reg = scene_->registry();
+    if (std::exchange(materialPick_, false)) {
+        const auto* mr = reg.valid(ctx_->selection.primary()) ? reg.try_get<MeshRenderer>(ctx_->selection.primary()) : nullptr;
+        bool any = mr != nullptr;
+        for (const entt::entity e : ctx_->selection.all()) any |= reg.valid(e) && reg.all_of<MeshRenderer>(e);
+        if (!any) return TraceLog(LOG_INFO, "EDITOR: Ctrl+M picks a material for the selected meshes: select one first");
+        materialKey_ = mr ? mr->material : std::string{};
+        ImGui::OpenPopup("##materialPicker");
+    }
+    static constexpr AssetKind kMaterials[]{AssetKind::MaterialInstance, AssetKind::MasterMaterial};
+    if (!editor::assetPickerPopup("##materialPicker", materialKey_, {.kinds = kMaterials, .engineAlways = true, .none = "MasterLit (default)"}, scene_->assets()))
+        return;
+    for (const entt::entity e : ctx_->selection.all())
+        if (auto* mr = reg.valid(e) ? reg.try_get<MeshRenderer>(e) : nullptr) mr->material = materialKey_;
+    actions_->commit();
+}
+
 void EditorLayer::setMode(std::string_view name) {
     const auto& all = editor::extensions::modes();
     const auto it = std::ranges::find(all, name, &editor::extensions::Mode::name);
@@ -520,6 +538,7 @@ void EditorLayer::shortcuts() {
         for (const auto& [key, mode] : {std::pair{KEY_TWO, eng::ViewMode::Wireframe}, std::pair{KEY_THREE, eng::ViewMode::Unlit},
                                         std::pair{KEY_FOUR, eng::ViewMode::Lit}, std::pair{KEY_SIX, eng::ViewMode::LightingOnly}})
             if (IsKeyPressed(key)) workspace_->prefs().viewMode = eng::viewModeInfo(mode).name;
+    if (ctrl && IsKeyPressed(KEY_M) && !playing()) materialPick_ = true; // a material for the selected meshes
     if (ctrl && IsKeyPressed(KEY_S)) save();
     if (ctrl && IsKeyPressed(KEY_Q)) requestClose();
     if (ctrl && IsKeyPressed(KEY_Z) && !(shiftDown() ? mode().redo(*ctx_) : mode().undo(*ctx_))) shiftDown() ? actions_->redo() : actions_->undo();
@@ -865,6 +884,7 @@ void EditorLayer::drawViewport() {
                     dl->AddText(at, IM_COL32(230, 230, 235, 255), status.c_str());
                 }
             }
+            materialPicker();
             if (editingView() && (playing() || mode().picking())) {
                 boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay && !quick && !mode().busy());
                 // Picking something brings hidden gizmos back (also in Play); clicking nothing / the sky

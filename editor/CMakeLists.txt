@@ -14,6 +14,7 @@ add_executable(editor
     src/EditorStyle.cpp
     src/ViewportTools.cpp
     src/modeling/EditMesh.cpp
+    src/modeling/ModelingMode.cpp
     src/PrefabEditor.cpp
     src/AssetCatalog.cpp
     src/AssetPicker.cpp

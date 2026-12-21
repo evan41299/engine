@@ -107,6 +107,10 @@ private:
     [[nodiscard]] editor::EditorMode& mode() noexcept { return *mode_; }
     std::string modeName_ = "Selection";
     std::string modeBeforePlay_;              // Play switches to Selection; Stop comes back
+    // Ctrl+M: a searchable list of materials for the selected meshes (any mode)
+    void materialPicker();
+    bool materialPick_ = false;
+    std::string materialKey_;
     std::unique_ptr<editor::EditorMode> mode_ = std::make_unique<editor::EditorMode>();
 
     // ---- the quick menu (hold Space in the viewport) and placing by pointing: EditorQuickMenu.cpp ----

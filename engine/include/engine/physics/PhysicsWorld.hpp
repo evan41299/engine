@@ -15,7 +15,8 @@ struct Quatf { float x = 0, y = 0, z = 0, w = 1; };
 enum class BodyType : uint8_t { Static, Kinematic, Dynamic };
 /// Capsule: upright (along Y), `radius` around, `halfExtents.y` from its center to the top of the cap.
 /// Turning a capsule around Y never pushes into walls, which makes it the shape for characters.
-enum class ColliderShape : uint8_t { Box, Sphere, Capsule };
+/// Hull: the convex hull of the entity's mesh (ramps, stairs, rocks), made when its body is.
+enum class ColliderShape : uint8_t { Box, Sphere, Capsule, Hull };
 
 using BodyId = uint64_t; // 0 = invalid
 
@@ -33,6 +34,7 @@ struct BodyDesc {
     bool contactEvents = false; // report when it starts touching something (contactsBegan): only bodies someone listens to
     bool lockRotation = false; // collisions never turn it
     uint32_t userData = 0; // typically the owning entity
+    std::vector<Vec3f> hull = {}; // Hull: points in body space (scale applied); its convex hull is the shape
 };
 
 struct BodyMove {

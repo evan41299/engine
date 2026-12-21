@@ -1,0 +1,23 @@
+// A floor switch: step on it to flip it. It's a type, Switch (named after this file), so other scripts
+// can hold one (`arg Switch left`), ask it (`left.isOn`) and hear it (`when left.toggled(state, by)`).
+// gate.swag combines two of them. Needs a trigger Collider.
+
+arg onColor = green        // Color while on
+arg offColor = red         // Color while off
+
+event toggled(bool state, Entity by)   // anyone holding this switch can listen
+
+isOn is false
+
+bool getIsOn()                      // switch.isOn
+    return isOn
+
+on begin
+    me.color = offColor
+
+// Typed value: only player characters (thirdperson.swag) flip it; balls and crates rolling over don't.
+when me.enter(Thirdperson player)
+    isOn = not isOn
+    me.color = offColor
+    if isOn then me.color = onColor
+    emit toggled(isOn, player)

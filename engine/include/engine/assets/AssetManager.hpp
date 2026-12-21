@@ -79,11 +79,13 @@ private:
 [[nodiscard]] std::filesystem::path swaggiShaderDir();
 
 /// Owns all GPU-side assets. Must be created after the window (needs a GL context).
-/// Keys are "builtin:<name>", "engine:<path in engineContentDir()>", "swaggi:<file>" or a path
+/// Keys are "builtin:<name>", "engine:<path in engineContentDir()>", "plugin:<Name>/<path in its content/>",
+/// "swaggi:<file>" or a path
 /// relative to the asset root.
 class AssetManager {
 public:
-    static constexpr std::array<std::string_view, 3> kBuiltinModels{"builtin:cube", "builtin:sphere", "builtin:plane"};
+    static constexpr std::array<std::string_view, 8> kBuiltinModels{"builtin:cube",  "builtin:sphere", "builtin:plane",  "builtin:cylinder",
+                                                                    "builtin:cone",  "builtin:wedge",  "builtin:stairs", "builtin:quad"};
 
     explicit AssetManager(std::filesystem::path root);
     ~AssetManager();

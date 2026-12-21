@@ -159,9 +159,20 @@ BodyId PhysicsWorld::createBody(const BodyDesc& d) {
     sd.enableContactEvents = d.contactEvents && !d.sensor;
     sd.enableSensorEvents = true; // so this shape can be seen by sensors (and report, if it is one)
 
-    if (d.shape == ColliderShape::Box) {
+    if (d.shape == ColliderShape::Box || (d.shape == ColliderShape::Hull && d.hull.size() < 4)) {
         const b3BoxHull hull = b3MakeBoxHull(extent(d.halfExtents.x), extent(d.halfExtents.y), extent(d.halfExtents.z));
         b3CreateHullShape(body, &sd, &hull.base); // Box3D copies + dedups hull data
+    } else if (d.shape == ColliderShape::Hull && d.hull.size() >= 4) {
+        std::vector<b3Vec3> points;
+        points.reserve(d.hull.size());
+        for (const Vec3f& p : d.hull) points.push_back({p.x, p.y, p.z});
+        if (b3HullData* hull = b3CreateHull(points.data(), static_cast<int>(points.size()), 64)) {
+            b3CreateHullShape(body, &sd, hull); // Box3D keeps its own copy
+            b3DestroyHull(hull);
+        } else { // flat or degenerate: its box
+            const b3BoxHull box = b3MakeBoxHull(extent(d.halfExtents.x), extent(d.halfExtents.y), extent(d.halfExtents.z));
+            b3CreateHullShape(body, &sd, &box.base);
+        }
     } else if (d.shape == ColliderShape::Capsule) {
         const float r = extent(d.radius), half = std::max(extent(d.halfExtents.y) - r, 0.001f);
         const b3Capsule capsule{{0, -half, 0}, {0, half, 0}, r};

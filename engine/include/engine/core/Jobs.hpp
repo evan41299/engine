@@ -42,6 +42,9 @@ public:
     void removeDrain(size_t handle);
 
     [[nodiscard]] quilt::Scheduler& scheduler() noexcept { return scheduler_; }
+    /// The application's workers (null outside an Application, e.g. tools and tests): plugins run here.
+    [[nodiscard]] static Jobs* shared() noexcept { return shared_; }
+    static void setShared(Jobs* jobs) noexcept { shared_ = jobs; }
     [[nodiscard]] bool running() const noexcept { return scheduler_.initialized(); }
 
     // PhysicsJobs
@@ -54,6 +57,7 @@ private:
         quilt::TaskGroup group;
         std::atomic<bool> used{false};
     };
+    static inline Jobs* shared_ = nullptr;
     quilt::Scheduler scheduler_;
     std::array<Slot, 512> slots_{}; // Box3D: at most B3_MAX_TASKS (256) per step, plus one carried over
     std::atomic<uint32_t> next_{0};

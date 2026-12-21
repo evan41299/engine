@@ -2,6 +2,7 @@
 
 #include <engine/core/Application.hpp>
 #include <engine/core/Log.hpp>
+#include <engine/plugin/Plugins.hpp>
 
 #include "EditorLayer.hpp"
 
@@ -16,4 +17,5 @@ int main(int argc, char** argv) {
     eng::Application app(cfg);
     app.push<EditorLayer>(!args.empty() ? std::optional<std::filesystem::path>(args.front()) : std::nullopt);
     app.run();
+    eng::plugins::manager().shutdown();
 }

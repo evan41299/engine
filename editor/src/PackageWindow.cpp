@@ -8,6 +8,7 @@
 #include <engine/core/Platform.hpp>
 
 #include "EditorLayer.hpp"
+#include <engine/plugin/Plugins.hpp>
 
 using namespace eng;
 using editor::Packager;
@@ -27,7 +28,10 @@ void status(const editor::ToolCheck& t, const char* missingHelp) {
 
 editor::PackageSettings EditorLayer::packageSettings() const {
     const Workspace::Prefs& p = workspace_->prefs();
-    return {p.packageCMake, p.packageGenerator, p.packageCompiler, p.packageShipping, fromUtf8(p.packageOutput), fromUtf8(p.packageEngineSource)};
+    editor::PackageSettings s{p.packageCMake, p.packageGenerator, p.packageCompiler, p.packageShipping, fromUtf8(p.packageOutput), fromUtf8(p.packageEngineSource), {}};
+    for (const auto& d : eng::plugins::manager().plugins()) // what this project has on (dependencies included)
+        if (eng::plugins::manager().enabled(d.name)) s.plugins.push_back(d.name);
+    return s;
 }
 
 void EditorLayer::checkPackageTools() {

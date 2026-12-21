@@ -1,5 +1,8 @@
 #pragma once
 #include <filesystem>
+#include <map>
+
+#include "engine/project/QuickMenu.hpp"
 #include <optional>
 #include <string>
 
@@ -64,6 +67,11 @@ struct Project {
     ProjectSettings settings;
     /// The game's controls: {"input": {"jump": ["space", "pad_a"], "forward": ["w", "up", "pad_ly-"]}}.
     InputMap input;
+    /// Plugins turned on or off for this project (project.json "plugins"); others follow their
+    /// descriptor's enabledByDefault (engine/plugin/Plugins.hpp).
+    std::map<std::string, bool> plugins;
+    /// The editor's radial quick menu (hold Space in the viewport): Project Settings > Quick Menu.
+    QuickMenu quickMenu = QuickMenu::defaults();
 
     [[nodiscard]] std::filesystem::path file() const { return root / kFileName; }
     [[nodiscard]] std::filesystem::path assets() const { return root / "assets"; }

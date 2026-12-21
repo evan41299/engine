@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <variant>
 #include <memory>
 #include <optional>
 #include <span>
@@ -32,6 +34,29 @@ struct ScriptMessage {
     std::string text;
     std::string file; // in-game path ("/player.swag"), empty for engine messages
     int line = 0;
+};
+
+/// What a command device's function gives back: nothing, a value, or a list of entities (an array in Swag).
+using CommandResult = std::variant<std::monostate, ScriptValue, std::vector<EntityRef>>;
+
+/// A function of a device a host adds for commands (the editor's `editor`). Types are Swag's names:
+/// params "name:string" / "int" / "float" / "bool" / "color" / "Entity"; returns "" (nothing), one of
+/// those, or "entities" (an array of entities). `getX`/`setX` pairs read like properties (editor.snap).
+struct CommandFunction {
+    std::string name;
+    std::vector<std::string> params;
+    std::string returns;
+    std::string tooltip;
+    /// Fill `error` to fail the command.
+    std::function<CommandResult(std::span<const ScriptValue> args, std::string& error)> call;
+};
+struct CommandDevice {
+    std::string name;
+    std::vector<CommandFunction> functions;
+};
+struct CommandOutcome {
+    bool ok = false;
+    std::vector<ScriptMessage> messages; // what it printed, and any errors
 };
 
 /// Runs Swag scripts for a Scene. Each entity with a Script component gets its own runner, where `me`
@@ -70,6 +95,13 @@ public:
     void collectPhysicsEvents();
     /// A player joined (GameSession): `when world.playerJoined` runs; world.joined is their number.
     void playerJoined(PlayerId player);
+
+    /// Runs Swag `source` once against `scene`, outside Play (the editor's quick menu and commands):
+    /// `world` and the other devices, plus `devices` (the editor's own). Each source compiles once and
+    /// is cached. Its messages also go to messages(). While scripts run, only for the scene they run.
+    CommandOutcome runCommand(Scene& scene, std::string_view source, std::span<const CommandDevice> devices = {});
+    /// Compiles `source` as a command without running it: its errors, for a settings field.
+    [[nodiscard]] std::vector<ScriptMessage> checkCommand(std::string_view source, std::span<const CommandDevice> devices = {});
 
     /// Compile without running: reports errors for the scene's scripts (editor edit mode).
     void validate(const Scene& scene);

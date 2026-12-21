@@ -46,14 +46,16 @@ add_library(engine STATIC
     src/core/FileNames.cpp
     src/core/Profiler.cpp
     src/project/Project.cpp
+    src/project/QuickMenu.cpp
     src/assets/AssetManager.cpp
     src/scene/CameraRig.cpp
     src/scene/EntityId.cpp
     src/scene/Hierarchy.cpp
+    src/scene/Particles.cpp
     src/scene/Scene.cpp
     src/scene/SceneSerializer.cpp
-    src/scene/Terrain.cpp
-    src/scene/TerrainField.cpp
+    src/scene/SceneSubsystem.cpp
+    src/plugin/Plugins.cpp
     src/scene/WorldPartition.cpp
     src/render/MaterialLibrary.cpp
     src/render/Astronomy.cpp
@@ -94,8 +96,8 @@ target_include_directories(engine PUBLIC include PRIVATE src)
 
 # PUBLIC = types that appear in include/ (raylib math, EnTT registry, ImGui for layers).
 target_link_libraries(engine
-    PUBLIC  eng::physics eng::jobs eng::gi eng::shadertools eng::lod raylib deps::imgui EnTT::EnTT
-    PRIVATE nlohmann_json::nlohmann_json swag::core eng::warnings)
+    PUBLIC  eng::physics eng::jobs eng::gi eng::shadertools eng::lod raylib deps::imgui EnTT::EnTT nlohmann_json::nlohmann_json
+    PRIVATE swag::core eng::warnings)
 
 # Development fallbacks: the engine repo's own Demo project, and its content/ when there's none beside
 # the executable. Release builds leave these paths out (a shipped game doesn't carry this machine's
@@ -103,6 +105,7 @@ target_link_libraries(engine
 set(_dev_path "$<NOT:$<CONFIG:Release>>")
 target_compile_definitions(engine PUBLIC ENGINE_DEFAULT_PROJECT="$<${_dev_path}:${PROJECT_SOURCE_DIR}/projects/Demo>")
 target_compile_definitions(engine PRIVATE ENGINE_CONTENT_DIR="$<${_dev_path}:${PROJECT_SOURCE_DIR}/content>"
+                                          ENGINE_PLUGIN_DIR="$<${_dev_path}:${PROJECT_SOURCE_DIR}/plugins>"
                                           ENGINE_SWAGGI_SHADERS="$<${_dev_path}:${SWAGGI_SHADER_DIR}>")
 target_compile_definitions(engine PUBLIC ENG_PROFILING=$<BOOL:${ENGINE_PROFILING}> ENG_DEV_TOOLS=$<BOOL:${ENGINE_DEV_TOOLS}>)
 target_precompile_headers(engine PRIVATE src/pch.hpp)

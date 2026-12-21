@@ -1,0 +1,13 @@
+{
+  "name": "Terrain",
+  "version": "1.0",
+  "description": "Procedural landscapes: presets, tiled heights on the partition grid, LOD meshes, heightfield collision.",
+  "category": "World",
+  "author": "Engine",
+  "enabledByDefault": true,
+  "dependencies": [],
+  "modules": [
+    {"name": "Terrain", "type": "runtime"},
+    {"name": "TerrainEditor", "type": "editor"}
+  ]
+}

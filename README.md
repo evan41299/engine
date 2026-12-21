@@ -125,8 +125,25 @@ Unreal's material → material instance split, in GLSL:
   ```
   `SurfaceInput` has world/object position and normal, view direction, uv, vertex color, the
   MeshRenderer tint and time; `Surface` has albedo, alpha, normal, roughness, metallic, emissive,
-  occlusion, alphaClip (`content/shaders/include/surface.glsl`). Lighting (GGX + sky/ground ambient),
+  occlusion, alphaClip, unlit (emissive only, no lighting cost) (`content/shaders/include/surface.glsl`). Lighting (GGX + sky/ground ambient),
   fog, ACES tonemapping and gamma come from the template (`content/shaders/lit.fs`).
+- **Vertex section**: code between `#pragma vertex` and `#pragma endvertex` goes into the vertex
+  shader instead and defines `void vertex(inout Vertex v)` (object `position/normal/uv/color`,
+  writable `worldPos/worldNormal`; `viewPos`, `viewForward`, `time` are there too). Such a material
+  stays out of the depth prepass, and its shadow uses the plain mesh, so turn `castShadow` off when
+  the shape moves a lot. Libraries for it:
+  - `include/billboard.glsl`: `faceCamera(v[, spin])` (parallel to the screen), `facePosition`
+    (turned toward the eye), `faceAxis(v, axis)` and `faceUpright(v)` (turn only around an axis).
+    The quad's size is the entity's X/Y scale. Any material can face the camera with three lines.
+  - `include/flipbook.glsl`: `flipbookUV(uv, columns, rows, frame)`, `flipbookBlend(...)` (cross-fades
+    frames).
+- **Blending**: `#pragma blend additive` (adds light: glows, sparks; no sorting needed) or `#pragma blend
+  alpha` (see-through). Blended materials draw after every solid mesh, test depth without writing it, and
+  stay out of the depth prepass. Default: opaque.
+- **Sprite** (`engine:materials/Sprite.material.glsl`, **Create > Sprite**, mesh `builtin:quad`): a
+  masked camera-facing card. Shape (picture, circle, soft dot, square), cutout, tint/vertex color,
+  flipbook (columns, rows, fps), facing (camera, upright, position), spin, lit or unlit plus glow.
+  Instances of it batch like any other material.
 - **Material instance** (`*.mat.json`): a material plus the parameters you changed. Double-click one
   (or MeshRenderer > Material > Edit) for the **Material** panel: live preview (drag to turn),
   sliders, checkboxes, colors, texture slots (drop an image), Reset per parameter, the material's
@@ -366,6 +383,43 @@ drag-to-attach in the Hierarchy and Add Component work on the whole selection.
 **Properties.** Right-click any Inspector property for **Reset to Default**, **Copy** and **Paste**
 (a value copied from one entity pastes onto others of the same kind). A mark in the left margin
 shows values that aren't the default; click it to reset. Works for C++ components too.
+
+**Quick menu (hold Space over the viewport).** A radial menu for blocking out and building levels
+fast. It opens where the mouse is. Move toward a section (Shapes, Prefabs, World, VFX),
+keep going toward an item, and let go of Space. Arrow keys and 1-9 pick too, and Esc closes it. It
+reopens on the last choice, and **a quick tap of Space does the last one again**.
+
+Shapes, prefabs and effects then follow the mouse, sitting on whatever is under it (meshes, terrain, the
+ground), until you place them:
+
+- **Click** or Enter places one; **Shift+click** places it and keeps placing more.
+- **Right click** or Esc cancels.
+- **Wheel** turns it (by the snap angle), **Shift+wheel** sizes it, **Alt+wheel** raises it.
+- **N** lines it up with the surface. Snapping follows the toolbar (Ctrl inverts).
+
+Blockout shapes (cube, wall, floor, ramp, stairs, cylinder, pillar, sphere, cone) come with
+`engine:materials/Blockout.mat.json`, a world-space 1 m checker. They are static, with a collider that
+fits: ramps and stairs use a **Hull** collider (the convex hull of the mesh), so you can walk up them.
+
+**Project Settings > Editor > Quick Menu** sets the sections (name, color, hidden, and a prefab folder
+whose prefabs appear automatically) and their items. Every item runs a little Swag in the editor with
+`world` and an `editor` device. Pickers write it for shapes and prefabs; you type it for actions:
+
+```swag
+editor.place("builtin:wedge")                      // place by pointing
+editor.placeScaled("builtin:cube", 4, 3, 0.25)     // ...at a size
+editor.place("prefabs/Tree")                       // a prefab (or a model)
+editor.placeVfx("Fire")                            // a built-in particle effect, or a prefab with emitters
+world.timeOfDay = 19.3                             // world settings: timeOfDay, clouds, fog
+foreach e in editor.selection                      // several lines are fine
+    e.turn(math.rand(0, 360))
+editor.snap = not editor.snap                      // also editor.grid, dropSelection(), frameSelection(),
+                                                   // selected, select(e), addToSelection(e), selectNone()
+```
+
+Each item has a Test button. Errors show under it as you type. Each run is one undo step (placing
+records its step when you click). The defaults are left out of project.json, so they can improve in
+later versions.
 
 **Command palette (Ctrl+P, or Edit > Command Palette).** One search box for every editor action
 (with its shortcut), every entity in the scene (select and frame it), every asset (open it: scenes,
@@ -672,12 +726,83 @@ bodies something listens to report collisions, so stacks of crates nobody watche
 engine works that out from the handlers (`when me.hit`, `when door.hit`), no checkbox needed. Scripts
 run on the 60 Hz physics step, after physics, in entity order.
 
+**See it all working:** open `scenes/Devices.scene.json` in the Demo and press Play. Each station has a
+sign that shows when you walk up to it:
+
+1. **Pressure plate.** `lever.swag` calls `door.open(other)` and gets back who opened it.
+2. **Two switches and a gate.** `switch.swag` reacts only to the player (`when me.enter(Thirdperson
+   player)`) and emits `toggled(state, by)`. `gate.swag` has no mesh. It hears both switches, reads
+   `left.isOn` and opens its door while both are on.
+3. **Gems, a scoreboard and a vault.** Each gem calls `board.score(player, 1)` and gets the total back.
+   The announcer hears `board.scored(who, total)` and opens the vault at the goal.
+4. **Builder.** Stepping on it spawns `PlateDoor` prefabs. Each copy's plate opens its own door, because
+   entity args are remapped when a prefab is placed or spawned.
+
+Click a switch or gem in the editor to see its typed entity pickers.
+
 The language lives in its own repo, [evan41299/Swag](https://github.com/evan41299/Swag), checked out
 here as the `extern/swag` submodule. Language changes go there (with a test), then the engine moves its
 submodule pointer to the new commit.
 
+## Particles
+
+**Create > Particle Emitter**, or Add Component > ParticleEmitter. Everything is on the component (no
+separate effect asset yet); the editor previews emitters while you edit, **Reset** starts one over (and
+fires its burst again), the orange helper line shows its up axis (local +Y, where particles fly).
+
+- **Spawn**: Continuous (rate per second) or Burst (count, every N seconds; 0 = once), Max Alive, shape
+  (point, sphere, box with a radius).
+- **Motion**: speed (+- random), spread (degrees off +Y; 180 = all around), gravity (x 9.81, negative
+  rises), drag, spin, World Space (on: left behind when the emitter moves, trails; off: carried along).
+- **Life**: lifetime (+- random), Fade In / Fade Out seconds.
+- **Look**: size and color (with alpha) at birth and death, material:
+  - **Unlit** (`engine:materials/ParticleUnlit.material.glsl`): additive glow, no sorting. Brightness
+    over 1 blooms.
+  - **Lit** (`engine:materials/ParticleLit.material.glsl`): alpha-blended puffs lit by sun, sky and GI,
+    sorted farthest first per emitter; Roundness shades the card like a ball.
+  - Both: shape (picture, soft dot, circle, ring, square, star; `include/shapes.glsl`), softness,
+    flipbook (once over each particle's life, or at a frame rate). Make a material instance of either to
+    change them, or write your own: its vertex section calls `particleVertex(v)` from
+    `include/particle.glsl` (camera facing with the particle's rotation; `i.vertexColor.a` is its age 0..1).
+
+**Built-in effects** (`particles::preset`): Fire, Smoke, Sparks, Embers, Magic, Dust, Confetti, Explosion,
+Poof. The quick menu's **VFX** section places them (and any prefab saved in `assets/vfx`), and the
+inspector's **Load Preset** copies one into an emitter to start from. Their materials are
+`engine:materials/Particle{Fire,Spark,Dust,Confetti}.mat.json`. **Emit For** (seconds, 0 = forever) and
+**Destroy When Done** (Play: the entity goes once it has stopped and its last particle died) make one-shots.
+
+**From Swag** (on an entity with a ParticleEmitter):
+
+```swag
+me.burst()                          // fire its burst now (Burst Count), whatever its mode
+me.emit(25)                         // spawn 25 now
+me.emitting = false                 // stop spawning (the living ones finish); true starts again
+me.emitRate = 80                    // per second (Continuous)
+me.particleSpeed = 6                // how fast new ones fly
+me.setParticleColors(hsv(200, 1, 1), rgb(255, 255, 255, 0))   // birth and death colors
+me.setParticleSize(0.3, 0.05)       // birth and death sizes, meters
+n is me.particleCount               // alive now
+me.resetParticles()                 // clear and start over
+world.effect("Explosion", me.x, me.y, me.z)   // play an effect once, here; it removes itself when done
+```
+
+Changes apply to new particles; the living keep what they were born with. `world.effect` takes a
+built-in effect's name or a prefab name (its emitters made one-shot) and returns the entity, so you can
+`attachTo` it. In the demo level: `firepit.swag` (puts the fire out and lights it), `fountain.swag`
+(times its own bursts), `rainbow.swag` (colors and rate every tick), `cannon.swag` (a plate fires
+confetti, the HUD counts it) and `barrel.swag` (walk into one: `world.effect` explosion and smoke).
+
+How it runs: `engine/scene/Particles.hpp`. Each emitter keeps its particles in arrays (ParticleState,
+runtime only), updated once per rendered frame (visual only, not on the fixed step), several emitters in
+parallel on the job workers. SceneRenderer draws each emitter as **one instanced draw** of `builtin:quad`:
+per particle a position + size, color with fade, rotation and age. The demo level
+`scenes/Particles.scene.json` has a campfire with a plate that puts it out (fire, embers, smoke), a spark
+fountain, a magic orb and an orbiting trail, dust motes, a confetti cannon with a plate and explosive
+barrels; press Play for the scripted ones.
+
 ## Terrain and world partition
 
+Terrain is a plugin (`plugins/Terrain`, on by default; Window > Plugins turns it off for a project).
 A level can have procedural ground: **Window > Terrain** (or World Settings > Terrain > Add Terrain).
 Pick a preset (Hills, Mountains, Canyons, Mesas, Plains, Islands, Dunes, Alpine Valleys), roll a new
 seed, then shape it: height, feature size, roughness, ridges, warp, erosion, canyons, plateaus,
@@ -697,9 +822,11 @@ in git. Under the hood:
   dropped when nothing has been there for a few seconds. Cells are split into triangles the same way
   as the meshes, so what you see is what you stand on.
 - Global illumination bounces off a coarse copy of it.
-- The material is `engine:materials/Terrain.material.glsl`. It blends grass, rock, snow and sand by
+- The material is `plugin:Terrain/materials/Terrain.material.glsl`. It blends grass, rock, snow and sand by
   the weights the layers paint into the vertex colors. Make an instance of it to restyle a level.
-- Scripts: `world.groundHeight(x, z)`. C++: `scene.terrain().height(x, z)`, `normal`, `raycast`.
+- Scripts: `world.groundHeight(x, z)`. C++: `scene.groundHeight(x, z)` and `scene.raycastGround(...)`
+  (any plugin's ground), or `scene.subsystem<eng::TerrainSubsystem>()->terrain()` for `height`,
+  `normal` and `raycast` (`#include <terrain/TerrainSubsystem.hpp>`).
 
 **World partition** (World Settings > World Partition > Stream in Play) puts level content away during
 Play when every player is farther than Load Range from its cell, and brings it back as someone nears
@@ -710,6 +837,68 @@ cameras, Player Starts, pooled or inactive entities, and logic-only entities (a 
 body, such as a game manager). Entities come back with the same ids, so references to them work
 again; their scripts start fresh, like a new spawn. The editor always has everything loaded; **Show >
 World Partition** draws the cells and crosses out the ones put away during Play.
+
+## Plugins
+
+Optional features and your own C++ come as plugins, like Unreal's. The engine core stays small: a
+plugin is only built into a packaged game when the project turns it on.
+
+```
+<engine>/plugins/Terrain/          engine plugins
+<project>/plugins/MyThing/         the project's own
+    MyThing.plugin.json            descriptor
+    source/MyThing/src/*.cpp       a runtime module (editor and game)
+    source/MyThing/include/        its headers, usable by other plugins
+    source/MyThingEditor/src/      an editor module (editor only)
+    source/<Module>/module.cmake   optional: extra libraries, target_link_libraries(${PLUGIN_TARGET} PRIVATE ...)
+    content/                       its assets: keys "plugin:MyThing/<path>"
+    tests/CMakeLists.txt           optional: its tests (they join ctest)
+```
+
+```json
+{"name": "MyThing", "version": "1.0", "description": "...", "category": "Gameplay",
+ "enabledByDefault": false, "dependencies": ["Terrain"],
+ "modules": [{"name": "MyThing", "type": "runtime"}, {"name": "MyThingEditor", "type": "editor"}]}
+```
+
+**Window > Plugins** lists every plugin by category and turns each one on or off for this project (saved
+in project.json as `"plugins": {"Terrain": true}`). A compiled-in plugin starts and stops right away, no
+restart. A plugin's dependencies are on whenever it is. **New Plugin...** writes a plugin into the
+project's `plugins/` with a runtime module (an example component and system) and optionally an editor
+module (a panel). Rebuild the editor and CMake finds and compiles it.
+
+A module registers itself and adds what it brings when its plugin starts:
+
+```cpp
+#include <engine/plugin/Plugins.hpp>
+
+struct MyThingModule final : eng::plugins::Module {
+    void startup() override {
+        eng::game::registry().addSystem({"MyThing.Update", eng::game::Phase::Tick, update});
+        eng::scene_subsystems::add("MyThing", [](eng::Scene& s) { return std::make_unique<MySubsystem>(s); });
+    }
+    void shutdown() override {
+        eng::game::registry().removeSystem("MyThing.Update");
+        eng::scene_subsystems::remove("MyThing");
+    }
+};
+ENGINE_MODULE(MyThing, MyThingModule); // the module's name in the descriptor
+```
+
+What a plugin can hook into:
+
+- **Components** (`ENGINE_COMPONENT`, as in game code) and **systems**. Systems are added in
+  `startup()` so they only run while the plugin is on.
+- **Scene subsystems** (`engine/scene/SceneSubsystem.hpp`): one per level, with settings saved in the
+  scene's `"world"`. They can add physics before each step, draws that aren't entities, GI geometry,
+  and ground for `world.groundHeight` and editor drops. The terrain is one. While a plugin is off, a
+  level keeps its settings and saves them back unchanged.
+- **Editor** (`editor/src/EditorExtensions.hpp`, editor modules only): dockable panels in the Window
+  menu, and sections in World Settings.
+
+Every plugin found is compiled into the editor. Package Game builds only the project's enabled
+plugins (`-DENGINE_PLUGINS=Terrain;...`) and copies their descriptors and `content/` into the game's
+`plugins/` folder.
 
 ## Local multiplayer (split screen)
 

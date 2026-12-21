@@ -2,6 +2,13 @@ add_executable(editor
     src/main.cpp
     src/EditorLayer.cpp
     src/EditActions.cpp
+    src/EditorExtensions.cpp
+    src/EditorQuickMenu.cpp
+    src/quickmenu/RadialMenu.cpp
+    src/quickmenu/PlacementTool.cpp
+    src/quickmenu/QuickMenuSettings.cpp
+    src/quickmenu/PlaceCommand.cpp
+    src/PluginsWindow.cpp
     src/WindowChrome.cpp
     src/Workspace.cpp
     src/EditorStyle.cpp
@@ -30,18 +37,19 @@ add_executable(editor
     src/panels/CodeEditor.cpp
     src/panels/MaterialPanel.cpp
     src/panels/WorldSettingsPanel.cpp
-    src/panels/TerrainPanel.cpp
     src/panels/SettingsPanel.cpp
     src/panels/ProfilerPanel.cpp)
 target_include_directories(editor PRIVATE src)
 target_include_directories(editor SYSTEM PRIVATE ${ENGINE_GLFW_INCLUDE}) # raylib's GLFW: live window and cursor positions
-target_link_libraries(editor PRIVATE eng::engine eng::game nlohmann_json::nlohmann_json eng::warnings)
+target_link_libraries(editor PRIVATE eng::engine eng::game ${ENGINE_RUNTIME_MODULES} ${ENGINE_EDITOR_MODULES} nlohmann_json::nlohmann_json eng::warnings)
 target_precompile_headers(editor PRIVATE <imgui.h> <entt/entity/registry.hpp> <raylib.h> <raymath.h>)
 set_target_properties(editor PROPERTIES ENABLE_EXPORTS ON) # -rdynamic: function names in crash stack traces
 
 # Release builds of the engine don't know where the repo's content/ is: give the editor its own copy.
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    engine_plugin_copy_commands(_plugin_copies $<TARGET_FILE_DIR:editor>)
     add_custom_command(TARGET editor POST_BUILD
+        ${_plugin_copies}
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/content $<TARGET_FILE_DIR:editor>/content
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${SWAGGI_SHADER_DIR} $<TARGET_FILE_DIR:editor>/content/swaggi
         VERBATIM)

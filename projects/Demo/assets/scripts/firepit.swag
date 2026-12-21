@@ -1,0 +1,22 @@
+// Step on it to put the campfire out, step again to light it. `emitting` switches a ParticleEmitter on and
+// off: the particles already alive finish, so the fire dies down instead of vanishing.
+arg Entity fire          // the Fire emitter
+arg Entity embers
+arg Entity smoke
+
+lit is true
+
+when me.enter(Thirdperson player)
+    lit = not lit
+    fire.emitting = lit
+    embers.emitting = lit
+    if lit
+        smoke.emitRate = 9
+        world.effect("Sparks", fire.x, fire.y, fire.z)    // a crackle as it catches
+        me.color = rgb(255, 140, 40)
+        print "{player} lit the campfire"
+    else
+        smoke.burst()                                     // one big puff as it goes out...
+        smoke.emitRate = 3                                // ...then a thin trail
+        me.color = rgb(90, 90, 100)
+        print "{player} put the campfire out"

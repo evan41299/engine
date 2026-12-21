@@ -19,6 +19,7 @@
 #include <engine/game/GameSession.hpp>
 #include <engine/game/Registry.hpp>
 #include <engine/project/Project.hpp>
+#include <engine/project/QuickMenu.hpp>
 #include <engine/render/GameView.hpp>
 #include <engine/render/SceneRenderer.hpp>
 #include <engine/script/Hud.hpp>
@@ -26,6 +27,7 @@
 #include <engine/debug/DebugDraw.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
+#include <engine/scene/Particles.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 
@@ -814,13 +816,349 @@ when world.playerJoined(n)
 #endif
 }
 
+/// Editor commands: one-off Swag against the scene outside Play, with a host's own device (`editor`).
+void commands() {
+    AssetManager assets{{}};
+    Scene scene(assets);
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(std::filesystem::temp_directory_path() / "eng_commands_none", players, audio);
+    const entt::entity a = scene.create("Crate A"), b = scene.create("Crate B");
+    std::vector<EntityRef> selection{EntityRef{scene.idOf(a)}, EntityRef{scene.idOf(b)}};
+    std::string placed;
+    bool snap = true;
+    const CommandDevice editor{"editor",
+                               {{"place", {"asset:string"}, "", "Start placing an asset", [&](std::span<const ScriptValue> v, std::string&) -> CommandResult {
+                                     placed = std::get<std::string>(v[0]);
+                                     return {};
+                                 }},
+                                {"getSelection", {}, "entities", "", [&](std::span<const ScriptValue>, std::string&) -> CommandResult { return selection; }},
+                                {"getSnap", {}, "bool", "", [&](std::span<const ScriptValue>, std::string&) -> CommandResult { return ScriptValue{snap}; }},
+                                {"setSnap", {"on:bool"}, "", "", [&](std::span<const ScriptValue> v, std::string&) -> CommandResult {
+                                     snap = std::get<bool>(v[0]);
+                                     return {};
+                                 }},
+                                {"fail", {}, "", "", [&](std::span<const ScriptValue>, std::string& err) -> CommandResult {
+                                     err = "nope";
+                                     return {};
+                                 }}}};
+    const std::array devices{editor};
+    check(scripts.runCommand(scene, "editor.place(\"builtin:wedge\")", devices).ok && placed == "builtin:wedge", "a command calls the host's device");
+    check(scripts.runCommand(scene, "world.timeOfDay = 18.5", devices).ok && std::abs(scene.world().sky.timeOfDay - 18.5f) < 1e-4f,
+          "world settings from a command (world.timeOfDay)");
+    check(scripts.runCommand(scene, "editor.snap = not editor.snap", devices).ok && !snap, "host properties read and write (getSnap/setSnap)");
+    check(scripts.runCommand(scene, "foreach e in editor.selection\n    e.y = e.y + 2", devices).ok &&
+              scene.registry().get<TransformComponent>(a).position.y == 2.0f && scene.registry().get<TransformComponent>(b).position.y == 2.0f,
+          "commands can be several lines: the selection is an array of entities");
+    const CommandOutcome bad = scripts.runCommand(scene, "editor.plase(\"x\")", devices);
+    check(!bad.ok && !bad.messages.empty() && bad.messages.front().text.find("place") != std::string::npos, "a typo fails with a suggestion");
+    check(!scripts.runCommand(scene, "editor.fail()", devices).ok, "a host function can fail the command");
+    check(!scripts.checkCommand("world.timeOfDay = ", devices).empty() && scripts.checkCommand("editor.place(\"a\")", devices).empty(),
+          "checkCommand reports errors without running");
+    { // the default quick menu's items all compile against an editor device with the same functions
+        const auto none = [](std::span<const ScriptValue>, std::string&) -> CommandResult { return {}; };
+        const CommandDevice fake{"editor",
+                                 {{"place", {"asset:string"}, "", "", none},
+                                  {"placeScaled", {"asset:string", "x:float", "y:float", "z:float"}, "", "", none},
+                                  {"placeVfx", {"effect:string"}, "", "", none},
+                                  {"dropSelection", {}, "", "", none},
+                                  {"getSelection", {}, "entities", "", none},
+                                  {"getSnap", {}, "bool", "", none},
+                                  {"setSnap", {"on:bool"}, "", "", none}}};
+        const std::array fakeDevices{fake};
+        bool clean = true;
+        for (const QuickMenuSection& sec : QuickMenu::defaults().sections)
+            for (const QuickMenuItem& item : sec.items)
+                for (const ScriptMessage& m : scripts.checkCommand(item.command, fakeDevices)) {
+                    std::printf("     %s: %s\n", item.label.c_str(), m.text.c_str());
+                    clean = false;
+                }
+        check(clean, "every default quick menu item compiles");
+    }
+    const CommandOutcome printed = scripts.runCommand(scene, "print \"hi {editor.snap}\"", devices);
+    check(printed.ok && printed.messages.size() == 1 && printed.messages[0].text == "hi false", "its prints come back with it");
+}
+
+#ifdef ENGINE_DEMO_ASSETS
+/// The Demo's Devices scene, played headless: the player walks onto each station and it does its thing.
+void devicesDemo() {
+    const std::filesystem::path src = ENGINE_DEMO_ASSETS, dir = std::filesystem::temp_directory_path() / "eng_devices_demo";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    std::filesystem::copy(src / "scripts", dir / "scripts", std::filesystem::copy_options::recursive);
+    std::filesystem::copy(src / "prefabs", dir / "prefabs", std::filesystem::copy_options::recursive);
+    const auto stripMeshes = [](const std::filesystem::path& file) { // meshes need a window; the rest doesn't
+        json doc = json::parse(std::ifstream(file));
+        for (json& e : doc["entities"]) e.erase("MeshRenderer");
+        return doc;
+    };
+    const std::string prefab = stripMeshes(dir / "prefabs" / "PlateDoor.prefab.json").dump();
+    std::ofstream(dir / "prefabs" / "PlateDoor.prefab.json") << prefab;
+    AssetManager assets{dir};
+    Scene scene(assets);
+    scene_io::fromJson(scene, stripMeshes(src / "scenes" / "Devices.scene.json").dump());
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(dir, players, audio);
+    GameSession session(scene, scripts, players);
+    auto& reg = scene.registry();
+    const auto named = [&](std::string_view name) {
+        for (auto [e, tag] : reg.view<const Tag>().each())
+            if (tag.name == name) return e;
+        return entt::entity{entt::null};
+    };
+    const entt::entity hero = named("ThirdPersonPlayer");
+    for (auto [e, script] : reg.view<const Script>().each()) // scripts color their meshes: give them unloaded ones
+        if (script.path == "switch.swag") reg.emplace<MeshRenderer>(e);
+    const auto walkTo = [&](float x, float z, int steps = 30) {
+        reg.get<TransformComponent>(hero).position = {x, 1.0f, z};
+        scene.syncBodyToTransform(hero);
+        for (int i = 0; i < steps; ++i) session.fixedUpdate(1.0f / 60.0f);
+    };
+    const auto said = [&](std::string_view text) {
+        return std::ranges::any_of(scripts.messages(), [&](const ScriptMessage& m) { return m.text.find(text) != std::string::npos; });
+    };
+    const auto y = [&](std::string_view name) { return reg.get<TransformComponent>(named(name)).position.y; };
+    scene.setSimulating(true);
+    session.start(ProjectSettings{});
+    walkTo(0, 3, 10);
+
+    walkTo(-8, -4, 70);
+    check(said("ThirdPersonPlayer opened Plate Door") && y("Plate Door") > 3.5f, "Devices: the pressure plate opens its door and gets back who did it");
+    walkTo(-1.6f, -4);
+    walkTo(0, 0);
+    check(y("Gate Door") < 2.0f, "Devices: one switch isn't enough for the gate");
+    walkTo(1.6f, -4, 70);
+    check(said("completed the circuit: Gate Door opens") && y("Gate Door") > 3.5f, "Devices: both switches on: the gate hears their events and opens its door");
+    walkTo(-1.6f, -4, 70);
+    check(y("Gate Door") < 2.0f, "Devices: a switch off again closes it");
+
+    walkTo(5.5f, -2.5f);
+    walkTo(8, 0);
+    check(said("picked up Gem 2: 2 so far") && y("Vault Door") < 2.0f, "Devices: gems call board.score() and get the total back");
+    walkTo(10.5f, -2.5f, 70);
+    check(said("vault opened by ThirdPersonPlayer") && y("Vault Door") > 3.5f, "Devices: the announcer hears board.scored(who, total) and opens the vault");
+
+    walkTo(0, 7);
+    walkTo(0, 3, 5);
+    walkTo(0, 7);
+    std::vector<entt::entity> doors, plates;
+    for (auto [e, tag] : reg.view<const Tag>().each())
+        if (reg.all_of<Parent>(e)) {
+            const entt::entity root = hierarchy::parentOf(reg, e);
+            if (reg.get<Tag>(root).name != "PlateDoor") continue;
+            if (tag.name == "Door") doors.push_back(e);
+            if (tag.name == "Plate") plates.push_back(e);
+        }
+    bool wired = plates.size() == 2 && doors.size() == 2;
+    for (const entt::entity p : plates) {
+        const EntityId target = std::get<EntityRef>(reg.get<Script>(p).args.at("door")).id;
+        wired = wired && scene.find(target) != entt::null && hierarchy::parentOf(reg, scene.find(target)) == hierarchy::parentOf(reg, p);
+    }
+    check(wired, "Devices: the builder spawns PlateDoor prefabs, each plate wired to its own door");
+    std::printf("     script errors %u\n", scripts.errorCount());
+    for (const ScriptMessage& m : scripts.messages())
+        if (m.kind != ScriptMessage::Kind::Print) std::printf("     %s:%d %s\n", m.file.c_str(), m.line, m.text.c_str());
+    check(scripts.errorCount() == 0, "Devices: no script errors");
+    session.stop();
+    std::filesystem::remove_all(dir);
+}
+
+void particlesDemo() {
+    const std::filesystem::path src = ENGINE_DEMO_ASSETS, dir = std::filesystem::temp_directory_path() / "eng_particles_demo";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    std::filesystem::copy(src / "scripts", dir / "scripts", std::filesystem::copy_options::recursive);
+    AssetManager assets{dir};
+    Scene scene(assets);
+    json doc = json::parse(std::ifstream(src / "scenes" / "Particles.scene.json"));
+    for (json& e : doc["entities"]) e.erase("MeshRenderer"); // meshes need a window
+    scene_io::fromJson(scene, doc.dump());
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(dir, players, audio);
+    GameSession session(scene, scripts, players);
+    auto& reg = scene.registry();
+    const auto named = [&](std::string_view name) {
+        for (auto [e, tag] : reg.view<const Tag>().each())
+            if (tag.name == name) return e;
+        return entt::entity{entt::null};
+    };
+    const auto countNamed = [&](std::string_view name) {
+        int n = 0;
+        for (auto [e, tag] : reg.view<const Tag>().each()) n += tag.name == name ? 1 : 0;
+        return n;
+    };
+    for (auto [e, script] : reg.view<const Script>().each()) // scripts color their meshes: give them unloaded ones
+        if (script.path == "firepit.swag" || script.path == "cannon.swag") reg.emplace<MeshRenderer>(e);
+    const entt::entity hero = named("ThirdPersonPlayer");
+    const auto step = [&](int n) {
+        for (int i = 0; i < n; ++i) session.fixedUpdate(1.0f / 60.0f), session.frame(1.0f / 60.0f);
+    };
+    const auto walkTo = [&](float x, float z, int steps = 30) {
+        reg.get<TransformComponent>(hero).position = {x, 1.0f, z};
+        scene.syncBodyToTransform(hero);
+        step(steps);
+    };
+    const auto alive = [&](std::string_view name) {
+        const auto* st = reg.try_get<ParticleState>(named(name));
+        return st ? st->count() : size_t{0};
+    };
+    scene.setSimulating(true);
+    session.start(ProjectSettings{});
+    walkTo(0, 10, 60);
+    check(alive("Sparks") > 0 && !reg.get<ParticleEmitter>(named("Sparks")).playing, "Particles demo: fountain.swag fires the bursts itself (me.burst)");
+    const float speed = reg.get<ParticleEmitter>(named("Sparks")).speed;
+    const float rate = reg.get<ParticleEmitter>(named("Aura")).rate;
+    step(40);
+    check(reg.get<ParticleEmitter>(named("Sparks")).speed != speed && reg.get<ParticleEmitter>(named("Aura")).rate != rate,
+          "Particles demo: scripts change me.particleSpeed and me.emitRate as they go");
+
+    walkTo(-14, 2.2f, 10);
+    check(!reg.get<ParticleEmitter>(named("Fire")).playing && !reg.get<ParticleEmitter>(named("Embers")).playing,
+          "Particles demo: the firepit plate puts the fire out (fire.emitting = false)");
+    walkTo(-14, 6);
+    walkTo(-14, 2.2f, 5);
+    check(reg.get<ParticleEmitter>(named("Fire")).playing && countNamed("Sparks") == 2, "...and lights it again, with world.effect(\"Sparks\")");
+    walkTo(-14, 6, 200);
+    check(countNamed("Sparks") == 1, "a world.effect removes itself once its particles are gone");
+
+    walkTo(14, 2.2f, 10);
+    check(alive("Confetti") > 0, "Particles demo: the cannon plate fires confetti.burst()");
+
+    walkTo(0, 10);
+    const entt::entity barrel = named("Barrel");
+    const float y0 = reg.get<TransformComponent>(barrel).position.y;
+    walkTo(reg.get<TransformComponent>(barrel).position.x, -7, 10);
+    check(countNamed("Explosion") == 1 && countNamed("Smoke") == 2 && reg.get<TransformComponent>(barrel).position.y < y0 - 50,
+          "Particles demo: walking into a barrel plays Explosion and Smoke (world.effect) and hides it");
+    walkTo(0, 10, 300);
+    check(countNamed("Explosion") == 0 && reg.get<TransformComponent>(barrel).position.y == y0, "...the effects clean up and the barrel comes back");
+
+    for (const ScriptMessage& m : scripts.messages())
+        if (m.kind != ScriptMessage::Kind::Print) std::printf("     %s:%d %s\n", m.file.c_str(), m.line, m.text.c_str());
+    check(scripts.errorCount() == 0, "Particles demo: no script errors");
+    session.stop();
+    std::filesystem::remove_all(dir);
+}
+#endif
+
+void particleEmitters() {
+    using P = ParticleEmitter;
+    AssetManager assets{{}};
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const auto make = [&](P p) {
+        const entt::entity e = scene.create("Emitter");
+        reg.emplace<P>(e, std::move(p));
+        return e;
+    };
+    const auto run = [&](float seconds) {
+        for (int i = 0, n = static_cast<int>(std::lround(seconds * 60.0f)); i < n; ++i) particles::update(reg, 1.0f / 60.0f);
+    };
+    const auto count = [&](entt::entity e) { return reg.get<ParticleState>(e).count(); };
+
+    P saved;
+    saved.mode = P::Mode::Burst, saved.shape = P::Shape::Box, saved.burstCount = 7, saved.colorEnd = {1, 2, 3, 4}, saved.fadeOut = 1.25f;
+    saved.material = P::kLit, saved.worldSpace = false;
+    const EntityId id = scene.idOf(make(saved));
+    const std::string text = scene_io::toJson(scene);
+    scene_io::fromJson(scene, text);
+    const P& back = reg.get<P>(scene.find(id));
+    check(back.mode == P::Mode::Burst && back.shape == P::Shape::Box && back.burstCount == 7 && back.colorEnd.b == 3 && back.fadeOut == 1.25f &&
+              back.material == P::kLit && !back.worldSpace && scene_io::toJson(scene) == text,
+          "ParticleEmitter round-trips");
+    scene.clear();
+
+    P steady;
+    steady.rate = 40.0f, steady.lifetime = 10.0f, steady.lifetimeRandom = 0.0f;
+    const entt::entity a = make(steady);
+    steady.maxParticles = 25;
+    const entt::entity capped = make(steady);
+    steady.maxParticles = 1000, steady.lifetime = 0.5f;
+    const entt::entity shortLived = make(steady);
+    run(1.0f);
+    check(count(a) >= 39 && count(a) <= 41, "Continuous: 40 per second");
+    check(count(capped) == 25, "Max Alive caps it");
+    check(count(shortLived) >= 19 && count(shortLived) <= 21, "particles die at the end of their lifetime");
+
+    P burst;
+    burst.mode = P::Mode::Burst, burst.burstCount = 30, burst.burstInterval = 0.0f, burst.lifetime = 0.5f, burst.lifetimeRandom = 0.0f;
+    const entt::entity b = make(burst);
+    particles::update(reg, 1.0f / 60.0f);
+    const size_t first = count(b);
+    run(1.0f);
+    const size_t later = count(b);
+    particles::reset(reg, b);
+    particles::update(reg, 1.0f / 60.0f);
+    check(first == 30 && later == 0 && count(b) == 30, "Burst fires once (interval 0); Reset fires it again");
+    burst.burstInterval = 0.25f, burst.lifetime = 10.0f;
+    const entt::entity repeating = make(burst);
+    run(1.0f);
+    check(count(repeating) >= 120 && count(repeating) <= 150, "Burst repeats every interval");
+
+    P falling;
+    falling.mode = P::Mode::Burst, falling.burstCount = 1, falling.burstInterval = 0.0f, falling.speed = 0.0f, falling.gravity = 1.0f;
+    falling.lifetime = 5.0f, falling.lifetimeRandom = 0.0f, falling.fadeIn = 2.0f;
+    const entt::entity f = make(falling);
+    reg.get<TransformComponent>(f).position = {0, 10, 0};
+    run(1.0f);
+    const Instance& card = reg.get<ParticleState>(f).instances.at(0);
+    check(card.model[13] < 6.0f && card.model[13] > 4.5f, "gravity pulls them down about 4.9 m in a second");
+    check(card.tint[3] > 0.4f && card.tint[3] < 0.6f, "Fade In: half faded in at half of its fade time");
+
+    P local = falling;
+    local.gravity = 0.0f, local.worldSpace = false;
+    const entt::entity l = make(local), w = make(falling);
+    reg.get<P>(w).gravity = 0.0f;
+    run(0.1f);
+    reg.get<TransformComponent>(l).position.x = 5.0f;
+    reg.get<TransformComponent>(w).position.x = 5.0f;
+    run(0.1f);
+    check(reg.get<ParticleState>(l).instances.at(0).model[12] == 5.0f && reg.get<ParticleState>(w).instances.at(0).model[12] == 0.0f,
+          "World Space off: they move with the emitter; on: they stay behind");
+
+    bool presets = !particles::presetNames().empty() && !particles::preset("nope");
+    for (const std::string_view name : particles::presetNames()) presets = presets && particles::preset(name).has_value();
+    check(presets && particles::preset("fIrE").has_value(), "every built-in effect exists, found in any case");
+
+    P quiet;
+    quiet.playing = false, quiet.lifetime = 0.5f, quiet.lifetimeRandom = 0.0f;
+    const entt::entity q = make(quiet);
+    particles::update(reg, 1.0f / 60.0f);
+    particles::emit(reg, q, 12);
+    particles::update(reg, 1.0f / 60.0f);
+    check(count(q) == 12, "particles::emit spawns on demand, even while not emitting");
+
+    const entt::entity shot = make(particles::oneShot(*particles::preset("Sparks")));
+    const entt::entity steadyShot = make(particles::oneShot(*particles::preset("Fire")));
+    particles::update(reg, 1.0f / 60.0f);
+    const bool early = particles::finished(reg).empty();
+    run(3.0f);
+    const auto done = particles::finished(reg);
+    check(early && std::ranges::find(done, shot) != done.end() && std::ranges::find(done, steadyShot) != done.end() &&
+              std::ranges::find(done, a) == done.end(),
+          "one-shot effects (a burst, a second of a continuous one) report finished once their particles are gone");
+
+    reg.remove<P>(l);
+    particles::update(reg, 1.0f / 60.0f);
+    check(!reg.all_of<ParticleState>(l), "removing the emitter drops its particles");
+    check(particles::alive(reg) > 0, "particles::alive counts them");
+}
+
 int main() {
     ids();
     scriptDevices();
+    commands();
+#ifdef ENGINE_DEMO_ASSETS
+    devicesDemo(); // before tests register C++ systems that would run in its session
+    particlesDemo();
+#endif
     debugDrawing();
     editorPieces();
     assetCatalog();
     roundTrip();
+    particleEmitters();
     upgrades();
     inputs();
     players();

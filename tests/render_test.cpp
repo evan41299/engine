@@ -26,7 +26,6 @@
 #include <engine/render/MaterialLibrary.hpp>
 #include <engine/render/PostChain.hpp>
 #include <engine/render/SceneRenderer.hpp>
-#include <engine/scene/Terrain.hpp>
 #include <engine/render/ViewBuffers.hpp>
 #include <engine/render/ShaderBuild.hpp>
 #include <engine/render/PointLights.hpp>
@@ -42,6 +41,7 @@
 #include <engine/render/SkyCapture.hpp>
 #include <engine/render/StaticGeometry.hpp>
 #include <engine/scene/Components.hpp>
+#include <engine/scene/Particles.hpp>
 #include <engine/scene/Scene.hpp>
 
 using namespace eng;
@@ -1138,61 +1138,190 @@ void viewModes(AssetManager& assets, MaterialLibrary& materials) {
     check(shot({}) == lit, "...and on again: the same image");
 }
 
-/// Terrain: its tiles draw (near chunks and far meshes), take shadows and light, land in GI's static geometry.
-void terrain(AssetManager& assets, MaterialLibrary& materials) {
+/// Camera-facing sprites (a material's vertex section): seen edge-on from the side, a quad still shows
+/// its face; the masked circle cuts its corners out; several identical ones draw instanced the same.
+void sprites(AssetManager& assets, MaterialLibrary& materials) {
     Scene scene(assets);
-    scene.world().background = {255, 0, 255, 255}; // anything left magenta isn't ground or sky
-    scene.world().sky.timeOfDay = 10.0f;
-    TerrainSettings& t = scene.world().terrain;
-    t.enabled = true;
-    t.tilesX = t.tilesZ = 6;
-    t.resolution = 128;
-    applyTerrainPreset(t, "Alpine Valleys");
-    scene.world().partition.cellSize = 256.0f;
+    scene.world().sky.enabled = false;
+    scene.world().background = {255, 0, 255, 255};
+    auto& reg = scene.registry();
+    const auto sprite = [&](Vector3 at) {
+        const entt::entity e = scene.create("Sprite");
+        reg.get<TransformComponent>(e).position = at;
+        reg.get<TransformComponent>(e).scale = {2, 2, 1};
+        MeshRenderer& mr = reg.emplace<MeshRenderer>(e, assets.model("builtin:quad"));
+        mr.material = "engine:materials/Sprite.material.glsl";
+        mr.tint = Color{255, 220, 60, 255};
+        mr.castShadow = false;
+        return e;
+    };
+    sprite({0, 0, 0});
+    ProjectSettings settings;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    constexpr int kW = 160, kH = 120;
+    const auto shot = [&](Camera3D cam) {
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        std::vector<unsigned char> px(static_cast<unsigned char*>(img.data), static_cast<unsigned char*>(img.data) + kW * kH * 4);
+        if (const char* dir = std::getenv("ENGINE_TEST_SHOTS")) {
+            static int n = 0;
+            ImageFlipVertical(&img);
+            ExportImage(img, TextFormat("%s/sprite_%d.png", dir, n++));
+        }
+        UnloadImage(img);
+        return px;
+    };
+    const auto at = [&](const std::vector<unsigned char>& px, int x, int y) {
+        const size_t i = (static_cast<size_t>(kH - 1 - y) * kW + static_cast<size_t>(x)) * 4;
+        return std::array<int, 3>{px[i], px[i + 1], px[i + 2]};
+    };
+    const auto magenta = [](std::array<int, 3> c) { return c[0] > 200 && c[1] < 40 && c[2] > 200; }; // the background, after tonemapping
+    const auto& diag = materials.program("engine:materials/Sprite.material.glsl").diagnostics;
+    for (const auto& d : diag) std::printf("     %s:%d %s\n", d.file.c_str(), d.line, d.message.c_str());
+    check(std::ranges::none_of(diag, &shader::Diagnostic::error), "the Sprite material compiles (vertex section and all)");
+
+    const Camera3D side{{8, 0, 0}, {0, 0, 0}, {0, 1, 0}, 40, CAMERA_PERSPECTIVE}; // the quad's plane points straight at this camera's side
+    const auto px = shot(side);
+    check(!magenta(at(px, kW / 2, kH / 2)) && at(px, kW / 2, kH / 2)[0] > 120, "edge-on from the side, it still faces the camera");
+    const Camera3D above{{5, 6, 5}, {0, 0, 0}, {0, 1, 0}, 40, CAMERA_PERSPECTIVE};
+    check(!magenta(at(shot(above), kW / 2, kH / 2)), "...and from above");
+
+    // The circle mask: the middle drawn, the quad's corners not.
+    MaterialInstance* inst = materials.instance("engine:materials/Sprite.material.glsl");
+    const auto setShape = [&](float v) {
+        material::ParamValue pv;
+        pv.v[0] = v;
+        inst->set("shape", pv);
+    };
+    setShape(1.0f);
+    const auto circle = shot(side);
+    const float half = static_cast<float>(kH) / 2.0f / std::tan(20.0f * DEG2RAD) / 8.0f; // pixels per meter at the sprite
+    const int corner = static_cast<int>(0.9f * half);
+    check(!magenta(at(circle, kW / 2, kH / 2)) && magenta(at(circle, kW / 2 + corner, kH / 2 + corner)), "Mask: the circle's corners are cut out");
+    setShape(0.0f);
+
+    for (int i = 1; i <= 5; ++i) sprite({0, 0, static_cast<float>(i) * 2.5f}); // identical: drawn instanced
+    const auto many = shot(Camera3D{{14, 1, 6}, {0, 0, 6}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE});
+    int drawn = 0;
+    for (int y = 0; y < kH; ++y)
+        for (int x = 0; x < kW; ++x) drawn += magenta(at(many, x, y)) ? 0 : 1;
+    std::printf("     %d of %d pixels show sprites\n", drawn, kW * kH);
+    check(drawn > kW * kH / 20, "several identical sprites (instanced) face the camera too");
+}
+
+
+/// Particles: one instanced draw per emitter; Unlit adds light (over what's behind, under what's in
+/// front: depth tested, not written), Lit blends by alpha and is lit.
+void particleDraws(AssetManager& assets, MaterialLibrary& materials) {
+    using P = ParticleEmitter;
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().background = {30, 30, 30, 255};
+    auto& reg = scene.registry();
+    for (const char* key : {P::kUnlit, P::kLit}) {
+        const auto& diag = materials.program(key).diagnostics;
+        for (const auto& d : diag) std::printf("     %s:%d %s\n", d.file.c_str(), d.line, d.message.c_str());
+        check(std::ranges::none_of(diag, &shader::Diagnostic::error) && materials.instanceable(key), TextFormat("%s compiles (instanced)", key));
+    }
+    check(materials.blend(P::kUnlit) == shader::Blend::Additive && materials.blend(P::kLit) == shader::Blend::Alpha && !materials.opaque(P::kLit),
+          "particle materials blend (additive, alpha) and stay out of the depth prepass");
+
+    const entt::entity e = scene.create("Particles");
+    P& p = reg.emplace<P>(e);
+    p.mode = P::Mode::Burst, p.burstCount = 300, p.burstInterval = 0.0f, p.speed = 0.0f, p.shape = P::Shape::Sphere, p.radius = 0.5f;
+    p.sizeStart = p.sizeEnd = 0.5f, p.lifetime = 100.0f, p.fadeIn = 0.0f, p.colorStart = p.colorEnd = {255, 140, 40, 255};
+    const auto respawn = [&] {
+        particles::reset(reg, e);
+        particles::update(reg, 1.0f / 60.0f);
+    };
+    respawn();
+    const entt::entity cube = scene.create("Cube");
+    reg.emplace<MeshRenderer>(cube, assets.model("builtin:cube"), Color{40, 80, 255, 255});
+    reg.get<TransformComponent>(cube).scale = {3, 3, 0.2f};
+    reg.emplace_or_replace<Inactive>(cube);
 
     ProjectSettings settings;
-    settings.lighting.method = Illumination::CascadedShadows;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    constexpr int kW = 120, kH = 90;
+    const Camera3D cam{{0, 0, 6}, {0, 0, 0}, {0, 1, 0}, 40, CAMERA_PERSPECTIVE};
+    const auto centre = [&] {
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        if (const char* dir = std::getenv("ENGINE_TEST_SHOTS")) {
+            static int n = 0;
+            Image copy = ImageCopy(img);
+            ImageFlipVertical(&copy);
+            ExportImage(copy, TextFormat("%s/particles_%d.png", dir, n++));
+            UnloadImage(copy);
+        }
+        const Color c = GetImageColor(img, kW / 2, kH / 2);
+        UnloadImage(img);
+        return std::array<int, 3>{c.r, c.g, c.b};
+    };
+    reg.get<P>(e).playing = false;
+    particles::reset(reg, e);
+    particles::update(reg, 1.0f / 60.0f);
+    const auto empty = centre();
+    reg.get<P>(e).playing = true;
+    respawn();
+    const auto glow = centre();
+    std::printf("     empty %d %d %d, glow %d %d %d\n", empty[0], empty[1], empty[2], glow[0], glow[1], glow[2]);
+    check(glow[0] > empty[0] + 60 && glow[0] >= glow[1] && glow[1] >= glow[2], "Unlit particles glow, drawn by one instanced draw");
+
+    reg.remove<Inactive>(cube);
+    reg.get<TransformComponent>(cube).position = {0, 0, -2};
+    const auto behind = centre();
+    reg.get<P>(e).playing = false;
+    particles::reset(reg, e);
+    particles::update(reg, 1.0f / 60.0f);
+    const auto cubeOnly = centre();
+    check(behind[0] > cubeOnly[0] + 40 && behind[2] >= cubeOnly[2] - 2, "...adding light over a mesh behind them");
+    reg.get<TransformComponent>(cube).position = {0, 0, 2};
+    const auto frontAlone = centre();
+    reg.get<P>(e).playing = true;
+    respawn();
+    const auto front = centre();
+    check(std::abs(front[0] - frontAlone[0]) <= 3 && std::abs(front[2] - frontAlone[2]) <= 3, "...hidden by a mesh in front of them (depth tested)");
+
+    reg.emplace_or_replace<Inactive>(cube);
+    reg.get<P>(e).material = P::kLit;
+    reg.get<P>(e).colorStart = reg.get<P>(e).colorEnd = {200, 200, 200, 255};
+    respawn();
+    const auto lit = centre();
+    std::printf("     lit %d %d %d\n", lit[0], lit[1], lit[2]);
+    check(lit[0] > empty[0] + 20 && std::abs(lit[0] - lit[2]) < 40, "Lit particles draw, shaded grey");
+}
+
+
+/// The Particles demo level: every emitter runs and draws.
+void particlesDemo(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    if (!scene_io::load(scene, assets.path("scenes/Particles.scene.json"))) return;
+    auto& reg = scene.registry();
+    for (int i = 0; i < 150; ++i) particles::update(reg, 1.0f / 60.0f);
+    size_t emitters = 0, empty = 0;
+    for (auto [e, ps] : reg.view<const ParticleState>().each()) ++emitters, empty += ps.count() == 0 ? 1 : 0;
+    std::printf("     %zu emitters, %zu particles\n", emitters, particles::alive(reg));
+    check(emitters == 8 && empty == 0, "Particles demo: all 8 emitters have particles after 2.5 s");
+    ProjectSettings settings;
     RenderPipeline pipeline(materials);
     pipeline.configure(settings);
     constexpr int kW = 480, kH = 270;
-    const float ground = scene.terrain().height(0.0f, 300.0f);
-    const Camera3D cam{{0.0f, ground + 60.0f, 300.0f}, {0.0f, ground - 40.0f, -200.0f}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE};
-    for (int i = 0; i < 12; ++i) (void)pipeline.render(scene, 1.0f, cam, kW, kH); // meshes build over a few frames
-    Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
-    const auto* p = static_cast<const unsigned char*>(img.data);
-    size_t magenta = 0, white = 0, green = 0;
-    for (int i = 0; i < kW * kH; ++i) {
-        const unsigned char r = p[i * 4], g = p[i * 4 + 1], b = p[i * 4 + 2];
-        magenta += r > 240 && g < 15 && b > 240;
-        white += r > 200 && g > 200 && b > 200;
-        green += g > r && g > b;
+    const char* dir = std::getenv("ENGINE_TEST_SHOTS");
+    int n = 0;
+    for (const Camera3D& cam : {Camera3D{{0, 4.5f, 15}, {0, 1.2f, 0}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE},
+                                Camera3D{{-10.5f, 2.2f, 5}, {-10.5f, 1.4f, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE},
+                                Camera3D{{3.5f, 2.2f, 6}, {3.5f, 1.5f, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE},
+                                Camera3D{{14, 2.5f, 7}, {14, 2.5f, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE}}) {
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        if (!dir) continue;
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        ImageFlipVertical(&img);
+        ExportImage(img, TextFormat("%s/particles_demo_%d.png", dir, n++));
+        UnloadImage(img);
     }
-    if (const char* dir = std::getenv("ENGINE_TEST_SHOTS")) {
-        Image flipped = ImageCopy(img);
-        ImageFlipVertical(&flipped);
-        ExportImage(flipped, TextFormat("%s/terrain.png", dir));
-        UnloadImage(flipped);
-    }
-    UnloadImage(img);
-    std::printf("     terrain: %zu magenta, %zu snowy, %zu green pixels of %d\n", magenta, white, green, kW * kH);
-    check(magenta == 0, "terrain: the ground covers the view (no holes, no missing tiles)");
-    check(green > static_cast<size_t>(kW * kH / 20), "terrain: grass in the valleys");
-    if (const char* dir = std::getenv("ENGINE_TEST_SHOTS")) // every preset from the air
-        for (const TerrainPreset& preset : terrainPresets()) {
-            applyTerrainPreset(t, preset.name);
-            const float y = scene.terrain().height(0.0f, 700.0f) + 250.0f;
-            const Camera3D air{{0.0f, y, 700.0f}, {0.0f, y - 450.0f, -100.0f}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE};
-            for (int i = 0; i < 16; ++i) (void)pipeline.render(scene, 1.0f, air, kW, kH);
-            Image shot = LoadImageFromTexture(pipeline.render(scene, 1.0f, air, kW, kH));
-            ImageFlipVertical(&shot);
-            ExportImage(shot, TextFormat("%s/terrain_%s.png", dir, std::string(preset.name).c_str()));
-            UnloadImage(shot);
-        }
-    const auto geometry = collectStaticGeometry(scene, materials);
-    check(!geometry.empty() && geometry.back().entity == entt::null && geometry.back().indices.size() > 1000, "terrain: part of GI's static geometry");
-    const uint64_t h = staticGeometryHash(scene, materials);
-    scene.world().terrain.generator.seed += 1;
-    check(staticGeometryHash(scene, materials) != h, "terrain: a new seed rebuilds GI's geometry");
 }
 
 /// The debug overlay: debug drawing (on top or hidden by walls, channels), "Debug only" meshes (no
@@ -1309,7 +1438,9 @@ int main() {
         lods(materials);
         instancing(assets, materials);
         viewModes(assets, materials);
-        terrain(assets, materials);
+        sprites(assets, materials);
+        particleDraws(assets, materials);
+        particlesDemo(assets, materials);
         debugOverlay(assets, materials);
     }
     CloseWindow();

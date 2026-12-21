@@ -40,6 +40,7 @@ struct PackageSettings {
     bool shipping = true;       // Shipping: release, no dev tools. Development: optimized, with dev tools (Shift+F2)
     std::filesystem::path output = {};       // "" = <project>/Packaged/<platform>
     std::filesystem::path engineSource = {}; // "" = the source this editor was built from
+    std::vector<std::string> plugins = {};   // the project's enabled plugins: only these are built in and packaged
 };
 
 /// What's on this machine. Slow (runs each tool's --version): call it off the UI thread.

@@ -1,18 +1,20 @@
-#include "../ui/NumberFields.hpp"
-#include "AssetPicker.hpp"
-#include "panels/Panels.hpp"
-
+// The Terrain plugin's editor module: the Terrain window (presets, seed, size, shape, features,
+// layers) and World Settings > Terrain.
 #include <algorithm>
 #include <random>
 
 #include <imgui.h>
 
+#include <engine/plugin/Plugins.hpp>
 #include <engine/scene/Scene.hpp>
-#include <engine/scene/Terrain.hpp>
 
+#include <terrain/TerrainSubsystem.hpp>
+
+#include "AssetPicker.hpp"
 #include "EditActions.hpp"
-
-namespace panels {
+#include "EditorExtensions.hpp"
+#include "panels/Panels.hpp"
+#include "ui/NumberFields.hpp"
 
 namespace {
 
@@ -36,16 +38,15 @@ void field(Draft& d, bool& apply, F&& widget, const char* tip = nullptr) {
     if (ImGui::IsItemDeactivatedAfterEdit()) apply = true, d.editing = false;
 }
 
-} // namespace
-
-void terrain(EditorContext& ctx, bool* open) {
-    if (!*open) return;
+void terrainPanel(EditorContext& ctx, bool* open) {
     ImGui::SetNextWindowSize({360, 640}, ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Terrain", open)) return ImGui::End();
 
     static Draft d;
     Scene& scene = ctx.scene;
-    TerrainSettings& level = scene.world().terrain;
+    TerrainSubsystem* sub = scene.subsystem<TerrainSubsystem>();
+    if (!sub) return ImGui::End();
+    TerrainSettings& level = sub->settings();
     if (!d.editing) d.settings = level; // follow undo, scene loads and other panels
     TerrainSettings& t = d.settings;
     TerrainGenerator& g = t.generator;
@@ -60,6 +61,7 @@ void terrain(EditorContext& ctx, bool* open) {
 
     // ---- Presets ----
     ImGui::SeparatorText("Preset");
+    ImGui::PushID("presets"); // "Canyons" and "Dunes" are sliders below too: same labels, separate IDs
     const auto presets = terrainPresets();
     const float avail = ImGui::GetContentRegionAvail().x, gap = ImGui::GetStyle().ItemSpacing.x;
     const size_t columns = std::clamp(static_cast<size_t>(avail / (ImGui::CalcTextSize("Alpine Valleys").x + 20.0f)), size_t{2}, size_t{4});
@@ -73,6 +75,7 @@ void terrain(EditorContext& ctx, bool* open) {
         if (current) ImGui::PopStyleColor();
         ImGui::SetItemTooltip("%s", std::string(p.description).c_str());
     }
+    ImGui::PopID();
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 110.0f);
     field(d, apply, [&] { return ImGui::InputInt("Seed", &g.seed); }, "The same seed and settings give the same terrain on every machine");
     ImGui::SameLine();
@@ -96,7 +99,7 @@ void terrain(EditorContext& ctx, bool* open) {
         field(d, apply, [&] { return ui::SliderFloat("View Distance", &t.viewDistance, 500.0f, 16000.0f, "%.0f m"); });
         static constexpr AssetKind kMaterials[]{AssetKind::MaterialInstance, AssetKind::MasterMaterial};
         if (editor::assetField("Material", t.material, {.kinds = kMaterials, .none = "(Terrain default)"}, scene.assets())) apply = true;
-        ImGui::SetItemTooltip("Make an instance of engine:materials/Terrain.material.glsl to restyle grass, rock, snow and sand");
+        ImGui::SetItemTooltip("Make an instance of plugin:Terrain/materials/Terrain.material.glsl to restyle grass, rock, snow and sand");
     }
 
     // ---- Shape ----
@@ -142,11 +145,42 @@ void terrain(EditorContext& ctx, bool* open) {
     }
 
     ImGui::Separator();
-    const Terrain& land = scene.terrain();
+    const Terrain& land = sub->terrain();
     if (land.enabled())
         ImGui::TextDisabled("%d x %d tiles, %zu in memory | heights %.0f .. %.0f m", land.tilesX(), land.tilesZ(), land.tilesInMemory(),
                             land.minHeight() + 50.0f, land.maxHeight() - 50.0f);
     ImGui::End();
 }
 
-} // namespace panels
+void worldSection(EditorContext& ctx) {
+    TerrainSubsystem* sub = ctx.scene.subsystem<TerrainSubsystem>();
+    if (!sub) return;
+    TerrainSettings& t = sub->settings();
+    const float cell = ctx.scene.world().partition.cellSize;
+    if (t.enabled)
+        ImGui::TextDisabled("%s, seed %d, %.1f x %.1f km", t.generator.preset.c_str(), t.generator.seed, t.tilesX * cell / 1000.0f, t.tilesZ * cell / 1000.0f);
+    else
+        ImGui::TextDisabled("No terrain");
+    if (ImGui::Button(t.enabled ? "Edit Terrain..." : "Add Terrain...")) {
+        if (!t.enabled) {
+            t.enabled = true;
+            ctx.actions->commit();
+        }
+        ctx.openPanel("Terrain");
+    }
+}
+
+struct TerrainEditorModule final : eng::plugins::Module {
+    void startup() override {
+        editor::extensions::addPanel({"Terrain", terrainPanel});
+        editor::extensions::addWorldSettingsSection({"Terrain", worldSection});
+    }
+    void shutdown() override {
+        editor::extensions::removePanel("Terrain");
+        editor::extensions::removeWorldSettingsSection("Terrain");
+    }
+};
+
+} // namespace
+
+ENGINE_MODULE(TerrainEditor, TerrainEditorModule);

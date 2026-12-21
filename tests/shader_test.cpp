@@ -50,6 +50,33 @@ void preprocessExpandsIncludesOnceWithLineMarkers() {
     check(missing.problems.size() == 1, "missing root reported");
 }
 
+void vertexSectionsSplit() {
+    const std::map<std::string, std::string> files{
+        {"engine:shaders/lit.vs", "#version 330\nstruct Vertex { vec3 worldPos; };\n#pragma vertexhook\nvoid main() {}\n"},
+        {"engine:shaders/lit.fs", "#version 330\n#pragma material\nvoid main() {}\n"},
+        {"engine:shaders/include/bb.glsl", "void faceCamera(inout Vertex v) {}\n"},
+        {"materials/S.material.glsl",
+         "uniform float a;\n#pragma vertex\n#include \"engine:shaders/include/bb.glsl\"\nvoid vertex(inout Vertex v) { faceCamera(v); }\n#pragma endvertex\n"
+         "void surface() {}\n"},
+        {"materials/Plain.material.glsl", "void surface() {}\n"}};
+    const shader::Reader read = [&](const std::string& k) -> std::optional<std::string> {
+        const auto it = files.find(k);
+        return it == files.end() ? std::nullopt : std::optional{it->second};
+    };
+    const auto vs = shader::preprocess("engine:shaders/lit.vs", read, shader::Dialect::Glsl330, "materials/S.material.glsl");
+    const auto fs = shader::preprocess("engine:shaders/lit.fs", read, shader::Dialect::Glsl330, "materials/S.material.glsl");
+    check(vs.problems.empty() && fs.problems.empty(), "vertex sections: no problems");
+    check(has(vs.code, "#define MATERIAL_VERTEX 1") && has(vs.code, "void vertex(inout Vertex v)") && has(vs.code, "void faceCamera") &&
+              !has(vs.code, "void surface()") && !has(vs.code, "uniform float a;"),
+          "the vertex template gets only the material's vertex section (and its includes)");
+    check(!has(fs.code, "void vertex(") && !has(fs.code, "faceCamera") && has(fs.code, "void surface()") && has(fs.code, "uniform float a;"),
+          "the fragment template gets everything else");
+    const auto plain = shader::preprocess("engine:shaders/lit.vs", read, shader::Dialect::Glsl330, "materials/Plain.material.glsl");
+    check(!has(plain.code, "MATERIAL_VERTEX") && !has(plain.code, "void surface()"), "materials without one leave the vertex template alone");
+    check(shader::hasVertexSection(files.at("materials/S.material.glsl")) && !shader::hasVertexSection(files.at("materials/Plain.material.glsl")),
+          "hasVertexSection");
+}
+
 void parseLogMapsDriverFormats() {
     const std::vector<std::string> files{"lit.fs", "include/noise.glsl", "materials/Rock.material.glsl"};
     const auto d = shader::parseLog("2:14(7): error: `nope' undeclared\n"
@@ -140,6 +167,7 @@ uniform float emissiveMask = 1.0;
 } // namespace
 
 int main() {
+    vertexSectionsSplit();
     giSurfaceFromParameters();
     preprocessExpandsIncludesOnceWithLineMarkers();
     parseLogMapsDriverFormats();

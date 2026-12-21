@@ -1,0 +1,21 @@
+// Times the fountain's bursts itself: each one higher than the last, then it starts low again.
+// me.burst() fires the ParticleEmitter's burst now; me.particleSpeed sets how fast new sparks fly.
+arg beat = 0.6           // @range(0.1,5) Seconds between bursts
+arg low = 4.0            // @range(0,20) First burst's speed, m/s
+arg high = 11.0          // @range(0,30) Speed before it starts over
+
+speed is low
+timer is 0.0
+
+on begin
+    me.emitting = false  // no schedule of its own: this script is the schedule
+
+when tick
+    timer -= deltaTime
+    if timer <= 0
+        timer = beat
+        me.particleSpeed = speed
+        me.setParticleColors(hsv(40 + speed * 4, 0.3, 1), hsv(speed * 3, 1, 1))
+        me.burst()
+        speed += 1.5
+        if speed > high then speed = low

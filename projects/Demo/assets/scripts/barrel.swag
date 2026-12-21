@@ -1,0 +1,20 @@
+// Walk into it: boom. world.effect plays a built-in effect (or a prefab) once at a spot and removes it
+// when it's done, so a script can fire and forget. The barrel comes back a few seconds later.
+arg respawn = 4.0        // @range(0.5,30) Seconds until it's back
+
+homeY is me.y
+timer is 0.0
+
+when me.enter(Thirdperson player)
+    world.effect("Explosion", me.x, me.y + 0.4, me.z)
+    world.effect("Smoke", me.x, me.y + 0.6, me.z)
+    player.shake(0.6)
+    me.y = homeY - 100   // out of the way (and out of reach) until it respawns
+    timer = respawn
+
+when tick
+    if timer > 0
+        timer -= deltaTime
+        if timer <= 0
+            me.y = homeY
+            world.effect("Poof", me.x, me.y + 0.4, me.z)

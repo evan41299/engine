@@ -69,6 +69,10 @@ int main() {
               has(dev.commands[0], "-DCMAKE_BUILD_TYPE=RelWithDebInfo"),
           "Shipping builds without dev tools; Development keeps them");
     check(has(cfg, "-DENGINE_PROJECT=" + project.string()) && has(ship.commands[1], "dist"), "it builds this project's dist target");
+    editor::PackageSettings withPlugins;
+    withPlugins.plugins = {"Terrain", "Mine"};
+    check(has(cfg, "-DENGINE_PLUGINS=NONE") && has(editor::planPackage(project, withPlugins, tools).commands[0], "-DENGINE_PLUGINS=Terrain;Mine"),
+          "only the project's enabled plugins are built into the game");
     check(ship.build != dev.build && ship.build.parent_path() == project / ".engine" / "build", "a build folder per setup, kept in the project's .engine/");
     check(std::ranges::any_of(cfg, [](const std::string& a) { return a.starts_with("-DFETCHCONTENT_SOURCE_DIR_"); }),
           "libraries this editor already downloaded are reused (no downloads)");

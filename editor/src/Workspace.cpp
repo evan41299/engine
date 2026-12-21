@@ -1,4 +1,5 @@
 #include "Workspace.hpp"
+#include "EditorExtensions.hpp"
 
 #include <engine/core/Platform.hpp>
 
@@ -146,12 +147,14 @@ void Workspace::registerSettings() {
         int v = 0;
         if (std::sscanf(line, "%63[^=]=%d", name, &v) != 2) return;
         for (int i = 0; i < PanelCount; ++i)
-            if (std::strcmp(name, kLabel[i]) == 0) ws->open_[i] = v != 0;
+            if (std::strcmp(name, kLabel[i]) == 0) return void(ws->open_[i] = v != 0);
+        ws->extraOpen_[name] = v != 0; // a plugin's panel (maybe not loaded yet)
     };
     panels.WriteAllFn = [](ImGuiContext*, ImGuiSettingsHandler* h, ImGuiTextBuffer* buf) {
         auto* ws = static_cast<Workspace*>(h->UserData);
         buf->appendf("[%s][Visible]\n", kPanelsSection);
         for (int i = 0; i < PanelCount; ++i) buf->appendf("%s=%d\n", kLabel[i], ws->open_[i] ? 1 : 0);
+        for (const auto& [name, on] : ws->extraOpen_) buf->appendf("%s=%d\n", name.c_str(), on ? 1 : 0);
         buf->append("\n");
     };
     ImGui::AddSettingsHandler(&panels);
@@ -230,8 +233,9 @@ void Workspace::beforeFrame() {
         ImGui::MarkIniSettingsDirty();
     }
     // Our state isn't ImGui's, so tell it when to rewrite imgui.ini.
-    if (open_ != savedOpen_ || !(prefs_ == savedPrefs_)) {
+    if (open_ != savedOpen_ || extraOpen_ != savedExtraOpen_ || !(prefs_ == savedPrefs_)) {
         savedOpen_ = open_;
+        savedExtraOpen_ = extraOpen_;
         savedPrefs_ = prefs_;
         ImGui::MarkIniSettingsDirty();
     }
@@ -265,7 +269,7 @@ void Workspace::buildDefaultLayout(unsigned int id) {
     ImGui::DockBuilderDockWindow(kWindow[Hierarchy], left);
     ImGui::DockBuilderDockWindow(kWindow[Material], right); // tabbed with the inspector
     ImGui::DockBuilderDockWindow(kWindow[WorldSettings], right);
-    ImGui::DockBuilderDockWindow(kWindow[Terrain], right);
+    ImGui::DockBuilderDockWindow(kWindow[Plugins], center);
     ImGui::DockBuilderDockWindow(kWindow[Inspector], right); // docked last: the tab in front
     ImGui::DockBuilderDockWindow(kWindow[Console], bottom);
     ImGui::DockBuilderDockWindow(kWindow[ContentBrowser], bottom); // tabbed with the console
@@ -280,6 +284,8 @@ void Workspace::resetLayout() {
 
 void Workspace::windowMenu() {
     for (int i = 0; i < PanelCount; ++i) ImGui::MenuItem(kLabel[i], nullptr, &open_[i]);
+    if (!editor::extensions::panels().empty()) ImGui::SeparatorText("Plugins");
+    for (const auto& p : editor::extensions::panels()) ImGui::MenuItem(p.name.c_str(), nullptr, open(p.name, p.openByDefault));
     ImGui::Separator();
     if (ImGui::MenuItem("Reset Layout")) resetLayout();
 }

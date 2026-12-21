@@ -22,7 +22,7 @@
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 60;
+inline constexpr size_t kGlobalCount = 61;
 
 /// Unbinds the texture units materials keep their engine textures on (7..9, 12..15: GI, AO,
 /// reflections). Call before rendering into a target one of them may be: sampling a texture while
@@ -36,6 +36,7 @@ struct MaterialProgram {
     bool valid = false;                          // has a working shader (maybe from an earlier compile)
     bool failed = false;                         // the latest compile failed
     bool clips = false;                          // its code can discard pixels (alphaClip, discard): kept out of the depth prepass
+    shader::Blend blend = shader::Blend::Opaque; // `#pragma blend`: drawn after solid meshes, without writing depth
     std::vector<material::ParamDesc> params;     // of the working shader
     std::vector<shader::Diagnostic> diagnostics; // of the latest compile
     std::vector<std::string> files;              // every file it's built from (hot reload)
@@ -154,6 +155,8 @@ public:
 
     /// Its pixels are all solid (it never discards), so the depth prepass may draw it.
     [[nodiscard]] bool opaque(std::string_view instanceKey);
+    /// How it blends (`#pragma blend`); a broken one draws with MasterLit (opaque).
+    [[nodiscard]] shader::Blend blend(std::string_view instanceKey);
     /// Ready to pass to DrawMesh: the instance's shader, uniforms and textures, tinted.
     /// The returned material is shared scratch: valid until the next bind.
     const Material& bind(std::string_view instanceKey, Color tint, bool instanced = false);

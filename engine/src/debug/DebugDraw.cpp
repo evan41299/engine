@@ -108,7 +108,7 @@ void drawCollision(const Scene& scene) {
         const auto* body = reg.try_get<RigidBody>(e);
         const Color c = col.trigger ? Color{255, 220, 60, 255} : !body || body->type == BodyType::Static ? Color{90, 170, 255, 255} : Color{80, 255, 120, 255};
         const Vector3 s = pose.scale;
-        if (col.shape == ColliderShape::Box) {
+        if (col.shape == ColliderShape::Box || col.shape == ColliderShape::Hull) { // a hull: its bounds
             rlPushMatrix();
             rlTranslatef(pose.position.x, pose.position.y, pose.position.z);
             Vector3 axis;

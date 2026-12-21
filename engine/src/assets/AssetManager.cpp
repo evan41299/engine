@@ -1,6 +1,11 @@
 #include "engine/assets/AssetManager.hpp"
+#include "engine/plugin/Plugins.hpp"
 
+#include <algorithm>
 #include <fstream>
+#include <vector>
+
+#include <raymath.h>
 #include <iterator>
 
 #include "engine/core/Platform.hpp"
@@ -11,6 +16,7 @@ namespace {
 
 constexpr std::string_view kBuiltin = "builtin:";
 constexpr std::string_view kEngine = "engine:";
+constexpr std::string_view kPlugin = "plugin:"; // plugin:<Name>/<path in its content/>
 constexpr std::string_view kSwaggi = "swaggi:";
 
 /// `file` relative to `dir` with forward slashes, or "" if it's not inside.
@@ -23,7 +29,96 @@ std::string inside(const std::filesystem::path& dir, const std::filesystem::path
     return utf8Generic(rel);
 }
 
+/// Triangles with flat normals, wound to face away from `inside` (a point within the convex piece they bound).
+struct MeshBuilder {
+    std::vector<float> pos, nor, uv;
+    void tri(Vector3 a, Vector3 b, Vector3 c, Vector3 inside) {
+        Vector3 n = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(b, a), Vector3Subtract(c, a)));
+        const Vector3 mid = Vector3Scale(Vector3Add(Vector3Add(a, b), c), 1.0f / 3.0f);
+        if (Vector3DotProduct(n, Vector3Subtract(mid, inside)) < 0.0f) std::swap(b, c), n = Vector3Negate(n);
+        for (const Vector3& v : {a, b, c}) {
+            pos.insert(pos.end(), {v.x, v.y, v.z});
+            nor.insert(nor.end(), {n.x, n.y, n.z});
+            // Box projection on the face's main axis: textures tile at 1 per meter on every side.
+            const float ax = std::abs(n.x), ay = std::abs(n.y);
+            const Vector2 t = ax >= ay && ax >= std::abs(n.z) ? Vector2{v.z, v.y} : ay >= std::abs(n.z) ? Vector2{v.x, v.z} : Vector2{v.x, v.y};
+            uv.insert(uv.end(), {t.x + 0.5f, t.y + 0.5f});
+        }
+    }
+    void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 inside) { tri(a, b, c, inside), tri(a, c, d, inside); }
+    void box(Vector3 lo, Vector3 hi) {
+        const Vector3 in = Vector3Scale(Vector3Add(lo, hi), 0.5f);
+        const auto P = [&](int x, int y, int z) { return Vector3{x ? hi.x : lo.x, y ? hi.y : lo.y, z ? hi.z : lo.z}; };
+        quad(P(0, 0, 0), P(1, 0, 0), P(1, 0, 1), P(0, 0, 1), in), quad(P(0, 1, 0), P(1, 1, 0), P(1, 1, 1), P(0, 1, 1), in);
+        quad(P(0, 0, 0), P(0, 1, 0), P(0, 1, 1), P(0, 0, 1), in), quad(P(1, 0, 0), P(1, 1, 0), P(1, 1, 1), P(1, 0, 1), in);
+        quad(P(0, 0, 0), P(1, 0, 0), P(1, 1, 0), P(0, 1, 0), in), quad(P(0, 0, 1), P(1, 0, 1), P(1, 1, 1), P(0, 1, 1), in);
+    }
+    Mesh upload() {
+        Mesh m{};
+        m.vertexCount = static_cast<int>(pos.size() / 3);
+        m.triangleCount = m.vertexCount / 3;
+        const auto copy = [](const std::vector<float>& v) {
+            auto* p = static_cast<float*>(MemAlloc(static_cast<unsigned>(v.size() * sizeof(float))));
+            std::copy(v.begin(), v.end(), p);
+            return p;
+        };
+        m.vertices = copy(pos), m.normals = copy(nor), m.texcoords = copy(uv);
+        UploadMesh(&m, false);
+        return m;
+    }
+};
+
+/// A ramp filling the unit cube: low at +Z, high at -Z (the back).
+Mesh wedgeMesh() {
+    MeshBuilder b;
+    const Vector3 in{0.0f, -0.2f, -0.2f};
+    const Vector3 a{-0.5f, -0.5f, 0.5f}, bb{0.5f, -0.5f, 0.5f}, c{0.5f, -0.5f, -0.5f}, d{-0.5f, -0.5f, -0.5f}, e{0.5f, 0.5f, -0.5f}, f{-0.5f, 0.5f, -0.5f};
+    b.quad(a, bb, c, d, in); // bottom
+    b.quad(d, c, e, f, in);  // back
+    b.quad(a, bb, e, f, in); // slope
+    b.tri(a, d, f, in), b.tri(bb, c, e, in);
+    return b.upload();
+}
+
+/// Four steps rising toward -Z, filling the unit cube.
+Mesh stairsMesh(int steps = 4) {
+    MeshBuilder b;
+    for (int i = 0; i < steps; ++i) {
+        const float z1 = 0.5f - static_cast<float>(i) / steps, z0 = 0.5f - static_cast<float>(i + 1) / steps;
+        b.box({-0.5f, -0.5f, z0}, {0.5f, -0.5f + static_cast<float>(i + 1) / steps, z1});
+    }
+    return b.upload();
+}
+
+/// A 1 x 1 quad in its XY plane facing +Z (sprites: camera-facing materials turn it). Two extra
+/// vertices no triangle uses stretch its bounds to a cube, so culling holds whichever way it turns.
+Mesh quadMesh() {
+    Mesh m{};
+    m.vertexCount = 6;
+    m.triangleCount = 2;
+    const float pos[18] = {-0.5f, -0.5f, 0, 0.5f, -0.5f, 0, 0.5f, 0.5f, 0, -0.5f, 0.5f, 0, 0, 0, -0.5f, 0, 0, 0.5f};
+    const float nor[18] = {0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1};
+    const float uv[12] = {0, 1, 1, 1, 1, 0, 0, 0, 0.5f, 0.5f, 0.5f, 0.5f}; // raylib's v runs down the picture
+    const unsigned short idx[6] = {0, 1, 2, 0, 2, 3};
+    m.vertices = static_cast<float*>(MemAlloc(sizeof pos)), std::copy(pos, pos + 18, m.vertices);
+    m.normals = static_cast<float*>(MemAlloc(sizeof nor)), std::copy(nor, nor + 18, m.normals);
+    m.texcoords = static_cast<float*>(MemAlloc(sizeof uv)), std::copy(uv, uv + 12, m.texcoords);
+    m.indices = static_cast<unsigned short*>(MemAlloc(sizeof idx)), std::copy(idx, idx + 6, m.indices);
+    UploadMesh(&m, false);
+    return m;
+}
+
 Model loadBuiltin(std::string_view name) {
+    const auto centered = [](Mesh m) { // raylib builds these from y = 0 up: center them like the cube
+        Model model = LoadModelFromMesh(m);
+        model.transform = MatrixTranslate(0.0f, -0.5f, 0.0f);
+        return model;
+    };
+    if (name == "cylinder") return centered(GenMeshCylinder(0.5f, 1.0f, 24));
+    if (name == "cone") return centered(GenMeshCone(0.5f, 1.0f, 24));
+    if (name == "wedge") return LoadModelFromMesh(wedgeMesh());
+    if (name == "stairs") return LoadModelFromMesh(stairsMesh());
+    if (name == "quad") return LoadModelFromMesh(quadMesh());
     if (name == "sphere") return LoadModelFromMesh(GenMeshSphere(0.5f, 24, 24));
     if (name == "plane") return LoadModelFromMesh(GenMeshPlane(1.0f, 1.0f, 1, 1));
     if (name != "cube") TraceLog(LOG_WARNING, "ASSETS: unknown builtin '%.*s', using cube", int(name.size()), name.data());
@@ -54,6 +149,12 @@ std::filesystem::path AssetManager::path(std::string_view key) const {
     if (key.starts_with(kBuiltin) || key.empty()) return {};
     if (key.starts_with(kEngine)) return engineContentDir() / key.substr(kEngine.size());
     if (key.starts_with(kSwaggi)) return swaggiShaderDir() / key.substr(kSwaggi.size());
+    if (key.starts_with(kPlugin)) {
+        const std::string_view rest = key.substr(kPlugin.size());
+        const size_t slash = rest.find('/');
+        const std::filesystem::path dir = plugins::manager().contentDir(rest.substr(0, slash));
+        return dir.empty() || slash == std::string_view::npos ? std::filesystem::path{} : dir / rest.substr(slash + 1);
+    }
     std::string onDisk;
     auto file = caseFix_.resolve(root_, key, &onDisk);
     if (!onDisk.empty())
@@ -66,6 +167,8 @@ std::string AssetManager::keyOf(const std::filesystem::path& file) const {
     if (auto rel = inside(root_, file); !rel.empty()) return rel;
     if (auto rel = inside(swaggiShaderDir(), file); !rel.empty()) return std::string(kSwaggi) + rel;
     if (auto rel = inside(engineContentDir(), file); !rel.empty()) return std::string(kEngine) + rel;
+    for (const plugins::Descriptor& d : plugins::manager().plugins())
+        if (auto rel = inside(d.content(), file); !rel.empty()) return std::string(kPlugin) + d.name + "/" + rel;
     return {};
 }
 

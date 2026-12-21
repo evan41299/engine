@@ -14,6 +14,7 @@
 #include <engine/scene/Scene.hpp>
 
 #include "EditActions.hpp"
+#include "EditorExtensions.hpp"
 
 namespace panels {
 
@@ -199,18 +200,12 @@ void worldSettings(EditorContext& ctx, bool* open) {
         ImGui::SetItemTooltip("Spawned for every player as they join (the starting ones too), at a Player Start,\n"
                               "owned by them. Scripts hear it: when world.playerJoined");
     }
-    if (ImGui::CollapsingHeader("Terrain", ImGuiTreeNodeFlags_DefaultOpen)) {
-        const TerrainSettings& t = w.terrain;
-        if (t.enabled)
-            ImGui::TextDisabled("%s, seed %d, %.1f x %.1f km", t.generator.preset.c_str(), t.generator.seed, t.tilesX * w.partition.cellSize / 1000.0f,
-                                t.tilesZ * w.partition.cellSize / 1000.0f);
-        else
-            ImGui::TextDisabled("No terrain");
-        if (ImGui::Button(t.enabled ? "Edit Terrain..." : "Add Terrain...")) {
-            if (!t.enabled) w.terrain.enabled = true, changed = done = true;
-            ctx.openTerrain();
+    for (const auto& section : editor::extensions::worldSettingsSections()) // plugins' (Terrain, ...)
+        if (ImGui::CollapsingHeader(section.name.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::PushID(section.name.c_str());
+            section.draw(ctx);
+            ImGui::PopID();
         }
-    }
     if (ImGui::CollapsingHeader("World Partition", ImGuiTreeNodeFlags_DefaultOpen)) {
         PartitionSettings& p = w.partition;
         done |= edit(changed, [&] { return ImGui::Checkbox("Stream in Play", &p.enabled); });

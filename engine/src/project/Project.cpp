@@ -208,6 +208,43 @@ ProjectSettings safeSettings(ProjectSettings s) {
     return s;
 }
 
+namespace {
+
+QuickMenu readQuickMenu(const json& j) {
+    QuickMenu m;
+    for (const json& js : j.value("sections", json::array())) {
+        if (!js.is_object() || m.sections.size() >= QuickMenu::kMaxSections) continue;
+        QuickMenuSection s;
+        s.name = js.value("name", std::string("Section"));
+        if (const auto c = js.find("color"); c != js.end() && c->is_array() && c->size() >= 3)
+            s.color = {(*c)[0].get<unsigned char>(), (*c)[1].get<unsigned char>(), (*c)[2].get<unsigned char>(), 255};
+        s.hidden = js.value("hidden", false);
+        s.folder = js.value("folder", std::string());
+        for (const json& ji : js.value("items", json::array())) {
+            if (!ji.is_object() || s.items.size() >= QuickMenu::kMaxItems) continue;
+            s.items.push_back({ji.value("label", std::string()), ji.value("icon", std::string("action")), ji.value("kind", std::string("action")),
+                               ji.value("command", std::string())});
+        }
+        m.sections.push_back(std::move(s));
+    }
+    return m;
+}
+
+json writeQuickMenu(const QuickMenu& m) {
+    json sections = json::array();
+    for (const QuickMenuSection& s : m.sections) {
+        json items = json::array();
+        for (const QuickMenuItem& i : s.items) items.push_back({{"label", i.label}, {"icon", i.icon}, {"kind", i.kind}, {"command", i.command}});
+        json js{{"name", s.name}, {"color", {s.color.r, s.color.g, s.color.b}}, {"items", items}};
+        if (s.hidden) js["hidden"] = true;
+        if (!s.folder.empty()) js["folder"] = s.folder;
+        sections.push_back(std::move(js));
+    }
+    return {{"sections", sections}};
+}
+
+} // namespace
+
 std::optional<Project> Project::load(const fs::path& path, std::string* error) {
     std::error_code ec;
     const fs::path file = fs::is_directory(path, ec) ? path / kFileName : path;
@@ -224,6 +261,10 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
         p.name = j.value("name", p.root.filename().string());
         p.startupScene = j.value("startupScene", p.startupScene);
         if (const auto it = j.find("input"); it != j.end() && it->is_object()) p.input = readInput(*it);
+        if (const auto it = j.find("quickMenu"); it != j.end() && it->is_object()) p.quickMenu = readQuickMenu(*it);
+        if (const auto it = j.find("plugins"); it != j.end() && it->is_object())
+            for (const auto& [name, on] : it->items())
+                if (on.is_boolean()) p.plugins[name] = on.get<bool>();
         if (const auto it = j.find("settings"); it != j.end() && it->is_object()) {
             ProjectSettings& s = p.settings;
             s.physicsRate = std::clamp(it->value("physicsRate", s.physicsRate), 10, 1000);
@@ -298,10 +339,11 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
 bool Project::save(std::string* error) const {
     const ProjectSettings& s = settings;
     const ShadowSettings& sh = s.lighting.shadows;
-    const json j{{"format", kFormat},
+    json j{{"format", kFormat},
                  {"name", name},
                  {"startupScene", startupScene},
                  {"input", writeInput(input)},
+                 {"plugins", plugins},
                  {"settings",
                   {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate}, {"keepPlayChanges", s.keepPlayChanges}, {"workerThreads", s.workerThreads}, {"localPlayers", s.localPlayers}, {"maxPlayers", s.maxPlayers},
                    {"splitScreen", s.splitScreen}, {"splitScreenGI", s.splitScreenGI}, {"splitLayout", s.splitLayout == SplitLayout::Stacked ? "stacked" : "sideBySide"},
@@ -324,6 +366,7 @@ bool Project::save(std::string* error) const {
                      {"contactShadows", writeContactShadows(s.lighting.contactShadows)},
                      {"reflections", writeReflections(s.lighting.reflections)}}},
                    {"post", writePost(s.post)}}}};
+    if (!(quickMenu == QuickMenu::defaults())) j["quickMenu"] = writeQuickMenu(quickMenu); // the defaults stay out (so they can improve)
     std::ofstream out(file(), std::ios::binary | std::ios::trunc);
     out << j.dump(2) << '\n';
     return out ? true : fail(error, "Couldn't write " + file().string());

@@ -3,7 +3,7 @@
 #include <raylib.h>
 
 #include "engine/render/Environment.hpp"
-#include "engine/scene/TerrainSettings.hpp"
+#include <type_traits>
 
 namespace eng {
 
@@ -53,7 +53,7 @@ struct WorldSettings {
     /// owned by that player. Empty: the level places its own characters.
     std::string playerPrefab;
     PartitionSettings partition;
-    TerrainSettings terrain;
+    // Plugins keep their own per-level settings (SceneSubsystem), saved beside these.
 };
 
 } // namespace eng

@@ -1,0 +1,15 @@
+// A plate that fires the confetti cannon: a burst in fresh random colors every time you step on it,
+// and the HUD counts the confetti still in the air (me.particleCount on the cannon's emitter).
+arg Entity confetti      // the cannon's ParticleEmitter (Emitting off: it only fires when told)
+
+on begin
+    confetti.emitting = false
+
+when me.enter(Thirdperson player)
+    confetti.setParticleColors(hsv(math.rand(0, 360), 0.8, 1), hsv(math.rand(0, 360), 0.8, 1))
+    confetti.burst()
+    me.color = hsv(math.rand(0, 360), 0.6, 1)
+
+when tick
+    if confetti.particleCount > 0
+        hud.text("Confetti in the air: {confetti.particleCount}", 20, 20, 22, white)

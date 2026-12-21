@@ -1,0 +1,79 @@
+#pragma once
+#include <functional>
+#include <optional>
+#include <string>
+
+#include <entt/entity/entity.hpp>
+#include <imgui.h>
+#include <raylib.h>
+
+namespace eng {
+class Scene;
+}
+
+/// Placing something in the level by pointing (the quick menu's shapes and prefabs): the real thing
+/// follows the mouse, sitting on whatever is under it, until you click.
+///
+///     left click / Enter    put it down (one undo step; it's selected)
+///     Shift + left click    put it down and keep placing another
+///     right click / Esc     cancel
+///     wheel                 turn it (the snap angle)      Shift+wheel  size      Alt+wheel  raise
+///     N                     line it up with the surface it's on (else it stays upright)
+namespace quickmenu {
+
+struct PlacementRequest {
+    std::string asset;            // builtin:wedge, prefabs/Tree.prefab.json, models/rock.glb
+    Vector3 scale{1.0f, 1.0f, 1.0f};
+    std::string label;            // what the hint line calls it
+};
+
+struct PlacementInput {
+    Ray ray{};                    // from the camera through the mouse
+    bool hovered = false;         // the mouse is over the viewport image
+    bool click = false, enter = false, cancel = false; // left click, Enter, right click or Esc (this frame)
+    bool shift = false, alt = false;
+    float wheel = 0.0f;
+    bool toggleAlign = false;     // N pressed
+    bool snap = false;
+    float snapMove = 0.5f, snapRotate = 15.0f, snapScale = 0.1f;
+};
+
+class PlacementTool {
+public:
+    enum class Result { Active, Placed, Cancelled, Idle };
+    /// Makes the entity being placed from an asset (its root): the editor's spawner.
+    using Spawner = std::function<entt::entity(eng::Scene&, const PlacementRequest&)>;
+
+    explicit PlacementTool(Spawner spawner) : spawner_(std::move(spawner)) {}
+
+    /// Starts placing (replacing anything being placed). False if the asset can't be made.
+    bool begin(eng::Scene& scene, PlacementRequest request);
+    /// Removes what's being placed (Esc, Play, a scene change).
+    void cancel(eng::Scene& scene);
+    [[nodiscard]] bool active() const noexcept { return ghost_ != entt::null; }
+    [[nodiscard]] const PlacementRequest& request() const noexcept { return request_; }
+
+    /// A frame: moves it under the mouse; confirms or cancels on the input. Placed: it stays in the
+    /// scene (`placed()`); the caller records the undo step, selects it and, when `again()` (Shift-click),
+    /// begins the next with the same request (turned and sized the same).
+    Result update(eng::Scene& scene, const PlacementInput& in);
+    [[nodiscard]] entt::entity placed() const noexcept { return placed_; }
+    [[nodiscard]] bool again() const noexcept { return again_; }
+    /// The last surface point it sat on.
+    [[nodiscard]] std::optional<Vector3> surface() const noexcept { return surface_; }
+
+    /// Its outline (in the 3D overlay pass) and the hint line (ImGui, over the viewport).
+    void drawWorld(const eng::Scene& scene) const;
+    void drawHint(ImDrawList& dl, ImVec2 viewportMin, ImVec2 viewportSize) const;
+
+private:
+    Spawner spawner_;
+    PlacementRequest request_;
+    entt::entity ghost_ = entt::null, placed_ = entt::null;
+    float yaw_ = 0.0f, scale_ = 1.0f, raise_ = 0.0f;
+    bool align_ = false, again_ = false;
+    std::optional<Vector3> surface_;
+    Vector3 normal_{0, 1, 0};
+};
+
+} // namespace quickmenu

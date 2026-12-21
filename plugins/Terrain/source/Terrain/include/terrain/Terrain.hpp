@@ -8,7 +8,7 @@
 #include <raylib.h>
 
 #include "engine/scene/Components.hpp"
-#include "engine/scene/TerrainSettings.hpp"
+#include "terrain/TerrainSettings.hpp"
 
 namespace eng {
 
@@ -27,7 +27,7 @@ class Jobs;
 /// between neighbours drawn at different levels.
 class Terrain {
 public:
-    /// Where tile generation runs (the engine's workers); null: on the calling thread.
+    /// Where tile generation runs; null (default): the application's workers (Jobs::shared()), if any.
     static void setDefaultJobs(Jobs* jobs) noexcept;
 
     Terrain();

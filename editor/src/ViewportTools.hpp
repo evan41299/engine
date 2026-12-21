@@ -34,6 +34,15 @@ struct GizmoSettings {
 
 /// The entity under a point of a w x h viewport, or entt::null.
 [[nodiscard]] entt::entity pick(const eng::Scene& scene, const Camera3D& cam, Vector2 local, int w, int h);
+
+/// Where a ray first meets a mesh (skipping `skip`'s whole subtree) or any ground (terrain): the point,
+/// the surface's normal and the entity hit (null for ground).
+struct SurfaceHit {
+    Vector3 point, normal;
+    entt::entity entity = entt::null;
+    float distance = 0.0f;
+};
+[[nodiscard]] std::optional<SurfaceHit> raycastSurface(const eng::Scene& scene, Ray ray, entt::entity skip = entt::null, float maxDistance = 10000.0f);
 /// Draws the gizmo on the selection's primary over the viewport rect and moves the whole selection
 /// with it (each selected tree once, about the primary; written back relative to parents). `onStart`
 /// runs as a drag begins, before anything moves: Alt+drag duplicates there (the selection becomes

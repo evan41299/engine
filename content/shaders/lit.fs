@@ -44,7 +44,7 @@ void main() {
         return;
     }
 
-    vec3 color = shade(s, i);
+    vec3 color = s.unlit ? s.emissive : shade(s, i);
     color = applyFog(color, length(viewPos - vWorldPos));
     finalColor = vec4(toOutput(color), s.alpha);
 }

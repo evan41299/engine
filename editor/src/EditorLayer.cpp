@@ -1,7 +1,10 @@
 #include "ui/NumberFields.hpp"
 #include "AssetPicker.hpp"
 #include "EditorLayer.hpp"
-#include <engine/scene/Terrain.hpp>
+#include "EditorExtensions.hpp"
+#include "quickmenu/QuickMenuSettings.hpp"
+#include "PluginsWindow.hpp"
+#include <engine/plugin/Plugins.hpp>
 #include <engine/game/Registry.hpp>
 
 #include "InputBindingsUI.hpp"
@@ -28,6 +31,7 @@
 #include <engine/core/Application.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
+#include <engine/scene/Particles.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 
 #include "Assets.hpp"
@@ -73,9 +77,9 @@ void EditorLayer::onAttach(Application& app) {
         prefab_->open(file);
         *workspace_->open(Workspace::Prefab) = true;
     };
-    ctx_->openTerrain = [this] {
-        *workspace_->open(Workspace::Terrain) = true;
-        ImGui::SetWindowFocus(Workspace::kWindow[Workspace::Terrain]);
+    ctx_->openPanel = [this](const std::string& name) {
+        *workspace_->open(name) = true;
+        ImGui::SetWindowFocus(name.c_str());
     };
     ctx_->editMaterial = [this](const std::string& key) {
         material_.open(key);
@@ -129,6 +133,7 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     browser_.setRoot(project->assets(), project->scratch() / "trash");
     ctx_->prefabDir = project->assets() / "prefabs";
     project_ = std::move(*project);
+    applyPlugins();
     applyProjectSettings();
     workspace_->addRecentProject(project_.root.string());
     TraceLog(LOG_INFO, "EDITOR: opened project %s (%s)", project_.name.c_str(), eng::utf8(project_.root).c_str());
@@ -139,6 +144,14 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     if (std::filesystem::exists(project_.startupScenePath(), ec)) loadScene(project_.startupScenePath());
     else newScene();
     return true;
+}
+
+void EditorLayer::applyPlugins() {
+    eng::plugins::manager().load(project_.root, project_.plugins);
+    for (const auto& d : eng::plugins::manager().plugins())
+        if (const auto missing = eng::plugins::manager().missingModules(d.name, true); !missing.empty() && eng::plugins::manager().enabled(d.name))
+            TraceLog(LOG_WARNING, "PLUGINS: %s is on, but this editor wasn't built with its module %s: rebuild the editor", d.name.c_str(),
+                     missing.front().c_str());
 }
 
 void EditorLayer::reportNonPortableNames(const std::filesystem::path& assets) {
@@ -262,6 +275,8 @@ void EditorLayer::setMouseCaptured(bool on) {
 }
 
 void EditorLayer::play() {
+    placement_.cancel(*scene_); // nothing half-placed goes into Play
+    radial_.close();
     actions_->commit(); // the pre-play state is an undo step of its own
     if (workspace_->prefs().captureMouse) setMouseCaptured(true);
     skyClockAtPlay_ = scene_->skyClock();
@@ -305,6 +320,7 @@ void EditorLayer::keepPlayChanges(bool keep) {
 }
 
 void EditorLayer::save() {
+    placement_.cancel(*scene_); // what's being placed isn't part of the level yet
     if (scenePath_.empty()) { // untitled: ask for a name first
         openPopup_ = Popup::SaveAs;
         return;
@@ -423,9 +439,10 @@ void EditorLayer::onUpdate(float dt) {
     scripts_->pollHotReload(dt);
     if (playing() && !paused_) session_->frame(dt); // presentation-only C++ systems
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
-    if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_, dt); // Alt+drag on the gizmo duplicates, not orbits
+    if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_ && !quickMenuBusy(), dt); // Alt+drag on the gizmo duplicates, not orbits
     // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
     if (scene_->skyPreview() && !playing()) scene_->advanceSky(dt);
+    if (!playing()) eng::particles::update(scene_->registry(), dt); // the editor previews emitters (Play: GameSession)
     shortcuts();
 
     if (const std::string title = windowTitle(); title != osTitle_) {
@@ -444,6 +461,7 @@ void EditorLayer::shortcuts() {
     if (IsKeyPressed(KEY_F6) && playing()) paused_ = !paused_;
     if (IsKeyPressed(KEY_F7) && playing()) paused_ = stepOnce_ = true;
 
+    if (quickMenuBusy() || spaceHeld_) return; // the quick menu and placing have the keys (Esc, Enter, arrows, numbers)
     // Typing: keys belong to the field / code. The prefab editor handles its own keys.
     if (ImGui::GetIO().WantTextInput || code_.focused() || prefab_->focused()) return;
     const bool ctrl = ctrlDown();
@@ -666,6 +684,7 @@ void EditorLayer::onRender(float alpha) {
     if (gizmos)
         overlays.world = [this, flags] {
             if (!gameCamActive_ && workspace_->prefs().showGrid) DrawGrid(40, 1.0f);
+            placement_.drawWorld(*scene_);
             if (workspace_->prefs().showPartition) {
                 const auto away = session_->partition().unloadedCells();
                 viewport::drawPartition(*scene_, renderCam_.position, away);
@@ -693,10 +712,10 @@ void EditorLayer::viewportDrop(Vector2 origin) {
         case AssetKind::Scene: openScene(project_.assets() / asset); break;
         case AssetKind::Prefab:
         case AssetKind::Model3D: {
-            // Where the mouse ray meets the terrain, else the ground plane (y = 0), else 10 m ahead.
+            // Where the mouse ray meets the ground (terrain), else the ground plane (y = 0), else 10 m ahead.
             const Ray ray = GetScreenToWorldRayEx(local, renderCam_, viewportW_, viewportH_);
             const float t = ray.direction.y < -1e-4f ? -ray.position.y / ray.direction.y : 10.0f;
-            const auto ground = scene_->terrain().raycast(ray.position, ray.direction);
+            const auto ground = scene_->raycastGround(ray.position, ray.direction);
             placeAsset(asset, ground ? *ground : Vector3Add(ray.position, Vector3Scale(ray.direction, t)));
             break;
         }
@@ -753,7 +772,9 @@ void EditorLayer::drawViewport() {
             const ImVec2 min = ImGui::GetItemRectMin();
             const bool imageHovered = ImGui::IsItemHovered();
             viewportDrop({min.x, min.y});
-            drawGizmo({min.x, min.y}, {size.x, size.y});
+            // The quick menu (hold Space) and placing by pointing: while either is on, it has the mouse.
+            const bool quick = !playing() && quickMenuFrame({min.x, min.y}, {size.x, size.y}, imageHovered);
+            if (!placement_.active()) drawGizmo({min.x, min.y}, {size.x, size.y});
 
             // Time of day, top-right of the viewport (when the level has a sky).
             bool overOverlay = false;
@@ -780,7 +801,7 @@ void EditorLayer::drawViewport() {
             }
 
             if (editingView()) {
-                boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay);
+                boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay && !quick);
                 // Picking something brings hidden gizmos back (also in Play); clicking nothing / the sky
                 // hides them again if that's how they came back. G keeps them either way.
                 bool& shown = workspace_->prefs().showGizmos;
@@ -1187,6 +1208,12 @@ void EditorLayer::buildSettingsPages() {
         return false;
     });
 
+    add("Editor", "Quick Menu", "radial pie space blockout shapes prefabs world actions swag commands", [this] {
+        const quickmenu::SettingsContext qc{app_->assets(),
+                                            [this](const std::string& command) { return scripts_->checkCommand(command, editorDevices()); },
+                                            [this](const std::string& command, const std::string& label) { runEditorCommand(command, label); }};
+        return quickmenu::drawSettings(project_.quickMenu, qc);
+    });
     add("Game", "Simulation", "physics rate sub-steps script tick worker threads jobs", [&s, finished] {
         bool done = false;
         ui::SliderInt("Physics Rate", &s.physicsRate, 15, 240, "%d steps/s");
@@ -1338,7 +1365,9 @@ void EditorLayer::onImGui() {
     panels::inspector(*ctx_, workspace_->open(Workspace::Inspector));
     panels::console(*ctx_, workspace_->open(Workspace::Console));
     panels::worldSettings(*ctx_, workspace_->open(Workspace::WorldSettings));
-    panels::terrain(*ctx_, workspace_->open(Workspace::Terrain));
+    for (const auto& p : editor::extensions::panels()) // plugins' panels
+        if (bool* open = workspace_->open(p.name, p.openByDefault); *open) p.draw(*ctx_, open);
+    if (pluginsWindow(project_, workspace_->open(Workspace::Plugins))) applyPlugins();
     browser_.setZoom(workspace_->prefs().browserZoom);
     browser_.draw(*ctx_, workspace_->open(Workspace::ContentBrowser));
     workspace_->prefs().browserZoom = browser_.zoom(); // remembered in imgui.ini

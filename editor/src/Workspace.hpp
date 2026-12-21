@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <map>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -12,7 +13,7 @@
 /// Create after the ImGui context exists and before the first frame; destroy before ImGui shuts down.
 class Workspace {
 public:
-    enum Panel { Viewport, Hierarchy, Inspector, Console, Stats, ContentBrowser, Code, Settings, Material, WorldSettings, Prefab, ProjectSettings, Profiler, Terrain, PanelCount };
+    enum Panel { Viewport, Hierarchy, Inspector, Console, Stats, ContentBrowser, Code, Settings, Material, WorldSettings, Prefab, ProjectSettings, Profiler, Plugins, PanelCount };
 
     struct Prefs {
         bool customTitleBar = true;
@@ -55,6 +56,10 @@ public:
     Workspace& operator=(const Workspace&) = delete;
 
     [[nodiscard]] bool* open(Panel p) noexcept { return &open_[p]; }
+    /// A plugin's panel (EditorExtensions.hpp), by name: remembered like the built-in ones.
+    [[nodiscard]] bool* open(const std::string& extensionPanel, bool byDefault = false) {
+        return &extraOpen_.try_emplace(extensionPanel, byDefault).first->second;
+    }
 
     /// Recently opened project folders, most recent first.
     [[nodiscard]] const std::vector<std::string>& recentProjects() const noexcept { return recent_; }
@@ -65,10 +70,10 @@ public:
     /// Window title used for docking: ImGui::Begin must use exactly this string.
     static constexpr std::array<const char*, PanelCount> kWindow{"Viewport", "Hierarchy", "Inspector", "###Console",
                                                                  "Stats", "Content Browser", "Code", "Settings", "Material", "World Settings", "###PrefabEditor", "Project Settings",
-                                                                 "Profiler", "Terrain"};
+                                                                 "Profiler", "Plugins"};
     static constexpr std::array<const char*, PanelCount> kLabel{"Viewport", "Hierarchy", "Inspector", "Console",
                                                                 "Stats", "Content Browser", "Code", "Settings", "Material", "World Settings", "Prefab Editor", "Project Settings",
-                                                                "Profiler", "Terrain"};
+                                                                "Profiler", "Plugins"};
     /// Code opens when you open a file, Settings from the Settings menu, Material when you edit one.
     static constexpr std::array<bool, PanelCount> kDefaultOpen{true, true, true, true, true, true, false, false, false, true, false, false, false, false};
 
@@ -97,6 +102,7 @@ private:
     [[nodiscard]] std::filesystem::path layoutFile(const std::string& name) const;
 
     std::array<bool, PanelCount> open_{kDefaultOpen};
+    std::map<std::string, bool> extraOpen_, savedExtraOpen_; // plugins' panels, by name
     std::vector<std::string> recent_;
     static constexpr size_t kMaxRecent = 10;
     Prefs prefs_;

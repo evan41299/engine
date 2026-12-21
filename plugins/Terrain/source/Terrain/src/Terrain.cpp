@@ -1,4 +1,4 @@
-#include "engine/scene/Terrain.hpp"
+#include "terrain/Terrain.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -21,16 +21,17 @@ using Clock = std::chrono::steady_clock;
 constexpr int kChunkSamples = 64; // a near chunk: 64 x 64 cells at its finest
 constexpr int kLevels = 4;        // near chunks: every 1st, 2nd, 4th or 8th sample
 constexpr int kFarCells = 32;     // the far mesh of a tile: 32 x 32 cells
-constexpr const char* kDefaultMaterial = "engine:materials/Terrain.material.glsl";
+constexpr const char* kDefaultMaterial = "plugin:Terrain/materials/Terrain.material.glsl";
 
 /// Runs f(i) for i in [0, n) on the workers (or here).
 template <class F> void parallel(size_t n, F&& f) {
     if (n == 0) return;
-    if (!gJobs || !gJobs->running() || n == 1) {
+    Jobs* jobs = gJobs ? gJobs : Jobs::shared();
+    if (!jobs || !jobs->running() || n == 1) {
         for (size_t i = 0; i < n; ++i) f(i);
         return;
     }
-    gJobs->scheduler().parallel_for(0, static_cast<uint32_t>(n), 1, [&](uint32_t a, uint32_t b, quilt::TaskContext&) {
+    jobs->scheduler().parallel_for(0, static_cast<uint32_t>(n), 1, [&](uint32_t a, uint32_t b, quilt::TaskContext&) {
         for (uint32_t i = a; i < b; ++i) f(static_cast<size_t>(i));
     });
 }

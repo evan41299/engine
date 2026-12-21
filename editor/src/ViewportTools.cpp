@@ -15,7 +15,6 @@
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
-#include <engine/scene/Terrain.hpp>
 
 using namespace eng;
 
@@ -55,6 +54,43 @@ entt::entity pick(const Scene& scene, const Camera3D& cam, Vector2 local, int w,
         if (!inside(ray.position, box)) consider(GetRayCollisionBox(ray, box), e);
     }
     return hit;
+}
+
+std::optional<SurfaceHit> raycastSurface(const Scene& scene, Ray ray, entt::entity skip, float maxDistance) {
+    const auto& reg = scene.registry();
+    std::unordered_set<entt::entity> skipped;
+    if (skip != entt::null && reg.valid(skip))
+        for (const entt::entity e : hierarchy::subtree(reg, skip)) skipped.insert(e);
+    std::optional<SurfaceHit> best;
+    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each()) {
+        if (skipped.contains(e) || mr.visibleTo == Visibility::Debug) continue;
+        const Model* m = scene.assets().get(mr.model);
+        if (!m) continue;
+        const Matrix world = MatrixMultiply(m->transform, hierarchy::worldMatrix(reg, e));
+        for (int i = 0; i < m->meshCount; ++i) {
+            BoundingBox b = GetMeshBoundingBox(m->meshes[i]); // cheap reject first: the box in world space
+            Vector3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+            for (int k = 0; k < 8; ++k) {
+                const Vector3 p = Vector3Transform({k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z}, world);
+                lo = Vector3Min(lo, p), hi = Vector3Max(hi, p);
+            }
+            if (const RayCollision box = GetRayCollisionBox(ray, {lo, hi}); !box.hit || box.distance > maxDistance || (best && box.distance > best->distance))
+                continue;
+            const RayCollision rc = GetRayCollisionMesh(ray, m->meshes[i], world);
+            if (rc.hit && rc.distance <= maxDistance && (!best || rc.distance < best->distance))
+                best = SurfaceHit{rc.point, Vector3DotProduct(rc.normal, ray.direction) > 0.0f ? Vector3Negate(rc.normal) : rc.normal, e, rc.distance};
+        }
+    }
+    if (const auto ground = scene.raycastGround(ray.position, ray.direction, best ? best->distance : maxDistance)) {
+        const float d = Vector3Distance(ray.position, *ground);
+        if (!best || d < best->distance) {
+            const float s = 0.25f; // the ground's normal from its heights around the point
+            const Vector3 n = Vector3Normalize({scene.groundHeight(ground->x - s, ground->z) - scene.groundHeight(ground->x + s, ground->z), 2.0f * s,
+                                                scene.groundHeight(ground->x, ground->z - s) - scene.groundHeight(ground->x, ground->z + s)});
+            best = SurfaceHit{*ground, n, entt::null, d};
+        }
+    }
+    return best;
 }
 
 namespace {
@@ -148,7 +184,7 @@ int dropToSurface(Scene& scene, const Selection& selection) {
             for (int i = 0; i < m->meshCount; ++i)
                 if (const RayCollision rc = GetRayCollisionMesh(ray, m->meshes[i], world); rc.hit && rc.distance < best) best = rc.distance;
         }
-        if (const auto ground = scene.terrain().raycast(centre, {0, -1, 0}, best == FLT_MAX ? 100000.0f : best)) // the terrain too
+        if (const auto ground = scene.raycastGround(centre, {0, -1, 0}, best == FLT_MAX ? 100000.0f : best)) // plugins' ground (terrain) too
             best = std::min(best, centre.y - ground->y);
         if (best == FLT_MAX) continue;
         const float drop = (centre.y - best) - box.min.y; // where its bottom goes, relative to now
@@ -229,8 +265,7 @@ void drawSelectionBox(const Scene& scene, entt::entity e, Color color) {
 
 void drawPartition(const Scene& scene, Vector3 eye, std::span<const eng::WorldPartition::Cell> unloaded) {
     const float cell = std::max(scene.world().partition.cellSize, 1.0f);
-    const Terrain& land = scene.terrain();
-    const auto ground = [&](float x, float z) { return (land.covers(x, z) ? land.height(x, z) : 0.0f) + 0.3f; };
+    const auto ground = [&](float x, float z) { return scene.groundHeight(x, z) + 0.3f; };
     constexpr int kAround = 6;          // cells each way from the camera
     const int cx = static_cast<int>(std::floor(eye.x / cell)), cz = static_cast<int>(std::floor(eye.z / cell));
     const int pieces = std::clamp(static_cast<int>(cell / 8.0f), 1, 64); // lines follow the ground
@@ -266,7 +301,9 @@ void drawHelpers(const Scene& scene, const Selection& selection, const OverlayFl
     for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer>).each()) {
         if (!flags.helpers) break;
         const auto pose = hierarchy::worldPose(reg, e);
-        DrawCubeWiresV(pose.position, kHelperSize, reg.all_of<CameraComponent>(e) ? SKYBLUE : GRAY);
+        const bool emitter = reg.all_of<ParticleEmitter>(e);
+        DrawCubeWiresV(pose.position, kHelperSize, reg.all_of<CameraComponent>(e) ? SKYBLUE : emitter ? Color{255, 150, 60, 255} : GRAY);
+        if (emitter) DrawLine3D(pose.position, Vector3Add(pose.position, Vector3RotateByQuaternion({0, 0.6f, 0}, pose.rotation)), Color{255, 150, 60, 255}); // emits along +Y
         if (reg.all_of<CameraComponent>(e)) DrawLine3D(pose.position, Vector3Add(pose.position, forwardOf(pose.rotation)), SKYBLUE);
     }
     // Camera arms: where the camera will hang during Play.

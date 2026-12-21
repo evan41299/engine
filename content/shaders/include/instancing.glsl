@@ -19,9 +19,11 @@ mat3 normalMatrix() {
 }
 vec4 clipPosition(vec3 p) { return mvp * (instanceModel * vec4(p, 1.0)); }
 void passInstance() { vTint = instanceTint; vLodFade = instanceData.x; vLodLevel = instanceData.y; }
+vec2 instanceExtra() { return instanceData.zw; } // free per-instance values (particles: rotation, age)
 #else
 mat4 modelMatrix() { return matModel; }
 mat3 normalMatrix() { return mat3(matNormal); }
 vec4 clipPosition(vec3 p) { return mvp * vec4(p, 1.0); }
 void passInstance() {}
+vec2 instanceExtra() { return vec2(0.0); }
 #endif

@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -38,6 +39,16 @@ struct Build {
 
 /// Returns a file's text by asset key, or nullopt if it doesn't exist.
 using Reader = std::function<std::optional<std::string>(const std::string& key)>;
+
+/// Does a material have a vertex section (`#pragma vertex` ... `#pragma endvertex`)? It goes into the
+/// vertex template's `#pragma vertexhook` (with MATERIAL_VERTEX defined), and out of the fragment one.
+[[nodiscard]] bool hasVertexSection(std::string_view source);
+
+/// How a material's pixels go onto what's behind them: `#pragma blend additive` (glow: adds light,
+/// order doesn't matter) or `#pragma blend alpha` (see-through by alpha). Both draw after the solid
+/// meshes, test depth but don't write it, and stay out of the depth prepass. Default: opaque.
+enum class Blend : uint8_t { Opaque, Alpha, Additive };
+[[nodiscard]] Blend blendOf(std::string_view source);
 
 /// Expands `#include "file"` (relative to the including file, or an absolute "engine:" key; each
 /// file once) and `#pragma material` (replaced by `materialKey`), strips uniform initializers

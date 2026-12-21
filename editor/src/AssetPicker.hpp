@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,6 +35,16 @@ bool assetPickerPopup(const char* popupId, std::string& key, const AssetQuery& q
 
 /// Accepts an asset dragged onto the last item if it fits `query`; returns its key, or empty.
 [[nodiscard]] std::string acceptAssetDrop(const AssetQuery& query);
+
+/// Unreal's "Browse to Asset": where the editor shows an asset in the Content Browser (bound by the
+/// editor; unbound, nothing happens). browseTo ignores keys that aren't files (builtin:...).
+void bindBrowseTo(std::function<void(const std::string& key)> browse);
+void browseTo(const std::string& key);
+/// A small magnifier button that browses to `key` (asset fields and asset editors draw it).
+bool browseButton(const std::string& key, const char* id = "##browse");
+/// Ctrl+B with the current window (or one inside it) focused: browse to what it edits.
+/// `typing`: also while a text field has the keyboard (the code editor).
+[[nodiscard]] bool browseKeyPressed(bool typing = false);
 
 /// Where the "Engine content" toggle lives (a saved editor preference); default: a session-only flag.
 void bindEngineContentToggle(bool* showEngineContent);

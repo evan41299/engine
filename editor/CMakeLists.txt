@@ -15,6 +15,7 @@ add_executable(editor
     src/ViewportTools.cpp
     src/TransformModal.cpp
     src/SelectionMode.cpp
+    src/Hiding.cpp
     src/DockTabs.cpp
     src/modeling/EditMesh.cpp
     src/modeling/ModelingMode.cpp

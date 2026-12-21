@@ -246,6 +246,10 @@ struct PhysicsBody {
 /// Switched off: not drawn, no physics body, its script paused (`me.active = false`, pooled entities).
 struct Inactive {};
 
+/// Hidden in the editor's view (H, the Hierarchy's eye): not drawn, lit by or picked, but otherwise
+/// all there (physics, scripts). The editor sets it; never saved, and never on during Play.
+struct Hidden {};
+
 /// Came from world.take("Prefab"): me.recycle() returns it to that prefab's pool.
 struct Pooled {
     std::string prefab; // lowercase prefab name

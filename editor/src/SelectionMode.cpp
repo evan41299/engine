@@ -15,7 +15,7 @@ void SelectionMode::frame(const ModeFrame& f) {
     EditorContext& ctx = f.ctx;
     if (!tm_.active()) {
         if (!f.keys || !keys::plain()) return;
-        const auto kind = keys::pressed(KEY_G) ? TransformModal::Kind::Grab : keys::pressed(KEY_R) ? TransformModal::Kind::Rotate : TransformModal::Kind::None;
+        const auto kind = keys::pressed(KEY_M) ? TransformModal::Kind::Grab : keys::pressed(KEY_R) ? TransformModal::Kind::Rotate : TransformModal::Kind::None;
         Vector3 pivot{};
         if (kind == TransformModal::Kind::None || !move_.begin(ctx.scene, ctx.selection.all(), pivot)) return;
         tm_.begin(kind, pivot);

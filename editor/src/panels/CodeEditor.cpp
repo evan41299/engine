@@ -12,6 +12,7 @@
 #include <engine/render/MaterialLibrary.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
+#include "AssetPicker.hpp"
 #include "code/Languages.hpp"
 #include "panels/Panels.hpp"
 
@@ -287,6 +288,10 @@ void CodeEditor::draw(EditorContext& ctx, bool* visible, const CodeEditorStyle& 
                 active = &doc;
                 // Status line: path, problems, disk conflicts.
                 const std::string shown = ctx.materials ? ctx.materials->assets().keyOf(doc.file) : std::string{};
+                editor::browseButton(eng::utf8(doc.file), "##browseDoc");
+                if (focused_ && editor::browseKeyPressed(true)) editor::browseTo(eng::utf8(doc.file));
+                ImGui::SameLine();
+                ImGui::AlignTextToFramePadding();
                 ImGui::TextDisabled("%s", (shown.empty() ? eng::utf8(doc.file) : shown).c_str());
                 if (doc.lang != Lang::Text) {
                     const auto errors = std::ranges::count_if(doc.problems, &Problem::error);

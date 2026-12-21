@@ -40,7 +40,7 @@ entt::entity pick(const Scene& scene, const Camera3D& cam, Vector2 local, int w,
     };
     // Things the view is inside of (a first-person body, the camera's own helper) are skipped:
     // otherwise every click from in there picks them.
-    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each()) {
+    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive, Hidden>).each()) {
         const Model* m = scene.assets().get(mr.model);
         if (!m) continue;
         const Matrix world = MatrixMultiply(m->transform, hierarchy::worldMatrix(reg, e));
@@ -48,7 +48,7 @@ entt::entity pick(const Scene& scene, const Camera3D& cam, Vector2 local, int w,
         for (int i = 0; i < m->meshCount; ++i)
             if (!inside(eye, GetMeshBoundingBox(m->meshes[i]))) consider(GetRayCollisionMesh(ray, m->meshes[i], world), e);
     }
-    for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer, Inactive>).each()) {
+    for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer, Inactive, Hidden>).each()) {
         const Vector3 half = Vector3Scale(kHelperSize, 0.5f), at = hierarchy::worldPose(reg, e).position;
         const BoundingBox box{Vector3Subtract(at, half), Vector3Add(at, half)};
         if (!inside(ray.position, box)) consider(GetRayCollisionBox(ray, box), e);
@@ -62,7 +62,7 @@ std::optional<SurfaceHit> raycastSurface(const Scene& scene, Ray ray, entt::enti
     if (skip != entt::null && reg.valid(skip))
         for (const entt::entity e : hierarchy::subtree(reg, skip)) skipped.insert(e);
     std::optional<SurfaceHit> best;
-    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each()) {
+    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive, Hidden>).each()) {
         if (skipped.contains(e) || mr.visibleTo == Visibility::Debug) continue;
         const Model* m = scene.assets().get(mr.model);
         if (!m) continue;
@@ -176,7 +176,7 @@ int dropToSurface(Scene& scene, const Selection& selection) {
         const Vector3 centre = Vector3Scale(Vector3Add(box.min, box.max), 0.5f);
         const Ray ray{centre, {0, -1, 0}};
         float best = FLT_MAX;
-        for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each()) {
+        for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive, Hidden>).each()) {
             if (moving.contains(e)) continue;
             const Model* m = scene.assets().get(mr.model);
             if (!m) continue;
@@ -232,7 +232,7 @@ bool Picker::update(const Scene& scene, Selection& selection, const Camera3D& ca
             const Vector3 forward = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
             const auto& reg = scene.registry();
             std::vector<entt::entity> inside;
-            for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<Inactive>).each()) {
+            for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<Inactive, Hidden>).each()) {
                 const BoundingBox b = worldBounds(scene, e);
                 const Vector3 c = Vector3Scale(Vector3Add(b.min, b.max), 0.5f);
                 if (Vector3DotProduct(Vector3Subtract(c, cam.position), forward) <= 0.0f) continue;
@@ -296,9 +296,9 @@ void drawPartition(const Scene& scene, Vector3 eye, std::span<const eng::WorldPa
 void drawHelpers(const Scene& scene, const Selection& selection, const OverlayFlags& flags) {
     const auto& reg = scene.registry();
     if (flags.bounds)
-        for (auto [e, mr] : reg.view<const MeshRenderer>(entt::exclude<Inactive>).each()) DrawBoundingBox(worldBounds(scene, e), Color{200, 200, 200, 120});
+        for (auto [e, mr] : reg.view<const MeshRenderer>(entt::exclude<Inactive, Hidden>).each()) DrawBoundingBox(worldBounds(scene, e), Color{200, 200, 200, 120});
     // Entities you can't otherwise see (spawners, cameras) get a small box; cameras a facing line.
-    for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer>).each()) {
+    for (auto [e, t] : reg.view<const TransformComponent>(entt::exclude<MeshRenderer, Hidden>).each()) {
         if (!flags.helpers) break;
         const auto pose = hierarchy::worldPose(reg, e);
         const bool emitter = reg.all_of<ParticleEmitter>(e);

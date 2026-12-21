@@ -1,5 +1,6 @@
 #include "ui/NumberFields.hpp"
 #include "AssetPicker.hpp"
+#include "Hiding.hpp"
 #include "EditorLayer.hpp"
 #include "engine/scene/CameraLens.hpp"
 #include "EditorExtensions.hpp"
@@ -66,11 +67,16 @@ void EditorLayer::onAttach(Application& app) {
     app_ = &app;
     workspace_ = std::make_unique<Workspace>(); // before the first ImGui frame: loads the saved layout
     editor::bindEngineContentToggle(&workspace_->prefs().pickerEngineContent);
+    editor::bindBrowseTo([this](const std::string& key) { // Ctrl+B / the magnifier buttons
+        if (!browser_.reveal(key)) return;
+        *workspace_->open(Workspace::ContentBrowser) = true;
+        ImGui::SetWindowFocus("Content Browser");
+    });
     ui::configureNumberFields(); // click a number field to type in it (ui/NumberFields.hpp)
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}, {}, {}, {}, {}, entt::null, {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}, {}, {}, {}, {}, entt::null, {}, {}});
     ctx_->scenePath = [this] { return scenePath_; };
     ctx_->setMode = [this](const std::string& name) { pendingMode_ = name; };
     ctx_->focus = [this](Vector3 center, float radius) { camera_.focus(center, std::max(radius, 0.25f)); };
@@ -98,7 +104,7 @@ void EditorLayer::onAttach(Application& app) {
     gameView_ = std::make_unique<GameView>(app.materials(), pipeline_.get()); // one view: the editor's pipeline (GI stays warm)
     gizmoOp_ = ImGuizmo::TRANSLATE;
     // Built-in modes (plugins add theirs, e.g. Landscape on 2). Unreal's numbers.
-    editor::extensions::addMode({"Selection", 1, "Select, move, rotate and scale things (the gizmo: W/E, H shows it; Blender's G/R)",
+    editor::extensions::addMode({"Selection", 1, "Select, move, rotate and scale things (the gizmo: W/E, G shows it; M/R move/rotate Blender-style; H hides)",
                                  [] { return std::make_unique<editor::SelectionMode>(); }});
     editor::extensions::addPanel({"Pixel Editor", [this](EditorContext& c, bool* open) { pixel_.draw(c, open); }});
     struct PaintMode final : editor::EditorMode { // Unreal's Mesh Paint slot: painting textures, in the Pixel Editor
@@ -516,6 +522,7 @@ void EditorLayer::onUpdate(float dt) {
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
     if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_ && !quickMenuBusy() && !mode().busy(), dt); // Alt+drag on the gizmo duplicates, not orbits
     updatePilot();
+    editor::syncHidden(*ctx_, playing()); // after undo/redo (entities remade), and off during Play
     // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
     if (scene_->skyPreview() && !playing()) scene_->advanceSky(dt);
     if (!playing()) eng::particles::update(scene_->registry(), dt); // the editor previews emitters (Play: GameSession)
@@ -561,6 +568,10 @@ void EditorLayer::shortcuts() {
     if (ctrl && IsKeyPressed(KEY_Q)) requestClose();
     if (ctrl && IsKeyPressed(KEY_Z) && !(shiftDown() ? mode().redo(*ctx_) : mode().undo(*ctx_))) shiftDown() ? actions_->redo() : actions_->undo();
     if (ctrl && IsKeyPressed(KEY_Y) && !mode().redo(*ctx_)) actions_->redo();
+    if (ctrl && IsKeyPressed(KEY_B) && !focusedWindowIs("Material")) { // the Material panel browses to its own
+        if (const std::string key = selectedAssetKey(); !key.empty()) editor::browseTo(key);
+        return;
+    }
     if (browser_.focused()) return; // its keys (F2, Delete, Enter) are for files
     if (!playing() && (!mode().editorKeys() || mode().busy())) return; // the mode has its own (ModeFrame), or is mid-move
     if (ctrl && IsKeyPressed(KEY_C)) actions_->copy();
@@ -574,8 +585,14 @@ void EditorLayer::shortcuts() {
     if (IsKeyPressed(KEY_F2) && !shiftDown()) renameSelection();
     if (IsKeyPressed(KEY_END)) dropSelection();
 
+    // H hides the selection in the editor's view (again: shows it), Ctrl+H shows everything; from the
+    // viewport or the Hierarchy. Unreal's.
+    if (!playing() && IsKeyPressed(KEY_H) && (viewportHovered_ || focusedWindowIs("Hierarchy")) && !camera_.capturingMouse()) {
+        if (ctrl) editor::showAll(*ctx_);
+        else if (!shiftDown()) editor::toggleHidden(*ctx_, ctx_->selection.all());
+    }
     if (!viewportHovered_ || camera_.capturingMouse() || ctrl) return;
-    if (IsKeyPressed(KEY_H)) workspace_->prefs().showGizmos = !workspace_->prefs().showGizmos, gizmosAuto_ = false; // works in Play too
+    if (IsKeyPressed(KEY_G)) workspace_->prefs().showGizmos = !workspace_->prefs().showGizmos, gizmosAuto_ = false; // works in Play too
 
     // Tool keys only while the viewport has the mouse (not while flying, or while the game has the mouse).
     if (playing() && mouseCaptured_) return;
@@ -890,11 +907,16 @@ void EditorLayer::drawViewport() {
                 if (ImGui::Button("Back to game (Shift+F1)")) setMouseCaptured(true);
                 overOverlay |= ImGui::IsItemHovered();
                 ImGui::SameLine();
-                ImGui::TextColored({1, 0.85f, 0.4f, 1}, "Editing live: click to select, W/E gizmos, H shows them");
+                ImGui::TextColored({1, 0.85f, 0.4f, 1}, "Editing live: click to select, W/E gizmos, G shows them");
             }
 
             if (!playing()) { // the editor mode: its keys, mouse and overlay
-                const bool keys = imageHovered && !camera_.capturingMouse() && !ImGui::GetIO().WantTextInput && !quickMenuBusy();
+                // Keys go to the mode with the mouse over the picture, even when an item claims the hover
+                // (the gizmo under the cursor, which is right where you'd point to move something).
+                const ImVec2 mp = ImGui::GetIO().MousePos;
+                const bool overPicture = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_AllowWhenOverlappedByItem) &&
+                                         mp.x >= min.x && mp.y >= min.y && mp.x < min.x + size.x && mp.y < min.y + size.y;
+                const bool keys = (imageHovered || overPicture) && !camera_.capturingMouse() && !ImGui::GetIO().WantTextInput && !quickMenuBusy();
                 const Workspace::Prefs& wp = workspace_->prefs();
                 mode().frame({*ctx_, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay && !quick, keys,
                               {wp.snap, wp.snapMove, wp.snapRotate, wp.snapScale}});
@@ -913,7 +935,7 @@ void EditorLayer::drawViewport() {
             if (editingView() && (playing() || mode().picking())) {
                 boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay && !quick && !mode().busy());
                 // Picking something brings hidden gizmos back (also in Play); clicking nothing / the sky
-                // hides them again if that's how they came back. G keeps them either way.
+                // hides them again if that's how they came back. G (by hand) keeps them either way.
                 bool& shown = workspace_->prefs().showGizmos;
                 if (gizmosAuto_ && !shown) gizmosAuto_ = false; // turned off by hand meanwhile
                 if (picker_.picked() == viewport::Picker::Picked::Something && !shown) shown = gizmosAuto_ = true;
@@ -981,7 +1003,7 @@ void EditorLayer::menuBar() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
-        ImGui::MenuItem("Show Gizmos", "H", &prefs.showGizmos);
+        ImGui::MenuItem("Show Gizmos", "G", &prefs.showGizmos);
         ImGui::MenuItem("Capture Mouse in Play", nullptr, &prefs.captureMouse);
         ImGui::SetItemTooltip("Play focuses the viewport and hides the mouse for the game. Esc stops; Shift+F1 frees the mouse.");
         ImGui::MenuItem("Game Camera in Play", nullptr, &prefs.gameCamera);
@@ -1030,7 +1052,7 @@ void EditorLayer::toolBar() {
     if (ImGui::Button(p.gizmoWorld ? "World" : "Local")) p.gizmoWorld = !p.gizmoWorld;
     ImGui::SetItemTooltip("Gizmo axes: the object's own (Local) or the world's");
     ImGui::SameLine();
-    ImGui::Checkbox("Gizmos (H)", &p.showGizmos);
+    ImGui::Checkbox("Gizmos (G)", &p.showGizmos);
     ImGui::SameLine();
     ImGui::Checkbox("Snap", &p.snap);
     ImGui::SetItemTooltip("Hold Ctrl to flip snapping while dragging");
@@ -1460,7 +1482,7 @@ void EditorLayer::drawStats() {
         ImGui::Text("Script instructions/step: %u", scripts_->instructionsLastStep());
         ImGui::Text("Fly speed: %.1f", static_cast<double>(camera_.flySpeed()));
         ImGui::TextDisabled("RMB look + WASD/QE fly, Shift fast\nAlt+LMB orbit, MMB pan, wheel zoom, F focus\n"
-                            "LMB select, W/E move/rotate gizmo, G/R move/rotate (Blender), H gizmos");
+                            "LMB select, W/E move/rotate gizmo, M/R move/rotate (Blender's G/R), G gizmos, H hide");
     }
     ImGui::End();
 }
@@ -1546,3 +1568,19 @@ float EditorLayer::viewportAspect() const noexcept {
     return viewportH_ > 0 ? static_cast<float>(viewportW_) / static_cast<float>(viewportH_) : 0.0f;
 }
 
+
+std::string EditorLayer::selectedAssetKey() const {
+    // The asset the selection is made of, Unreal's way: its mesh, else its particle material, else its script.
+    const auto& reg = scene_->registry();
+    const entt::entity e = ctx_->selection.primary();
+    if (e == entt::null || !reg.valid(e)) return {};
+    if (const auto* mr = reg.try_get<eng::MeshRenderer>(e)) return std::string(app_->assets().key(mr->model));
+    if (const auto* p = reg.try_get<eng::ParticleEmitter>(e)) return p->material;
+    if (const auto* sc = reg.try_get<eng::Script>(e); sc && !sc->path.empty()) return "scripts/" + sc->path;
+    return {};
+}
+
+bool EditorLayer::focusedWindowIs(const char* name) {
+    const ImGuiWindow* w = ImGui::GetCurrentContext()->NavWindow;
+    return w && w->RootWindow && std::string_view(w->RootWindow->Name) == name;
+}

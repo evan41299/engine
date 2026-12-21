@@ -34,6 +34,8 @@
 #include "modeling/ModelingMode.hpp"
 #include "SelectionMode.hpp"
 #include "DockTabs.hpp"
+#include "Hiding.hpp"
+#include "AssetPicker.hpp"
 #include <imgui_internal.h>
 #include "paint/PixelEditor.hpp"
 #include "panels/Panels.hpp"
@@ -278,7 +280,7 @@ void modeling() {
     AudioEngine audio;
     Input input;
     ScriptSystem scripts(root / "assets", input, audio);
-    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}};
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}};
     EditActions actions(ctx);
     ctx.actions = &actions;
     auto& reg = scene.registry();
@@ -363,13 +365,15 @@ void modeling() {
             gPressed.clear();
         };
         const auto selTap = [&](int key) { gPressed.insert(key), selFrame(), selFrame(); };
-        selTap(KEY_G), selTap(KEY_X), selTap(KEY_FIVE), selTap(KEY_ENTER);
+        selTap(KEY_G), selTap(KEY_X), selTap(KEY_FIVE), selTap(KEY_ENTER); // G is the gizmos now: nothing
+        check(!select.busy(), "Selection mode: G doesn't grab (it shows / hides the gizmos)");
+        selTap(KEY_M), selTap(KEY_X), selTap(KEY_FIVE), selTap(KEY_ENTER);
         const float x = reg.get<TransformComponent>(a).position.x;
         selTap(KEY_R), selTap(KEY_Z), selTap(KEY_NINE), selTap(KEY_ZERO), selTap(KEY_ENTER);
         const Vector3 turned = Vector3RotateByQuaternion({1, 0, 0}, reg.get<TransformComponent>(a).rotation);
         check(std::fabs(x - 8.0f) < 1e-4f && std::fabs(turned.y) < 1e-4f && std::fabs(std::fabs(turned.z) - 1.0f) < 1e-4f && !select.busy(),
-              "Selection mode: G X 5 Enter moves it, R Z 90 Enter turns it about the up axis");
-        selTap(KEY_G), selTap(KEY_X), selTap(KEY_MINUS), selTap(KEY_FIVE), selTap(KEY_ENTER);
+              "Selection mode: M X 5 Enter moves it, R Z 90 Enter turns it about the up axis");
+        selTap(KEY_M), selTap(KEY_X), selTap(KEY_MINUS), selTap(KEY_FIVE), selTap(KEY_ENTER);
         selTap(KEY_R), selTap(KEY_Z), selTap(KEY_MINUS), selTap(KEY_NINE), selTap(KEY_ZERO), selTap(KEY_ENTER);
     }
 
@@ -504,7 +508,7 @@ void pixelEditor() {
     AudioEngine audio;
     Input input;
     ScriptSystem scripts(root / "assets", input, audio);
-    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}};
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}};
     EditActions actions(ctx);
     ctx.actions = &actions;
     editor::PixelEditor px;
@@ -717,6 +721,50 @@ void placement(AssetManager& assets) {
     scene.setSimulating(false);
 }
 
+void hiding(AssetManager& assets) {
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    AudioEngine audio;
+    Input input;
+    ScriptSystem scripts(defaultAssetRoot(), input, audio);
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}};
+    const entt::entity box = scene.create("Box"), lid = scene.create("Lid"), other = scene.create("Other");
+    reg.emplace<MeshRenderer>(box, assets.model("builtin:cube"));
+    reg.emplace<MeshRenderer>(other, assets.model("builtin:cube"));
+    reg.get<TransformComponent>(other).position = {5, 0, 0};
+    (void)hierarchy::attach(reg, lid, box);
+    const Camera3D cam{{0, 0, 6}, {0, 0, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    check(viewport::pick(scene, cam, {400, 300}, 800, 600) == box, "the box is picked before hiding");
+    ctx.selection.set(box);
+    editor::toggleHidden(ctx, ctx.selection.all());
+    check(reg.all_of<Hidden>(box) && reg.all_of<Hidden>(lid) && !reg.all_of<Hidden>(other) && ctx.selection.empty(),
+          "H hides the selection and what's attached to it, and deselects it");
+    check(viewport::pick(scene, cam, {400, 300}, 800, 600) != box, "hidden things can't be picked");
+    // Undo remakes entities: the hidden set (by id) puts it back.
+    scene_io::fromJson(scene, scene_io::toJson(scene));
+    check(!scene_io::toJson(scene).contains("Hidden"), "hiding isn't saved");
+    editor::syncHidden(ctx, false);
+    check(reg.view<Hidden>().size() == 2, "still hidden after the scene is reloaded (box and lid)");
+    editor::syncHidden(ctx, true);
+    check(reg.view<Hidden>().empty(), "Play shows everything");
+    editor::syncHidden(ctx, false);
+    entt::entity box2 = entt::null;
+    for (auto [e, tag] : reg.view<Tag>().each())
+        if (tag.name == "Box") box2 = e;
+    editor::toggleHidden(ctx, std::span(&box2, 1));
+    check(!reg.all_of<Hidden>(box2) && reg.view<Hidden>().empty(), "H again shows it (and its children)");
+    editor::setHidden(ctx, std::span(&box2, 1), true);
+    editor::showAll(ctx);
+    check(reg.view<Hidden>().empty() && ctx.hidden.empty(), "Ctrl+H shows everything");
+
+    // Browse to (Ctrl+B / the magnifier): only real files go to the Content Browser.
+    std::vector<std::string> browsed;
+    editor::bindBrowseTo([&](const std::string& k) { browsed.push_back(k); });
+    editor::browseTo("builtin:cube"), editor::browseTo(""), editor::browseTo("materials/Brick.mat.json");
+    check(browsed == std::vector<std::string>{"materials/Brick.mat.json"}, "browsing skips built-in and empty keys");
+    editor::bindBrowseTo({});
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -740,6 +788,7 @@ int main() {
         modeling();
         pixelEditor();
         dockTabs();
+        hiding(assets);
         ImGui::DestroyContext();
     }
     CloseWindow();

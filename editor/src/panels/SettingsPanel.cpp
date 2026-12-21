@@ -84,7 +84,7 @@ void SettingsPanel::general(Workspace& ws) {
          "Turn off if your desktop won't let the window move (some Wayland sessions).");
 
     ImGui::SeparatorText("Viewport");
-    ImGui::Checkbox("Show gizmos (H)", &p.showGizmos);
+    ImGui::Checkbox("Show gizmos (G)", &p.showGizmos);
     ImGui::Checkbox("Look through the game camera in Play", &p.gameCamera);
     ImGui::Checkbox("Gizmo in world space", &p.gizmoWorld);
     ImGui::Checkbox("Snap", &p.snap);

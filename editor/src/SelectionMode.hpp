@@ -1,6 +1,6 @@
 #pragma once
 // Selection mode (Shift+1): the usual editor (pick, the gizmo, W/E move/rotate gizmos, Delete...), plus
-// Blender's modal G (move) and R (rotate) on the selection. H shows / hides the gizmo.
+// Blender's modal move (M here: G shows / hides the gizmo, Unreal's) and R (rotate) on the selection.
 #include "EditorMode.hpp"
 #include "TransformModal.hpp"
 

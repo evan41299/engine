@@ -291,7 +291,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     // Load what particles draw with before taking any Model pointers: loading can move the others.
     if (!quad_) quad_ = materials_.assets().model("builtin:quad");
     draws_.clear();
-    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each())
+    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive, Hidden>).each())
         if (const Model* src = assets.get(mr.model);
             src && (mr.isStatic ? view_.staticMeshes : view_.movableMeshes) && (mr.visibleTo != Visibility::Debug || view_.debugMeshes)) { // Show flags
             Draw& d = draws_.emplace_back(Draw{&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha)), true, e});
@@ -309,7 +309,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     }
     // Particle emitters: one draw each, with their own bounds (Particles.hpp built their cards).
     if (const Model* quad = assets.get(quad_); quad && view_.movableMeshes)
-        for (auto [e, ps] : reg.view<const ParticleState>(entt::exclude<Inactive>).each())
+        for (auto [e, ps] : reg.view<const ParticleState>(entt::exclude<Inactive, Hidden>).each())
             if (!ps.instances.empty()) {
                 Draw& d = draws_.emplace_back(Draw{&ps.renderer, quad, MatrixIdentity(), true, e});
                 d.base = quad;

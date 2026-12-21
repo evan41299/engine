@@ -20,6 +20,7 @@
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
+#include "AssetPicker.hpp"
 #include "EditActions.hpp"
 #include "RenderImage.hpp"
 #include "ViewportTools.hpp"
@@ -81,7 +82,7 @@ void PrefabEditor::load(const fs::path& file) {
     scene_ = std::move(scene);
     // Its own script system: validating prefab scripts must not rebind the level's entity names.
     scripts_ = std::make_unique<ScriptSystem>(assets_.root(), input_, audio_);
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, file.parent_path(), nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, file.parent_path(), nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}});
     ctx_->selection.set(root_);
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
@@ -168,6 +169,9 @@ void PrefabEditor::drawToolbar() {
         if (ImGui::RadioButton(label, gizmoOp_ == op)) gizmoOp_ = op;
         ImGui::SameLine();
     }
+    editor::browseButton(eng::utf8(file_), "##browsePrefab");
+    if (editor::browseKeyPressed()) editor::browseTo(eng::utf8(file_));
+    ImGui::SameLine();
     ImGui::TextDisabled("%s%s  %s", eng::utf8(file_.filename()).c_str(), hasUnsaved() ? " *" : "", status_.c_str());
 }
 

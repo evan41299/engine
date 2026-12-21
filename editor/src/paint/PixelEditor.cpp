@@ -11,6 +11,8 @@
 #include <engine/assets/AssetManager.hpp>
 #include <engine/core/FileNames.hpp>
 #include <engine/core/Platform.hpp>
+
+#include "AssetPicker.hpp"
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Scene.hpp>
 
@@ -292,6 +294,7 @@ void PixelEditor::draw(EditorContext& ctx, bool* open) {
     focused_ = false;
     if (!ImGui::Begin("Pixel Editor", open, ImGuiWindowFlags_MenuBar)) return ImGui::End();
     focused_ = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    if (editor::browseKeyPressed()) editor::browseTo(key_);
     header(ctx);
     if (ImGui::BeginChild("##tools", {ImGui::GetFontSize() * 15.5f, 0}, ImGuiChildFlags_Borders)) toolbox();
     ImGui::EndChild();
@@ -325,6 +328,7 @@ void PixelEditor::header(EditorContext& ctx) {
         ImGui::EndMenu();
     }
     ImGui::SetItemTooltip("%s", key_.empty() ? "Not saved yet: Save puts it in textures/" : key_.c_str());
+    editor::browseButton(key_, "##browsePicture");
     if (ImGui::MenuItem("Save")) save(ctx);
     if (ImGui::MenuItem("Resize...")) openResize_ = true, resizeW_ = sizeIndex(canvas().width()), resizeH_ = sizeIndex(canvas().height());
     if (ImGui::MenuItem("Flip")) push(), canvas() = canvas().flipped(true), framesChanged();

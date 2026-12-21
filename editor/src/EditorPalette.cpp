@@ -46,7 +46,7 @@ void EditorLayer::paletteItems(std::vector<PaletteItem>& out) {
     action("Move Tool", "W", [this] { gizmoOp_ = ImGuizmo::TRANSLATE; });
     action("Rotate Tool", "E", [this] { gizmoOp_ = ImGuizmo::ROTATE; });
     action("Scale Tool", "R", [this] { gizmoOp_ = ImGuizmo::SCALE; });
-    action(prefs.showGizmos ? "Hide Gizmos" : "Show Gizmos", "H", [&prefs] { prefs.showGizmos = !prefs.showGizmos; });
+    action(prefs.showGizmos ? "Hide Gizmos" : "Show Gizmos", "G", [&prefs] { prefs.showGizmos = !prefs.showGizmos; });
     action(prefs.gizmoWorld ? "Gizmo in Local Space" : "Gizmo in World Space", "", [&prefs] { prefs.gizmoWorld = !prefs.gizmoWorld; });
     action(prefs.snap ? "Snap Off" : "Snap On", "", [&prefs] { prefs.snap = !prefs.snap; });
     action("Reset Layout", "", [this] { workspace_->resetLayout(); });

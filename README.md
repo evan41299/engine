@@ -394,7 +394,7 @@ drag-to-attach in the Hierarchy and Add Component work on the whole selection.
 shows values that aren't the default; click it to reset. Works for C++ components too.
 
 **Editor modes (Unreal's).** The toolbar's Mode menu, or **Shift+number**, switches what the viewport's
-tools and keys do: **Shift+1 Selection** (the usual editor: pick, gizmo W/E, H shows / hides it, Delete..., plus Blender's **G** move
+tools and keys do: **Shift+1 Selection** (the usual editor: pick, gizmo W/E, **G** shows / hides the gizmos, Delete..., plus Blender-style **M** move
 and **R** rotate), **Shift+2
 Landscape** (from the Terrain plugin: brings the Terrain window forward), **Shift+4 Paint** (the Pixel
 Editor), **Shift+5 Modeling** (meshes in
@@ -418,7 +418,7 @@ an `editor::EditorMode` (`editor/src/EditorMode.hpp`).
 - **Esc** (when nothing is being moved or cut) goes back to Selection mode; while editing a mesh it
   cancels the whole edit first (the mesh as it was before Tab; a copy Tab made is dropped and the entity
   is back on its original). Modeling shows selected meshes as an orange wireframe instead of boxes.
-- **While moving** (G/R/S/E/I, and G/R in Selection mode): **X/Y/Z** lock an axis, Blender's way round:
+- **While moving** (G/R/S/E/I, and M/R in Selection mode): **X/Y/Z** lock an axis, Blender's way round:
   **Z is up** (the engine's Y) and Y is the engine's Z (again: free; **Shift+Z** everything but up), type
   a number (metres, degrees, a factor; `-` flips it), **Ctrl** snaps (the toolbar's steps), **Enter** or
   click confirms, **Esc** or right-click cancels.
@@ -534,7 +534,7 @@ Enter opens.
 **Play** focuses the viewport and hides the mouse for the game; **Esc stops Play**. Ctrl+S during
 Play saves the level as it was before Play (and keeps playing). **Shift+F1 frees the mouse to edit
 live**: click objects to select them (a yellow box that turns with the object, with fainter boxes
-around what's attached under it), move them with the gizmo (W/E) or G/R, change anything in the inspector. The game keeps
+around what's attached under it), move them with the gizmo (W/E) or M/R, change anything in the inspector. The game keeps
 running but doesn't get input until you press Shift+F1 again or "Back to game".
 Turn capturing off under View > Capture Mouse in Play.
 
@@ -565,9 +565,19 @@ Settings > Game > Simulation > *Keep Play Changes by Default* is off), **Esc** d
 is kept as you left it, not where the game moved it afterwards, and what the game changed by itself
 is never kept. Keeping is one undo step. (Entities created or deleted during Play aren't carried over.)
 
-**Gizmos come back on a click.** With gizmos hidden (H), clicking an object in the viewport (in
+**Gizmos come back on a click.** With gizmos hidden (G), clicking an object in the viewport (in
 Play too, once the mouse is free) shows them again; clicking empty space or the sky hides them
 again. Pressing G decides for good either way.
+
+**Hiding (H, Unreal's).** H hides the selection (and what's attached under it) in the editor's view:
+not drawn, lit by or picked, but still there for physics and scripts, and shown again in Play. H again
+shows it, **Ctrl+H** shows everything; works from the viewport or the Hierarchy, whose rows have an
+eye to click (hidden rows are greyed). Hiding isn't saved in the level, but survives undo.
+
+**Browse to asset (Ctrl+B, Unreal's).** With something selected, Ctrl+B opens its mesh (else its
+particle material, else its script) in the Content Browser, selected and scrolled to. In the
+Material, Pixel, Code and Prefab editors Ctrl+B (or the magnifier in their header) browses to the
+file they edit, and every asset field (a mesh's model, a material slot...) has the magnifier too.
 
 **Project Settings** (File > Project Settings, or Window): name and startup scene; physics rate and
 sub-steps; script rate (`when tick` runs at its own rate, and collisions between ticks still arrive);

@@ -191,6 +191,8 @@ private:
     EditorCamera camera_;
     std::optional<std::pair<Vector3, Vector3>> pilotPose_; // the piloted camera's position, forward as last synced
     void pilot(entt::entity e);
+    [[nodiscard]] std::string selectedAssetKey() const; // Ctrl+B from the viewport / Hierarchy
+    [[nodiscard]] static bool focusedWindowIs(const char* name);
     void updatePilot();
     [[nodiscard]] float viewportAspect() const noexcept;
     Camera3D renderCam_{}; // what the viewport shows this frame (editor or game camera)

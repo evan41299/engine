@@ -1,4 +1,5 @@
 #include "panels/Panels.hpp"
+#include "../Hiding.hpp"
 
 #include "Assets.hpp"
 #include "EditActions.hpp"
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -82,6 +84,29 @@ void hierarchy(EditorContext& ctx, bool* open) {
     ImGui::End();
 }
 
+namespace {
+/// The row's eye (Unreal's Outliner): open = shown in the editor's view, shut = hidden (H). Drawn, no icon font.
+bool eyeButton(bool hidden) {
+    const float h = ImGui::GetTextLineHeight();
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - h * 1.4f);
+    const bool clicked = ImGui::InvisibleButton("##eye", {h * 1.3f, h});
+    const bool hovered = ImGui::IsItemHovered();
+    ImGui::SetItemTooltip(hidden ? "Hidden in the editor: click (or H) to show" : "Hide in the editor (H; Ctrl+H shows everything)");
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    const ImVec2 c{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
+    const float w = (b.x - a.x) * 0.42f, t = h * 0.28f;
+    const ImU32 col = ImGui::GetColorU32(hidden ? ImGuiCol_TextDisabled : hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled, hidden || hovered ? 1.0f : 0.6f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddBezierQuadratic({c.x - w, c.y}, {c.x, c.y + (hidden ? t * 1.2f : t * 1.6f)}, {c.x + w, c.y}, col, 1.4f); // lower lid
+    if (!hidden) {
+        dl->AddBezierQuadratic({c.x - w, c.y}, {c.x, c.y - t * 1.6f}, {c.x + w, c.y}, col, 1.4f); // upper lid
+        dl->AddCircleFilled(c, t * 0.55f, col);
+    }
+    return clicked;
+}
+} // namespace
+
 void hierarchyContents(EditorContext& ctx) {
     auto& reg = ctx.scene.registry();
     Selection& sel = ctx.selection;
@@ -129,13 +154,16 @@ void hierarchyContents(EditorContext& ctx) {
         order.push_back(e);
         ImGui::PushID(static_cast<int>(entt::to_integral(e)));
         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen |
-                                   ImGuiTreeNodeFlags_DrawLinesToNodes;
+                                   ImGuiTreeNodeFlags_DrawLinesToNodes | ImGuiTreeNodeFlags_AllowOverlap; // the eye sits on the row
         if (leaf) flags |= ImGuiTreeNodeFlags_Leaf;
         if (sel.contains(e)) flags |= ImGuiTreeNodeFlags_Selected;
         if (reg.valid(sel.primary()) && hierarchy::isAncestor(reg, e, sel.primary())) ImGui::SetNextItemOpen(true, ImGuiCond_Once);
         const char* icon = reg.all_of<Script>(e) ? "[S] " : reg.all_of<CameraComponent>(e) ? "[C] " : "";
         const bool renaming = ctx.renaming == e;
+        const bool hidden = editor::isHidden(ctx, e);
+        if (hidden) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         const bool opened = renaming ? ImGui::TreeNodeEx("##node", flags, "%s", icon) : ImGui::TreeNodeEx("##node", flags, "%s%s", icon, tag.name.c_str());
+        if (hidden) ImGui::PopStyleColor();
         const ImGuiIO& io = ImGui::GetIO();
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
             // A plain click on a selected row waits for the release: it may be the start of dragging them all.
@@ -154,6 +182,7 @@ void hierarchyContents(EditorContext& ctx) {
             ImGui::EndDragDropSource();
         }
         acceptEntity(e);
+        if (!renaming && eyeButton(hidden)) editor::setHidden(ctx, std::span(&e, 1), !hidden);
 
         if (ImGui::BeginPopupContextItem()) {
             if (!sel.contains(e)) sel.set(e); // right-click outside the selection: just this one

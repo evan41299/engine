@@ -158,11 +158,44 @@ bool assetPickerPopup(const char* popupId, std::string& key, const AssetQuery& q
     return changed;
 }
 
+namespace {
+std::function<void(const std::string&)> gBrowse;
+bool browsable(const std::string& key) { return gBrowse && !key.empty() && !key.starts_with("builtin:"); }
+} // namespace
+
+void bindBrowseTo(std::function<void(const std::string& key)> browse) { gBrowse = std::move(browse); }
+void browseTo(const std::string& key) {
+    if (browsable(key)) gBrowse(key);
+}
+
+bool browseButton(const std::string& key, const char* id) {
+    const float s = ImGui::GetFrameHeight();
+    ImGui::BeginDisabled(!browsable(key));
+    const bool clicked = ImGui::Button(id, {s, s});
+    ImGui::EndDisabled();
+    // A magnifier, drawn (no icon font): a ring and a handle.
+    const ImVec2 a = ImGui::GetItemRectMin();
+    const ImU32 col = ImGui::GetColorU32(browsable(key) ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+    const ImVec2 c{a.x + s * 0.44f, a.y + s * 0.44f};
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddCircle(c, s * 0.2f, col, 12, 1.6f);
+    dl->AddLine({c.x + s * 0.14f, c.y + s * 0.14f}, {a.x + s * 0.78f, a.y + s * 0.78f}, col, 2.2f);
+    ImGui::SetItemTooltip("Browse to it in the Content Browser (Ctrl+B)");
+    if (clicked) browseTo(key);
+    return clicked;
+}
+
+bool browseKeyPressed(bool typing) {
+    return ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && (typing || !ImGui::GetIO().WantTextInput) &&
+           ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_B);
+}
+
 bool assetField(const char* label, std::string& key, const AssetQuery& q, eng::AssetManager& assets, std::string_view shown) {
     ImGui::PushID(label);
     const std::string text = !shown.empty() ? std::string(shown) : !key.empty() ? key : q.none ? std::string(q.none) : std::string("(none)");
-    // The field: a button that looks like a combo, so it reads as "pick something".
-    const float width = ImGui::CalcItemWidth();
+    // The field: a button that looks like a combo, so it reads as "pick something"; then browse to it.
+    const bool browse = browsable(key);
+    const float width = ImGui::CalcItemWidth() - (browse ? ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x : 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, {0.0f, 0.5f});
     ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
@@ -177,6 +210,10 @@ bool assetField(const char* label, std::string& key, const AssetQuery& q, eng::A
     }
     ImGui::SetItemTooltip("%s\nClick to search, or drop one from the Content Browser", key.empty() ? text.c_str() : key.c_str());
     changed |= assetPickerPopup("##picker", key, q, assets);
+    if (browse) {
+        ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+        browseButton(key);
+    }
     if (const std::string_view visible = std::string_view(label).substr(0, std::string_view(label).find("##")); !visible.empty()) {
         ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
         ImGui::TextUnformatted(visible.data(), visible.data() + visible.size());

@@ -76,6 +76,20 @@ void ContentBrowser::navigate(fs::path dir) {
     dirty_ = true;
 }
 
+bool ContentBrowser::reveal(std::string_view key) {
+    std::error_code ec;
+    const fs::path asPath = eng::fromUtf8(key);
+    const fs::path p = key.starts_with("engine:") ? engine_ / eng::fromUtf8(key.substr(7)) : asPath.is_absolute() ? asPath : root_ / asPath;
+    if (key.empty() || key.starts_with("builtin:") || !fs::is_regular_file(p, ec)) {
+        status_ = key.starts_with("builtin:") ? std::string(key) + " is built in (no file)" : "Not found: " + std::string(key);
+        return false;
+    }
+    filter_.fill('\0');
+    navigate(p.parent_path());
+    selected_ = p, scrollTo_ = true, status_.clear();
+    return true;
+}
+
 bool ContentBrowser::inEngine(const fs::path& p) const {
     const auto rel = fs::relative(p, engine_);
     return !rel.empty() && *rel.begin() != "..";
@@ -253,6 +267,7 @@ void ContentBrowser::drawTiles(EditorContext& ctx) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 a = ImGui::GetItemRectMin();
         if (item.path == selected_) dl->AddRectFilled(a, {a.x + size.x, a.y + size.y}, ImGui::GetColorU32(ImGuiCol_Header), 4.0f);
+        if (item.path == selected_ && scrollTo_) ImGui::SetScrollHereY(0.5f), scrollTo_ = false;
         if (hovered) dl->AddRectFilled(a, {a.x + size.x, a.y + size.y}, ImGui::GetColorU32(ImGuiCol_HeaderHovered), 4.0f);
         const float pad = 10.0f;
         const ImVec2 iconA{a.x + pad, a.y + pad}, iconB{a.x + kTile - pad, a.y + kTile - pad};

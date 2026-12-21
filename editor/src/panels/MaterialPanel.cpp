@@ -41,6 +41,10 @@ void MaterialPanel::open(std::string key) {
 void MaterialPanel::drawHeader(EditorContext& ctx, eng::MaterialInstance& inst, const eng::MaterialProgram& prog) {
     auto& lib = *ctx.materials;
     const bool isInstance = eng::material::isInstance(inst.key);
+    editor::browseButton(inst.key, "##browseMaterial");
+    if (editor::browseKeyPressed()) editor::browseTo(inst.key);
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(isInstance ? inst.key.c_str() : "Material (parameters show their defaults)");
     if (isInstance && inst.dirty) {
         ImGui::SameLine();

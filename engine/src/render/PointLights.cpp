@@ -27,7 +27,7 @@ const std::vector<PointLight>& EmitterLights::collect(const Scene& scene, float 
     const auto& reg = scene.registry();
     const AssetManager& assets = scene.assets();
     if (assets.modelRevision() != boundsRevision_) bounds_.clear(), boundsRevision_ = assets.modelRevision();
-    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive>).each()) {
+    for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive, Hidden>).each()) {
         if (mr.isStatic) continue;
         const material::GISurface& s = surfaceOf(mr.material);
         const Vector3 radiance = Vector3Scale({s.emissive[0], s.emissive[1], s.emissive[2]}, s.emissiveStrength);
@@ -50,7 +50,7 @@ const std::vector<PointLight>& EmitterLights::collect(const Scene& scene, float 
     // Light components: colour (sRGB) times intensity; flicker wobbles it like a flame; the time-based
     // light functions change it here, the patterns are drawn by the shader.
     const float t = static_cast<float>(GetTime());
-    for (auto [e, l] : reg.view<const Light>(entt::exclude<Inactive>).each()) {
+    for (auto [e, l] : reg.view<const Light>(entt::exclude<Inactive, Hidden>).each()) {
         lights_.push_back(pointLightOf(l, hierarchy::worldPose(reg, e), static_cast<float>(entt::to_integral(e) % 97u), t));
     }
     return lights_;

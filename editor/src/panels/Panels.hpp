@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <unordered_set>
 
 #include <raylib.h>
 
@@ -49,6 +50,8 @@ struct EditorContext {
     /// field, and flying moves it. entt::null stops. `piloting` is the one piloted now.
     std::function<void(entt::entity)> pilot;
     entt::entity piloting = entt::null;
+    /// Hidden in the editor's view, by EntityId value (editor/Hiding.hpp: H, the Hierarchy's eye).
+    std::unordered_set<uint64_t> hidden;
 
     /// The Console between frames: a tab to bring forward (the menu bar's error counts ask for one),
     /// and how many log errors had been logged when its Log tab was last on screen.

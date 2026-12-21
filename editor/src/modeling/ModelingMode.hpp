@@ -28,6 +28,7 @@
 #include <engine/scene/EntityId.hpp>
 
 #include "EditorMode.hpp"
+#include "TransformModal.hpp"
 #include "modeling/EditMesh.hpp"
 
 namespace eng {
@@ -39,8 +40,8 @@ namespace editor {
 class ModelingMode final : public EditorMode {
 public:
     /// Where keys come from (raylib's keyboard; tests pass their own).
-    using KeyFn = bool (*)(int key);
-    static void setKeySource(KeyFn pressed, KeyFn down);
+    using KeyFn = keys::Fn;
+    static void setKeySource(KeyFn pressed, KeyFn down) { keys::setSource(pressed, down); }
     /// The Add menu's choice (Shift+A): a new mesh entity under `at` (screen), or a shape into the mesh being edited.
     void addShape(const ModeFrame& f, std::string_view shape, Vector2 at);
     [[nodiscard]] bool editing() const noexcept { return edit_.has_value(); }
@@ -50,11 +51,11 @@ public:
     void exit(EditorContext& ctx) override;
     void frame(const ModeFrame& f) override;
     void drawWorld(EditorContext& ctx, const Camera3D& cam) override;
-    [[nodiscard]] bool picking() const override { return !edit_ && modal_.kind == Modal::None; }
+    [[nodiscard]] bool picking() const override { return !edit_ && !modal_.tm.active(); }
     [[nodiscard]] bool gizmo() const override { return false; }
     [[nodiscard]] bool selectionBoxes() const override { return false; } // selected meshes show as an orange wireframe
     [[nodiscard]] bool editorKeys() const override { return false; }
-    [[nodiscard]] bool busy() const override { return modal_.kind != Modal::None || box_ || cutting_; }
+    [[nodiscard]] bool busy() const override { return modal_.tm.active() || box_ || cutting_; }
     bool undo(EditorContext& ctx) override;
     bool redo(EditorContext& ctx) override;
     [[nodiscard]] std::string status() const override;
@@ -76,19 +77,13 @@ private:
         mesh::Mode mode = mesh::Mode::Verts;
         std::vector<Snapshot> undo, redo;
     };
-    struct Modal {
-        enum Kind { None, Grab, Rotate, Scale, Inset } kind = None;
-        int axis = -1;                // locked world axis (X/Y/Z), -1 free
-        bool planar = false;          // Shift+axis: everything but that axis
-        std::optional<Vector3> along; // extrude: move along this world direction
-        std::string typed;            // a number typed while moving
-        Vector2 start{};              // mouse when it began
-        Vector3 pivot{};
-        std::vector<uint32_t> verts;  // edit mode: what moves, and where it was (world)
+    struct Modal { // a G/R/S/inset in progress (TransformModal does the keys and the maths)
+        using Kind = TransformModal::Kind;
+        TransformModal tm;
+        std::vector<uint32_t> verts; // edit mode: what moves, and where it was (world)
         std::vector<Vector3> base;
-        std::vector<std::pair<entt::entity, Matrix>> entities; // object mode
+        EntityMove move;             // object mode
         std::vector<mesh::InsetVertex> ring;
-        std::string shown;            // the amount, for the status line
     };
 
     // object mode

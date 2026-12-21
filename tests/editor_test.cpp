@@ -32,6 +32,7 @@
 #include "EditActions.hpp"
 #include "modeling/EditMesh.hpp"
 #include "modeling/ModelingMode.hpp"
+#include "SelectionMode.hpp"
 #include "paint/PixelEditor.hpp"
 #include "panels/Panels.hpp"
 #include "PlayChanges.hpp"
@@ -275,7 +276,7 @@ void modeling() {
     AudioEngine audio;
     Input input;
     ScriptSystem scripts(root / "assets", input, audio);
-    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}};
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}};
     EditActions actions(ctx);
     ctx.actions = &actions;
     auto& reg = scene.registry();
@@ -337,8 +338,38 @@ void modeling() {
     ctx.selection.set(a);
     tap(KEY_G), tap(KEY_X), type("3"), tap(KEY_ENTER);
     check(std::fabs(reg.get<TransformComponent>(a).position.x - 3.0f) < 1e-4f && !mode.busy(), "Modeling: G X 3 Enter moves the object 3 m along X");
+    tap(KEY_G), tap(KEY_Z), type("2"), tap(KEY_ENTER);
+    const float up = reg.get<TransformComponent>(a).position.y;
+    tap(KEY_G), tap(KEY_Y), type("1"), tap(KEY_ENTER);
+    const float forward = reg.get<TransformComponent>(a).position.z;
+    tap(KEY_G), tap(KEY_Z), type("-2"), tap(KEY_ENTER), tap(KEY_G), tap(KEY_Y), type("-1"), tap(KEY_ENTER);
+    check(std::fabs(up - 2.0f) < 1e-4f && std::fabs(forward - 1.0f) < 1e-4f && std::fabs(reg.get<TransformComponent>(a).position.y) < 1e-4f,
+          "Blender's axes: G Z moves up (the engine's Y), G Y along the engine's Z");
     tap(KEY_R), tap(KEY_Z), type("90"), tap(KEY_ESCAPE);
     check(std::fabs(reg.get<TransformComponent>(a).rotation.w - 1.0f) < 1e-4f, "...Esc cancels a rotation");
+
+    { // Selection mode has Blender's G and R too (the gizmo's toggle is H now)
+        editor::SelectionMode select;
+        const auto selFrame = [&] {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos({0, 0});
+            ImGui::SetNextWindowSize({800, 600});
+            ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoInputs);
+            select.frame({ctx, cam, {0, 0}, {800, 600}, true, true, {}});
+            ImGui::End();
+            ImGui::Render();
+            gPressed.clear();
+        };
+        const auto selTap = [&](int key) { gPressed.insert(key), selFrame(), selFrame(); };
+        selTap(KEY_G), selTap(KEY_X), selTap(KEY_FIVE), selTap(KEY_ENTER);
+        const float x = reg.get<TransformComponent>(a).position.x;
+        selTap(KEY_R), selTap(KEY_Z), selTap(KEY_NINE), selTap(KEY_ZERO), selTap(KEY_ENTER);
+        const Vector3 turned = Vector3RotateByQuaternion({1, 0, 0}, reg.get<TransformComponent>(a).rotation);
+        check(std::fabs(x - 8.0f) < 1e-4f && std::fabs(turned.y) < 1e-4f && std::fabs(std::fabs(turned.z) - 1.0f) < 1e-4f && !select.busy(),
+              "Selection mode: G X 5 Enter moves it, R Z 90 Enter turns it about the up axis");
+        selTap(KEY_G), selTap(KEY_X), selTap(KEY_MINUS), selTap(KEY_FIVE), selTap(KEY_ENTER);
+        selTap(KEY_R), selTap(KEY_Z), selTap(KEY_MINUS), selTap(KEY_NINE), selTap(KEY_ZERO), selTap(KEY_ENTER);
+    }
 
     // Tab: edit a copy; the other users of the built-in cube keep theirs.
     tap(KEY_TAB);
@@ -377,6 +408,19 @@ void modeling() {
               !std::filesystem::exists(root / "assets" / copyC),
           "Shift+P writes the edit into Box.obj (C and D both have it) and drops the spent copy");
     tap(KEY_TAB);
+
+    // Edit + push, again and again: no copies pile up in meshes/.
+    const auto objCount = [&] {
+        int n = 0;
+        for (const auto& e : std::filesystem::directory_iterator(root / "assets" / "meshes")) n += e.path().extension() == ".obj" ? 1 : 0;
+        return n;
+    };
+    const int filesBefore = objCount();
+    for (int round = 0; round < 3; ++round) {
+        ctx.selection.set(b); // B shares A's mesh (since the built-in push)
+        tap(KEY_TAB), tap(KEY_A), tap(KEY_S), type("1.1"), tap(KEY_ENTER), tap(KEY_P, {KEY_LEFT_SHIFT}), tap(KEY_TAB);
+    }
+    check(objCount() == filesBefore && keyOf(b) == copy && keyOf(a) == copy, "edit + Shift+P three times over: back on the shared mesh, no copies left behind");
 
     // Shift+A's menu choice: a new mesh entity; Ctrl+R loop cuts round a cylinder.
     ctx.selection.clear();
@@ -448,7 +492,7 @@ void pixelEditor() {
     AudioEngine audio;
     Input input;
     ScriptSystem scripts(root / "assets", input, audio);
-    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}};
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}};
     EditActions actions(ctx);
     ctx.actions = &actions;
     editor::PixelEditor px;

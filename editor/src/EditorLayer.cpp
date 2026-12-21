@@ -3,6 +3,7 @@
 #include "EditorLayer.hpp"
 #include "EditorExtensions.hpp"
 #include "modeling/ModelingMode.hpp"
+#include "SelectionMode.hpp"
 #include "quickmenu/QuickMenuSettings.hpp"
 #include "PluginsWindow.hpp"
 #include <engine/plugin/Plugins.hpp>
@@ -67,7 +68,8 @@ void EditorLayer::onAttach(Application& app) {
     settings_.init(workspace_->configDir());   // style.ini (or the Engine theme)
     scene_ = std::make_unique<Scene>(app.assets());
     scripts_ = std::make_unique<ScriptSystem>(app.assets().root(), app.input(), app.audio());
-    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}, {}, {}, {}});
+    ctx_ = std::make_unique<EditorContext>(EditorContext{*scene_, *scripts_, {}, entt::null, {}, nullptr, {}, {}, {}, {}, &app.materials(), {}, {}, {}, {}, {}, {}});
+    ctx_->scenePath = [this] { return scenePath_; };
     ctx_->setMode = [this](const std::string& name) { pendingMode_ = name; };
     ctx_->focus = [this](Vector3 center, float radius) { camera_.focus(center, std::max(radius, 0.25f)); };
     actions_ = std::make_unique<EditActions>(*ctx_);
@@ -93,8 +95,8 @@ void EditorLayer::onAttach(Application& app) {
     gameView_ = std::make_unique<GameView>(app.materials(), pipeline_.get()); // one view: the editor's pipeline (GI stays warm)
     gizmoOp_ = ImGuizmo::TRANSLATE;
     // Built-in modes (plugins add theirs, e.g. Landscape on 2). Unreal's numbers.
-    editor::extensions::addMode({"Selection", 1, "Select, move, rotate and scale things (the gizmo, W/E/R)",
-                                 [] { return std::make_unique<editor::EditorMode>(); }});
+    editor::extensions::addMode({"Selection", 1, "Select, move, rotate and scale things (the gizmo: W/E, H shows it; Blender's G/R)",
+                                 [] { return std::make_unique<editor::SelectionMode>(); }});
     editor::extensions::addPanel({"Pixel Editor", [this](EditorContext& c, bool* open) { pixel_.draw(c, open); }});
     struct PaintMode final : editor::EditorMode { // Unreal's Mesh Paint slot: painting textures, in the Pixel Editor
         void enter(EditorContext& c) override { c.openPanel("Pixel Editor"); }
@@ -552,7 +554,7 @@ void EditorLayer::shortcuts() {
     if (ctrl && IsKeyPressed(KEY_Z) && !(shiftDown() ? mode().redo(*ctx_) : mode().undo(*ctx_))) shiftDown() ? actions_->redo() : actions_->undo();
     if (ctrl && IsKeyPressed(KEY_Y) && !mode().redo(*ctx_)) actions_->redo();
     if (browser_.focused()) return; // its keys (F2, Delete, Enter) are for files
-    if (!mode().editorKeys() && !playing()) return; // the mode has its own (ModeFrame)
+    if (!playing() && (!mode().editorKeys() || mode().busy())) return; // the mode has its own (ModeFrame), or is mid-move
     if (ctrl && IsKeyPressed(KEY_C)) actions_->copy();
     if (ctrl && IsKeyPressed(KEY_X)) actions_->cut();
     if (ctrl && IsKeyPressed(KEY_V)) actions_->paste();
@@ -565,13 +567,12 @@ void EditorLayer::shortcuts() {
     if (IsKeyPressed(KEY_END)) dropSelection();
 
     if (!viewportHovered_ || camera_.capturingMouse() || ctrl) return;
-    if (IsKeyPressed(KEY_G)) workspace_->prefs().showGizmos = !workspace_->prefs().showGizmos, gizmosAuto_ = false; // works in Play too
+    if (IsKeyPressed(KEY_H)) workspace_->prefs().showGizmos = !workspace_->prefs().showGizmos, gizmosAuto_ = false; // works in Play too
 
     // Tool keys only while the viewport has the mouse (not while flying, or while the game has the mouse).
     if (playing() && mouseCaptured_) return;
     if (IsKeyPressed(KEY_W)) gizmoOp_ = ImGuizmo::TRANSLATE;
     if (IsKeyPressed(KEY_E)) gizmoOp_ = ImGuizmo::ROTATE;
-    if (IsKeyPressed(KEY_R)) gizmoOp_ = ImGuizmo::SCALE;
     if (IsKeyPressed(KEY_F)) focusSelection();
 }
 
@@ -878,7 +879,7 @@ void EditorLayer::drawViewport() {
                 if (ImGui::Button("Back to game (Shift+F1)")) setMouseCaptured(true);
                 overOverlay |= ImGui::IsItemHovered();
                 ImGui::SameLine();
-                ImGui::TextColored({1, 0.85f, 0.4f, 1}, "Editing live: click to select, W/E/R gizmos");
+                ImGui::TextColored({1, 0.85f, 0.4f, 1}, "Editing live: click to select, W/E gizmos, H shows them");
             }
 
             if (!playing()) { // the editor mode: its keys, mouse and overlay
@@ -966,7 +967,7 @@ void EditorLayer::menuBar() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
-        ImGui::MenuItem("Show Gizmos", "G", &prefs.showGizmos);
+        ImGui::MenuItem("Show Gizmos", "H", &prefs.showGizmos);
         ImGui::MenuItem("Capture Mouse in Play", nullptr, &prefs.captureMouse);
         ImGui::SetItemTooltip("Play focuses the viewport and hides the mouse for the game. Esc stops; Shift+F1 frees the mouse.");
         ImGui::MenuItem("Game Camera in Play", nullptr, &prefs.gameCamera);
@@ -1009,12 +1010,13 @@ void EditorLayer::toolBar() {
     ImGui::SameLine();
     if (toggleButton("Rotate (E)", gizmoOp_ == ImGuizmo::ROTATE)) gizmoOp_ = ImGuizmo::ROTATE;
     ImGui::SameLine();
-    if (toggleButton("Scale (R)", gizmoOp_ == ImGuizmo::SCALE)) gizmoOp_ = ImGuizmo::SCALE;
+    if (toggleButton("Scale", gizmoOp_ == ImGuizmo::SCALE)) gizmoOp_ = ImGuizmo::SCALE;
+    ImGui::SetItemTooltip("The scale gizmo. (R is Blender's rotate now: G moves, R rotates, typing a number and X/Y/Z work as in Blender)");
     ImGui::SameLine();
     if (ImGui::Button(p.gizmoWorld ? "World" : "Local")) p.gizmoWorld = !p.gizmoWorld;
     ImGui::SetItemTooltip("Gizmo axes: the object's own (Local) or the world's");
     ImGui::SameLine();
-    ImGui::Checkbox("Gizmos (G)", &p.showGizmos);
+    ImGui::Checkbox("Gizmos (H)", &p.showGizmos);
     ImGui::SameLine();
     ImGui::Checkbox("Snap", &p.snap);
     ImGui::SetItemTooltip("Hold Ctrl to flip snapping while dragging");
@@ -1444,7 +1446,7 @@ void EditorLayer::drawStats() {
         ImGui::Text("Script instructions/step: %u", scripts_->instructionsLastStep());
         ImGui::Text("Fly speed: %.1f", static_cast<double>(camera_.flySpeed()));
         ImGui::TextDisabled("RMB look + WASD/QE fly, Shift fast\nAlt+LMB orbit, MMB pan, wheel zoom, F focus\n"
-                            "LMB select, W/E/R move/rotate/scale, Ctrl snap, G gizmos");
+                            "LMB select, W/E move/rotate gizmo, G/R move/rotate (Blender), H gizmos");
     }
     ImGui::End();
 }

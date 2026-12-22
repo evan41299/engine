@@ -17,3 +17,7 @@ imgui.ini
 # per-project editor scratch (trash, caches, package builds) and packaged games
 projects/*/.engine/
 projects/*/Packaged/
+
+# Swag headers for the C++ API: the editor writes them on each start (code/SwagAssist)
+content/swag/api/
+projects/*/assets/api/

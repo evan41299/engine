@@ -888,7 +888,7 @@ or an engine library), or to a built-in's Swag header.
   `.swag` file per device (`hud`, `input`, `world`...), `Entity`, the builtins, every C++ game component
   (its fields, for `me.readField`) and the interaction actions, each name documented. The editor writes
   them from the engine's own registrations whenever it starts, so anything new in C++ shows up without
-  writing docs twice. Components from your game's C++ go in your project's `assets/api`. Each name has a
+  writing docs twice (they're local: git ignores them). Components from your game's C++ go in your project's `assets/api`. Each name has a
   `// C++ engine/src/...:line` link: **Ctrl+click** it to open the code, in the built-in editor or your
   IDE (Editor Settings > Scripts & Code > Open C++ in: Rider, CLion, Visual Studio, VS Code presets).
 

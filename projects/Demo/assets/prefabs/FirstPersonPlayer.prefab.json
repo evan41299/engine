@@ -12,6 +12,12 @@
         "trigger": false
       },
       "Id": "d25cc64c6cc45137",
+      "Interactor": {
+        "aimAssist": 8.0,
+        "eyeHeight": 1.6,
+        "playerInput": true,
+        "reach": 3.0
+      },
       "RigidBody": {
         "density": 1.0,
         "friction": 0.0,

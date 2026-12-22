@@ -15,6 +15,7 @@
 
 #include "InputBindingsUI.hpp"
 #include "NameCheck.hpp"
+#include "FieldInspector.hpp"
 #include <engine/core/Platform.hpp>
 
 #include <algorithm>
@@ -102,6 +103,13 @@ void EditorLayer::onAttach(Application& app) {
     };
     pipeline_ = std::make_unique<RenderPipeline>(app.materials());
     session_ = std::make_unique<GameSession>(*scene_, *scripts_, app.input());
+    // Interactable options' "call" / "condition" pickers: the target's script functions, then its components' actions.
+    editor::callSuggestions() = [this](const eng::Scene& scene, entt::entity target) {
+        std::vector<std::string> out;
+        if (const auto* script = scene.registry().try_get<eng::Script>(target); script && !script->path.empty()) out = scripts_->functions(script->path);
+        for (std::string& a : eng::Interactions::actionsFor(scene, target)) out.push_back(std::move(a));
+        return out;
+    };
     gameView_ = std::make_unique<GameView>(app.materials(), pipeline_.get()); // one view: the editor's pipeline (GI stays warm)
     gizmoOp_ = ImGuizmo::TRANSLATE;
     // Built-in modes (plugins add theirs, e.g. Landscape on 2). Unreal's numbers.

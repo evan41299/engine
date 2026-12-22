@@ -453,6 +453,12 @@
         "trigger": false
       },
       "Id": "1b189cbfc677d63f",
+      "Interactor": {
+        "aimAssist": 8.0,
+        "eyeHeight": 1.6,
+        "playerInput": true,
+        "reach": 3.0
+      },
       "RigidBody": {
         "density": 1.0,
         "friction": 0.0,
@@ -540,6 +546,229 @@
           1,
           1,
           1
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "sphere",
+        "trigger": false
+      },
+      "Id": "a11ce5000000f001",
+      "Interactable": {
+        "enabled": true,
+        "name": "Lamp",
+        "options": [
+          {
+            "button": "use",
+            "call": "Light.toggle",
+            "condition": "",
+            "cooldown": 0.0,
+            "holdTime": 0.6,
+            "label": "Switch",
+            "mode": "press",
+            "needs": "",
+            "once": false,
+            "target": null
+          }
+        ],
+        "range": 2.5,
+        "who": "anyone"
+      },
+      "Light": {
+        "color": [
+          255,
+          214,
+          170,
+          255
+        ],
+        "flicker": 0,
+        "intensity": 6,
+        "radius": 0.1,
+        "range": 8
+      },
+      "MeshRenderer": {
+        "material": "",
+        "model": "builtin:sphere",
+        "tint": [
+          255,
+          230,
+          180,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Tag": "Lamp",
+      "Transform": {
+        "position": [
+          -3,
+          1.4,
+          -4.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          0.35,
+          0.35,
+          0.35
+        ]
+      }
+    },
+    {
+      "Id": "a11ce5000000f002",
+      "Interactable": {
+        "enabled": true,
+        "name": "Key",
+        "options": [
+          {
+            "button": "use",
+            "call": "take",
+            "condition": "",
+            "cooldown": 0.0,
+            "holdTime": 0.6,
+            "label": "Pick up",
+            "mode": "press",
+            "needs": "",
+            "once": false,
+            "target": null
+          }
+        ],
+        "range": 2.5,
+        "who": "anyone"
+      },
+      "MeshRenderer": {
+        "material": "",
+        "model": "builtin:cube",
+        "tint": [
+          240,
+          200,
+          60,
+          255
+        ]
+      },
+      "Script": {
+        "path": "key.swag"
+      },
+      "Tag": "Key",
+      "Transform": {
+        "position": [
+          1.5,
+          0.12,
+          -3
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          0.3,
+          0.12,
+          0.12
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "a11ce5000000f003",
+      "Interactable": {
+        "enabled": true,
+        "name": "Vault Door",
+        "options": [
+          {
+            "button": "use",
+            "call": "open",
+            "condition": "",
+            "cooldown": 0.0,
+            "holdTime": 0.6,
+            "label": "Open",
+            "mode": "hold",
+            "needs": "Key",
+            "once": false,
+            "target": null
+          },
+          {
+            "button": "alt",
+            "call": "",
+            "condition": "",
+            "cooldown": 0.0,
+            "holdTime": 0.6,
+            "label": "Knock",
+            "mode": "press",
+            "needs": "",
+            "once": false,
+            "target": null
+          }
+        ],
+        "range": 3.0,
+        "who": "anyone"
+      },
+      "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          120,
+          130,
+          150,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "kinematic"
+      },
+      "Script": {
+        "args": {
+          "lift": 2.6
+        },
+        "path": "door.swag"
+      },
+      "Tag": "Vault Door",
+      "Transform": {
+        "position": [
+          -2.5,
+          1.25,
+          -7.3
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1.6,
+          2.5,
+          0.3
         ]
       }
     }

@@ -3,6 +3,7 @@
 #include <span>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include <raylib.h>
 
@@ -18,6 +19,18 @@ struct FieldInfo {
     float speed = 0;                        ///< drag speed (0 = a sensible default)
     const char* tip = nullptr;              ///< tooltip
     std::span<const char* const> names {};  ///< for enums: the value names, in order ("walk", "run")
+    const char* hint = nullptr;             ///< a string's special editor: "call:<ref field>" picks a function of that entity
+};
+
+class Fields;
+
+/// A list field, type-erased (Fields::list): a std::vector of structs that have fields() themselves.
+struct ListAccess {
+    size_t (*size)(const void* list);
+    void* (*at)(void* list, size_t i);
+    void (*resize)(void* list, size_t n);
+    void (*erase)(void* list, size_t i);
+    void (*fields)(void* element, Fields& f);
 };
 
 /// Visits a component's fields. A game component lists them once:
@@ -44,11 +57,25 @@ public:
     virtual void field(const char*, Vector3&, const FieldInfo&) {}
     virtual void field(const char*, Color&, const FieldInfo&) {}
     virtual void field(const char*, EntityRef&, const FieldInfo&) {}
+    /// A list of structs. The default visits every element's fields (so a visitor that only cares about
+    /// one type, like the reference remapper, reaches into lists for free).
+    virtual void list(const char* /*name*/, void* v, const ListAccess& a, const FieldInfo& /*info*/) {
+        for (size_t i = 0, n = a.size(v); i < n; ++i) a.fields(a.at(v, i), *this);
+    }
 
     /// The call components make. Enums go through int32 (give `.names` to save them by name).
     template <class T>
     void operator()(const char* name, T& v, const FieldInfo& info = {}) {
-        if constexpr (std::is_enum_v<T>) {
+        if constexpr (requires(T& t) { t.begin()->fields(*this); t.resize(0); }) { // std::vector<Struct>: a list
+            using E = typename T::value_type;
+            static constexpr ListAccess access{
+                [](const void* l) { return static_cast<const T*>(l)->size(); },
+                [](void* l, size_t i) -> void* { return &(*static_cast<T*>(l))[i]; },
+                [](void* l, size_t n) { static_cast<T*>(l)->resize(n); },
+                [](void* l, size_t i) { static_cast<T*>(l)->erase(static_cast<T*>(l)->begin() + static_cast<std::ptrdiff_t>(i)); },
+                [](void* e, Fields& f) { static_cast<E*>(e)->fields(f); }};
+            list(name, &v, access, info);
+        } else if constexpr (std::is_enum_v<T>) {
             auto i = static_cast<int32_t>(v);
             field(name, i, info);
             v = static_cast<T>(i);

@@ -1,0 +1,24 @@
+// interact: the HUD for an Interactor (game/Interaction.hpp): a dot in the middle of the view and,
+// on something in reach, what the interact buttons do there ("E  Door: Open"), greyed out with the
+// reason when it can't ("Door: Open (Needs Key)"), and a bar while a Hold option fills.
+//   include "interact"
+//   when tick
+//       interactHud(me, hud)       // me: the entity with the Interactor (a first-person player)
+// Your own look: read who.focus, who.interactPrompt, who.interactPromptAlt, who.interactAllowed and
+// who.interactProgress the same way.
+
+void interactHud(Entity who, screen)
+    cx is screen.width / 2
+    cy is screen.height / 2
+    use is who.interactPrompt
+    alt is who.interactPromptAlt
+    if use == "" and alt == ""
+        screen.rect(cx - 2, cy - 2, 4, 4, rgb(255, 255, 255, 110))
+        return
+    screen.rect(cx - 3, cy - 3, 6, 6, white)
+    tint is white
+    if not who.interactAllowed then tint = rgb(220, 140, 120)
+    if use != "" then screen.text("E  {use}", cx + 18, cy + 6, 22, tint)
+    if alt != "" then screen.text("F  {alt}", cx + 18, cy + 32, 20, rgb(200, 200, 200))
+    held is who.interactProgress
+    if held > 0 then screen.bar(cx - 40, cy + 18, 80, 6, held, white)

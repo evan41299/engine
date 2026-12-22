@@ -33,6 +33,10 @@ void close()
 bool getIsOpen()               // door.isOpen
     return isOpen
 
+// With an Interactable whose option has no function (Knock in the FirstPerson level): just the event.
+when me.interacted(by, label)
+    if label == "Knock" then print "Knock knock ({by})"
+
 when tick
     if slide.running
         finished(slide)

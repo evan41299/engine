@@ -20,6 +20,7 @@
 #include <engine/core/Migration.hpp>
 #include <engine/audio/AudioEngine.hpp>
 #include <engine/game/GameSession.hpp>
+#include <engine/game/Interaction.hpp>
 #include <engine/game/Registry.hpp>
 #include <engine/project/Project.hpp>
 #include <engine/project/QuickMenu.hpp>
@@ -1117,6 +1118,147 @@ void spawnedBodyMoves() {
     std::filesystem::remove_all(dir);
 }
 
+void interaction() {
+    const auto dir = std::filesystem::temp_directory_path() / "eng_interaction";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "scripts");
+    std::ofstream(dir / "scripts" / "box.swag") << R"(count is 0
+locked is true
+heard is ""
+void poke(Entity by, string label)
+    count += 1
+int getCount()
+    return count
+void unlock()
+    locked = false
+string canPoke(Entity by)
+    if locked
+        return "Locked"
+    return ""
+string getHeard()
+    return heard
+when me.interacted(by, label)
+    heard = label
+)";
+    std::ofstream(dir / "scripts" / "who.swag") << R"(key is false
+bool hasItem(string item)
+    return key and item == "Key"
+void giveKey()
+    key = true
+)";
+    AssetManager assets{dir};
+    Scene scene(assets);
+    Interactions::registerTypes();
+    auto& reg = scene.registry();
+    const entt::entity player = scene.create("Player");
+    reg.emplace<Script>(player).path = "who.swag";
+    reg.emplace<Interactor>(player);
+    const entt::entity box = scene.create("Box");
+    reg.get<TransformComponent>(box).position = {0, 1.6f, -2};
+    reg.emplace<Script>(box).path = "box.swag";
+    const entt::entity lamp = scene.create("Lamp");
+    reg.emplace<Light>(lamp).intensity = 5.0f;
+    reg.get<TransformComponent>(lamp).position = {30, 0, 0};
+    auto& it = reg.emplace<Interactable>(box);
+    it.options.resize(3);
+    it.options[0].label = "Poke", it.options[0].call = "poke", it.options[0].condition = "canPoke";
+    it.options[1].label = "Light", it.options[1].button = InteractButton::Alt, it.options[1].target = EntityRef{scene.idOf(lamp)}, it.options[1].call = "Light.toggle";
+    it.options[2].label = "Unlock", it.options[2].mode = InteractMode::Hold, it.options[2].holdTime = 0.2f, it.options[2].needs = "Key";
+    // The list survives a save and load (Fields lists).
+    {
+        Scene copy(assets);
+        scene_io::fromJson(copy, scene_io::toJson(scene));
+        entt::entity b = entt::null;
+        for (auto [e, tag] : copy.registry().view<const Tag>().each())
+            if (tag.name == "Box") b = e;
+        const auto* loaded = b == entt::null ? nullptr : copy.registry().try_get<Interactable>(b);
+        check(loaded && loaded->options.size() == 3 && loaded->options[1].call == "Light.toggle" && loaded->options[1].target.id == scene.idOf(lamp) &&
+                  loaded->options[1].button == InteractButton::Alt && loaded->options[2].mode == InteractMode::Hold && loaded->options[2].needs == "Key",
+              "Interactable options (a list field) save and load");
+    }
+    AudioEngine audio;
+    Input input;
+    ScriptSystem scripts(dir, input, audio);
+    GameSession session(scene, scripts, input);
+    scene.setSimulating(true);
+    session.start(ProjectSettings{});
+    DeviceState dev;
+    const auto run = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) input.process(dev), session.fixedUpdate(1.0f / 60.0f);
+    };
+    const auto tap = [&](int key) {
+        dev.keysMouse.set(static_cast<size_t>(key)), run(1);
+        dev.keysMouse.reset(static_cast<size_t>(key)), run(1);
+    };
+    const auto count = [&] { return std::get<int64_t>(scripts.call(box, "getCount").value); };
+    auto& in = session.interactions();
+    run(2);
+    check(in.state(player) && in.state(player)->focus == box, "an Interactor focuses the interactable it looks at (no collider needed: aim assist)");
+    check(in.prompt(scene, player, InteractButton::Use) == "Box: Poke (Locked)", "a failing condition keeps the option, with its reason, in the prompt");
+    tap(KEY_E);
+    check(count() == 0, "...and E does nothing then");
+    scripts.call(box, "unlock");
+    run(1);
+    tap(KEY_E);
+    check(count() == 1 && std::get<std::string>(scripts.call(box, "getHeard").value) == "Poke",
+          "E runs the option's script function (poke(by, label)); the interactable hears when me.interacted");
+    tap(KEY_F);
+    check(reg.get<Light>(lamp).intensity == 0.0f, "F (the Alt button) runs a component action on another entity (Light.toggle)");
+    tap(KEY_F);
+    check(reg.get<Light>(lamp).intensity == 5.0f, "...and toggles it back to its brightness");
+    reg.get<Interactable>(box).options[0].button = InteractButton::Alt; // only the hold option is left on Use
+    run(1);
+    check(in.prompt(scene, player, InteractButton::Use) == "Box: Unlock (Needs Key)", "needs: the interactor's hasItem(\"Key\") says no");
+    scripts.call(player, "giveKey");
+    dev.keysMouse.set(KEY_E);
+    run(5);
+    const bool early = std::get<std::string>(scripts.call(box, "getHeard").value) == "Unlock";
+    run(10);
+    dev.keysMouse.reset(KEY_E);
+    run(1);
+    check(!early && std::get<std::string>(scripts.call(box, "getHeard").value) == "Unlock", "a Hold option runs once held for its hold time");
+    reg.get<TransformComponent>(box).position = {0, 1.6f, -9};
+    run(1);
+    check(in.state(player)->focus == entt::null, "out of reach: no focus");
+    for (const ScriptMessage& m : scripts.messages())
+        if (m.kind == ScriptMessage::Kind::Error) std::printf("     %s:%d %s\n", m.file.c_str(), m.line, m.text.c_str());
+    check(scripts.errorCount() == 0, "interaction scripts ran without errors");
+    session.stop();
+    std::filesystem::remove_all(dir);
+
+    // The Demo's FirstPerson level: the key opens the vault door.
+    const std::filesystem::path src = ENGINE_DEMO_ASSETS;
+    AssetManager demoAssets{src};
+    Scene level(demoAssets);
+    json doc = json::parse(std::ifstream(src / "scenes" / "FirstPerson.scene.json"));
+    for (json& e : doc["entities"]) e.erase("MeshRenderer");
+    scene_io::fromJson(level, doc.dump());
+    Input demoInput;
+    ScriptSystem demoScripts(src, demoInput, audio);
+    GameSession demo(level, demoScripts, demoInput);
+    level.setSimulating(true);
+    demo.start(ProjectSettings{});
+    const auto named = [&](const char* name) {
+        for (auto [e, tag] : level.registry().view<const Tag>().each())
+            if (tag.name == name) return e;
+        return entt::entity{entt::null};
+    };
+    for (int i = 0; i < 3; ++i) demo.fixedUpdate(1.0f / 60.0f);
+    const entt::entity me = named("FirstPersonPlayer"), key = named("Key"), vault = named("Vault Door");
+    std::string why;
+    const bool lockedOut = !demo.interactions().interact(level, demoScripts, me, vault, "Open", &why) && why == "Needs Key";
+    const bool took = demo.interactions().interact(level, demoScripts, me, key, "");
+    for (int i = 0; i < 2; ++i) demo.fixedUpdate(1.0f / 60.0f);
+    const bool opened = demo.interactions().interact(level, demoScripts, me, vault, "Open");
+    const auto isOpen = demoScripts.call(vault, "getIsOpen").value;
+    for (const ScriptMessage& m : demoScripts.messages())
+        if (m.kind == ScriptMessage::Kind::Error) std::printf("     %s:%d %s\n", m.file.c_str(), m.line, m.text.c_str());
+    check(lockedOut && took && level.registry().all_of<Inactive>(key) && hierarchy::isAncestor(level.registry(), me, key) && opened &&
+              std::get<bool>(isOpen) && demoScripts.errorCount() == 0,
+          "FirstPerson demo: the vault door needs the key; picking it up (key.swag take) lets you open it");
+    demo.stop();
+}
+
 void sequences() {
     using namespace seq;
     // ---- curves ----
@@ -1530,6 +1672,7 @@ int main() {
     particlesDemo();
     sequences();
     spawnedBodyMoves();
+    interaction();
 #ifdef ENGINE_DEMO_ASSETS
     arenaDemo();
 #endif

@@ -611,7 +611,7 @@ void gameComponents(Scene& scene, std::span<const entt::entity> sel) {
             removeType = &type;
         } else if (open) {
             editor::ComponentEdit ce(scene, type.name, sel);
-            ce.finish(editor::drawFields(type, c, scene));
+            ce.finish(editor::drawFields(type, c, scene, e));
         }
         ImGui::PopID();
     }

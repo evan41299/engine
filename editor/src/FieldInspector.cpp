@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <optional>
+#include <vector>
 #include <string>
 
 #include <imgui.h>
@@ -32,8 +34,13 @@ std::string label(const char* name) {
 
 struct Drawer final : Fields {
     const Scene& scene;
+    entt::entity self;
+    bool nested = false; // a list element's fields: no per-property menu (the list has one)
     bool changed = false;
-    explicit Drawer(const Scene& s) : scene(s) {}
+    std::vector<std::pair<std::string, EntityRef>> refs; // this struct's entity fields so far ("call:target")
+    Drawer(const Scene& s, entt::entity e, bool inList = false) : scene(s), self(e), nested(inList) {}
+
+    bool wrap(const char* n, const std::function<bool()>& widget) { return nested ? widget() : property(n, widget); }
 
     void after(const FieldInfo& i) {
         if (i.tip) ImGui::SetItemTooltip("%s", i.tip);
@@ -41,11 +48,11 @@ struct Drawer final : Fields {
     float speed(const FieldInfo& i, float fallback) const { return i.speed > 0 ? i.speed : fallback; }
 
     void field(const char* n, bool& v, const FieldInfo& i) override {
-        changed |= property(n, [&] { return ImGui::Checkbox(label(n).c_str(), &v); });
+        changed |= wrap(n, [&] { return ImGui::Checkbox(label(n).c_str(), &v); });
         after(i);
     }
     void field(const char* n, int32_t& v, const FieldInfo& i) override {
-        changed |= property(n, [&] { return intField(n, v, i); });
+        changed |= wrap(n, [&] { return intField(n, v, i); });
         after(i);
     }
     bool intField(const char* n, int32_t& v, const FieldInfo& i) {
@@ -65,23 +72,39 @@ struct Drawer final : Fields {
         return edited;
     }
     void field(const char* n, float& v, const FieldInfo& i) override {
-        changed |= property(n, [&] { return i.max > i.min ? ui::SliderFloat(label(n).c_str(), &v, i.min, i.max) : ui::DragFloat(label(n).c_str(), &v, speed(i, 0.05f)); });
+        changed |= wrap(n, [&] { return i.max > i.min ? ui::SliderFloat(label(n).c_str(), &v, i.min, i.max) : ui::DragFloat(label(n).c_str(), &v, speed(i, 0.05f)); });
         after(i);
     }
     void field(const char* n, std::string& v, const FieldInfo& i) override {
-        changed |= property(n, [&] { return ImGui::InputText(label(n).c_str(), &v); });
+        const std::string_view hint = i.hint ? i.hint : "";
+        if (hint.starts_with("call:") && callSuggestions()) { // a function of the entity in that ref field (none: this one)
+            const auto it = std::ranges::find(refs, hint.substr(5), &std::pair<std::string, EntityRef>::first);
+            const entt::entity target = it != refs.end() && it->second ? scene.find(it->second.id) : self;
+            changed |= wrap(n, [&] {
+                bool edited = false;
+                if (ImGui::BeginCombo(label(n).c_str(), v.empty() ? "(just the event)" : v.c_str())) {
+                    if (ImGui::Selectable("(just the event)", v.empty())) v.clear(), edited = true;
+                    for (const std::string& name : target == entt::null ? std::vector<std::string>{} : callSuggestions()(scene, target))
+                        if (ImGui::Selectable(name.c_str(), name == v)) v = name, edited = true;
+                    ImGui::EndCombo();
+                }
+                return edited;
+            });
+        } else {
+            changed |= wrap(n, [&] { return ImGui::InputText(label(n).c_str(), &v); });
+        }
         after(i);
     }
     void field(const char* n, Vector2& v, const FieldInfo& i) override {
-        changed |= property(n, [&] { return ui::DragFloat2(label(n).c_str(), &v.x, speed(i, 0.05f), i.min, i.max); });
+        changed |= wrap(n, [&] { return ui::DragFloat2(label(n).c_str(), &v.x, speed(i, 0.05f), i.min, i.max); });
         after(i);
     }
     void field(const char* n, Vector3& v, const FieldInfo& i) override {
-        changed |= property(n, [&] { return ui::DragFloat3(label(n).c_str(), &v.x, speed(i, 0.05f), i.min, i.max); });
+        changed |= wrap(n, [&] { return ui::DragFloat3(label(n).c_str(), &v.x, speed(i, 0.05f), i.min, i.max); });
         after(i);
     }
     void field(const char* n, Color& v, const FieldInfo& i) override {
-        changed |= property(n, [&] {
+        changed |= wrap(n, [&] {
             float c[4] = {v.r / 255.0f, v.g / 255.0f, v.b / 255.0f, v.a / 255.0f};
             if (!ImGui::ColorEdit4(label(n).c_str(), c, ImGuiColorEditFlags_NoOptions)) return false; // right-click: the property menu
             const auto byte = [](float f) { return static_cast<unsigned char>(std::clamp(f, 0.0f, 1.0f) * 255.0f + 0.5f); };
@@ -91,7 +114,37 @@ struct Drawer final : Fields {
         after(i);
     }
     /// A combo of the scene's entities by name, and a drop target for one dragged from the Hierarchy.
-    void field(const char* n, EntityRef& v, const FieldInfo& i) override { changed |= property(n, [&] { return refField(n, v, i); }); }
+    void field(const char* n, EntityRef& v, const FieldInfo& i) override {
+        changed |= wrap(n, [&] { return refField(n, v, i); });
+        refs.emplace_back(n, v);
+    }
+    /// Each element in a collapsible row with a remove button; "+" adds one at the end.
+    void list(const char* n, void* v, const ListAccess& a, const FieldInfo& info) override {
+        changed |= wrap(n, [&] {
+            bool edited = false;
+            ImGui::PushID(n);
+            ImGui::SeparatorText(label(n).c_str());
+            if (info.tip) ImGui::SetItemTooltip("%s", info.tip);
+            std::optional<size_t> remove;
+            for (size_t k = 0; k < a.size(v); ++k) {
+                ImGui::PushID(static_cast<int>(k));
+                const bool open = ImGui::TreeNodeEx("##el", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap, "%zu", k + 1);
+                ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight());
+                if (ImGui::SmallButton("x")) remove = k;
+                if (open) {
+                    Drawer inner(scene, self, true);
+                    a.fields(a.at(v, k), inner);
+                    edited |= inner.changed;
+                    ImGui::TreePop();
+                }
+                ImGui::PopID();
+            }
+            if (remove) a.erase(v, *remove), edited = true;
+            if (ImGui::SmallButton("+ Add")) a.resize(v, a.size(v) + 1), edited = true;
+            ImGui::PopID();
+            return edited;
+        });
+    }
     bool refField(const char* n, EntityRef& v, const FieldInfo& i) { return entityPicker(label(n).c_str(), v, scene, {}, i.tip); }
 };
 
@@ -128,8 +181,13 @@ bool entityPicker(const char* label, EntityRef& v, const Scene& scene, const std
     return edited;
 }
 
-bool drawFields(const game::ComponentType& type, void* component, const Scene& scene) {
-    Drawer d(scene);
+CallSuggestions& callSuggestions() {
+    static CallSuggestions fn;
+    return fn;
+}
+
+bool drawFields(const game::ComponentType& type, void* component, const Scene& scene, entt::entity self) {
+    Drawer d(scene, self);
     ImGui::PushID(type.name.c_str());
     type.fields(component, d);
     ImGui::PopID();

@@ -2,9 +2,10 @@
 // stops), WASD/arrows move where you face, Shift sprints, Space jumps. Speed builds up and dies
 // down (momentum); the head bobs with how fast you're actually moving, and hard landings shake the view.
 // Needs on this entity: RigidBody (Lock Rotation on) + a Capsule Collider. Attached under it: an entity named
-// "Camera" (Camera component) at eye height.
+// "Camera" (Camera component) at eye height. With an Interactor too, it shows what E / F would do.
 include "transform"
 include "tween"
+include "interact"
 
 arg speed = 4.5         // @range(0,20) Walk speed, m/s
 arg sprintSpeed = 8.0   // @range(0,30) Speed with Shift held
@@ -49,6 +50,9 @@ when tick
     me.turn(-input.axis("lookLeft", "lookRight") * stickLook * deltaTime)
     pitch = clamp(pitch + input.axis("lookDown", "lookUp") * stickLook * deltaTime, -85, 85)
     cam.pitch = pitch
+
+    // Interact (an Interactor on this entity): the dot and what E / F (pad X / Y) would do
+    if me.hasComponent("Interactor") then interactHud(me, hud)
 
     // Split screen: a tag in the corner of this player's own view (hud.width/height are the view's)
     if world.playerCount > 1

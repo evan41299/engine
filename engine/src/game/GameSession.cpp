@@ -25,7 +25,12 @@ ProjectSettings playSettings(ProjectSettings s, const Scene& scene) {
     return s;
 }
 
-GameSession::GameSession(Scene& scene, ScriptSystem& scripts, Input& input) : scene_(scene), scripts_(scripts), input_(input), partition_(scene) {}
+GameSession::GameSession(Scene& scene, ScriptSystem& scripts, Input& input) : scene_(scene), scripts_(scripts), input_(input), partition_(scene) {
+    Interactions::registerTypes();
+    scripts_.setInteractions(&interactions_);
+}
+
+GameSession::~GameSession() { scripts_.setInteractions(nullptr); }
 
 void GameSession::run(game::Phase phase, float dt, PlayerId player) {
     game::Context ctx{scene_, input_, dt, player};
@@ -48,6 +53,7 @@ void GameSession::start(const ProjectSettings& project) {
     pending_.clear();
     for (int p = 0; p < settings.localPlayers; ++p) pending_.push_back(static_cast<PlayerId>(p));
     partition_.start();
+    interactions_.reset();
     run(game::Phase::Start, 0.0f);
     scripts_.start(scene_);
 }
@@ -90,6 +96,7 @@ void GameSession::fixedUpdate(float dt) {
         partition_.update(streamingSources(), tickDt_); // before anything this tick looks at the world
         run(game::Phase::Tick, tickDt_); // C++ systems first...
         scripts_.fixedUpdate(tickDt_);   // ...then physics events -> scripts, and scripts tick
+        interactions_.tick(scene_, input_, scripts_, tickDt_); // then who looks at what, and interact buttons (scripts have run their top level)
         clock_ -= tickDt_;
     }
     clock_ = std::min(clock_, tickDt_); // never build up a backlog

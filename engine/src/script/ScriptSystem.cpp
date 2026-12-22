@@ -25,6 +25,7 @@
 
 #include "engine/audio/AudioEngine.hpp"
 #include "engine/core/Input.hpp"
+#include "engine/game/Interaction.hpp"
 #include "engine/game/Registry.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
@@ -186,6 +187,7 @@ struct FieldGet final : Fields {
     void field(const char* n, Vector3&, const FieldInfo&) override { vector |= is(n); }
     void field(const char* n, Color& v, const FieldInfo&) override { if (is(n)) value = FSwagValue::MakeColor(v.r, v.g, v.b, v.a); }
     void field(const char* n, EntityRef& v, const FieldInfo&) override { if (is(n)) ref = v; }
+    void list(const char*, void*, const ListAccess&, const FieldInfo&) override {} // lists aren't readable from scripts (yet)
 };
 
 /// Writes a script value into one named field (types convert where it's obvious: int <-> float).
@@ -221,6 +223,7 @@ struct FieldSet final : Fields {
     void field(const char* n, EntityRef& v, const FieldInfo&) override {
         if (is(n)) device ? void(v.id = *device) : wrong("a device (or null)");
     }
+    void list(const char* n, void*, const ListAccess&, const FieldInfo&) override { if (is(n)) error = "list fields can't be set from scripts"; }
 };
 
 Color colorOf(const FSwagValue& v);
@@ -454,6 +457,8 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         t.Events.Add(event("enter", {{"other", "Entity"}})); // something came into its trigger, or it came into one
         t.Events.Add(event("exit", {{"other", "Entity"}}));
         t.Events.Add(event("sequenceEnd", {})); // its SequencePlayer reached the end (not looping)
+        t.Events.Add(event("interacted", {{"by", "Entity"}, {"label", "string"}}));       // an Interactor used one of its Interactable options
+        t.Events.Add(event("interactedWith", {{"what", "Entity"}, {"label", "string"}})); // this Interactor used something's option
         return t;
     }
     [[nodiscard]] FSwagTypeInfo worldInfo() const {
@@ -985,7 +990,10 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     struct ArgCache {
         fs::file_time_type stamp{};
         std::vector<ScriptArgInfo> args;
+        std::vector<std::string> functions; // exported: callable from other scripts
     };
+    Interactions* interactions = nullptr;
+    ScriptSystem* owner = nullptr; // the public face: what Interactions calls back into
     std::unordered_map<std::string, ArgCache> argCache; // in-game path -> its args (inspector)
     const std::vector<ScriptArgInfo> noArgs;
     struct {
@@ -1503,6 +1511,40 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     E.add("detach", {}, "", "Let go of the parent, staying where it is in the world",
           [](Call& c) { hierarchy::attach(c.reg(), c.self, entt::null); return c.ok(); });
 
+    // ---- interaction (game/Interaction.hpp): needs an Interactor on this entity ----
+    static constexpr auto interactorState = [](Call& c) { return c.sys.interactions ? c.sys.interactions->state(c.self) : nullptr; };
+    E.add("getFocus", {}, "device", "The Interactable this Interactor is looking at (in reach), or null",
+          [](Call& c) { const auto* st = interactorState(c); return c.retDevice(st ? st->focus : entt::null); });
+    E.add("getInteractPrompt", {}, "text", "What the interact button would do now: \"Door: Open\", \"Chest: Open (Locked)\", or \"\"",
+          [](Call& c) { return c.retString(c.sys.interactions ? c.sys.interactions->prompt(*c.sys.scene, c.self, InteractButton::Use) : ""); });
+    E.add("getInteractPromptAlt", {}, "text", "The same for the second interact button (interact2)",
+          [](Call& c) { return c.retString(c.sys.interactions ? c.sys.interactions->prompt(*c.sys.scene, c.self, InteractButton::Alt) : ""); });
+    E.add("getInteractAllowed", {}, "true/false", "Whether the interact button's option can be used now (else the prompt says why not)",
+          [](Call& c) {
+              const auto* st = interactorState(c);
+              return c.retBool(st && std::ranges::any_of(st->offers, [](const InteractOffer& o) { return o.button == InteractButton::Use && o.allowed; }));
+          });
+    E.add("getInteractProgress", {}, "float", "0..1 while a Hold option is held down, else 0",
+          [](Call& c) {
+              const auto* st = interactorState(c);
+              if (!st || st->holding < 0 || st->focus == entt::null) return c.retFloat(0.0f);
+              const auto* it = c.reg().try_get<Interactable>(st->focus);
+              const float need = it && st->holding < static_cast<int>(it->options.size()) ? it->options[static_cast<size_t>(st->holding)].holdTime : 1.0f;
+              return c.retFloat(std::clamp(st->held / std::max(need, 1e-3f), 0.0f, 1.0f));
+          });
+    E.add("interact", {}, "true/false", "Use the focus's first allowed interact option now (an NPC, or a button of your own)",
+          [](Call& c) {
+              const auto* st = interactorState(c);
+              if (!st || st->focus == entt::null) return c.retBool(false);
+              return c.retBool(c.sys.interactions->interact(*c.sys.scene, *c.sys.owner, c.self, st->focus, ""));
+          });
+    E.add("interactWith", {Param("thing", D), Param("label", S)}, "true/false",
+          "Use thing's option with that label (\"\": its first allowed one), if this may: in reach doesn't matter, the rest does",
+          [](Call& c) {
+              if (!c.sys.interactions || c.entity(0) == entt::null) return c.retBool(false);
+              return c.retBool(c.sys.interactions->interact(*c.sys.scene, *c.sys.owner, c.self, c.entity(0), c.str(1)));
+          });
+
     // ---- camera arm and shake ----
     static constexpr auto noArm = "This entity has no CameraArm (add one in the inspector)";
     E.add("getArmYaw", {}, "float", "Camera arm turn, degrees", [](Call& c) { return c.arm() ? c.retFloat(c.arm()->yaw) : c.fail(noArm); });
@@ -1946,7 +1988,9 @@ bool ScriptSystem::Impl::CallHandle(uint64 handle, FName method, Args args, FSwa
 
 // ---------------------------------------------------------------------------------------------
 ScriptSystem::ScriptSystem(const fs::path& assetRoot, Input& input, AudioEngine& audio)
-    : impl_(std::make_unique<Impl>(assetRoot, input, audio)) {}
+    : impl_(std::make_unique<Impl>(assetRoot, input, audio)) {
+    impl_->owner = this;
+}
 
 ScriptSystem::~ScriptSystem() { stop(); }
 
@@ -1996,11 +2040,73 @@ void ScriptSystem::collectPhysicsEvents() {
 
 std::span<const HudCommand> ScriptSystem::hud() const noexcept { return impl_->hudShown; }
 
-void ScriptSystem::entityEvent(entt::entity e, std::string_view event) {
+namespace {
+/// A C++ value as the Swag value of its own type (entities as handle devices).
+FSwagValue swagOf(const ScriptValue& v) {
+    return std::visit([](const auto& x) -> FSwagValue {
+        using T = std::decay_t<decltype(x)>;
+        if constexpr (std::is_same_v<T, bool>) return FSwagValue::MakeBool(x);
+        else if constexpr (std::is_same_v<T, int64_t>) return FSwagValue::MakeInt(x);
+        else if constexpr (std::is_same_v<T, double>) return FSwagValue::MakeFloat(x);
+        else if constexpr (std::is_same_v<T, std::string>) return FSwagValue::MakeString(FString(x));
+        else if constexpr (std::is_same_v<T, Color>) return FSwagValue::MakeColor(x.r, x.g, x.b, x.a);
+        else return x ? FSwagValue::MakeHandle(x.id.value) : FSwagValue();
+    }, v);
+}
+ScriptValue valueOf(const FSwagValue& v) {
+    if (v.Type == FSwagValue::EType::Device && v.Aux == 1) return EntityRef{EntityId{v.Bits}};
+    return fromSwag(v);
+}
+} // namespace
+
+void ScriptSystem::entityEvent(entt::entity e, std::string_view event, std::span<const ScriptValue> values) {
     Impl& s = *impl_;
     if (!s.running || !s.scene->registry().valid(e)) return;
-    s.dispatch(s.deviceValue(e), FName(std::string(event).c_str()), Args(nullptr, 0)); // when me.<event>
+    TArray<FSwagValue> args;
+    for (const ScriptValue& v : values) args.Add(swagOf(v));
+    s.dispatch(s.deviceValue(e), FName(std::string(event).c_str()), Args(args.GetData(), args.Num())); // when me.<event>
 }
+
+ScriptCallResult ScriptSystem::call(entt::entity e, std::string_view function, std::span<const ScriptValue> args) {
+    Impl& s = *impl_;
+    ScriptCallResult r;
+    if (!s.running || !s.scene->registry().valid(e)) return r;
+    auto& reg = s.scene->registry();
+    const Script* script = reg.try_get<Script>(e);
+    Impl::Runner* runner = script && !reg.all_of<Inactive>(e) ? s.ensureRunner(e, *script) : nullptr;
+    if (!runner || !runner->vm) return r;
+    const FName fn(std::string(function).c_str());
+    const FSwagProgram& program = runner->vm->GetProgram();
+    const int32 index = program.FindExport(fn);
+    if (index == INDEX_NONE) return r;
+    r.found = true;
+    const FSwagFunction& f = program.Functions[index];
+    TArray<FSwagValue> in;
+    for (size_t i = 0; i < args.size() && static_cast<int32>(i) < f.Arity; ++i) in.Add(swagOf(args[i]));
+    if (in.Num() < f.Required) {
+        r.error = std::string(function) + " takes " + std::to_string(f.Required) + " values here; give it at most " + std::to_string(args.size());
+        return r;
+    }
+    FSwagValue out;
+    FString err;
+    const std::string* file = s.currentFile;
+    const entt::entity caller = s.current;
+    s.currentFile = &runner->path, s.current = e;
+    r.ok = runner->vm->Call(fn, Args(in.GetData(), in.Num()), out, err, s);
+    s.currentFile = file, s.current = caller;
+    if (r.ok) r.value = valueOf(out);
+    else r.error = err.S + " (" + runner->path.substr(1) + ")", s.report(ScriptMessage::Kind::Error, r.error, 0);
+    return r;
+}
+
+std::vector<std::string> ScriptSystem::functions(const std::string& path) {
+    (void)args(path); // compiles and caches both
+    const auto game = impl_->gamePath(path);
+    const auto it = game ? impl_->argCache.find(*game) : impl_->argCache.end();
+    return it == impl_->argCache.end() ? std::vector<std::string>{} : it->second.functions;
+}
+
+void ScriptSystem::setInteractions(Interactions* interactions) noexcept { impl_->interactions = interactions; }
 
 void ScriptSystem::playerJoined(PlayerId player) {
     Impl& s = *impl_;
@@ -2227,7 +2333,7 @@ const std::vector<ScriptArgInfo>& ScriptSystem::args(const std::string& raw) {
     const auto stamp = fs::last_write_time(real, ec);
     auto& slot = s.argCache[*path];
     if (!ec && slot.stamp == stamp) return slot.args;
-    slot = {stamp, {}};
+    slot = {stamp, {}, {}};
 
     std::ifstream in(real, std::ios::binary);
     std::stringstream ss;
@@ -2235,6 +2341,9 @@ const std::vector<ScriptArgInfo>& ScriptSystem::args(const std::string& raw) {
     const std::string source = ss.str();
     const FSwagCompileResult r = Swag::Compile(FStringView(std::string_view(source)), FSwagDialect{}, s, &s.files, FString(*path));
     if (!r.Program.IsValid()) return slot.args; // errors show in the Console / code editor
+    for (const FSwagFunction& f : r.Program->Functions)
+        if (const std::string& n = f.Name.S; f.bExported && !((n.starts_with("get") || n.starts_with("set")) && n.size() > 3 && std::isupper(static_cast<unsigned char>(n[3]))))
+            slot.functions.push_back(n); // not the property accessors (getIsOpen: door.isOpen)
     for (const FSwagArgSpec& spec : r.Program->Args) {
         ScriptArgInfo& a = slot.args.emplace_back();
         a.name = spec.Name.S;

@@ -5,6 +5,7 @@
 #include <entt/entity/entity.hpp>
 
 #include "engine/core/Players.hpp"
+#include "engine/game/Interaction.hpp"
 #include "engine/game/Registry.hpp"
 #include "engine/scene/WorldPartition.hpp"
 
@@ -37,6 +38,9 @@ struct ProjectSettings;
 class GameSession {
 public:
     GameSession(Scene& scene, ScriptSystem& scripts, Input& input);
+    ~GameSession();
+    GameSession(const GameSession&) = delete;
+    GameSession& operator=(const GameSession&) = delete;
 
     void start(const ProjectSettings& settings);
     void fixedUpdate(float dt);
@@ -57,6 +61,8 @@ public:
 
     /// The level's world partition streaming (World Settings > Partition): what's put away right now.
     [[nodiscard]] const WorldPartition& partition() const noexcept { return partition_; }
+    /// Interactors and interactables (game/Interaction.hpp): ticked after scripts each game tick.
+    [[nodiscard]] Interactions& interactions() noexcept { return interactions_; }
     /// Where streaming loads around: every player's character, else every camera.
     [[nodiscard]] std::vector<Vector3> streamingSources() const;
 
@@ -76,6 +82,7 @@ private:
     std::vector<EntityId> usedStarts_;
     std::array<EntityId, kMaxPlayers> startOf_{}; // the PlayerStart each player took (freed when they leave)
     WorldPartition partition_;
+    Interactions interactions_;
 };
 
 } // namespace eng

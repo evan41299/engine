@@ -342,6 +342,15 @@ struct FieldWriter final : Fields {
     void field(const char* n, Vector3& v, const FieldInfo&) override { out[n] = {v.x, v.y, v.z}; }
     void field(const char* n, Color& v, const FieldInfo&) override { out[n] = writeColor(v); }
     void field(const char* n, EntityRef& v, const FieldInfo&) override { out[n] = v ? json(v.id.str()) : json(nullptr); }
+    void list(const char* n, void* v, const ListAccess& a, const FieldInfo&) override {
+        json arr = json::array();
+        for (size_t i = 0, count = a.size(v); i < count; ++i) {
+            FieldWriter w;
+            a.fields(a.at(v, i), w);
+            arr.push_back(std::move(w.out));
+        }
+        out[n] = std::move(arr);
+    }
 };
 
 /// A JSON object -> fields. Anything missing or of the wrong shape keeps the component's default,
@@ -384,6 +393,17 @@ struct FieldReader final : Fields {
     void field(const char* n, EntityRef& v, const FieldInfo&) override {
         if (const json* j = at(n); j && j->is_string()) v.id = EntityId::parse(j->get<std::string>()).value_or(EntityId{});
         else if (j && j->is_null()) v = {};
+    }
+    void list(const char* n, void* v, const ListAccess& a, const FieldInfo&) override {
+        const json* j = at(n);
+        if (!j || !j->is_array()) return;
+        a.resize(v, 0); // fresh elements: each one's missing keys keep the element type's defaults
+        a.resize(v, j->size());
+        for (size_t i = 0; i < j->size(); ++i)
+            if ((*j)[i].is_object()) {
+                FieldReader r((*j)[i]);
+                a.fields(a.at(v, i), r);
+            }
     }
 };
 

@@ -20,6 +20,7 @@ namespace eng {
 
 class AudioEngine;
 class Input;
+class Interactions;
 class Scene;
 
 /// Where a name is defined (Ctrl+click in the code editor). No file = a built-in (described in `what`).
@@ -35,6 +36,14 @@ struct ScriptMessage {
     std::string text;
     std::string file; // in-game path ("/player.swag"), empty for engine messages
     int line = 0;
+};
+
+/// What ScriptSystem::call gave back.
+struct ScriptCallResult {
+    bool found = false; ///< the entity runs a script with that function
+    bool ok = false;    ///< it ran without an error
+    ScriptValue value;  ///< what it returned (false for nothing)
+    std::string error;
 };
 
 /// What a command device's function gives back: nothing, a value, or a list of entities (an array in Swag).
@@ -98,8 +107,15 @@ public:
     void playerJoined(PlayerId player);
     /// `when world.playerLeft(n)` (1..4): a player dropped out; their character goes right after.
     void playerLeft(PlayerId player);
-    /// An entity's own event, no values: `when me.<event>` / `when thing.<event>` (sequenceEnd).
-    void entityEvent(entt::entity e, std::string_view event);
+    /// An entity's own event: `when me.<event>` / `when thing.<event>(values)` (sequenceEnd, interacted).
+    void entityEvent(entt::entity e, std::string_view event, std::span<const ScriptValue> values = {});
+    /// Calls a function of the script running on `e` (as `thing.fn(args)` would), with as many of
+    /// `args` as it takes (open(), open(by), open(by, label)). found = false: no such script function.
+    ScriptCallResult call(entt::entity e, std::string_view function, std::span<const ScriptValue> args = {});
+    /// The functions of a script other scripts (and Interactable options) can call, for the inspector.
+    [[nodiscard]] std::vector<std::string> functions(const std::string& path);
+    /// The interaction system scripts reach through me.focus / me.interact() (GameSession's).
+    void setInteractions(Interactions* interactions) noexcept;
 
     /// Runs Swag `source` once against `scene`, outside Play (the editor's quick menu and commands):
     /// `world` and the other devices, plus `devices` (the editor's own). Each source compiles once and

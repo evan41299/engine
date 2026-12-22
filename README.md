@@ -1188,6 +1188,52 @@ come together at, so standing near the line doesn't flip GIs every frame; a play
 gets a fresh GI that fills in over a second or so. A single player renders exactly as before.
 Contact shadows stay on.
 
+## Interaction
+
+Anything can be interacted with: give it an **Interactable**, and give whoever uses it (a player's
+character, an NPC) an **Interactor**. The Demo's `FirstPerson` level has a lamp to switch, a key to pick
+up and a vault door that needs it (hold E to open, F to knock).
+
+**Interactable** (Add Component > Interactable): Name (what prompts call it), Range, Who (anyone /
+players / non-players) and a list of **options**. Each option:
+
+| Field | What it does |
+|---|---|
+| Label | what the prompt says: Open, Pick up, Talk |
+| Button | Use (the `interact` action: E, pad X) or Alt (`interact2`: F, pad Y). Bind those actions to change the keys |
+| Mode | Press, or Hold for Hold Time seconds (a bar fills) |
+| Target | whose function runs: none = this entity, or another (a lever's door) |
+| Call | a function of the target's script, or a **component action**; the picker lists both. Empty: only the events |
+| Needs | what the interactor must have: its script's `hasItem("Key")` says yes, else something named Key attached under it |
+| Condition | a function of the target's script asked first: `canOpen(by)` returns true / false, or text saying why not |
+| Cooldown, Once | seconds before it works again; only once per Play |
+
+An option that fails a requirement is still offered, greyed out with the reason ("Vault Door: Open
+(Needs Key)"), so the prompt can say why. The function gets as many of `(by, label)` as it takes:
+`open()`, `open(Entity by)`, `use(Entity by, string label)`. Either way the interactable hears
+`when me.interacted(by, label)` and the interactor `when me.interactedWith(what, label)`.
+
+**Component actions** are C++ functions an option can call without a script: `Light.toggle / on / off`,
+`SequencePlayer.play / stop`, `Entity.destroy`, `Entity.hide`, `Interactable.disable`. Game code and
+plugins add their own, offered on entities with their component:
+
+```cpp
+eng::Interactions::addAction({"Door.open", "Door", [](eng::Scene& s, entt::entity door, entt::entity by) { ... }});
+```
+
+**Interactor**: Reach, Aim Assist (degrees off the aim that still count: gamepads, small things),
+Eye Height (with no camera under it), Player Input (off: only scripts use it). It looks from the
+camera under it (first person), else from its eye height along its facing. Scripts on it read
+`me.focus`, `me.interactPrompt` / `interactPromptAlt` ("Door: Open"), `me.interactAllowed`,
+`me.interactProgress`, and call `me.interact()` or `me.interactWith(thing, "Open")` (an NPC, or your own
+button). `include "interact"` and `interactHud(me, hud)` draws a dot and the prompts (the Demo's
+first-person controller does). Players are entities like any other: give a player prefab an
+Interactable and the others can interact with them (never with themselves).
+
+The engine also gained **list fields** for this: a game component can have `std::vector<Struct>` where
+the struct has `fields()`; it saves, loads, remaps references in prefabs and shows as an add / remove
+list in the Inspector. `FieldInfo::hint = "call:<ref field>"` turns a string into that function picker.
+
 ## How to write game C++
 
 Swag is the quick layer (hot reload, no compiler). C++ is for the heavy or structural parts of a

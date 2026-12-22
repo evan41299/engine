@@ -34,6 +34,7 @@ struct ProjectSettings {
     int localPlayers = 1;    // players on this machine at the start (split screen); gamepads are handed out automatically
     int maxPlayers = 1;      // more can join during Play (Start on a free gamepad, Enter on a free keyboard) up to this
     bool splitScreen = true; // several players: a view each (else they share one view: a shared camera, e.g. top-down co-op)
+    bool allowLeaving = false; // a player can drop out during Play (Back on their pad, Backspace on the keyboard; bind "leave" to change)
     SplitLayout splitLayout = SplitLayout::SideBySide;
     bool splitScreenGI = true; // split views share one GI (player one's view drives it, centred between the players)
     // Rendering

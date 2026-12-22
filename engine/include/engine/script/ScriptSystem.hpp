@@ -96,6 +96,8 @@ public:
     void collectPhysicsEvents();
     /// A player joined (GameSession): `when world.playerJoined` runs; world.joined is their number.
     void playerJoined(PlayerId player);
+    /// `when world.playerLeft(n)` (1..4): a player dropped out; their character goes right after.
+    void playerLeft(PlayerId player);
     /// An entity's own event, no values: `when me.<event>` / `when thing.<event>` (sequenceEnd).
     void entityEvent(entt::entity e, std::string_view event);
 

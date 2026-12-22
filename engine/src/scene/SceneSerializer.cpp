@@ -539,7 +539,7 @@ template <class T> void readFields(const json& j, T& v) {
 
 /// Keys of "world" the engine itself writes; any other belongs to a plugin (Scene::pluginSettings).
 constexpr std::string_view kWorldKeys[] = {"sky",       "lightDir", "lightColor", "lightIntensity", "ambientSky", "ambientGround", "ambientIntensity",
-                                           "fogColor",  "fogDensity", "exposure", "background", "gravity",  "playerPrefab", "partition"};
+                                           "fogColor",  "fogDensity", "exposure", "background", "gravity",  "playerPrefab", "players", "partition"};
 
 json writeWorld(const Scene& scene) {
     const WorldSettings& w = scene.world();
@@ -549,6 +549,7 @@ json writeWorld(const Scene& scene) {
             {"fogColor", e.fogColor},         {"fogDensity", e.fogDensity}, {"exposure", e.exposure},
             {"background", w.background},     {"gravity", w.gravity}, {"playerPrefab", w.playerPrefab},
             {"partition", writeFields(w.partition)}};
+    if (w.players.override) j["players"] = writeFields(w.players);
     for (const auto& [key, text] : scene.pluginSettings())
         if (std::ranges::find(kWorldKeys, key) == std::end(kWorldKeys)) j[key] = json::parse(text);
     return j;
@@ -571,6 +572,12 @@ void readWorld(const json& j, Scene& scene) {
     w.playerPrefab = j.value("playerPrefab", w.playerPrefab);
     if (const auto it = j.find("sky"); it != j.end() && it->is_object()) readSky(*it, w.sky);
     if (const auto it = j.find("partition"); it != j.end()) readFields(*it, w.partition);
+    w.players = {};
+    if (const auto it = j.find("players"); it != j.end()) {
+        readFields(*it, w.players);
+        w.players.localPlayers = std::clamp(w.players.localPlayers, 1, kMaxPlayers);
+        w.players.maxPlayers = std::clamp(w.players.maxPlayers, w.players.localPlayers, kMaxPlayers);
+    }
     for (const auto& [key, value] : j.items()) // the rest is plugins' (kept as is while a plugin is off)
         if (std::ranges::find(kWorldKeys, key) == std::end(kWorldKeys)) scene.setPluginSettings(key, value.dump());
 }

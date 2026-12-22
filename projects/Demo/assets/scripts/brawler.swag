@@ -1,0 +1,106 @@
+// Dash Arena brawler (a Boomerang Fu-style party game): the stick or WASD runs, Dash (A or X on a pad,
+// Space or Shift on the keyboard) bursts you forward. Dash into someone to send them flying: a point.
+// Needs on this entity: RigidBody (Lock Rotation on) + a Capsule Collider. Children: "Body" (tinted
+// with the player's color) and "Trail" (a burst ParticleEmitter, puffs when you dash).
+// It's a Brawler: other scripts can call knock() and read score.
+include "transform"
+include "tween"
+
+arg speed = 7.0          // @range(1,20) Run speed, m/s
+arg acceleration = 16.0  // @range(1,60) How snappy starting, turning and stopping feel
+arg dashSpeed = 24.0     // @range(5,60) Speed of a dash, m/s
+arg dashTime = 0.16      // @range(0.05,0.6) How long a dash lasts, seconds
+arg dashCooldown = 0.45  // @range(0,3) Wait before the next dash, seconds
+arg knockback = 16.0     // @range(0,60) How hard a dash sends someone flying
+arg stunTime = 0.8       // @range(0,3) How long a knocked brawler spins, out of control
+
+event knockedOut(Entity by)   // someone's dash landed on us
+
+vel is vec3(0, 0, 0)
+facing is vec3(0, 0, 1)
+dashLeft is 0.0
+cooldown is 0.0
+stunned is 0.0
+points is 0
+trail is me
+tint is rgb(255, 255, 255)
+
+on begin
+    input.bind("left", "a"); input.bind("left", "left"); input.bind("left", "pad_lx-")
+    input.bind("right", "d"); input.bind("right", "right"); input.bind("right", "pad_lx+")
+    input.bind("forward", "w"); input.bind("forward", "up"); input.bind("forward", "pad_ly-")
+    input.bind("back", "s"); input.bind("back", "down"); input.bind("back", "pad_ly+")
+    input.bind("dash", "space"); input.bind("dash", "shift")
+    input.bind("dash", "pad_a"); input.bind("dash", "pad_x")
+    tint = rgb(90, 160, 255)
+    if me.player == 2 then tint = rgb(255, 110, 90)
+    if me.player == 3 then tint = rgb(110, 220, 120)
+    if me.player == 4 then tint = rgb(240, 200, 70)
+    body is me.findChild("Body")
+    if body != null and body.hasComponent("MeshRenderer") then body.color = tint
+    found is me.findChild("Trail")
+    if found != null
+        trail = found
+        trail.setParticleColors(tint, rgb(255, 255, 255, 0))
+
+// Another brawler's dash hit us: fly off (dx, dz: which way). False if it doesn't count (we're
+// already flying, or mid-dash ourselves: a clash).
+bool knock(Entity by, float dx, float dz)
+    if stunned > 0 or dashLeft > 0
+        return false
+    stunned = stunTime
+    vel = vec3(dx * knockback, 0, dz * knockback)
+    me.setVelocity(vel.x, 5.0, vel.z)
+    me.shake(0.3)
+    emit knockedOut(by)
+    return true
+
+int getScore()          // brawler.score
+    return points
+
+void resetScore()
+    points = 0
+
+when me.hit(Brawler other)
+    if dashLeft > 0
+        away is normalize(flat(minus(position(other), position(me))))
+        if other.knock(me, away.x, away.z)
+            points += 1
+            trail.burst()
+
+when tick
+    cooldown = max(0.0, cooldown - deltaTime)
+    if stunned > 0
+        // Spinning out: no control, sliding to a stop.
+        stunned -= deltaTime
+        vel = dampv(vel, vec3(0, 0, 0), 3.0)
+        me.setVelocity(vel.x, me.vy, vel.z)
+        me.yaw = me.yaw + 720 * deltaTime
+        return
+    ix is input.axis("left", "right")
+    iz is input.axis("forward", "back")      // the camera looks down the arena's -Z: up on the stick is away
+    wish is vec3(ix, 0, iz)
+    if length(wish) > 1 then wish = normalize(wish)
+    if length(wish) > 0.2 then facing = normalize(wish)
+    if dashLeft > 0
+        dashLeft -= deltaTime
+        vel = times(facing, dashSpeed)
+    else
+        vel = dampv(vel, times(wish, speed), acceleration)
+        if input.pressed("dash") and cooldown <= 0
+            dashLeft = dashTime
+            cooldown = dashTime + dashCooldown
+            vel = times(facing, dashSpeed)
+            trail.burst()
+    me.setVelocity(vel.x, me.vy, vel.z)
+    me.yaw = dampAngle(me.yaw, math.deg(math.atan2(-facing.x, -facing.z)), 18)
+
+    // My badge: shared screen, so each player's HUD sits in its own corner.
+    x is 20.0
+    if me.player == 2 or me.player == 4 then x = hud.width - 220
+    y is 20.0
+    if me.player >= 3 then y = hud.height - 70
+    hud.rect(x, y, 200, 50, rgb(0, 0, 0, 140))
+    hud.rect(x, y, 8, 50, tint)
+    hud.text("P{me.player}  {points}", x + 20, y + 10, 30, tint)
+    if cooldown > 0 then hud.bar(x + 120, y + 20, 64, 10, 1 - cooldown / (dashTime + dashCooldown), tint)

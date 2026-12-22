@@ -459,6 +459,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     [[nodiscard]] FSwagTypeInfo worldInfo() const {
         FSwagTypeInfo t = infoOf(worldClass);
         t.Events.Add(event("playerJoined", {{"player", "int"}}));
+        t.Events.Add(event("playerLeft", {{"player", "int"}}));
         return t;
     }
 
@@ -562,6 +563,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     std::vector<entt::entity> order; // runners in entity order: how they tick (deterministic)
     std::vector<entt::entity> watchesHits; // runners with `when <variable>.hit`: their targets are re-checked each tick
     bool listenersDirty = true;
+    bool contactsDirty = true; // listeners changed since bodies were last marked for contact events
 
     void rebuildListeners() {
         onMe.clear();
@@ -588,6 +590,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
             if (std::ranges::any_of(p.Code, [](const FSwagInstr& i) { return i.Op == ESwagOp::AwaitEvent && i.B >= 0; })) awaiters.push_back(e);
         }
         listenersDirty = false;
+        contactsDirty = true; // whoever rebuilt them (a dispatch too), the bodies need marking again
     }
 
     /// Device announced event, with values: every script listening hears it (each starts its handlers).
@@ -613,7 +616,8 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     /// marks them. Called after runners change, and each tick for scripts watching a variable's hits.
     std::unordered_set<entt::entity> contactListeners;
     void refreshContactEvents(bool force) {
-        if (listenersDirty) rebuildListeners(), force = true;
+        if (listenersDirty) rebuildListeners();
+        if (contactsDirty) force = true, contactsDirty = false; // e.g. a player's character spawned mid-Play
         if (!force && watchesHits.empty()) return;
         auto& reg = scene->registry();
         std::unordered_set<entt::entity> want;
@@ -1631,12 +1635,20 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     W.add("getPlayers", {}, "any", "Every playing player's character, in player order (foreach p in world.players; p.player is its number)",
           [](Call& c) {
               TArray<FSwagValue> characters;
-              for (int n = 1; n <= c.sys.input.players(); ++n)
-                  if (const entt::entity e = c.sys.characterOf(static_cast<PlayerId>(n - 1)); e != entt::null) characters.Add(c.sys.deviceValue(e));
+              for (int n = 1; n <= c.sys.input.slots(); ++n)
+                  if (const entt::entity e = !c.sys.input.playing(static_cast<PlayerId>(n - 1)) ? entt::null : c.sys.characterOf(static_cast<PlayerId>(n - 1)); e != entt::null)
+                      characters.Add(c.sys.deviceValue(e));
               return c.retValue(SwagHeap::NewArray(std::move(characters)));
           });
     W.add("getJoined", {}, "int", "The player who just joined (in `when world.playerJoined`): 1..4",
           [](Call& c) { return c.retInt(c.sys.joined == kAnyPlayer ? 0 : c.sys.joined + 1); });
+    W.add("isPlaying", {Param("number", F)}, "true/false", "Whether player n (1..4) is playing (joined and hasn't left)",
+          [](Call& c) {
+              const int n = static_cast<int>(c.num(0));
+              return c.retBool(n >= 1 && n <= kMaxPlayers && c.sys.input.playing(static_cast<PlayerId>(n - 1)));
+          });
+    W.add("getMaxPlayers", {}, "int", "How many players can play at once (joining stops there)",
+          [](Call& c) { return c.retInt(std::max(c.sys.input.joiningUpTo(), c.sys.input.players())); });
     W.add("player", {Param("number", F)}, "device", "Player n's character (1..4): the top-most entity they own, or null",
           [](Call& c) {
               const int n = static_cast<int>(c.num(0));
@@ -1996,6 +2008,13 @@ void ScriptSystem::playerJoined(PlayerId player) {
     s.joined = player;
     const FSwagValue number = FSwagValue::MakeInt(player + 1);
     s.dispatch(FSwagValue::MakeDevice(FName("world")), FName("playerJoined"), Args(&number, 1)); // when world.playerJoined(n)
+}
+
+void ScriptSystem::playerLeft(PlayerId player) {
+    Impl& s = *impl_;
+    if (!s.running) return;
+    const FSwagValue number = FSwagValue::MakeInt(player + 1);
+    s.dispatch(FSwagValue::MakeDevice(FName("world")), FName("playerLeft"), Args(&number, 1)); // when world.playerLeft(n)
 }
 
 void ScriptSystem::setViewSize(PlayerId player, int width, int height) noexcept {

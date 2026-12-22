@@ -22,13 +22,18 @@ struct ProjectSettings;
 ///
 ///   start()        players from Project Settings, C++ Start systems, scripts start
 ///   fixedUpdate()  physics step -> PhysicsStep systems -> each game tick (Script Rate):
-///                  input step, one pending join, Tick systems, scripts
+///                  input step, leaves, one pending join, Tick systems, scripts
 ///   frame()        Frame systems (presentation)
 ///   stop()         Stop systems, scripts stop
 ///
 /// Every player joins, the starting ones on the first ticks: the level's player prefab (World
 /// Settings) spawns at a PlayerStart, owned by them; Join systems run (ctx.player); scripts get
 /// `when world.playerJoined` (world.joined says who). One join per tick, so that's never ambiguous.
+/// With leaving allowed, a player who drops out loses their character (and everything else they
+/// own), Leave systems run and scripts get `when world.playerLeft`; their number is free again.
+/// Project Settings with the level's own player setup on top (World Settings > Players > Override).
+[[nodiscard]] ProjectSettings playSettings(ProjectSettings settings, const Scene& scene);
+
 class GameSession {
 public:
     GameSession(Scene& scene, ScriptSystem& scripts, Input& input);
@@ -57,6 +62,7 @@ public:
 
 private:
     void join(PlayerId p);
+    void leave(PlayerId p);
     void run(game::Phase phase, float dt, PlayerId player = kAnyPlayer);
 
     Scene& scene_;
@@ -68,6 +74,7 @@ private:
     std::deque<PlayerId> pending_;
     std::array<EntityId, kMaxPlayers> characters_{};
     std::vector<EntityId> usedStarts_;
+    std::array<EntityId, kMaxPlayers> startOf_{}; // the PlayerStart each player took (freed when they leave)
     WorldPartition partition_;
 };
 

@@ -44,6 +44,7 @@ public:
         if (settings_.fullscreen) ToggleFullscreen();
         loaded_ = scene_io::load(*scene_, scenePath_);
         if (!loaded_) return;
+        view_->configure(playSettings(app.safeMode() ? safeSettings(settings_) : settings_, *scene_)); // the level's own player setup
         scene_->setSimulating(true);
         session_->start(settings_);
     }
@@ -86,7 +87,7 @@ public:
         // Every player's view (one, or a split screen), each rendered at the project's resolution and
         // post-processed, with the HUDs drawn on top at window resolution so they stay sharp.
         const int w = GetScreenWidth(), h = GetScreenHeight();
-        const Texture2D& image = view_->render(*scene_, alpha, w, h, app_->input().players(),
+        const Texture2D& image = view_->render(*scene_, alpha, w, h, GameView::PlayingMask{app_->input().playingMask()},
                                                [this](std::optional<PlayerId> only, int, int) { drawHud(scripts_->hud(), only); });
         DrawTexturePro(image, {0, 0, static_cast<float>(image.width), -static_cast<float>(image.height)},
                        {0, 0, static_cast<float>(w), static_cast<float>(h)}, {0, 0}, 0.0f, WHITE);

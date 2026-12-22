@@ -1,0 +1,745 @@
+{
+  "entities": [
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "9531985d5d9dc9f8",
+      "MeshRenderer": {
+        "material": "materials/Tiles.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          170,
+          180,
+          200,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Tag": "Floor",
+      "Transform": {
+        "position": [
+          0,
+          -0.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          20,
+          1,
+          14
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "e8e25d940ed90475",
+      "MeshRenderer": {
+        "material": "materials/Sandstone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          230,
+          200,
+          160,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Tag": "Wall North",
+      "Transform": {
+        "position": [
+          0,
+          1,
+          -7.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          22,
+          2,
+          1
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "36f675cc81e74ef5",
+      "MeshRenderer": {
+        "material": "materials/Sandstone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          230,
+          200,
+          160,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Tag": "Wall South",
+      "Transform": {
+        "position": [
+          0,
+          0.4,
+          7.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          22,
+          0.8,
+          1
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "1600a35a099950d8",
+      "MeshRenderer": {
+        "material": "materials/Sandstone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          230,
+          200,
+          160,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Tag": "Wall West",
+      "Transform": {
+        "position": [
+          -10.5,
+          1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          2,
+          14
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "6b0d549b6f03675a",
+      "MeshRenderer": {
+        "material": "materials/Sandstone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          230,
+          200,
+          160,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Tag": "Wall East",
+      "Transform": {
+        "position": [
+          10.5,
+          1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          2,
+          14
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "3d9c172411e20b8f",
+      "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          150,
+          150,
+          165,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Tag": "Pillar 1",
+      "Transform": {
+        "position": [
+          -4.5,
+          1,
+          -2.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1.2,
+          2,
+          1.2
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "8d116ece1738f7d9",
+      "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          150,
+          150,
+          165,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Tag": "Pillar 2",
+      "Transform": {
+        "position": [
+          4.5,
+          1,
+          -2.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1.2,
+          2,
+          1.2
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "0f21ddb66cad4a26",
+      "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          150,
+          150,
+          165,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Tag": "Pillar 3",
+      "Transform": {
+        "position": [
+          -4.5,
+          1,
+          2.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1.2,
+          2,
+          1.2
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "90c192cfd3ac94af",
+      "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          150,
+          150,
+          165,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Tag": "Pillar 4",
+      "Transform": {
+        "position": [
+          4.5,
+          1,
+          2.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1.2,
+          2,
+          1.2
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "f28c105d1fb17c23",
+      "MeshRenderer": {
+        "material": "materials/Wood.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          216,
+          160,
+          97,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 1.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "static"
+      },
+      "Tag": "Centre Block",
+      "Transform": {
+        "position": [
+          0,
+          0.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          2.5,
+          1,
+          2.5
+        ]
+      }
+    },
+    {
+      "Id": "a170b33839263059",
+      "PlayerStart": {
+        "player": 1
+      },
+      "Tag": "Player Start 1",
+      "Transform": {
+        "position": [
+          -7,
+          1.0,
+          -4
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "Id": "953f48f1a09f76b5",
+      "PlayerStart": {
+        "player": 2
+      },
+      "Tag": "Player Start 2",
+      "Transform": {
+        "position": [
+          7,
+          1.0,
+          -4
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "Id": "0fd630f1f29d0da9",
+      "PlayerStart": {
+        "player": 3
+      },
+      "Tag": "Player Start 3",
+      "Transform": {
+        "position": [
+          -7,
+          1.0,
+          4
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "Id": "95e60af593bd04cf",
+      "PlayerStart": {
+        "player": 4
+      },
+      "Tag": "Player Start 4",
+      "Transform": {
+        "position": [
+          7,
+          1.0,
+          4
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "Id": "0cb1e29c658cda14",
+      "Light": {
+        "color": [
+          90,
+          160,
+          255,
+          255
+        ],
+        "flicker": 0,
+        "intensity": 10,
+        "radius": 0.1,
+        "range": 10
+      },
+      "Tag": "Lamp 1",
+      "Transform": {
+        "position": [
+          -8,
+          3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "Id": "3898d190f9ebdacc",
+      "Light": {
+        "color": [
+          255,
+          110,
+          90,
+          255
+        ],
+        "flicker": 0,
+        "intensity": 10,
+        "radius": 0.1,
+        "range": 10
+      },
+      "Tag": "Lamp 2",
+      "Transform": {
+        "position": [
+          8,
+          3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "Camera": {
+        "fov": 50.0,
+        "primary": true
+      },
+      "Id": "8e81973e0becd7b0",
+      "Script": {
+        "path": "arenacamera.swag"
+      },
+      "Tag": "Arena Camera",
+      "Transform": {
+        "position": [
+          0,
+          12,
+          8.4
+        ],
+        "rotation": [
+          -0.4617486132350339,
+          0,
+          0,
+          0.8870108331782217
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "Id": "2217beaddbc496cb",
+      "Script": {
+        "path": "arena.swag"
+      },
+      "Tag": "Game",
+      "Transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  ],
+  "version": 2,
+  "world": {
+    "playerPrefab": "Brawler",
+    "players": {
+      "allowLeaving": true,
+      "localPlayers": 1,
+      "maxPlayers": 4,
+      "override": true,
+      "splitScreen": false
+    },
+    "sky": {
+      "cloudCover": 0.4,
+      "cloudSpeed": 1.0,
+      "date": [
+        2026,
+        6,
+        21
+      ],
+      "drivesLight": true,
+      "enabled": true,
+      "latitude": 37.77,
+      "longitude": -122.42,
+      "sunSize": 1.0,
+      "timeOfDay": 13.0,
+      "timeRunning": false,
+      "timeScale": 60.0,
+      "utcOffset": -7.0
+    }
+  }
+}

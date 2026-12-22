@@ -1,0 +1,47 @@
+// Dash Arena rules (a shared entity: no Owner, so its HUD covers the screen). Players drop in with
+// Start on a free gamepad (Enter on a free keyboard) and out with Back (Backspace): World Settings >
+// Players has this level's own setup (up to 4, leaving allowed, one shared view). First to `goal`
+// knockouts wins the round, then everyone starts again from 0.
+
+arg goal = 5            // @range(1,30) Knockouts to win a round
+
+banner is ""
+bannerTime is 0.0
+
+when world.playerJoined(who)
+    banner = "Player {who} joined!"
+    bannerTime = 1.5
+
+when world.playerLeft(who)
+    banner = "Player {who} left"
+    bannerTime = 1.5
+
+when tick
+    // Round over? The winner's name goes up and every brawler starts again.
+    n is 1
+    while n <= 4
+        Brawler b = world.player(n)
+        if b != null
+            if (b.score ?? 0) >= goal      // ?? 0: a brawler that only just joined hasn't started yet
+                banner = "Player {n} wins the round!"
+                bannerTime = 3.0
+                print banner
+                foreach p in world.players
+                    Brawler other = p
+                    other?.resetScore()
+        n += 1
+    bannerTime = max(0.0, bannerTime - deltaTime)
+    if bannerTime > 0
+        hud.rect(hud.width / 2 - 260, 90, 520, 60, rgb(0, 0, 0, 160))
+        hud.text(banner, hud.width / 2 - 230, 102, 34, white)
+    // Free spots: how to join.
+    free is ""
+    slot is 1
+    while slot <= world.maxPlayers
+        if not world.isPlaying(slot) then free = free + " P{slot}"
+        slot += 1
+    if free != ""
+        hud.text("Press Start (Enter) to join:{free}", hud.width / 2 - 200, hud.height - 40, 22, rgb(220, 220, 220))
+    if world.playerCount > 1
+        hud.text("Back (Backspace) to leave", hud.width / 2 - 120, 20, 18, rgb(180, 180, 180))
+    hud.text("First to {goal}", hud.width / 2 - 50, 44, 20, rgb(255, 210, 120))

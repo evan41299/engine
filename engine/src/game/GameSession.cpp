@@ -17,6 +17,14 @@
 
 namespace eng {
 
+ProjectSettings playSettings(ProjectSettings s, const Scene& scene) {
+    const PlayerSettings& p = scene.world().players;
+    if (!p.override) return s;
+    s.localPlayers = p.localPlayers, s.maxPlayers = std::max(p.maxPlayers, p.localPlayers);
+    s.splitScreen = p.splitScreen, s.allowLeaving = p.allowLeaving;
+    return s;
+}
+
 GameSession::GameSession(Scene& scene, ScriptSystem& scripts, Input& input) : scene_(scene), scripts_(scripts), input_(input), partition_(scene) {}
 
 void GameSession::run(game::Phase phase, float dt, PlayerId player) {
@@ -24,16 +32,19 @@ void GameSession::run(game::Phase phase, float dt, PlayerId player) {
     game::run(phase, ctx);
 }
 
-void GameSession::start(const ProjectSettings& settings) {
+void GameSession::start(const ProjectSettings& project) {
+    const ProjectSettings settings = playSettings(project, scene_);
     running_ = true;
     tickDt_ = 1.0f / static_cast<float>(std::max(1, settings.scriptRate));
     clock_ = 0.0f;
     characters_ = {};
     usedStarts_.clear();
+    startOf_ = {};
     input_.setPlayers(settings.localPlayers);
     input_.autoDevices();
     input_.setJoining(settings.maxPlayers);
-    (void)input_.takeJoins(); // nothing from before Play
+    input_.setLeaving(settings.allowLeaving);
+    (void)input_.takeJoins(), (void)input_.takeLeaves(); // nothing from before Play
     pending_.clear();
     for (int p = 0; p < settings.localPlayers; ++p) pending_.push_back(static_cast<PlayerId>(p));
     partition_.start();
@@ -57,6 +68,7 @@ void GameSession::stop() {
     scripts_.stop();
     partition_.stop(); // the level whole again
     input_.setJoining(0);
+    input_.setLeaving(false);
     running_ = false;
 }
 
@@ -69,6 +81,7 @@ void GameSession::fixedUpdate(float dt) {
     for (int i = 0; i < 8 && clock_ >= tickDt_; ++i) {
         input_.beginStep(); // this tick's InputFrames: C++ systems and scripts read the same ones
         scene_.debug().beginStep(tickDt_); // last tick's one-tick debug shapes go
+        for (const PlayerId p : input_.takeLeaves()) leave(p);
         for (const PlayerId p : input_.takeJoins()) pending_.push_back(p);
         if (!pending_.empty()) {
             join(pending_.front());
@@ -104,6 +117,22 @@ void GameSession::join(PlayerId p) {
     scripts_.playerJoined(p);
 }
 
+void GameSession::leave(PlayerId p) {
+    ENG_PROFILE("Player Left");
+    std::erase(pending_, p); // left before their turn to join came
+    auto& reg = scene_.registry();
+    // Their character and anything else they own (top-level: children go with their parents).
+    std::vector<entt::entity> theirs;
+    for (auto [e, o] : reg.view<const Owner>().each())
+        if (o.player == p && hierarchy::ownerOf(reg, hierarchy::parentOf(reg, e)) != p) theirs.push_back(e);
+    run(game::Phase::Leave, 0.0f, p);
+    scripts_.playerLeft(p);
+    for (const entt::entity e : theirs)
+        if (reg.valid(e)) scene_.destroy(e);
+    characters_[p] = {};
+    std::erase(usedStarts_, startOf_[p]), startOf_[p] = {};
+}
+
 bool GameSession::placeAtStart(entt::entity character, PlayerId p) {
     auto& reg = scene_.registry();
     entt::entity exact = entt::null, anyone = entt::null, fallback = entt::null;
@@ -116,6 +145,7 @@ bool GameSession::placeAtStart(entt::entity character, PlayerId p) {
     const entt::entity start = exact != entt::null ? exact : anyone != entt::null ? anyone : fallback;
     if (start == entt::null) return false;
     usedStarts_.push_back(scene_.idOf(start));
+    if (p < kMaxPlayers) startOf_[p] = scene_.idOf(start);
     const auto pose = hierarchy::worldPose(reg, start);
     auto& t = reg.get<TransformComponent>(character); // a spawned root: local = world
     t.position = pose.position;

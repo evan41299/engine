@@ -1,0 +1,204 @@
+{
+ "entities": [
+  {
+   "Collider": {
+    "halfExtents": [
+     0.45,
+     0.9,
+     0.45
+    ],
+    "radius": 0.45,
+    "shape": "capsule",
+    "trigger": false
+   },
+   "Id": "f2a74de452e6b438",
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.0,
+    "lockRotation": true,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Script": {
+    "path": "brawler.swag"
+   },
+   "Tag": "Brawler",
+   "Transform": {
+    "position": [
+     0,
+     0.9,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "Id": "6513270e269e0d37",
+   "MeshRenderer": {
+    "material": "materials/Player.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "Parent": "f2a74de452e6b438",
+   "Tag": "Body",
+   "Transform": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.9,
+     1.8,
+     0.9
+    ]
+   }
+  },
+  {
+   "Id": "0c5c7fd0a6a3a450",
+   "MeshRenderer": {
+    "material": "materials/Player.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     245,
+     225,
+     200,
+     255
+    ]
+   },
+   "Parent": "f2a74de452e6b438",
+   "Tag": "Head",
+   "Transform": {
+    "position": [
+     0,
+     1.05,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.7,
+     0.7,
+     0.7
+    ]
+   }
+  },
+  {
+   "Id": "d23f0824128b2f33",
+   "MeshRenderer": {
+    "material": "materials/Gold.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     200,
+     60,
+     255
+    ]
+   },
+   "Parent": "f2a74de452e6b438",
+   "Tag": "Nose",
+   "Transform": {
+    "position": [
+     0,
+     1.05,
+     -0.36
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.22,
+     0.14,
+     0.22
+    ]
+   }
+  },
+  {
+   "Id": "1818e811892f902b",
+   "Parent": "f2a74de452e6b438",
+   "ParticleEmitter": {
+    "burstCount": 18,
+    "burstInterval": 0,
+    "colorEnd": [
+     255,
+     255,
+     255,
+     0
+    ],
+    "colorStart": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "drag": 2,
+    "fadeIn": 0.02,
+    "fadeOut": 0.3,
+    "gravity": 0,
+    "lifetime": 0.45,
+    "lifetimeRandom": 0.2,
+    "maxParticles": 200,
+    "mode": "burst",
+    "playing": true,
+    "radius": 0.35,
+    "shape": "sphere",
+    "sizeEnd": 0.05,
+    "sizeRandom": 0.3,
+    "sizeStart": 0.45,
+    "speed": 2.5,
+    "speedRandom": 0.5,
+    "spin": 2,
+    "spread": 180,
+    "worldSpace": true
+   },
+   "Tag": "Trail",
+   "Transform": {
+    "position": [
+     0,
+     -0.6,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   }
+  }
+ ],
+ "version": 2
+}

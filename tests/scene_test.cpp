@@ -969,6 +969,90 @@ void devicesDemo() {
     std::filesystem::remove_all(dir);
 }
 
+#ifdef ENGINE_DEMO_ASSETS
+/// The Demo's Dash Arena, played headless: player 2 drops in with Start, dashes into player 1 for a
+/// point, drops out with Back; player 3 then takes the free number 2.
+void arenaDemo() {
+    const std::filesystem::path src = ENGINE_DEMO_ASSETS, dir = std::filesystem::temp_directory_path() / "eng_arena_demo";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "prefabs");
+    std::filesystem::copy(src / "scripts", dir / "scripts", std::filesystem::copy_options::recursive);
+    const auto stripMeshes = [](const std::filesystem::path& file) {
+        json doc = json::parse(std::ifstream(file));
+        for (json& e : doc["entities"]) e.erase("MeshRenderer");
+        return doc;
+    };
+    std::ofstream(dir / "prefabs" / "Brawler.prefab.json") << stripMeshes(src / "prefabs" / "Brawler.prefab.json").dump();
+    AssetManager assets{dir};
+    Scene scene(assets);
+    json arena = stripMeshes(src / "scenes" / "Arena.scene.json");
+    for (json& e : arena["entities"])
+        if (e.value("Tag", "") == "Game") e["Script"]["args"]["goal"] = 1; // one knockout wins a round
+    scene_io::fromJson(scene, arena.dump());
+    check(scene.world().players.override && !scene.world().players.splitScreen && scene.world().players.maxPlayers == 4,
+          "Arena: the level has its own player setup (shared view, up to 4)");
+    const ProjectSettings project; // one player, no joining: the level's setup wins
+    const ProjectSettings play = playSettings(project, scene);
+    check(play.maxPlayers == 4 && play.allowLeaving && !play.splitScreen, "playSettings puts the level's setup over the project's");
+    AudioEngine audio;
+    Input input;
+    ScriptSystem scripts(dir, input, audio);
+    GameSession session(scene, scripts, input);
+    scene.setSimulating(true);
+    session.start(project);
+    auto& reg = scene.registry();
+    DeviceState dev;
+    dev.connected = 0b11; // two pads
+    const auto run = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) input.process(dev), session.fixedUpdate(1.0f / 60.0f), session.frame(1.0f / 60.0f);
+    };
+    const auto tap = [&](int pad, int button) {
+        dev.padButtons[static_cast<size_t>(pad)].set(static_cast<size_t>(button)), run(1);
+        dev.padButtons[static_cast<size_t>(pad)].reset(static_cast<size_t>(button)), run(1);
+    };
+    run(5);
+    check(input.players() == 1 && session.character(0) != entt::null, "Arena: player 1 plays from the start");
+    tap(1, GAMEPAD_BUTTON_MIDDLE_RIGHT); // Start on the second pad
+    run(3);
+    const entt::entity p1 = session.character(0), p2 = session.character(1);
+    check(input.players() == 2 && p2 != entt::null && reg.get<Owner>(p2).player == 1, "Start on a free pad drops player 2 in");
+    // Line them up and dash player 2 into player 1.
+    auto& t1 = reg.get<TransformComponent>(p1);
+    auto& t2 = reg.get<TransformComponent>(p2);
+    t1.position = {0, 0.95f, -5}, t2.position = {3, 0.95f, -5};
+    scene.invalidateBody(p1), scene.invalidateBody(p2);
+    run(2);
+    dev.padAxes[1][GAMEPAD_AXIS_LEFT_X] = -1.0f; // face player 1
+    run(10);
+    dev.padButtons[1].set(GAMEPAD_BUTTON_RIGHT_FACE_DOWN); // A: dash
+    run(1);
+    dev.padButtons[1].reset(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+    run(40);
+    dev.padAxes[1][GAMEPAD_AXIS_LEFT_X] = 0.0f;
+    const Vector3 flew = reg.get<TransformComponent>(p1).position;
+    std::printf("     arena: player 1 knocked from x 0 to %.2f\n", flew.x);
+    check(flew.x < -1.0f, "a dash knocks the other brawler flying");
+    const bool won = std::ranges::any_of(scripts.messages(), [](const ScriptMessage& m) { return m.text.find("Player 2 wins") != std::string::npos; });
+    check(won, "the knockout scores: player 2 wins the round (arena.swag reads brawler.score)");
+    for (const ScriptMessage& m : scripts.messages())
+        if (m.kind != ScriptMessage::Kind::Print) std::printf("     %s:%d %s\n", m.file.c_str(), m.line, m.text.c_str());
+    check(scripts.errorCount() == 0, "Arena: no script errors");
+    tap(1, GAMEPAD_BUTTON_MIDDLE_LEFT); // Back: player 2 leaves
+    run(3);
+    check(input.players() == 1 && !input.playing(1) && !reg.valid(p2) && session.character(1) == entt::null, "Back drops player 2 out, character and all");
+    tap(0, GAMEPAD_BUTTON_MIDDLE_LEFT); // the last player can't leave
+    check(input.players() == 1 && input.playing(0), "the last player stays");
+    dev.connected = 0b111;
+    tap(2, GAMEPAD_BUTTON_MIDDLE_RIGHT); // a third pad joins: takes the free number
+    run(3);
+    check(input.players() == 2 && input.playing(1) && session.character(1) != entt::null && input.devices(1).gamepads == 0b100,
+          "the next to join takes the free number (2), on their own pad");
+    check(scripts.errorCount() == 0, "Arena: still no script errors");
+    session.stop();
+    std::filesystem::remove_all(dir);
+}
+#endif
+
 void sequences() {
     using namespace seq;
     // ---- curves ----
@@ -1381,6 +1465,9 @@ int main() {
     devicesDemo(); // before tests register C++ systems that would run in its session
     particlesDemo();
     sequences();
+#ifdef ENGINE_DEMO_ASSETS
+    arenaDemo();
+#endif
 #endif
     debugDrawing();
     editorPieces();

@@ -43,6 +43,22 @@ void visitFields(T& p, F&& f) {
     f("cellsPerFrame", p.cellsPerFrame);
 }
 
+/// A level's own player setup over Project Settings' (World Settings > Players > Override): a
+/// split-screen level and a shared-camera party level in one project.
+struct PlayerSettings {
+    bool override = false;
+    int localPlayers = 1;
+    int maxPlayers = 4;
+    bool splitScreen = true;
+    bool allowLeaving = true;
+};
+template <class T, class F>
+    requires std::is_same_v<std::remove_const_t<T>, PlayerSettings>
+void visitFields(T& p, F&& f) {
+    f("override", p.override), f("localPlayers", p.localPlayers), f("maxPlayers", p.maxPlayers), f("splitScreen", p.splitScreen);
+    f("allowLeaving", p.allowLeaving);
+}
+
 /// Per-level settings (Unreal's World Settings), saved in the scene file under "world".
 struct WorldSettings {
     SkySettings sky;
@@ -52,6 +68,7 @@ struct WorldSettings {
     /// Spawned for every player who joins during Play (prefabs/<name>.prefab.json), at a PlayerStart,
     /// owned by that player. Empty: the level places its own characters.
     std::string playerPrefab;
+    PlayerSettings players;
     PartitionSettings partition;
     // Plugins keep their own per-level settings (SceneSubsystem), saved beside these.
 };

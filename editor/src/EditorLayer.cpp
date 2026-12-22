@@ -378,7 +378,8 @@ void EditorLayer::play() {
     scripts_->clearMessages();
     paused_ = false;
     scene_->setSimulating(true);
-    session_->start(project_.settings); // local players, C++ Start systems, scripts; players join on the first ticks
+    gameView_->configure(playSettings(app_->safeMode() ? safeSettings(project_.settings) : project_.settings, *scene_)); // split screen or not, per level
+    session_->start(project_.settings); // local players (the level's own if it overrides them), C++ Start systems, scripts
 }
 
 void EditorLayer::stop() {
@@ -789,7 +790,7 @@ void EditorLayer::onRender(float alpha) {
     if (playing() && workspace_->prefs().gameCamera && primaryCamera(*scene_, blend)) {
         gameCamActive_ = true;
         viewportImage_ = gameView_->render(
-            *scene_, blend, viewportW_, viewportH_, app_->input().players(),
+            *scene_, blend, viewportW_, viewportH_, GameView::PlayingMask{app_->input().playingMask()},
             [this](std::optional<PlayerId> only, int, int) { drawHud(scripts_->hud(), only); },
             gizmos ? std::function<void()>([this, flags] { viewport::drawHelpers(*scene_, ctx_->selection, flags); }) : std::function<void()>{});
         renderCam_ = gameView_->views().front().camera; // picking and drops use the first view
@@ -1324,7 +1325,7 @@ void EditorLayer::applyProjectSettings() {
     scene_->setSubSteps(s.physicsSubSteps);
     const ProjectSettings render = app_->safeMode() ? safeSettings(s) : s; // --safe: never written back to project.json
     pipeline_->configure(render);
-    gameView_->configure(render);
+    gameView_->configure(playing() ? playSettings(render, *scene_) : render); // the level's own player setup in Play
     prefab_->setLighting(render.lighting);
     if (!playing() && app_->input().map() != project_.input) app_->input().setMap(project_.input);
 }
@@ -1396,6 +1397,9 @@ void EditorLayer::buildSettingsPages() {
         ImGui::SetItemTooltip("During Play, Start on a free gamepad (or Enter on a free keyboard) adds a player, up to this many.\n"
                               "Bind an action called \"join\" (the Input page) to choose other buttons.");
         if (std::max(s.localPlayers, s.maxPlayers) > 1) {
+            done |= ImGui::Checkbox("Players Can Leave", &s.allowLeaving);
+            ImGui::SetItemTooltip("Back on a pad (Backspace on the keyboard) drops that player out; bind \"leave\" to change.\n"
+                                  "A level can have its own setup: World Settings > Players > Own player setup");
             done |= ImGui::Checkbox("Split Screen", &s.splitScreen);
             ImGui::SetItemTooltip("A view per player, through a camera they own. Off: everyone shares one view\n"
                                   "(a camera nobody owns), like top-down co-op.");

@@ -1061,7 +1061,11 @@ plugins (`-DENGINE_PLUGINS=Terrain;...`) and copies their descriptors and `conte
 ## Local multiplayer (split screen)
 
 Up to four players on one machine, each with their own controls, camera, HUD and (with audio on)
-ears. The `Coop` scene in the Demo is a working example.
+ears, dropping in and out during Play. Two Demo levels show it: `Coop` (split screen: press Start on
+a pad, or Enter, to join and split the view; Back or Backspace to leave) and `Arena`, a Boomerang
+Fu-style party game: one shared camera that glides to keep everyone in shot, brawlers that run and
+**dash** (A / X, Space / Shift), and a dash into someone knocks them flying for a point; first to 5
+wins the round (`brawler.swag`, `arenacamera.swag`, `arena.swag`, prefab `Brawler`).
 
 **Setting it up**
 1. A player prefab with a camera inside it (the Demo's `FirstPersonPlayer`). World Settings > Players
@@ -1073,6 +1077,15 @@ ears. The `Coop` scene in the Demo is a working example.
    to change that), **Split Screen** (a view each, side by side or stacked; off = one shared view)
    and the bindings, with gamepad controls (`pad_lx-`, `pad_a`...) next to the keys.
 4. Play. Everyone joins: the starting players on the first ticks, the rest when they press Start.
+5. **Dropping out** (Players Can Leave): Back on a player's pad, Backspace on the keyboard (bind an
+   action called `leave` to change that) takes them out: their character and everything else they own
+   go, and their devices are free. The others **keep their numbers** (player 3 stays player 3), and the
+   next to join takes the free one. The last player can't leave.
+
+**Each level its own setup.** World Settings > Players > **Own player setup** overrides Project
+Settings for that level: Local Players, Can Join Up To, Players Can Leave and Split Screen. So a
+split-screen adventure and a shared-camera party level live in one project (the Demo's `Coop` and
+`Arena` both do this).
 
 **How scripts think about players.** No special script type: what decides it is whether the entity has
 an owner.
@@ -1095,10 +1108,12 @@ when world.playerJoined(who)          // every player, starting ones included, o
     body.color = rgb(255, 110, 90)
 ```
 
-More: `world.playerCount` (how many; settable), `input.gamepads`, `me.player = 2` hands an entity (and
+More: `world.playerCount` (how many are playing; settable), `world.maxPlayers`, `world.isPlaying(n)`,
+`when world.playerLeft(who)` (their character goes right after), `input.gamepads`, `me.player = 2` hands an entity (and
 what's under it) to player 2, `audio.playAt("hit.wav", x, y, z)` is heard by the nearest player's
 view. With Split Screen off (top-down co-op), there's one view through a shared camera and every
-HUD covers the screen: offset player HUDs by `me.player` yourself. C++: a `Join` phase (`ctx.player`),
+HUD covers the screen: offset player HUDs by `me.player` yourself (the Arena's badges sit in the four
+corners). C++: `Join` and `Leave` phases (`ctx.player`),
 `ctx.ownerOf(e)`, `input.pressed(action, player)`.
 
 **Reaching one player from a script.**

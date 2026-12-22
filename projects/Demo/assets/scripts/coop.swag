@@ -1,7 +1,8 @@
 // Co-op rules. This entity has no Owner, so it's shared: it hears every player's input and its HUD
 // covers the whole screen, across the split. The characters themselves come from World Settings >
 // Player Prefab (FirstPersonPlayer), one per player, spawned at the Player Starts.
-// Try it: Project Settings > Input > Local Players 2-4, or Can Join Up To 4 and press Start on a gamepad.
+// Drop in / drop out: this level has its own player setup (World Settings > Players): press Start on a
+// free gamepad (Enter on a free keyboard) to join and split the screen, Back (Backspace) to leave.
 
 message is ""
 messageFor is 0          // whose view the message shows in (0: everyone's)
@@ -20,11 +21,16 @@ when world.playerJoined(who)
     messageFor = who         // only the player who joined sees it
     messageTime = 2.5
 
+when world.playerLeft(who)
+    message = "Player {who} left"
+    messageFor = 0
+    messageTime = 2.0
+
 when tick
     messageTime = max(0.0, messageTime - deltaTime)
     if messageTime > 0
         hud.player = messageFor          // the following hud calls go to that player's view...
         hud.text(message, hud.width / 2 - 110, 20, 28, white)
         hud.player = 0                   // ...and these back across the whole screen
-    if world.playerCount == 1
-        hud.text("Project Settings > Input > Local Players for split screen", 20, hud.height - 36, 20, rgb(200, 200, 200))
+    if world.playerCount < world.maxPlayers
+        hud.text("Press Start (Enter) to join", hud.width / 2 - 130, hud.height - 36, 20, rgb(200, 200, 200))

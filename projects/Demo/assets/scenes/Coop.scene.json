@@ -596,6 +596,13 @@
   "version": 2,
   "world": {
     "playerPrefab": "FirstPersonPlayer",
+    "players": {
+      "allowLeaving": true,
+      "localPlayers": 1,
+      "maxPlayers": 4,
+      "override": true,
+      "splitScreen": true
+    },
     "sky": {
       "cloudCover": 0.4,
       "cloudSpeed": 1.0,

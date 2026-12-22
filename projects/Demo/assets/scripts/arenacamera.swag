@@ -1,0 +1,36 @@
+// The Dash Arena's shared camera (nobody owns it, so everyone sees through it): glides to keep every
+// player in shot, closer when they bunch up, further out when they spread. Keeps its tilt from the
+// editor; only its position moves, along the way it looks.
+include "transform"
+include "tween"
+
+arg closest = 16.0     // @range(4,40) Distance with everyone together
+arg furthest = 26.0    // @range(4,60) Distance with everyone far apart
+arg zoom = 1.0         // @range(0,4) How much further per meter the players spread
+arg centre = 0.5       // @range(0,1) How far it leans toward the players from the arena's middle (0: stays put)
+arg follow = 3.0       // @range(0.5,20) How quickly it glides
+
+home is vec3(0, 0, 0)
+look is vec3(0, 0, -1)
+
+on begin
+    look = forward(me)
+    // Where it looks at on the floor from where it stands in the editor: its resting spot.
+    home = plus(position(me), times(look, -position(me).y / look.y))
+
+when tick
+    middle is vec3(0, 0, 0)
+    n is 0
+    foreach p in world.players
+        middle = plus(middle, position(p))
+        n += 1
+    if n == 0
+        middle = home
+    else
+        middle = times(middle, 1.0 / n)
+    spread is 0.0
+    foreach p in world.players
+        spread = max(spread, distance(flat(position(p)), flat(middle)))
+    middle = mix(home, vec3(middle.x, 0, middle.z), centre)
+    away is clamp(closest + spread * zoom, closest, furthest)
+    setPosition(me, dampv(position(me), minus(middle, times(look, away)), follow))

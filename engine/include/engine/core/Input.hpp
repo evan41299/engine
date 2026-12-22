@@ -65,10 +65,16 @@ public:
     bool bind(std::string_view action, Control c);
 
     // ---- players and devices ----
-    /// How many local players (1..kMaxPlayers). Devices are then assigned automatically, and
-    /// reassigned as gamepads are plugged in or out (autoAssign), until setDevices takes over.
+    /// How many local players (1..kMaxPlayers), numbered from 0. Devices are then assigned
+    /// automatically, and reassigned as gamepads are plugged in or out (autoAssign), until
+    /// setDevices takes over.
     void setPlayers(int count);
-    [[nodiscard]] int players() const noexcept { return players_; }
+    /// Players playing now. After someone leaves the numbers don't move up: player 3 stays player 3
+    /// with a gap at 2 (the next to join fills it), so players() can be less than slots().
+    [[nodiscard]] int players() const noexcept;
+    [[nodiscard]] int slots() const noexcept { return players_; } ///< one past the highest player number playing
+    [[nodiscard]] bool playing(PlayerId player) const noexcept { return player < kMaxPlayers && (active_ >> player & 1u); }
+    [[nodiscard]] uint8_t playingMask() const noexcept { return active_; } ///< bit p: player p is playing
     /// Gives a player these devices, and stops automatic assignment (autoDevices() resumes it).
     void setDevices(PlayerId player, PlayerDevices devices);
     void autoDevices();
@@ -83,6 +89,15 @@ public:
     [[nodiscard]] int joiningUpTo() const noexcept { return joinUpTo_; }
     /// Players who joined since the last call (the game tick spawns them).
     [[nodiscard]] std::vector<PlayerId> takeJoins() { return std::exchange(joins_, {}); }
+    /// Leaving (drop out): a player pressing a leave control (the "leave" action's keys and pad
+    /// buttons if the project binds one, else Backspace and a pad's Back / Select) stops playing and
+    /// frees their devices. The last player can't leave.
+    void setLeaving(bool on) noexcept { leaving_ = on; }
+    [[nodiscard]] bool leavingAllowed() const noexcept { return leaving_; }
+    /// Takes a player out (false: not playing, or the last one). Their number is free for the next join.
+    bool removePlayer(PlayerId player);
+    /// Players who left since the last call (the game tick removes their characters).
+    [[nodiscard]] std::vector<PlayerId> takeLeaves() { return std::exchange(leaves_, {}); }
 
     /// One player: keyboard, mouse and every gamepad. Several: player one has the keyboard and mouse;
     /// with a gamepad for everyone, player n gets gamepad n (player one keeps the keyboard too),
@@ -134,6 +149,7 @@ private:
     void rebuildShared();
     void detectJoins(const DeviceState& state);
     bool addPlayer(const DeviceState& state, PlayerDevices devices);
+    [[nodiscard]] std::pair<std::vector<int>, std::vector<int>> keysAndButtons(std::string_view action, std::vector<int> keys, std::vector<int> buttons) const;
     [[nodiscard]] const std::vector<Control>* controls(Action a) const;
 
     InputMap map_;
@@ -149,6 +165,9 @@ private:
     InputFrame shared_;                                                     // every player at once (kAnyPlayer)
     int joinUpTo_ = 0;
     std::vector<PlayerId> joins_;
+    uint8_t active_ = 1; // bit p: player p is playing (players_ is one past the highest)
+    bool leaving_ = false;
+    std::vector<PlayerId> leaves_;
     DeviceState prev_; // last frame's devices: joins happen on a press, not while held
 };
 

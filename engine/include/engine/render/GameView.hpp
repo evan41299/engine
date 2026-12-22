@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <memory>
@@ -63,6 +64,15 @@ public:
     /// texture: draw it with a negative source height). Valid until the next render().
     /// `world`: drawn in 3D into a single view (editor gizmos); split views don't get it.
     const Texture2D& render(const Scene& scene, float alpha, int w, int h, int players, const HudFn& hud = {},
+                            const std::function<void()>& world = {}) {
+        return render(scene, alpha, w, h, PlayingMask{static_cast<uint8_t>((1u << std::clamp(players, 1, kMaxPlayers)) - 1u)}, hud, world);
+    }
+    /// Which players are playing (Input::playingMask: after someone leaves there can be gaps):
+    /// split views go to those players, in number order.
+    struct PlayingMask {
+        uint8_t bits = 1;
+    };
+    const Texture2D& render(const Scene& scene, float alpha, int w, int h, PlayingMask playing, const HudFn& hud = {},
                             const std::function<void()>& world = {});
 
     [[nodiscard]] std::span<const GameViewport> views() const noexcept { return {views_.data(), count_}; }

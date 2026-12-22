@@ -50,6 +50,7 @@ enum class Phase {
     Frame,       ///< once per rendered frame: presentation only
     Stop,        ///< once when Play stops (before scripts stop)
     Join,        ///< a player joined (every starting player too), after their character spawned: ctx.player
+    Leave,       ///< a player left (drop out), before their character goes: ctx.player
 };
 
 /// What a system gets.

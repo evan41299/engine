@@ -116,10 +116,14 @@ RenderPipeline& GameView::pipeline(size_t view, bool split) {
     return *owned_[view];
 }
 
-const Texture2D& GameView::render(const Scene& scene, float alpha, int w, int h, int players, const HudFn& hud,
+const Texture2D& GameView::render(const Scene& scene, float alpha, int w, int h, PlayingMask playing, const HudFn& hud,
                                   const std::function<void()>& world) {
     ENG_PROFILE("Game View");
-    players = std::clamp(players, 1, kMaxPlayers);
+    std::array<PlayerId, kMaxPlayers> who{};
+    int players = 0;
+    for (int p = 0; p < kMaxPlayers; ++p)
+        if (playing.bits >> p & 1u) who[static_cast<size_t>(players++)] = static_cast<PlayerId>(p);
+    if (players == 0) players = 1; // nobody: player one's view
     const bool split = settings_.splitScreen && players > 1;
     count_ = split ? static_cast<size_t>(players) : 1;
     const auto rects = splitViews(static_cast<int>(count_), w, h, settings_.splitLayout);
@@ -127,7 +131,7 @@ const Texture2D& GameView::render(const Scene& scene, float alpha, int w, int h,
 
     for (size_t i = 0; i < count_; ++i) {
         GameViewport& v = views_[i];
-        v.player = split ? static_cast<PlayerId>(i) : players > 1 ? kAnyPlayer : PlayerId{0};
+        v.player = split ? who[i] : players > 1 ? kAnyPlayer : who[0];
         v.rect = rects[i];
         const float aspect = v.rect.height > 0.0f ? v.rect.width / v.rect.height : 0.0f;
         v.camera = playerCamera(scene, v.player, alpha, aspect).value_or(kFallback);

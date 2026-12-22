@@ -302,6 +302,7 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             s.localPlayers = std::clamp(it->value("localPlayers", s.localPlayers), 1, kMaxPlayers);
             s.maxPlayers = std::clamp(it->value("maxPlayers", s.maxPlayers), s.localPlayers, kMaxPlayers);
             s.splitScreen = it->value("splitScreen", s.splitScreen);
+            s.allowLeaving = it->value("allowLeaving", s.allowLeaving);
             s.splitScreenGI = it->value("splitScreenGI", s.splitScreenGI);
             s.splitLayout = it->value("splitLayout", std::string("sideBySide")) == "stacked" ? SplitLayout::Stacked : SplitLayout::SideBySide;
             s.resolution.scale = std::clamp(it->value("renderScale", s.resolution.scale), 0.1f, 2.0f);
@@ -373,7 +374,7 @@ bool Project::save(std::string* error) const {
                  {"plugins", plugins},
                  {"settings",
                   {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate}, {"keepPlayChanges", s.keepPlayChanges}, {"workerThreads", s.workerThreads}, {"localPlayers", s.localPlayers}, {"maxPlayers", s.maxPlayers},
-                   {"splitScreen", s.splitScreen}, {"splitScreenGI", s.splitScreenGI}, {"splitLayout", s.splitLayout == SplitLayout::Stacked ? "stacked" : "sideBySide"},
+                   {"splitScreen", s.splitScreen}, {"allowLeaving", s.allowLeaving}, {"splitScreenGI", s.splitScreenGI}, {"splitLayout", s.splitLayout == SplitLayout::Stacked ? "stacked" : "sideBySide"},
                    {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated},
                    {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
                    {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen},

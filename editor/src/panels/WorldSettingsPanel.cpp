@@ -199,6 +199,24 @@ void worldSettings(EditorContext& ctx, bool* open) {
         }
         ImGui::SetItemTooltip("Spawned for every player as they join (the starting ones too), at a Player Start,\n"
                               "owned by them. Scripts hear it: when world.playerJoined");
+        PlayerSettings& ps = w.players;
+        done |= edit(changed, [&] { return ImGui::Checkbox("Own player setup", &ps.override); });
+        ImGui::SetItemTooltip("This level decides how many play, whether more can join or leave and split screen,\n"
+                              "instead of Project Settings > Game > Input (a split-screen level and a party level in one project)");
+        if (ps.override) {
+            ImGui::Indent();
+            done |= edit(changed, [&] { return ui::SliderInt("Local Players", &ps.localPlayers, 1, kMaxPlayers); });
+            ImGui::SetItemTooltip("Playing from the start");
+            ps.maxPlayers = std::max(ps.maxPlayers, ps.localPlayers);
+            done |= edit(changed, [&] { return ui::SliderInt("Can Join Up To", &ps.maxPlayers, ps.localPlayers, kMaxPlayers); });
+            ImGui::SetItemTooltip("More join during Play: Start on a free gamepad, Enter on a free keyboard (bind \"join\" to change)");
+            done |= edit(changed, [&] { return ImGui::Checkbox("Players Can Leave", &ps.allowLeaving); });
+            ImGui::SetItemTooltip("Back on a pad, Backspace on the keyboard drops that player out (bind \"leave\" to change).\n"
+                                  "Their character goes; the others keep their numbers. Scripts: when world.playerLeft");
+            done |= edit(changed, [&] { return ImGui::Checkbox("Split Screen", &ps.splitScreen); });
+            ImGui::SetItemTooltip("Off: everyone shares one view through a camera nobody owns (party games, top-down co-op)");
+            ImGui::Unindent();
+        }
     }
     for (const auto& section : editor::extensions::worldSettingsSections()) // plugins' (Terrain, ...)
         if (ImGui::CollapsingHeader(section.name.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {

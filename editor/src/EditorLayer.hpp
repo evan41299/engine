@@ -22,6 +22,7 @@
 #include "paint/PixelEditor.hpp"
 #include "sequencer/Sequencer.hpp"
 #include "EditorCamera.hpp"
+#include "EditorGamepad.hpp"
 #include "ViewportTools.hpp"
 #include "WindowChrome.hpp"
 #include "Workspace.hpp"
@@ -130,6 +131,10 @@ private:
     /// The wheel's sections from Project Settings > Quick Menu (hidden ones out, folder prefabs in).
     void buildQuickMenu();
     [[nodiscard]] bool quickMenuBusy() const { return radial_.isOpen() || placement_.active(); }
+    void gamepad(float dt); // EditorGamepad's controls outside Play (and Start + Back to stop)
+    EditorGamepad pad_;
+    bool padMenu_ = false; // the wheel was opened with LT: the stick points, RT chooses
+    ImVec2 padCursor_{};
 
     quickmenu::RadialMenu radial_;
     quickmenu::PlacementTool placement_{[this](eng::Scene& s, const quickmenu::PlacementRequest& r) { return spawnForPlacement(s, r); }};

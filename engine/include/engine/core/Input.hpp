@@ -83,8 +83,9 @@ public:
 
     /// Joining: while there are fewer than `upTo` players, a device nobody has pressing a join
     /// control adds a player with that device (the "join" action's keys and pad buttons if the
-    /// project binds one, else Enter and a pad's Start). A pad that belongs to a player who has other
-    /// devices too can join as well: it moves to the new player. 0 or 1: no joining.
+    /// project binds one, else Enter and a pad's Start, A or X). A pad shared with a player who has
+    /// other devices too (player one's keyboard) joins as well and moves to the new player, until that
+    /// player plays with it: then it's theirs. 0 or 1: no joining.
     void setJoining(int upTo) noexcept { joinUpTo_ = upTo; }
     [[nodiscard]] int joiningUpTo() const noexcept { return joinUpTo_; }
     /// Players who joined since the last call (the game tick spawns them).
@@ -169,6 +170,7 @@ private:
     bool leaving_ = false;
     std::vector<PlayerId> leaves_;
     DeviceState prev_; // last frame's devices: joins happen on a press, not while held
+    uint8_t claimed_ = 0; // pads used since setPlayers: a join press on one shared with the keyboard player no longer splits it off
 };
 
 } // namespace eng

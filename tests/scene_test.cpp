@@ -359,6 +359,25 @@ void splitScreen() {
     k.keysMouse.set(KEY_ENTER);
     kb.process(k);
     check(kb.takeJoins() == std::vector<PlayerId>{1} && kb.devices(1) == PlayerDevices{true, 0}, "Enter on a free keyboard joins");
+    {
+        Input a; // the defaults: A / X / Start
+        a.setPlayers(1);
+        a.setJoining(4);
+        DeviceState pd;
+        pd.connected = 0b0011;
+        a.process(pd);
+        pd.padButtons[0].set(GAMEPAD_BUTTON_RIGHT_FACE_DOWN); // A on a pad player one hasn't touched
+        a.process(pd);
+        check(a.takeJoins() == std::vector<PlayerId>{1} && a.devices(1) == PlayerDevices{false, 0b0001}, "A on a fresh pad joins");
+        pd.padButtons[0].reset();
+        pd.padAxes[1][GAMEPAD_AXIS_LEFT_X] = 1.0f; // player one plays with pad 2...
+        a.process(pd);
+        pd.padAxes[1] = {};
+        a.process(pd);
+        pd.padButtons[1].set(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+        a.process(pd);
+        check(a.takeJoins().empty() && a.devices(0) == PlayerDevices{true, 0b0010}, "...but on a pad player one has played with, A is theirs (a jump, not a join)");
+    }
 
     // ---- layouts ----
     bool tiled = true;

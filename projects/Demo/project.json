@@ -31,7 +31,9 @@
     ],
     "join": [
       "enter",
-      "pad_start"
+      "pad_start",
+      "pad_a",
+      "pad_x"
     ],
     "jump": [
       "space",

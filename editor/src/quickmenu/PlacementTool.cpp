@@ -110,10 +110,11 @@ void PlacementTool::drawWorld(const Scene& scene) const {
     }
 }
 
-void PlacementTool::drawHint(ImDrawList& dl, ImVec2 min, ImVec2 size) const {
+void PlacementTool::drawHint(ImDrawList& dl, ImVec2 min, ImVec2 size, bool gamepad) const {
     if (!active()) return;
     const std::string what = "Placing " + (request_.label.empty() ? request_.asset : request_.label);
-    const char* keys = "Click place   Shift+Click place more   Right click / Esc cancel   Wheel turn   Shift+Wheel size   Alt+Wheel raise   N align";
+    const char* keys = gamepad ? "RT / A place   X place more   B cancel   D-pad left/right turn   D-pad up/down raise   Y align"
+                               : "Click place   Shift+Click place more   Right click / Esc cancel   Wheel turn   Shift+Wheel size   Alt+Wheel raise   N align";
     const ImVec2 a = ImGui::CalcTextSize(what.c_str()), b = ImGui::CalcTextSize(keys);
     const float w = std::max(a.x, b.x) + 24.0f, h = a.y + b.y + 16.0f;
     const ImVec2 lo{min.x + (size.x - w) / 2.0f, min.y + size.y - h - 14.0f}, hi{lo.x + w, lo.y + h};

@@ -544,6 +544,14 @@ Blockout shapes (cube, wall, floor, ramp, stairs, cylinder, pillar, sphere, cone
 `engine:materials/Blockout.mat.json`, a world-space 1 m checker. They are static, with a collider that
 fits: ramps and stairs use a **Hull** collider (the convex hull of the mesh), so you can walk up them.
 
+**With a controller** (outside Play, any connected pad): left stick flies, right stick looks, LB / RB
+go down / up, L3 held is fast and the D-pad's up/down sets the fly speed. **LT** opens the quick menu in
+the middle of the view: push the left stick half way toward a section and all the way toward an item
+(the D-pad steps too), then **RT** or A chooses; B or LT closes it, and RT straight away does the last
+choice again. While placing, a crosshair in the middle of the view aims: RT / A places, **X** places
+and keeps placing, B cancels, D-pad left/right turns, up/down raises and Y lines it up. Moving the
+mouse hands aiming back to the cursor. **Start** plays; in Play, **Start + Back** together stops.
+
 **Project Settings > Editor > Quick Menu** sets the sections (name, color, hidden, and a prefab folder
 whose prefabs appear automatically) and their items. Every item runs a little Swag in the editor with
 `world` and an `editor` device. Pickers write it for shapes and prefabs; you type it for actions:
@@ -1061,8 +1069,8 @@ plugins (`-DENGINE_PLUGINS=Terrain;...`) and copies their descriptors and `conte
 ## Local multiplayer (split screen)
 
 Up to four players on one machine, each with their own controls, camera, HUD and (with audio on)
-ears, dropping in and out during Play. Two Demo levels show it: `Coop` (split screen: press Start on
-a pad, or Enter, to join and split the view; Back or Backspace to leave) and `Arena`, a Boomerang
+ears, dropping in and out during Play. Two Demo levels show it: `Coop` (split screen: press A or Start
+on a pad, or Enter, to join and split the view; Back or Backspace to leave) and `Arena`, a Boomerang
 Fu-style party game: one shared camera that glides to keep everyone in shot, brawlers that run and
 **dash** (A / X, Space / Shift), and a dash into someone knocks them flying for a point; first to 5
 wins the round (`brawler.swag`, `arenacamera.swag`, `arena.swag`, prefab `Brawler`).
@@ -1072,11 +1080,14 @@ wins the round (`brawler.swag`, `arenacamera.swag`, `arena.swag`, prefab `Brawle
    > **Player Prefab** spawns one for every player as they join, owned by them.
 2. **Player Starts**: Add Component > PlayerStart on empty entities, "For Player" 1-4 or anyone. A
    player spawns at their own start, else a free "anyone" one. Facing: the start's -Z.
-3. Project Settings > Game > Input: **Local Players** (how many at the start), **Can Join Up To** (Start on a
-   free gamepad or Enter on a free keyboard adds a player during Play; bind an action called `join`
+3. Project Settings > Game > Input: **Local Players** (how many at the start), **Can Join Up To** (A, X or Start
+   on a free gamepad, or Enter on a free keyboard, adds a player during Play; bind an action called `join`
    to change that), **Split Screen** (a view each, side by side or stacked; off = one shared view)
    and the bindings, with gamepad controls (`pad_lx-`, `pad_a`...) next to the keys.
-4. Play. Everyone joins: the starting players on the first ticks, the rest when they press Start.
+4. Play. Everyone joins: the starting players on the first ticks, the rest when they press A or Start.
+   Player one starts with the keyboard and every pad; a pad they haven't played with yet is still
+   free to join on, and once they move or press anything on it, it's theirs (its A is a jump, not a
+   join). The log says who joined on what (`INPUT: player 2 joined on gamepad 1`).
 5. **Dropping out** (Players Can Leave): Back on a player's pad, Backspace on the keyboard (bind an
    action called `leave` to change that) takes them out: their character and everything else they own
    go, and their devices are free. The others **keep their numbers** (player 3 stays player 3), and the

@@ -64,7 +64,7 @@ public:
 
     /// Its outline (in the 3D overlay pass) and the hint line (ImGui, over the viewport).
     void drawWorld(const eng::Scene& scene) const;
-    void drawHint(ImDrawList& dl, ImVec2 viewportMin, ImVec2 viewportSize) const;
+    void drawHint(ImDrawList& dl, ImVec2 viewportMin, ImVec2 viewportSize, bool gamepad = false) const; // gamepad: its buttons in the hint
 
 private:
     Spawner spawner_;

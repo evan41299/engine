@@ -41,7 +41,7 @@ when tick
         if not world.isPlaying(slot) then free = free + " P{slot}"
         slot += 1
     if free != ""
-        hud.text("Press Start (Enter) to join:{free}", hud.width / 2 - 200, hud.height - 40, 22, rgb(220, 220, 220))
+        hud.text("Press A / Start (Enter) to join:{free}", hud.width / 2 - 230, hud.height - 40, 22, rgb(220, 220, 220))
     if world.playerCount > 1
         hud.text("Back (Backspace) to leave", hud.width / 2 - 120, 20, 18, rgb(180, 180, 180))
     hud.text("First to {goal}", hud.width / 2 - 50, 44, 20, rgb(255, 210, 120))

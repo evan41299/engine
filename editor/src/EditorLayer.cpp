@@ -536,6 +536,7 @@ void EditorLayer::onUpdate(float dt) {
     if (playing() && !paused_) session_->frame(dt); // presentation-only C++ systems
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
     if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_ && !quickMenuBusy() && !mode().busy(), dt); // Alt+drag on the gizmo duplicates, not orbits
+    gamepad(dt);
     sequencer_.update(*ctx_, dt, *workspace_->open("Sequencer") && !playing()); // before the pilot: a camera cut can take the view
     updatePilot();
     editor::syncHidden(*ctx_, playing()); // after undo/redo (entities remade), and off during Play
@@ -547,6 +548,24 @@ void EditorLayer::onUpdate(float dt) {
     if (const std::string title = windowTitle(); title != osTitle_) {
         osTitle_ = title;
         SetWindowTitle(title.c_str()); // taskbar / alt-tab
+    }
+}
+
+void EditorLayer::gamepad(float dt) {
+    pad_.update();
+    if (playing()) { // the game has the pads; Start + Back together gets out
+        if (pad_.down(GAMEPAD_BUTTON_MIDDLE_RIGHT) && pad_.down(GAMEPAD_BUTTON_MIDDLE_LEFT) &&
+            (pad_.pressed(GAMEPAD_BUTTON_MIDDLE_RIGHT) || pad_.pressed(GAMEPAD_BUTTON_MIDDLE_LEFT)))
+            stop();
+        return;
+    }
+    if (pad_.pressed(GAMEPAD_BUTTON_MIDDLE_RIGHT) && !mode().busy() && !radial_.isOpen()) return play();
+    if (gameCamActive_ || radial_.isOpen() || mode().busy()) return; // the menu has the sticks
+    const float rise = (pad_.down(GAMEPAD_BUTTON_RIGHT_TRIGGER_1) ? 1.0f : 0.0f) - (pad_.down(GAMEPAD_BUTTON_LEFT_TRIGGER_1) ? 1.0f : 0.0f);
+    camera_.padFly(pad_.leftStick(), pad_.rightStick(), rise, pad_.down(GAMEPAD_BUTTON_LEFT_THUMB), dt);
+    if (!placement_.active()) { // placing: the D-pad turns and raises
+        if (pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP)) camera_.scaleFlySpeed(1.25f);
+        if (pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) camera_.scaleFlySpeed(0.8f);
     }
 }
 
@@ -900,6 +919,15 @@ void EditorLayer::drawViewport() {
             viewportDrop({min.x, min.y});
             // The quick menu (hold Space) and placing by pointing: while either is on, it has the mouse.
             const bool quick = !playing() && mode().picking() && !mode().busy() && quickMenuFrame({min.x, min.y}, {size.x, size.y}, imageHovered);
+            if (pad_.active() && !playing() && !radial_.isOpen()) { // a gamepad aims with the middle of the view
+                const ImVec2 c{min.x + size.x / 2.0f, min.y + size.y / 2.0f};
+                ImDrawList& dl = *ImGui::GetWindowDrawList();
+                for (const ImU32 col : {IM_COL32(0, 0, 0, 160), IM_COL32(255, 255, 255, 230)}) {
+                    const float w = col == IM_COL32(0, 0, 0, 160) ? 3.0f : 1.5f;
+                    dl.AddLine({c.x - 9, c.y}, {c.x - 3, c.y}, col, w), dl.AddLine({c.x + 3, c.y}, {c.x + 9, c.y}, col, w);
+                    dl.AddLine({c.x, c.y - 9}, {c.x, c.y - 3}, col, w), dl.AddLine({c.x, c.y + 3}, {c.x, c.y + 9}, col, w);
+                }
+            }
             if (!placement_.active() && (playing() || mode().gizmo())) drawGizmo({min.x, min.y}, {size.x, size.y});
 
             // Time of day, top-right of the viewport (when the level has a sky).

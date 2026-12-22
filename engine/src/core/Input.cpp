@@ -111,6 +111,7 @@ int Input::players() const noexcept { return std::popcount(active_); }
 void Input::setPlayers(int count) {
     players_ = std::clamp(count, 1, kMaxPlayers);
     active_ = static_cast<uint8_t>((1u << players_) - 1u);
+    claimed_ = 0;
     if (autoDevices_) devices_ = autoAssign(players_, connected_);
     rebuildShared();
 }
@@ -166,6 +167,11 @@ void Input::process(const DeviceState& state) {
     }
     // Blocked = the editor UI has keyboard & mouse. Gamepads never drive the UI, so they always reach the game.
     if (players() < joinUpTo_) detectJoins(state);
+    claimed_ &= state.connected;
+    for (int g = 0; g < DeviceState::kGamepads; ++g) // a pad its owner plays with is theirs: its A is a jump, not a join
+        if (state.padButtons[static_cast<size_t>(g)].any() ||
+            std::ranges::any_of(state.padAxes[static_cast<size_t>(g)], [](float v) { return std::abs(v) > kThreshold; }))
+            claimed_ |= static_cast<uint8_t>(state.connected & (1u << g));
     prev_ = state;
     std::vector<int> leaveBits;
     if (leaving_) {
@@ -231,12 +237,17 @@ bool Input::addPlayer(const DeviceState& state, PlayerDevices devices) {
     std::array<float, InputFrame::kPadAxes> axes{};
     merge(state, devices, prevDown_[p], axes); // the join press itself isn't the new player's first "jump"
     joins_.push_back(p);
+    std::string how = devices.keyboardMouse ? "keyboard & mouse" : "";
+    for (int g = 0; g < DeviceState::kGamepads; ++g)
+        if (devices.gamepads & (1u << g)) how += (how.empty() ? "gamepad " : " + gamepad ") + std::to_string(g + 1);
+    TraceLog(LOG_INFO, "INPUT: player %d joined on %s", p + 1, how.c_str());
     return true;
 }
 
 void Input::detectJoins(const DeviceState& state) {
-    // Join controls: the project's "join" action, else Enter / Start.
-    const auto [keys, buttons] = keysAndButtons("join", {KEY_ENTER, KEY_KP_ENTER}, {GAMEPAD_BUTTON_MIDDLE_RIGHT});
+    // Join controls: the project's "join" action, else Enter / Start / A / X.
+    const auto [keys, buttons] = keysAndButtons("join", {KEY_ENTER, KEY_KP_ENTER},
+                                                {GAMEPAD_BUTTON_MIDDLE_RIGHT, GAMEPAD_BUTTON_RIGHT_FACE_DOWN, GAMEPAD_BUTTON_RIGHT_FACE_LEFT});
     const auto owner = [&](auto&& owns) {
         for (int p = 0; p < players_; ++p)
             if (playing(static_cast<PlayerId>(p)) && owns(devices_[static_cast<size_t>(p)])) return p;
@@ -254,9 +265,9 @@ void Input::detectJoins(const DeviceState& state) {
         });
         if (!pressed) continue;
         const int p = owner([&](PlayerDevices d) { return (d.gamepads & bitOf) != 0; });
-        if (p >= 0) { // only a spare pad moves: a player's one and only device stays theirs
+        if (p >= 0) { // only a spare pad moves: a player's one and only device, or one they've played with, stays theirs
             PlayerDevices& d = devices_[static_cast<size_t>(p)];
-            if (!d.keyboardMouse && d.gamepads == bitOf) continue;
+            if ((!d.keyboardMouse && d.gamepads == bitOf) || (claimed_ & bitOf)) continue;
             if (players() >= std::min(joinUpTo_, kMaxPlayers)) break;
             d.gamepads = static_cast<uint8_t>(d.gamepads & ~bitOf);
         }

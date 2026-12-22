@@ -243,6 +243,19 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         spaceDownAt_ = ImGui::GetTime();
         spaceDownMouse_ = io.MousePos;
     }
+    // LT: the wheel in the middle of the view, the left stick picks (see EditorGamepad).
+    const ImVec2 middle{min.x + size.x / 2.0f, min.y + size.y / 2.0f};
+    if (pad_.pressed(EditorGamepad::LT) && !spaceHeld_) {
+        if (radial_.isOpen()) {
+            radial_.close();
+        } else {
+            placement_.cancel(*scene_);
+            spaceDownMouse_ = padCursor_ = middle;
+            buildQuickMenu();
+            padMenu_ = radial_.isOpen();
+            return true;
+        }
+    }
     if (spaceHeld_) {
         const bool down = ImGui::IsKeyDown(ImGuiKey_Space);
         const float dx = io.MousePos.x - spaceDownMouse_.x, dy = io.MousePos.y - spaceDownMouse_.y;
@@ -255,34 +268,55 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
     }
 
     if (radial_.isOpen()) {
-        quickmenu::MenuInput in{io.MousePos, io.DeltaTime};
+        if (padMenu_) { // a half push points at a section, a full one at its items; letting go keeps the pick
+            const Vector2 st = pad_.leftStick();
+            if (const float l = EditorGamepad::len(st); l > 0.35f) {
+                const float r = l < 0.8f ? (quickmenu::RadialMenu::kHole + quickmenu::RadialMenu::kRing) / 2.0f : quickmenu::RadialMenu::kItems;
+                padCursor_ = {middle.x + st.x / l * r, middle.y + st.y / l * r};
+            }
+        }
+        quickmenu::MenuInput in{padMenu_ ? padCursor_ : io.MousePos, io.DeltaTime};
         in.left = ImGui::IsKeyPressed(ImGuiKey_LeftArrow), in.right = ImGui::IsKeyPressed(ImGuiKey_RightArrow);
         in.up = ImGui::IsKeyPressed(ImGuiKey_UpArrow), in.down = ImGui::IsKeyPressed(ImGuiKey_DownArrow);
         for (int k = 0; k < 9; ++k)
             if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_1 + k), false) || ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_Keypad1 + k), false))
                 in.number = k + 1;
         in.cancel = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-        in.release = !ImGui::IsKeyDown(ImGuiKey_Space);
+        in.release = padMenu_ ? pad_.pressed(EditorGamepad::RT) || pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN) : !ImGui::IsKeyDown(ImGuiKey_Space);
+        in.cancel |= padMenu_ && pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
+        in.left |= pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT), in.right |= pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT);
+        in.up |= pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP), in.down |= pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN);
         if (const auto choice = radial_.update(in)) {
             lastChoice_ = *choice;
             const QuickItem& item = quickItems_[static_cast<size_t>(choice->section)][static_cast<size_t>(choice->item)];
             lastCommand_ = item.command, lastLabel_ = item.label;
             runEditorCommand(item.command, item.label);
         }
+        if (!radial_.isOpen()) padMenu_ = false;
         radial_.draw(*ImGui::GetForegroundDrawList()); // over everything: near an edge it may pass the viewport
         return true;
     }
+    padMenu_ = false;
 
     if (placement_.active()) {
         quickmenu::PlacementInput in;
-        in.ray = GetScreenToWorldRayEx({io.MousePos.x - min.x, io.MousePos.y - min.y}, renderCam_, viewportW_, viewportH_);
-        in.hovered = imageHovered;
+        const bool pad = pad_.active(); // the crosshair aims
+        const ImVec2 aim = pad ? middle : io.MousePos;
+        in.ray = GetScreenToWorldRayEx({aim.x - min.x, aim.y - min.y}, renderCam_, viewportW_, viewportH_);
+        in.hovered = imageHovered || pad;
         in.click = imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
         in.enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
         in.cancel = (imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
         in.shift = io.KeyShift, in.alt = io.KeyAlt;
         in.wheel = imageHovered ? io.MouseWheel : 0.0f;
-        in.toggleAlign = ImGui::IsKeyPressed(ImGuiKey_N, false);
+        in.toggleAlign = ImGui::IsKeyPressed(ImGuiKey_N, false) || pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP);
+        // Pad: RT / A put it down, X and keep placing, B cancel, D-pad left/right turn, up/down raise.
+        const bool keepOn = pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
+        in.click |= pad_.pressed(EditorGamepad::RT) || pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN) || keepOn;
+        in.shift |= keepOn;
+        in.cancel |= pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
+        if (const int turn = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) - pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT)) in.wheel = static_cast<float>(turn);
+        if (const int up = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP) - pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) in.wheel = static_cast<float>(up), in.alt = true;
         in.snap = prefs.snap != io.KeyCtrl; // Ctrl inverts, as for the gizmo
         in.snapMove = prefs.snapMove, in.snapRotate = prefs.snapRotate, in.snapScale = prefs.snapScale;
         if (placement_.update(*scene_, in) == quickmenu::PlacementTool::Result::Placed) {
@@ -290,7 +324,7 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
             actions_->commit();
             if (placement_.again()) placement_.begin(*scene_, placement_.request()); // Shift-click: the next one
         }
-        placement_.drawHint(*ImGui::GetWindowDrawList(), min, size);
+        placement_.drawHint(*ImGui::GetWindowDrawList(), min, size, pad);
         return true;
     }
     return false;

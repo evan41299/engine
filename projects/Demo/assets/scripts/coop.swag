@@ -2,7 +2,7 @@
 // covers the whole screen, across the split. The characters themselves come from World Settings >
 // Player Prefab (FirstPersonPlayer), one per player, spawned at the Player Starts.
 // Drop in / drop out: this level has its own player setup (World Settings > Players): press Start on a
-// free gamepad (Enter on a free keyboard) to join and split the screen, Back (Backspace) to leave.
+// free gamepad (A or Start; Enter on a free keyboard) to join and split the screen, Back (Backspace) to leave.
 
 message is ""
 messageFor is 0          // whose view the message shows in (0: everyone's)
@@ -33,4 +33,4 @@ when tick
         hud.text(message, hud.width / 2 - 110, 20, 28, white)
         hud.player = 0                   // ...and these back across the whole screen
     if world.playerCount < world.maxPlayers
-        hud.text("Press Start (Enter) to join", hud.width / 2 - 130, hud.height - 36, 20, rgb(200, 200, 200))
+        hud.text("Press A / Start (Enter) to join", hud.width / 2 - 160, hud.height - 36, 20, rgb(200, 200, 200))

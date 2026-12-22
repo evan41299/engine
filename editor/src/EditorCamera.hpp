@@ -8,6 +8,7 @@
 /// Editor camera (Unreal/Unity style).
 ///  RMB drag: look         RMB + WASD: fly, E/Q up/down, Shift fast, wheel = fly speed
 ///  Alt+LMB drag: orbit    MMB drag: pan    wheel: zoom    F: focus selection
+///  Gamepad (EditorGamepad): left stick fly, right stick look, LB/RB down/up
 /// A drag that starts in the viewport keeps control until the button is released,
 /// even if the cursor leaves the viewport.
 class EditorCamera {
@@ -60,6 +61,22 @@ public:
         cam_.position = target_ + offset() * distance_;
     }
 
+    /// A gamepad flying it: `move` (left stick: x right, y back), `look` (right stick, like the mouse
+    /// with RMB held), `rise` -1..1 down/up. Moves the whole rig, so orbit and zoom carry on after.
+    void padFly(Vector2 move, Vector2 look, float rise, bool fast, float dt) {
+        if (move.x == 0 && move.y == 0 && look.x == 0 && look.y == 0 && rise == 0) return;
+        focusing_ = false;
+        const Vector3 eye = cam_.position;
+        yaw_ -= look.x * kPadLook * dt;
+        pitch_ = std::clamp(pitch_ + look.y * kPadLook * dt, -1.55f, 1.55f);
+        const Vector3 fwd = Vector3Negate(offset()), right = Vector3Normalize(Vector3CrossProduct(fwd, {0, 1, 0}));
+        const Vector3 v = fwd * -move.y + right * move.x + Vector3{0, rise, 0};
+        target_ = eye - offset() * distance_ + v * (flySpeed_ * (fast ? 3.0f : 1.0f) * dt);
+        cam_.target = target_;
+        cam_.position = target_ + offset() * distance_;
+    }
+    void scaleFlySpeed(float k) noexcept { flySpeed_ = std::clamp(flySpeed_ * k, 0.5f, 500.0f); }
+
     void focus(Vector3 point, float radius) {
         focusTarget_ = point;
         focusDistance_ = std::max(radius * 3.0f, 2.0f);
@@ -98,6 +115,7 @@ private:
 
     static constexpr float kLookSpeed = 0.004f;
     static constexpr float kPanSpeed = 0.0015f;
+    static constexpr float kPadLook = 2.6f; // rad/s at full tilt
 
     Vector3 target_{0, 0, 0};
     float yaw_ = 0.8f, pitch_ = 0.45f, distance_ = 18.0f;

@@ -1,0 +1,97 @@
+// builtins: Swag's own functions. Any of them can also be called with a dot on its first value: lights.count
+//
+// Generated from the engine's C++ (ScriptSystem::api) each time the editor starts: don't edit, it's rewritten.
+// Ctrl+click a built-in in a script to land here; Ctrl+click a "C++" line to open the code that implements it
+// (Editor Settings > Scripts & Code chooses the built-in editor or your IDE). Properties read and write like
+// variables (me.x = 3), functions are called (hud.text("hi", 10, 10, 20, white)), events are listened to (when me.hit(other)).
+//
+// Keywords: and arg as async await break continue do else emit enum event false foreach if import in
+// include is me not null or repeat return struct then true until when while tick begin
+// Types: int float bool string color void auto map Entity
+
+// Writes to the Console (and the log): print "score {points}"
+void print(auto values...)
+
+// random() is 0..1; random(1, 6) a whole number from 1 to 6; random(0.5, 2.0) a float between
+auto random(auto min, auto max)
+
+// Pauses this handler (wait 2s, wait 500ms); the rest of the script carries on
+void wait(auto seconds)
+
+// Stops the script with the message if the condition is false
+void assert(auto condition, auto message)
+
+// The entity with that name, or null: find("Front Door")
+Entity find(auto name)
+
+// Whether it's still there (not null, not destroyed): lamp.isValid
+bool isValid(auto thing)
+
+// Appends to an array: lights.add lamp
+void add(auto list, auto value)
+
+// Removes from an array: lights.remove lamp
+void remove(auto list, auto value)
+
+// How many items: lights.count
+int count(auto list)
+
+// As a whole number ("12" -> 12, 3.7 -> 3)
+int int(auto value)
+
+// As a float
+float float(auto value)
+
+// As text
+string string(auto value)
+
+// Seconds since the last tick: use it in `when tick` to move at a steady speed
+float deltaTime()
+
+// The value without its sign
+auto abs(auto x)
+
+// The smallest (of the values, or of a list)
+auto min(auto a, auto b, auto ...)
+
+// The largest
+auto max(auto a, auto b, auto ...)
+
+// x kept between lo and hi: clamp(level, 0, 10)
+auto clamp(auto x, auto lo, auto hi)
+
+// To the nearest whole number (halves away from zero)
+int round(auto x)
+
+// Down to a whole number
+int floor(auto x)
+
+// Up to a whole number
+int ceil(auto x)
+
+// Square root
+float sqrt(auto x)
+
+// x to the power (an int to a non-negative int stays an int)
+auto pow(auto x, auto power)
+
+// Blends: t 0 is from, 1 is to (numbers or colors)
+auto lerp(auto from, auto to, auto t)
+
+// A new array, map or struct with the same contents (one level deep)
+auto copy(auto thing)
+
+// A color, each 0 to 255 (alpha optional): rgb(255, 120, 0)
+color rgb(auto r, auto g, auto b, auto a)
+
+// A color from hue 0-360 and saturation / value 0-1: hsv(t * 360, 1, 1) is a rainbow
+color hsv(auto hue, auto saturation, auto value)
+
+// Whether the map has that key: stock.has "gold"
+bool has(auto map, auto key)
+
+// A new array of the map's keys, in the order they were added
+auto keys(auto map)
+
+// A new array of its values, same order
+auto values(auto map)

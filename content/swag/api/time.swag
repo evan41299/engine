@@ -1,0 +1,34 @@
+// time (device): The clock: seconds since Play started, the frame, timers.
+//
+// Generated from the engine's C++ (ScriptSystem::api) each time the editor starts: don't edit, it's rewritten.
+// Ctrl+click a built-in in a script to land here; Ctrl+click a "C++" line to open the code that implements it
+// (Editor Settings > Scripts & Code chooses the built-in editor or your IDE). Properties read and write like
+// variables (me.x = 3), functions are called (hud.text("hi", 10, 10, 20, white)), events are listened to (when me.hit(other)).
+// C++ engine/src/script/ScriptSystem.cpp:1933
+device time
+
+    // ---- properties ----
+
+    // Seconds this tick covers (same as deltaTime)
+    // C++ engine/src/script/ScriptSystem.cpp:1933
+    float delta  // read-only
+
+    // Game seconds since Play (slows down with time.scale)
+    // C++ engine/src/script/ScriptSystem.cpp:1934
+    float now  // read-only
+
+    // Real seconds since Play (ignores time.scale)
+    // C++ engine/src/script/ScriptSystem.cpp:1935
+    float real  // read-only
+
+    // Script ticks since Play
+    // C++ engine/src/script/ScriptSystem.cpp:1936
+    int ticks  // read-only
+
+    // Simulation speed: 1 normal, 0.25 slow motion, 0 frozen, 2 double
+    // C++ engine/src/script/ScriptSystem.cpp:1937
+    float scale
+
+    // Frames drawn per second
+    // C++ engine/src/script/ScriptSystem.cpp:1940
+    float fps  // read-only

@@ -12,6 +12,7 @@
 #include <fstream>
 #include <functional>
 #include <optional>
+#include <source_location>
 #include <regex>
 #include <sstream>
 #include <unordered_map>
@@ -289,6 +290,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     struct Method {
         FSwagFunctionInfo info;
         Fn fn;
+        std::source_location where; // its C++ (the API reference links there)
     };
 
     /// The functions one kind of device has. Lookups are by lowercase name.
@@ -296,14 +298,15 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         std::vector<Method> methods;
         std::unordered_map<std::string, size_t> index;
 
-        void add(const char* name, std::initializer_list<FSwagParamInfo> params, const char* returns, const char* tooltip, Fn fn) {
+        void add(const char* name, std::initializer_list<FSwagParamInfo> params, const char* returns, const char* tooltip, Fn fn,
+                 std::source_location where = std::source_location::current()) {
             FSwagFunctionInfo info;
             info.Name = FName(name);
             for (const auto& p : params) info.Params.Add(p);
             info.ReturnType = FString(returns);
             info.Tooltip = FString(tooltip);
             index[lower(name)] = methods.size();
-            methods.push_back({std::move(info), fn});
+            methods.push_back({std::move(info), fn, where});
         }
         [[nodiscard]] const Method* find(const std::string& lowerName) const {
             const auto it = index.find(lowerName);
@@ -439,7 +442,14 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         for (const Method& m : cls.methods) t.Functions.Add(m.info);
         return t;
     }
-    [[nodiscard]] static FSwagEventInfo event(const char* name, std::initializer_list<std::pair<const char*, const char*>> params) {
+    /// Where each event was declared (the API reference links there).
+    static std::unordered_map<std::string, std::source_location>& eventSources() {
+        static std::unordered_map<std::string, std::source_location> where;
+        return where;
+    }
+    [[nodiscard]] static FSwagEventInfo event(const char* name, std::initializer_list<std::pair<const char*, const char*>> params,
+                                              std::source_location where = std::source_location::current()) {
+        eventSources().insert_or_assign(lower(name), where);
         FSwagEventInfo e;
         e.Name = FName(name);
         for (const auto& [n, type] : params) {
@@ -995,6 +1005,8 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         std::vector<std::string> functions; // exported: callable from other scripts
     };
     Interactions* interactions = nullptr;
+    mutable std::optional<ScriptApi> apiCache; // api(): built on first use, again when C++ registers more components
+    mutable size_t apiComponents = 0;
     ScriptSystem* owner = nullptr; // the public face: what Interactions calls back into
     std::unordered_map<std::string, ArgCache> argCache; // in-game path -> its args (inspector)
     const std::vector<ScriptArgInfo> noArgs;
@@ -2342,6 +2354,329 @@ std::optional<ScriptLocation> ScriptSystem::findDefinition(const std::string& ra
             if (const auto* m = cls->find(candidate))
                 return ScriptLocation{{}, 0, "built-in " + device + "." + word + ": " + m->info.Tooltip.S};
     return std::nullopt;
+}
+
+// ---- the API as data (editors) ----
+
+const ScriptApiClass* ScriptApi::find(std::string_view name) const {
+    for (const ScriptApiClass& c : classes)
+        if (lower(c.name) == lower(name)) return &c;
+    return nullptr;
+}
+
+namespace {
+
+/// A device function's descriptive type ("true/false", "text") as Swag writes it.
+std::string swagType(const std::string& t, EType type = EType::Null) {
+    const std::string l = lower(t);
+    if (l == "true/false" || l == "bool") return "bool";
+    if (l == "text" || l == "string") return "string";
+    if (l == "int" || l == "float" || l == "color") return l;
+    if (l == "device" || l == "entity") return "Entity";
+    if (l.empty() || l == "any") {
+        switch (type) {
+        case EType::Bool: return "bool";
+        case EType::Int: return "int";
+        case EType::Float: return "float";
+        case EType::String: return "string";
+        case EType::Device: return "Entity";
+        default: return "auto";
+        }
+    }
+    return t;
+}
+
+/// "(int times, string label)" out of an outline label "void blink(int times, string label)".
+std::vector<std::pair<std::string, std::string>> paramsOfLabel(const std::string& label) {
+    std::vector<std::pair<std::string, std::string>> out;
+    const size_t open = label.find('('), close = label.rfind(')');
+    if (open == std::string::npos || close == std::string::npos || close <= open + 1) return out;
+    std::stringstream ss(label.substr(open + 1, close - open - 1));
+    for (std::string part; std::getline(ss, part, ',');) {
+        while (!part.empty() && part.front() == ' ') part.erase(0, 1);
+        while (!part.empty() && part.back() == ' ') part.pop_back();
+        const size_t eq = part.find('=');
+        if (eq != std::string::npos) part = part.substr(0, eq), part.erase(part.find_last_not_of(' ') + 1);
+        const size_t sp = part.find_last_of(' ');
+        out.emplace_back(sp == std::string::npos ? part : part.substr(sp + 1), sp == std::string::npos ? std::string("auto") : part.substr(0, sp));
+    }
+    return out;
+}
+
+/// The // lines right above line `line` (1-based) of `text`.
+std::string docAbove(std::string_view text, int line) {
+    std::vector<std::string_view> lines;
+    for (size_t at = 0; at <= text.size();) {
+        const size_t nl = text.find('\n', at);
+        lines.push_back(text.substr(at, (nl == std::string_view::npos ? text.size() : nl) - at));
+        if (nl == std::string_view::npos) break;
+        at = nl + 1;
+    }
+    std::vector<std::string> doc;
+    for (int i = line - 2; i >= 0 && i < static_cast<int>(lines.size()); --i) {
+        std::string_view l = lines[static_cast<size_t>(i)];
+        while (!l.empty() && (l.front() == ' ' || l.front() == '\t')) l.remove_prefix(1);
+        if (!l.starts_with("//")) break;
+        l.remove_prefix(2);
+        if (!l.empty() && l.front() == ' ') l.remove_prefix(1);
+        doc.emplace_back(l);
+    }
+    std::string out;
+    for (auto it = doc.rbegin(); it != doc.rend(); ++it) out += (out.empty() ? "" : "\n") + *it;
+    return out;
+}
+
+ScriptSymbol::Kind symbolKind(FSwagSymbol::EKind k) { return static_cast<ScriptSymbol::Kind>(k); }
+
+} // namespace
+
+namespace {
+/// A C++ file as the API reference shows it: relative to the engine source when it's under it.
+std::string sourceRelative(std::string_view file) {
+    std::string f(file), root = ENGINE_SOURCE_DIR;
+    std::ranges::replace(f, '\\', '/');
+    std::ranges::replace(root, '\\', '/');
+    if (!root.empty() && lower(f).starts_with(lower(root) + "/")) return f.substr(root.size() + 1);
+    return f;
+}
+
+/// Collects a component's fields as properties.
+struct FieldLister final : Fields {
+    std::vector<ScriptApiMember> out;
+    void add(const char* n, const char* type, const FieldInfo& i) {
+        ScriptApiMember m;
+        m.kind = ScriptApiMember::Kind::Property, m.name = n, m.returns = type, m.settable = true;
+        m.doc = i.tip ? i.tip : "";
+        out.push_back(std::move(m));
+    }
+    void field(const char* n, bool&, const FieldInfo& i) override { add(n, "bool", i); }
+    void field(const char* n, int&, const FieldInfo& i) override {
+        if (i.names.empty()) return add(n, "int", i);
+        std::string names; // an enum: saved and read by name
+        for (const char* v : i.names) names += std::string(names.empty() ? "" : ", ") + "\"" + v + "\"";
+        add(n, "string", i);
+        out.back().doc += (out.back().doc.empty() ? "" : " ") + std::string("One of: ") + names;
+    }
+    void field(const char* n, Vector2&, const FieldInfo& i) override { add(n, "Vector2", i); }
+    void field(const char* n, float&, const FieldInfo& i) override { add(n, "float", i); }
+    void field(const char* n, std::string&, const FieldInfo& i) override { add(n, "string", i); }
+    void field(const char* n, Color&, const FieldInfo& i) override { add(n, "color", i); }
+    void field(const char* n, Vector3&, const FieldInfo& i) override { add(n, "Vector3", i); }
+    void field(const char* n, EntityRef&, const FieldInfo& i) override { add(n, "Entity", i); }
+    void list(const char* n, void*, const ListAccess&, const FieldInfo& i) override {
+        add(n, "list", i);
+        out.back().settable = false;
+        out.back().doc += " (a list: edited in the Inspector)";
+    }
+};
+} // namespace
+
+const ScriptApi& ScriptSystem::api() const {
+    Impl& s = *impl_;
+    if (s.apiCache && s.apiComponents == game::registry().components().size()) return *s.apiCache;
+    s.apiComponents = game::registry().components().size();
+    ScriptApi api;
+    api.sourceRoot = ENGINE_SOURCE_DIR;
+    const auto at = [](ScriptApiMember& m, const std::source_location& where) {
+        m.cppFile = sourceRelative(where.file_name()), m.cppLine = static_cast<int>(where.line());
+    };
+    const auto addClass = [&](std::string name, std::string doc, ScriptApiClass::Kind kind, const Impl::DeviceClass& cls,
+                              const TArray<FSwagEventInfo>& events) {
+        ScriptApiClass& c = api.classes.emplace_back();
+        c.kind = kind, c.name = std::move(name), c.doc = std::move(doc);
+        if (!cls.methods.empty()) c.cppFile = sourceRelative(cls.methods.front().where.file_name()), c.cppLine = static_cast<int>(cls.methods.front().where.line());
+        std::unordered_map<std::string, size_t> props;
+        for (const Impl::Method& method : cls.methods) {
+            const FSwagFunctionInfo& f = method.info;
+            const std::string n = f.Name.S;
+            const bool accessor = (n.starts_with("get") || n.starts_with("set")) && n.size() > 3 && std::isupper(static_cast<unsigned char>(n[3]));
+            if (accessor) { // getX / setX: the property x
+                std::string prop = n.substr(3);
+                prop[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(prop[0])));
+                const bool getter = n[0] == 'g' && f.Params.Num() == 0, setter = n[0] == 's' && f.Params.Num() == 1;
+                if (getter || setter) {
+                    auto [it, fresh] = props.try_emplace(lower(prop), c.members.size());
+                    if (fresh) {
+                        ScriptApiMember& added = c.members.emplace_back();
+                        added.kind = ScriptApiMember::Kind::Property, added.name = prop;
+                        at(added, method.where);
+                    }
+                    ScriptApiMember& m = c.members[it->second];
+                    if (getter) {
+                        m.returns = swagType(f.ReturnType.S);
+                        if (!f.Tooltip.S.empty()) m.doc = f.Tooltip.S;
+                        at(m, method.where);
+                    } else {
+                        m.settable = true;
+                        if (m.returns.empty()) m.returns = swagType(f.Params[0].TypeName.S, f.Params[0].Type);
+                        if (m.doc.empty()) m.doc = f.Tooltip.S;
+                    }
+                    continue;
+                }
+            }
+            ScriptApiMember& m = c.members.emplace_back();
+            m.name = n, m.doc = f.Tooltip.S;
+            if (accessor && n[0] == 'g') { // getPlayer(n): scripts write world.player(1)
+                m.name = n.substr(3);
+                m.name[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(m.name[0])));
+            }
+            m.returns = f.ReturnType.S.empty() ? "" : swagType(f.ReturnType.S);
+            for (const FSwagParamInfo& p : f.Params) m.params.emplace_back(p.Name.S, swagType(p.TypeName.S, p.Type));
+            at(m, method.where);
+        }
+        for (const FSwagEventInfo& e : events) {
+            ScriptApiMember& m = c.members.emplace_back();
+            m.kind = ScriptApiMember::Kind::Event, m.name = e.Name.S;
+            for (const FSwagParamInfo& p : e.Params) m.params.emplace_back(p.Name.S, swagType(p.TypeName.S, p.Type));
+            m.doc = "Listen with: when x." + m.name + (m.params.empty() ? "" : "(...)");
+            if (const auto w = Impl::eventSources().find(lower(m.name)); w != Impl::eventSources().end()) at(m, w->second);
+        }
+    };
+    addClass("Entity",
+             "An entity: `me` (the one running this script), one found by name (find(\"Door\")), a typed variable (Entity door) or "
+             "an arg. Properties read and write its components; functions act on it. `when me.hit(other)` listens to its events.",
+             ScriptApiClass::Kind::Type, s.entityClass, s.entityInfo().Events);
+    const std::pair<const char*, const char*> devices[]{
+        {"input", "The player's controls: actions bound in Project Settings > Input (\"jump\", \"move\"), read for the player who owns "
+                  "this entity. pressed / down / released, axes, the mouse."},
+        {"world", "The level: players, spawning, finding things, raycasts, the time scale, events like playerJoined."},
+        {"audio", "Sounds and music: play clips, by name or path, in 2D or at a place."},
+        {"math", "Math Swag's builtins don't have: trig (radians; rad / deg convert), noise, vectors."},
+        {"hud", "Draw on the screen, immediate mode: draw every tick what should show. Pixels from the top left; width / height "
+                "are this player's view (split screen too)."},
+        {"save", "Values that outlive the game: high scores, unlocked levels, settings. Saved to disk."},
+        {"time", "The clock: seconds since Play started, the frame, timers."},
+        {"debug", "Shapes in the world for working things out (shown by the debug overlay, Shift+F2, and the editor)."}};
+    for (const auto& [name, doc] : devices)
+        if (const auto it = s.globals.find(name); it != s.globals.end())
+            addClass(name, doc, ScriptApiClass::Kind::Device, *it->second,
+                     std::string_view(name) == "world" ? s.worldInfo().Events : TArray<FSwagEventInfo>{});
+    // C++ game components (game/Registry.hpp): their fields, read and written with me.readField / me.writeField.
+    for (const game::ComponentType& type : game::registry().components()) {
+        ScriptApiClass& c = api.classes.emplace_back();
+        c.kind = ScriptApiClass::Kind::Component, c.name = type.name;
+        c.doc = "A C++ game component. Scripts read and write its fields by name: me.readField(\"" + type.name + "\", \"field\"), "
+                "me.writeField(\"" + type.name + "\", \"field\", value); me.hasComponent(\"" + type.name + "\").";
+        c.cppFile = sourceRelative(type.sourceFile), c.cppLine = type.sourceLine;
+        if (type.fields) {
+            FieldLister lister;
+            entt::registry scratch; // a default instance to visit
+            const entt::entity e = scratch.create();
+            type.emplace(scratch, e);
+            if (void* inst = type.get(scratch, e)) type.fields(inst, lister);
+            for (ScriptApiMember& m : lister.out) m.cppFile = c.cppFile, m.cppLine = c.cppLine;
+            c.members = std::move(lister.out);
+        }
+    }
+    {   // Interaction actions: what an Interactable option's Call can name besides script functions.
+        ScriptApiClass& c = api.classes.emplace_back();
+        c.kind = ScriptApiClass::Kind::Reference, c.name = "actions";
+        c.doc = "Component actions (game/Interaction.hpp): C++ an Interactable option's Call can name instead of a script function. "
+                "Not called from scripts. C++ adds more with Interactions::addAction.";
+        for (const Interactions::Action& a : Interactions::actions()) {
+            ScriptApiMember& m = c.members.emplace_back();
+            m.name = a.name, m.doc = a.component.empty() ? "On any entity" : "On entities with " + a.component;
+        }
+    }
+    // Builtins: Swag's own functions (SwagCompiler.cpp), any of them also callable with a dot on the first value.
+    const std::tuple<const char*, const char*, const char*, const char*> builtins[]{
+        {"print", "values...", "", "Writes to the Console (and the log): print \"score {points}\""},
+        {"random", "min, max", "auto", "random() is 0..1; random(1, 6) a whole number from 1 to 6; random(0.5, 2.0) a float between"},
+        {"wait", "seconds", "", "Pauses this handler (wait 2s, wait 500ms); the rest of the script carries on"},
+        {"assert", "condition, message", "", "Stops the script with the message if the condition is false"},
+        {"find", "name", "Entity", "The entity with that name, or null: find(\"Front Door\")"},
+        {"isValid", "thing", "bool", "Whether it's still there (not null, not destroyed): lamp.isValid"},
+        {"add", "list, value", "", "Appends to an array: lights.add lamp"},
+        {"remove", "list, value", "", "Removes from an array: lights.remove lamp"},
+        {"count", "list", "int", "How many items: lights.count"},
+        {"int", "value", "int", "As a whole number (\"12\" -> 12, 3.7 -> 3)"},
+        {"float", "value", "float", "As a float"},
+        {"string", "value", "string", "As text"},
+        {"deltaTime", "", "float", "Seconds since the last tick: use it in `when tick` to move at a steady speed"},
+        {"abs", "x", "auto", "The value without its sign"},
+        {"min", "a, b, ...", "auto", "The smallest (of the values, or of a list)"},
+        {"max", "a, b, ...", "auto", "The largest"},
+        {"clamp", "x, lo, hi", "auto", "x kept between lo and hi: clamp(level, 0, 10)"},
+        {"round", "x", "int", "To the nearest whole number (halves away from zero)"},
+        {"floor", "x", "int", "Down to a whole number"},
+        {"ceil", "x", "int", "Up to a whole number"},
+        {"sqrt", "x", "float", "Square root"},
+        {"pow", "x, power", "auto", "x to the power (an int to a non-negative int stays an int)"},
+        {"lerp", "from, to, t", "auto", "Blends: t 0 is from, 1 is to (numbers or colors)"},
+        {"copy", "thing", "auto", "A new array, map or struct with the same contents (one level deep)"},
+        {"rgb", "r, g, b, a", "color", "A color, each 0 to 255 (alpha optional): rgb(255, 120, 0)"},
+        {"hsv", "hue, saturation, value", "color", "A color from hue 0-360 and saturation / value 0-1: hsv(t * 360, 1, 1) is a rainbow"},
+        {"has", "map, key", "bool", "Whether the map has that key: stock.has \"gold\""},
+        {"keys", "map", "auto", "A new array of the map's keys, in the order they were added"},
+        {"values", "map", "auto", "A new array of its values, same order"}};
+    for (const auto& [name, params, returns, doc] : builtins) {
+        ScriptApiMember& m = api.builtins.emplace_back();
+        m.name = name, m.returns = returns, m.doc = doc;
+        std::stringstream ss(params);
+        for (std::string p; std::getline(ss, p, ',');) {
+            while (!p.empty() && p.front() == ' ') p.erase(0, 1);
+            if (!p.empty()) m.params.emplace_back(p, "auto");
+        }
+        if (const int32 i = Swag::FindBuiltin(FStringView(std::string_view(name))); i != INDEX_NONE) m.minArgs = Swag::GetBuiltin(i).MinArgs;
+    }
+    api.keywords = {"and", "arg", "as", "async", "await", "break", "continue", "do", "else", "emit", "enum", "event", "false", "foreach",
+                    "if", "import", "in", "include", "is", "me", "not", "null", "or", "repeat", "return", "struct", "then", "true",
+                    "until", "when", "while", "tick", "begin"};
+    api.types = {"int", "float", "bool", "string", "color", "void", "auto", "map", "Entity"};
+    s.apiCache = std::move(api);
+    return *s.apiCache;
+}
+
+std::vector<ScriptSymbol> ScriptSystem::symbols(const std::string& raw, std::string_view source) {
+    Impl& s = *impl_;
+    std::vector<ScriptSymbol> out;
+    FString start;
+    if (!SwagPath::Normalize(view(raw.empty() ? std::string("/untitled.swag") : raw), start)) return out;
+    std::vector<std::string> seen;
+    std::function<void(const std::string&, const std::string&, const std::string&, int)> walk =
+        [&](const std::string& gamePath, const std::string& text, const std::string& alias, int depth) {
+            seen.push_back(gamePath);
+            fs::path real;
+            s.files.resolve(view(gamePath), real);
+            TArray<FSwagDiagnostic> diags;
+            const FSwagAst ast = Swag::Parse(FStringView(std::string_view(text)), FSwagDialect{}, diags);
+            for (const FSwagSymbol& sym : Swag::Outline(ast)) {
+                ScriptSymbol& o = out.emplace_back();
+                o.kind = symbolKind(sym.Kind), o.name = declaredName(sym), o.label = sym.Label.S, o.alias = alias;
+                o.doc = docAbove(text, sym.Span.Line), o.file = real, o.line = sym.Span.Line;
+                if (sym.Kind == FSwagSymbol::EKind::Function || sym.Kind == FSwagSymbol::EKind::Event) o.params = paramsOfLabel(o.label);
+            }
+            if (depth >= 4) return;
+            for (const FSwagStmtPtr& st : ast.Statements) {
+                if (st->Kind != ESwagStmt::Import) continue;
+                const auto& imp = SwagCast<FSwagImportStmt>(*st);
+                std::string rel = imp.Path.S;
+                if (!rel.ends_with(".swag")) rel += ".swag";
+                for (const std::string& candidate : {rel.starts_with('/') ? rel : folderOf(gamePath) + "/" + rel, "/lib/" + rel}) {
+                    FString lib;
+                    if (!SwagPath::Normalize(view(candidate), lib) || !s.files.Exists(FStringView(lib))) continue;
+                    if (std::ranges::find(seen, lib.S) != seen.end()) break;
+                    FString libText, err;
+                    if (s.files.Read(FStringView(lib), libText, err)) walk(lib.S, libText.S, imp.bInclude ? alias : imp.Alias.S, depth + 1);
+                    break;
+                }
+            }
+        };
+    walk(start.S, std::string(source), "", 0);
+    return out;
+}
+
+std::vector<ScriptSymbol> ScriptSystem::typeMembers(std::string_view type) {
+    Impl& s = *impl_;
+    const std::string path = s.scriptOfType(typeKey(type));
+    if (path.empty()) return {};
+    FString text, err;
+    if (!s.files.Read(view(path), text, err)) return {};
+    std::vector<ScriptSymbol> out;
+    for (ScriptSymbol& sym : symbols(path, text.S))
+        if (sym.alias.empty() && (sym.kind == ScriptSymbol::Kind::Function || sym.kind == ScriptSymbol::Kind::Event) && !sym.name.starts_with("_"))
+            out.push_back(std::move(sym));
+    return out;
 }
 
 const std::vector<ScriptArgInfo>& ScriptSystem::args(const std::string& raw) {

@@ -30,6 +30,13 @@ constexpr EditorPreset kPresets[] = {
     {"Zed", "zed {file}:{line}"},
 };
 
+constexpr EditorPreset kCppPresets[] = {
+    {"Rider", "rider --line {line} {file}"},
+    {"CLion", "clion --line {line} {file}"},
+    {"Visual Studio", "devenv /edit {file} /command \"Edit.GoTo {line}\""},
+    {"VS Code", "code -g {file}:{line}"},
+};
+
 } // namespace
 
 void SettingsPanel::init(const std::filesystem::path& configDir) {
@@ -117,6 +124,23 @@ void SettingsPanel::code(Workspace& ws) {
     }
     ImGui::EndDisabled();
 
+    ImGui::SeparatorText("Open C++ in");
+    ImGui::TextDisabled("The engine's code behind a built-in: Ctrl+click a \"C++\" line in its Swag header (content/swag/api)");
+    int cpp = p.cppBuiltIn ? 0 : 1;
+    ImGui::RadioButton("The built-in code editor##cpp", &cpp, 0);
+    ImGui::SameLine();
+    ImGui::RadioButton("My IDE##cpp", &cpp, 1);
+    p.cppBuiltIn = cpp == 0;
+    ImGui::BeginDisabled(p.cppBuiltIn);
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##cppcmd", "empty = your desktop's default app for the file", &p.cppEditor);
+    ImGui::TextDisabled("{file} and {line} are filled in. Presets:");
+    for (const auto& preset : kCppPresets) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton((std::string(preset.name) + "##cpp").c_str())) p.cppEditor = preset.command;
+    }
+    ImGui::EndDisabled();
+
     ImGui::SeparatorText("Built-in editor");
     ui::SliderFloat("Font size", &p.codeFontSize, 0.0f, 32.0f, p.codeFontSize <= 0.0f ? "same as UI" : "%.0f px");
     ui::SliderFloat("Tab size", &p.codeTabSize, 1.0f, 8.0f, "%.0f");
@@ -124,6 +148,8 @@ void SettingsPanel::code(Workspace& ws) {
     ImGui::Checkbox("Minimap in scrollbar", &p.codeMiniMap);
     ImGui::Checkbox("Light colors", &p.codeLight);
     ImGui::TextDisabled("Ctrl+S save, Ctrl+F find/replace, Ctrl+W close tab. Swag errors are marked as you type.");
+    ImGui::TextDisabled("Swag: the line above the text says what's at the caret; hovering a name explains it; inside a call the");
+    ImGui::TextDisabled("parameters show above the line; typing (or a dot, or Ctrl+Space) completes.");
 }
 
 void SettingsPanel::style() {

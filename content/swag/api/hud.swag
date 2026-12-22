@@ -1,0 +1,37 @@
+// hud (device): Draw on the screen, immediate mode: draw every tick what should show. Pixels from the
+// top left; width / height are this player's view (split screen too).
+//
+// Generated from the engine's C++ (ScriptSystem::api) each time the editor starts: don't edit, it's rewritten.
+// Ctrl+click a built-in in a script to land here; Ctrl+click a "C++" line to open the code that implements it
+// (Editor Settings > Scripts & Code chooses the built-in editor or your IDE). Properties read and write like
+// variables (me.x = 3), functions are called (hud.text("hi", 10, 10, 20, white)), events are listened to (when me.hit(other)).
+// C++ engine/src/script/ScriptSystem.cpp:1875
+device hud
+
+    // ---- properties ----
+
+    // Width of where this script's HUD goes: its player's view (split screen), else the screen
+    // C++ engine/src/script/ScriptSystem.cpp:1891
+    float width  // read-only
+
+    // Height of the same
+    // C++ engine/src/script/ScriptSystem.cpp:1893
+    float height  // read-only
+
+    // Whose view hud calls draw in: 1..4, or 0 for the whole screen
+    // C++ engine/src/script/ScriptSystem.cpp:1894
+    int player
+
+    // ---- functions ----
+
+    // Text on screen this tick
+    // C++ engine/src/script/ScriptSystem.cpp:1875
+    void text(string text, float x, float y, float size, color color)
+
+    // Filled box on screen this tick
+    // C++ engine/src/script/ScriptSystem.cpp:1880
+    void rect(float x, float y, float w, float h, color color)
+
+    // Health/progress bar, fraction 0 to 1
+    // C++ engine/src/script/ScriptSystem.cpp:1885
+    void bar(float x, float y, float w, float h, float fraction, color color)

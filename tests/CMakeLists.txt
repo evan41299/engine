@@ -40,7 +40,7 @@ add_test(NAME gi_tests COMMAND gi_tests)
 # Needs a GL context (opens a small window): sky capture and static geometry for GI.
 option(ENGINE_RENDER_TESTS "Tests that open a window and render (sky capture, static geometry)" OFF)
 # Entity ids, scene/prefab round trips and format upgrades: links the engine but opens no window.
-add_executable(scene_tests scene_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/AssetCatalog.cpp)
+add_executable(scene_tests scene_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/AssetCatalog.cpp ${PROJECT_SOURCE_DIR}/editor/src/code/SwagAssist.cpp)
 target_include_directories(scene_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
 target_compile_definitions(scene_tests PRIVATE ENGINE_DEMO_ASSETS="${PROJECT_SOURCE_DIR}/projects/Demo/assets") # its scripts must compile
 target_link_libraries(scene_tests PRIVATE eng::engine nlohmann_json::nlohmann_json eng::warnings)
@@ -60,7 +60,7 @@ if(ENGINE_RENDER_TESTS)
     add_executable(editor_tests editor_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/PropertyEdit.cpp ${PROJECT_SOURCE_DIR}/editor/src/ViewportTools.cpp
         ${PROJECT_SOURCE_DIR}/editor/src/PlayChanges.cpp ${PROJECT_SOURCE_DIR}/editor/src/quickmenu/PlacementTool.cpp
         ${PROJECT_SOURCE_DIR}/editor/src/EditActions.cpp ${PROJECT_SOURCE_DIR}/editor/src/modeling/EditMesh.cpp ${PROJECT_SOURCE_DIR}/editor/src/modeling/ModelingMode.cpp ${PROJECT_SOURCE_DIR}/editor/src/TransformModal.cpp ${PROJECT_SOURCE_DIR}/editor/src/SelectionMode.cpp ${PROJECT_SOURCE_DIR}/editor/src/Hiding.cpp ${PROJECT_SOURCE_DIR}/editor/src/sequencer/Sequencer.cpp ${PROJECT_SOURCE_DIR}/editor/src/ui/NumberFields.cpp ${PROJECT_SOURCE_DIR}/editor/src/DockTabs.cpp
-        ${PROJECT_SOURCE_DIR}/editor/src/paint/PixelCanvas.cpp ${PROJECT_SOURCE_DIR}/editor/src/paint/PixelEditor.cpp ${PROJECT_SOURCE_DIR}/editor/src/AssetPicker.cpp ${PROJECT_SOURCE_DIR}/editor/src/AssetCatalog.cpp)
+        ${PROJECT_SOURCE_DIR}/editor/src/paint/PixelCanvas.cpp ${PROJECT_SOURCE_DIR}/editor/src/paint/PixelEditor.cpp ${PROJECT_SOURCE_DIR}/editor/src/AssetPicker.cpp ${PROJECT_SOURCE_DIR}/editor/src/AssetCatalog.cpp ${PROJECT_SOURCE_DIR}/editor/src/code/SwagAssist.cpp)
     target_include_directories(editor_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
     target_link_libraries(editor_tests PRIVATE eng::engine deps_imgui nlohmann_json::nlohmann_json eng::warnings)
     add_test(NAME editor_tests COMMAND editor_tests)

@@ -97,6 +97,8 @@ const PrefField kPrefFields[] = {
     {"SnapScale", nullptr, &P::snapScale},
     {"BuiltInCodeEditor", &P::builtInCodeEditor},
     {"ExternalEditor", nullptr, nullptr, &P::externalEditor},
+    {"CppBuiltIn", &P::cppBuiltIn},
+    {"CppEditor", nullptr, nullptr, &P::cppEditor},
     {"CodeFontSize", nullptr, &P::codeFontSize},
     {"CodeTabSize", nullptr, &P::codeTabSize},
     {"BrowserZoom", nullptr, &P::browserZoom},

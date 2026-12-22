@@ -1,6 +1,7 @@
 #pragma once
 #include <concepts>
 #include <deque>
+#include <source_location>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -39,6 +40,8 @@ struct ComponentType {
     void (*emplace)(entt::registry&, entt::entity);  ///< default-constructed (replaces one there)
     void (*remove)(entt::registry&, entt::entity);
     void (*fields)(void* component, Fields&);
+    const char* sourceFile = ""; ///< where it was registered (the API reference links there)
+    int sourceLine = 0;
 };
 
 /// When a system runs. Tick and PhysicsStep are the simulation (game state changes here only);
@@ -74,7 +77,7 @@ struct SystemType {
 class Registry {
 public:
     template <Component C>
-    bool addComponent() {
+    bool addComponent(std::source_location where = std::source_location::current()) {
         return addComponent({C::kName,
                              [](entt::registry& r, entt::entity e) -> void* {
                                  if constexpr (std::is_empty_v<C>) { // a tag: EnTT stores no instance, so hand out a shared one
@@ -86,7 +89,8 @@ public:
                              },
                              [](entt::registry& r, entt::entity e) { r.emplace_or_replace<C>(e); },
                              [](entt::registry& r, entt::entity e) { r.remove<C>(e); },
-                             [](void* c, Fields& f) { static_cast<C*>(c)->fields(f); }});
+                             [](void* c, Fields& f) { static_cast<C*>(c)->fields(f); },
+                             where.file_name(), static_cast<int>(where.line())});
     }
     /// False (and logged) for a name already taken, by the engine's own components or another type.
     bool addComponent(ComponentType type);

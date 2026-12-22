@@ -40,6 +40,7 @@ add_executable(editor
     src/InputBindingsUI.cpp
     src/FieldInspector.cpp
     src/code/Languages.cpp
+    src/code/SwagAssist.cpp
     src/panels/HierarchyPanel.cpp
     src/panels/InspectorPanel.cpp
     src/panels/ConsolePanel.cpp

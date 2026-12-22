@@ -1,5 +1,7 @@
 #pragma once
 #include <filesystem>
+
+#include <TextEditor.h>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -52,7 +54,9 @@ private:
     static std::vector<Problem> checkScript(EditorContext& ctx, Doc& doc);
     static std::vector<Problem> compileShader(EditorContext& ctx, Doc& doc);
     static void revert(EditorContext& ctx, const Doc& doc);
-    void goToDefinition(EditorContext& ctx, Doc& doc, const std::string& word);
+    void goToDefinition(EditorContext& ctx, Doc& doc, TextEditor::DocPos at);
+    void assist(EditorContext& ctx, Doc& doc); // Swag: info line, hover, parameter hints (after Render)
+    static std::string gamePathOf(EditorContext& ctx, const Doc& doc);
     void closePrompt(EditorContext& ctx);
 
     std::vector<std::unique_ptr<Doc>> docs_;
@@ -61,4 +65,5 @@ private:
     bool askClose_ = false;
     bool focused_ = false;
     std::optional<std::pair<std::filesystem::path, int>> jump_; // Ctrl+click target
+    bool jumpOut_ = false; // ...through ctx.openCode (C++: maybe an external IDE)
 };

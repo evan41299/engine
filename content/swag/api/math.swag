@@ -1,0 +1,72 @@
+// math (device): Math Swag's builtins don't have: trig (radians; rad / deg convert), noise, vectors.
+//
+// Generated from the engine's C++ (ScriptSystem::api) each time the editor starts: don't edit, it's rewritten.
+// Ctrl+click a built-in in a script to land here; Ctrl+click a "C++" line to open the code that implements it
+// (Editor Settings > Scripts & Code chooses the built-in editor or your IDE). Properties read and write like
+// variables (me.x = 3), functions are called (hud.text("hi", 10, 10, 20, white)), events are listened to (when me.hit(other)).
+// C++ engine/src/script/ScriptSystem.cpp:1847
+device math
+
+    // ---- properties ----
+
+    // 3.14159...
+    // C++ engine/src/script/ScriptSystem.cpp:1857
+    float pi  // read-only
+
+    // ---- functions ----
+
+    // Sine of an angle in radians
+    // C++ engine/src/script/ScriptSystem.cpp:1847
+    float sin(float x)
+
+    // Cosine of an angle in radians
+    // C++ engine/src/script/ScriptSystem.cpp:1848
+    float cos(float x)
+
+    // Tangent of an angle in radians
+    // C++ engine/src/script/ScriptSystem.cpp:1849
+    float tan(float x)
+
+    // Angle (radians) whose sine is x
+    // C++ engine/src/script/ScriptSystem.cpp:1850
+    float asin(float x)
+
+    // Angle (radians) whose cosine is x
+    // C++ engine/src/script/ScriptSystem.cpp:1851
+    float acos(float x)
+
+    // Degrees -> radians
+    // C++ engine/src/script/ScriptSystem.cpp:1852
+    float rad(float x)
+
+    // Radians -> degrees
+    // C++ engine/src/script/ScriptSystem.cpp:1853
+    float deg(float x)
+
+    // -1, 0 or 1
+    // C++ engine/src/script/ScriptSystem.cpp:1854
+    float sign(float x)
+
+    // Angle (radians) of the direction (x, y)
+    // C++ engine/src/script/ScriptSystem.cpp:1855
+    float atan2(float y, float x)
+
+    // Make math.rand repeat the same sequence (same seed, same level)
+    // C++ engine/src/script/ScriptSystem.cpp:1858
+    void seed(int n)
+
+    // Seeded random number between min and max
+    // C++ engine/src/script/ScriptSystem.cpp:1860
+    float rand(float min, float max)
+
+    // Seeded random whole number, min to max inclusive
+    // C++ engine/src/script/ScriptSystem.cpp:1862
+    int randInt(int min, int max)
+
+    // Smooth noise, -1 to 1 (terrain, wobble, flicker)
+    // C++ engine/src/script/ScriptSystem.cpp:1867
+    float noise(float x, float y)
+
+    // 3D smooth noise, -1 to 1
+    // C++ engine/src/script/ScriptSystem.cpp:1869
+    float noise3(float x, float y, float z)

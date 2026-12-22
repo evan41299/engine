@@ -44,6 +44,8 @@
 #include "PropertyEdit.hpp"
 #include "Selection.hpp"
 #include "ViewportTools.hpp"
+#include "code/SwagAssist.hpp"
+#include <engine/game/Interaction.hpp>
 #include "quickmenu/PlacementTool.hpp"
 
 using namespace eng;
@@ -806,6 +808,81 @@ void sequencerPreview(AssetManager& assets) {
     std::filesystem::remove(assets.path("sequences/__test.sequence.json"));
 }
 
+void swagAssist() {
+    const auto dir = std::filesystem::temp_directory_path() / "eng_swag_assist";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "scripts");
+    std::ofstream(dir / "scripts" / "helpers.swag") << "// Adds one.\nint inc(int n)\n    return n + 1\n";
+    AudioEngine audio;
+    Input input;
+    ScriptSystem scripts(dir, input, audio);
+    eng::Interactions::registerTypes(); // C++ components show in the headers too
+    const std::string text = R"(include "helpers"
+arg Entity target
+screen is hud
+b is world.player(1)
+// Counts up.
+void bump(int times, string why)
+    print why
+when me.hit(other)
+    other.
+when tick
+    hud.text("hi", 10, 
+    bump(3, 
+    screen.wi
+)";
+    code::SwagAssist a;
+    a.update(scripts, "/test.swag", text);
+    const auto line = [&](int n) { // 0-based line n of text
+        std::stringstream ss(text);
+        std::string l;
+        for (int i = 0; i <= n; ++i) std::getline(ss, l);
+        return l;
+    };
+    const auto text10 = line(10);
+    const auto info = a.describe(10, text10.find("text") + 1);
+    check(info && info->title.find("void text(") != std::string::npos && info->reference == "hud.text" && !info->doc.empty(),
+          "Swag assist: a built-in's declaration and doc (hud.text)");
+    const auto call = a.callAt(10, text10.size());
+    check(call && call->name == "hud.text" && call->arg == 2 && call->params.size() >= 3, "inside a call: which function and which parameter");
+    const auto mine = a.callAt(11, line(11).size());
+    check(mine && mine->name == "bump" && mine->arg == 1 && mine->params[1].first == "why" && mine->doc == "Counts up.",
+          "...a script's own function, with its // comment as the doc");
+    const auto inc = a.describe(0, 0);
+    (void)inc;
+    const auto lib = a.describe(5, 6); // "bump" declaration line
+    check(lib && lib->line == 6 && lib->title.find("bump") != std::string::npos, "a function declared here: its line");
+    const auto members = a.complete(8, line(8).size(), "");
+    const bool entityMembers = std::ranges::any_of(members, [](const code::SwagCompletion& c) { return c.insert == "destroy()" || c.insert == "x"; });
+    check(entityMembers, "after a dot on a handler's parameter (other: Entity): Entity's members");
+    const auto widths = a.complete(12, line(12).find("wi"), "wi");
+    check(!widths.empty() && widths.front().insert == "width", "a variable aliasing a device (screen is hud) completes that device's members");
+    const auto everything = a.complete(12, 4, "inc");
+    check(std::ranges::any_of(everything, [](const code::SwagCompletion& c) { return c.insert == "inc("; }), "an included library's functions complete");
+    const auto var = a.describe(3, 0);
+
+    check(var && var->title.starts_with("Entity b"), "b is world.player(1): its type comes from what player() returns");
+    // The headers.
+    const auto headers = dir / "api";
+    code::SwagAssist::writeHeaders(scripts.api(), headers, dir / "game_api");
+    const auto h = code::SwagAssist::header("hud.text");
+    std::string atLine;
+    if (h) {
+        std::ifstream f(h->first);
+        for (int i = 0; i < h->second; ++i) std::getline(f, atLine);
+    }
+    check(h && atLine.find("void text(") != std::string::npos, "the Swag header for hud has text at the line the index says");
+    const auto hands = code::SwagAssist::header("hands.strength");
+    check(hands && std::filesystem::exists(headers / "Hands.swag"), "C++ game components get headers too (Hands, its fields)");
+    std::ifstream hud(headers / "hud.swag");
+    const std::string hudText{std::istreambuf_iterator<char>(hud), {}};
+    const size_t cppAt = hudText.find("// C++ ");
+    const auto link = code::SwagAssist::cppLink(hudText.substr(cppAt, hudText.find('\n', cppAt) - cppAt), scripts.api().sourceRoot);
+    check(link && link->second > 0 && link->first.filename() == "ScriptSystem.cpp" && std::filesystem::exists(link->first),
+          "each name links to the C++ that implements it");
+    std::filesystem::remove_all(dir);
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -831,6 +908,7 @@ int main() {
         dockTabs();
         hiding(assets);
         sequencerPreview(assets);
+        swagAssist();
         ImGui::DestroyContext();
     }
     CloseWindow();

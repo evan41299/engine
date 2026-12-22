@@ -78,7 +78,7 @@ private:
     void placeAsset(const std::string& asset, Vector3 at);
     void onFileDropped(const eng::FileDropped& e);
     void openCode(const std::filesystem::path& file, int line);
-    void openExternally(const std::filesystem::path& file, int line);
+    void openExternally(const std::filesystem::path& file, int line, const std::string& command);
     /// Runs `then` now, or after asking to save if there are unsaved changes (the scene, and with
     /// `scripts` also open code tabs: for quitting and switching projects).
     void guard(std::function<void()> then, bool scripts = false);

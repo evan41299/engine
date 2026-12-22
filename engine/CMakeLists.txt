@@ -111,6 +111,7 @@ set(_dev_path "$<NOT:$<CONFIG:Release>>")
 target_compile_definitions(engine PUBLIC ENGINE_DEFAULT_PROJECT="$<${_dev_path}:${PROJECT_SOURCE_DIR}/projects/Demo>")
 target_compile_definitions(engine PRIVATE ENGINE_CONTENT_DIR="$<${_dev_path}:${PROJECT_SOURCE_DIR}/content>"
                                           ENGINE_PLUGIN_DIR="$<${_dev_path}:${PROJECT_SOURCE_DIR}/plugins>"
+                                          ENGINE_SOURCE_DIR="$<${_dev_path}:${PROJECT_SOURCE_DIR}>"
                                           ENGINE_SWAGGI_SHADERS="$<${_dev_path}:${SWAGGI_SHADER_DIR}>")
 target_compile_definitions(engine PUBLIC ENG_PROFILING=$<BOOL:${ENGINE_PROFILING}> ENG_DEV_TOOLS=$<BOOL:${ENGINE_DEV_TOOLS}>)
 target_precompile_headers(engine PRIVATE src/pch.hpp)

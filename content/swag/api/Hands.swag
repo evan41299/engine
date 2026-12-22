@@ -1,0 +1,29 @@
+// Hands (component): A C++ game component. Scripts read and write its fields by name:
+// me.readField("Hands", "field"), me.writeField("Hands", "field", value); me.hasComponent("Hands").
+//
+// Generated from the engine's C++ (ScriptSystem::api) each time the editor starts: don't edit, it's rewritten.
+// Ctrl+click a built-in in a script to land here; Ctrl+click a "C++" line to open the code that implements it
+// (Editor Settings > Scripts & Code chooses the built-in editor or your IDE). Properties read and write like
+// variables (me.x = 3), functions are called (hud.text("hi", 10, 10, 20, white)), events are listened to (when me.hit(other)).
+// C++ engine/src/game/Interaction.cpp:122
+component Hands
+
+    // ---- properties ----
+
+    // kg: the heaviest thing it can pull (x 1.5 with both hands free)
+    float strength
+
+    // Things up to strength x this float to the middle of the view; heavier ones drag along the ground
+    float carryFraction
+
+    // m/s for a full-length throw (hold the drop button about a second)
+    float throwSpeed
+
+    // m: a dragged thing this far from where it's pulled to is let go
+    float dragBreak
+
+    // Where the left hand holds things, from the eye (camera): x right, y up, z toward you
+    Vector3 leftHold
+
+    // The same for the right hand
+    Vector3 rightHold

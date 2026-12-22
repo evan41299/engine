@@ -16,6 +16,7 @@
 #include "InputBindingsUI.hpp"
 #include "NameCheck.hpp"
 #include "FieldInspector.hpp"
+#include "code/SwagAssist.hpp"
 #include <engine/core/Platform.hpp>
 
 #include <algorithm>
@@ -476,13 +477,16 @@ void EditorLayer::requestClose() {
 }
 
 void EditorLayer::openCode(const std::filesystem::path& file, int line) {
-    if (!workspace_->prefs().builtInCodeEditor) return openExternally(file, line);
+    const auto& prefs = workspace_->prefs();
+    std::string ext = file.extension().string();
+    std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const bool cpp = ext == ".cpp" || ext == ".hpp" || ext == ".h" || ext == ".cc" || ext == ".cxx" || ext == ".inl" || ext == ".hh";
+    if (cpp ? !prefs.cppBuiltIn : !prefs.builtInCodeEditor) return openExternally(file, line, cpp ? prefs.cppEditor : prefs.externalEditor);
     code_.open(file, line);
     *workspace_->open(Workspace::Code) = true;
 }
 
-void EditorLayer::openExternally(const std::filesystem::path& file, int line) {
-    const std::string& command = workspace_->prefs().externalEditor;
+void EditorLayer::openExternally(const std::filesystem::path& file, int line, const std::string& command) {
     if (command.empty()) {
         OpenURL(("file://" + file.string()).c_str());
         return;
@@ -542,6 +546,12 @@ void EditorLayer::onFixedUpdate(float dt) {
 }
 
 void EditorLayer::onUpdate(float dt) {
+    // The Swag headers for the C++ API (content/swag/api): written at start, again when C++ registers more (a plugin).
+    static size_t components = ~size_t{0};
+    if (components != eng::game::registry().components().size()) {
+        components = eng::game::registry().components().size();
+        code::SwagAssist::writeHeaders(scripts_->api(), eng::engineContentDir() / "swag" / "api", project_.assets() / "api");
+    }
     if (!pendingMode_.empty()) setMode(std::exchange(pendingMode_, {})); // asked for from inside a mode: not under its feet
     scripts_->pollHotReload(dt);
     if (playing() && !paused_) session_->frame(dt); // presentation-only C++ systems

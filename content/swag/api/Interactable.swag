@@ -1,0 +1,29 @@
+// Interactable (component): A C++ game component. Scripts read and write its fields by name:
+// me.readField("Interactable", "field"), me.writeField("Interactable", "field", value);
+// me.hasComponent("Interactable").
+//
+// Generated from the engine's C++ (ScriptSystem::api) each time the editor starts: don't edit, it's rewritten.
+// Ctrl+click a built-in in a script to land here; Ctrl+click a "C++" line to open the code that implements it
+// (Editor Settings > Scripts & Code chooses the built-in editor or your IDE). Properties read and write like
+// variables (me.x = 3), functions are called (hud.text("hi", 10, 10, 20, white)), events are listened to (when me.hit(other)).
+// C++ engine/src/game/Interaction.cpp:119
+component Interactable
+
+    // ---- properties ----
+
+    // Off: nothing can interact with it (scripts: me.writeField("Interactable", "enabled", false))
+    bool enabled
+
+    // What prompts call it (Door). Empty: the entity's name
+    string name
+
+    // How near the interactor's eye must be, meters
+    float range
+
+    // Who may use it: anyone, player-controlled interactors, or the others (NPCs) One of: "anyone",
+    // "players", "nonPlayers"
+    string who
+
+    // What can be done with it: each option has its own button, requirements and function (a list: edited
+    // in the Inspector)
+    list options  // read-only

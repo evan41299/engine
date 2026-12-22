@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <TextEditor.h>
 
 #include <engine/assets/AssetManager.hpp>
@@ -14,6 +15,7 @@
 
 #include "AssetPicker.hpp"
 #include "code/Languages.hpp"
+#include "code/SwagAssist.hpp"
 #include "panels/Panels.hpp"
 
 namespace fs = std::filesystem;
@@ -39,6 +41,23 @@ fs::file_time_type stampOf(const fs::path& p) {
 
 bool ctrl() { return ImGui::GetIO().KeyCtrl; }
 
+/// A glyph index in a line (the text editor's columns) as a byte offset.
+size_t byteColumn(const std::string& line, size_t glyph) {
+    size_t at = 0;
+    for (size_t g = 0; at < line.size() && g < glyph; ++g) {
+        const auto c = static_cast<unsigned char>(line[at]);
+        at += c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+    }
+    return std::min(at, line.size());
+}
+
+/// The engine's generated Swag headers for its C++ API (read-only here).
+bool isApiHeader(const fs::path& file) {
+    std::error_code ec;
+    const fs::path rel = fs::relative(file, eng::engineContentDir() / "swag" / "api", ec);
+    return !ec && !rel.empty() && *rel.begin() != "..";
+}
+
 enum class Lang : uint8_t { Text, Swag, Shader };
 
 Lang langOf(const fs::path& file) {
@@ -63,6 +82,21 @@ struct CodeEditor::Doc {
     bool compiledLive = false; // the material library runs this buffer's unsaved text
     std::string hint;          // shown in the status line for a moment (e.g. what Ctrl+click found)
     double hintUntil = 0.0;
+    // Swag assistance (code/SwagAssist.hpp)
+    code::SwagAssist swag;
+    eng::ScriptSystem* scripts = nullptr;
+    std::string gamePath;
+    size_t swagUndo = ~size_t{0}; // undo index swag was updated at
+    TextEditor::AutoCompleteConfig completion;
+    TextEditor::DocPos hoverAt{~size_t{0}, 0};
+    double hoverSince = 0.0;
+
+    void refreshSwag() {
+        if (!scripts || editor.GetUndoIndex() == swagUndo) return;
+        swagUndo = editor.GetUndoIndex();
+        swag.update(*scripts, gamePath, editor.GetText());
+    }
+    [[nodiscard]] size_t column(TextEditor::DocPos p) const { return byteColumn(editor.GetLineText(p.line), p.index); }
 
     [[nodiscard]] bool dirty() const { return editor.GetUndoIndex() != savedUndo; }
 
@@ -87,6 +121,7 @@ void CodeEditor::open(const fs::path& file, int line) {
         doc->editor.SetLanguage(code::languageFor(file));
         doc->editor.SetAutoIndentEnabled(true);
         doc->editor.SetCompletePairedGlyphs(true);
+        doc->editor.SetReadOnlyEnabled(isApiHeader(file));
         doc->load();
         it = docs_.insert(docs_.end(), std::move(doc));
     }
@@ -192,21 +227,95 @@ std::vector<CodeEditor::Problem> CodeEditor::compileShader(EditorContext& ctx, D
     return out;
 }
 
-void CodeEditor::goToDefinition(EditorContext& ctx, Doc& doc, const std::string& word) {
-    if (word.empty()) return;
+std::string CodeEditor::gamePathOf(EditorContext& ctx, const Doc& doc) {
     // The script's in-game path: under the project's scripts, or one of the engine's libraries.
     std::error_code ec;
     fs::path rel = fs::relative(doc.file, ctx.scripts.scriptRoot(), ec);
     if (rel.empty() || *rel.begin() == "..") rel = fs::relative(doc.file, eng::engineContentDir() / "swag", ec);
-    const auto found = ctx.scripts.findDefinition(eng::utf8Generic(rel), doc.editor.GetText(), word);
+    return eng::utf8Generic(rel);
+}
+
+void CodeEditor::goToDefinition(EditorContext& ctx, Doc& doc, TextEditor::DocPos at) {
     doc.hintUntil = ImGui::GetTime() + 6.0;
-    if (!found) {
-        doc.hint = "No definition found for '" + word + "'";
-    } else if (found->file.empty()) {
-        doc.hint = found->what; // a built-in: its documentation
+    const std::string lineText = doc.editor.GetLineText(at.line);
+    // A header's "// C++ file:line": the code behind it (the built-in editor or your IDE, Editor Settings).
+    if (const auto link = code::SwagAssist::cppLink(lineText, ctx.scripts.api().sourceRoot)) {
+        std::error_code ec;
+        if (!fs::exists(link->first, ec)) {
+            doc.hint = "The engine's C++ isn't here: " + eng::utf8(link->first) + " (a build from source has it)";
+            return;
+        }
+        doc.hint = "C++ " + eng::utf8(link->first.filename()) + ":" + std::to_string(link->second);
+        jump_ = *link, jumpOut_ = true;
+        return;
+    }
+    if (doc.lang != Lang::Swag) return;
+    doc.refreshSwag();
+    if (const auto info = doc.swag.describe(at.line, doc.column(at))) {
+        doc.hint = info->title;
+        if (!info->file.empty()) return void(jump_ = std::pair{info->file, info->line});
+        if (const auto h = code::SwagAssist::header(info->reference)) return void(jump_ = *h); // a built-in: its Swag header
+    }
+    const std::string word = doc.editor.GetWord(at);
+    if (word.empty()) return;
+    const auto found = ctx.scripts.findDefinition(gamePathOf(ctx, doc), doc.editor.GetText(), word);
+    if (!found) doc.hint = "No definition found for '" + word + "'";
+    else if (found->file.empty()) doc.hint = found->what;
+    else doc.hint = found->what, jump_ = std::pair{found->file, found->line};
+}
+
+void CodeEditor::assist(EditorContext& ctx, Doc& doc) {
+    (void)ctx;
+    doc.refreshSwag();
+    TextEditor& ed = doc.editor;
+    const float lineH = ed.GetLineHeight();
+    const auto docText = [](const std::string& text) { // wrapped at a readable width
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetFontSize() * 34.0f);
+        ImGui::TextDisabled("%s", text.c_str());
+        ImGui::PopTextWrapPos();
+    };
+    const auto box = [](const char* id, ImVec2 pos, ImVec2 pivot, auto&& body) {
+        ImGui::SetNextWindowPos(pos, ImGuiCond_Always, pivot);
+        ImGui::SetNextWindowBgAlpha(0.96f);
+        constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                                           ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings |
+                                           ImGuiWindowFlags_Tooltip;
+        if (ImGui::Begin(id, nullptr, flags)) body();
+        ImGui::End();
+    };
+    // Parameter hint above the line while the caret is inside a call: the one being typed stands out.
+    const TextEditor::DocPos caret = ed.GetMainCursorPosition();
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ed.AnyCursorHasSelection())
+        if (const auto call = doc.swag.callAt(caret.line, doc.column(caret))) {
+            const ImVec2 at = ed.DocPos2ScreenPos(caret);
+            box("##swagParams", {at.x, at.y - 2.0f}, {0.0f, 1.0f}, [&] {
+                ImGui::TextUnformatted(((call->returns.empty() ? std::string("void") : call->returns) + " " + call->name + "(").c_str());
+                for (size_t i = 0; i < call->params.size(); ++i) {
+                    ImGui::SameLine(0, 0);
+                    const std::string p = call->params[i].second + " " + call->params[i].first + (i + 1 < call->params.size() ? ", " : "");
+                    if (static_cast<int>(i) == call->arg) ImGui::TextColored({1.0f, 0.82f, 0.35f, 1}, "%s", p.c_str());
+                    else ImGui::TextDisabled("%s", p.c_str());
+                }
+                ImGui::SameLine(0, 0);
+                ImGui::TextUnformatted(")");
+                if (!call->doc.empty()) docText(call->doc);
+            });
+        }
+    // Hover: a moment on a name shows what it is.
+    const ImVec2 mouse = ImGui::GetMousePos();
+    if (ImGui::IsItemHovered() && ed.IsMousePosOverGlyph(mouse) && !ctrl()) {
+        const TextEditor::DocPos at = ed.GetDocPosAtMousePos(mouse);
+        if (at != doc.hoverAt) doc.hoverAt = at, doc.hoverSince = ImGui::GetTime();
+        if (ImGui::GetTime() - doc.hoverSince > 0.45)
+            if (const auto info = doc.swag.describe(at.line, doc.column(at))) {
+                box("##swagHover", {mouse.x + 12.0f, mouse.y + lineH}, {0.0f, 0.0f}, [&] {
+                    ImGui::TextColored({0.6f, 0.85f, 1.0f, 1}, "%s", info->title.c_str());
+                    if (!info->doc.empty()) docText(info->doc);
+                    if (!info->file.empty() || !info->reference.empty()) ImGui::TextDisabled("Ctrl+click: go there");
+                });
+            }
     } else {
-        doc.hint = found->what;
-        jump_ = {found->file, found->line}; // opened after the tab loop (it may add a tab)
+        doc.hoverAt = {~size_t{0}, 0};
     }
 }
 
@@ -316,6 +425,39 @@ void CodeEditor::draw(EditorContext& ctx, bool* visible, const CodeEditorStyle& 
                     if (ImGui::SmallButton("Keep mine")) doc.changedOnDisk = false;
                 }
 
+                // Swag: what the name at the caret is, on its own line above the text (Rider's quick info).
+                if (doc.lang == Lang::Swag) {
+                    if (!doc.scripts) { // first time: hook up completion
+                        doc.scripts = &ctx.scripts;
+                        doc.gamePath = gamePathOf(ctx, doc);
+                        doc.completion.triggerCodePoints = ".";
+                        doc.completion.suggestionWidth = 56;
+                        doc.completion.triggerDelay = std::chrono::milliseconds(120);
+                        doc.completion.callback = [d = &doc](TextEditor::AutoCompleteState& st) {
+                            d->refreshSwag();
+                            const std::string line = d->editor.GetLineText(st.searchTermStart.line);
+                            st.suggestions.clear(), st.labels.clear();
+                            for (auto& c : d->swag.complete(st.searchTermStart.line, byteColumn(line, st.searchTermStart.index), st.searchTerm))
+                                st.suggestions.push_back(std::move(c.insert)), st.labels.push_back(std::move(c.label));
+                        };
+                        if (!doc.editor.IsReadOnlyEnabled()) doc.editor.SetAutoCompleteConfig(&doc.completion);
+                    }
+                    doc.refreshSwag();
+                    const TextEditor::DocPos caret = doc.editor.GetMainCursorPosition();
+                    const auto info = doc.swag.describe(caret.line, doc.column(caret));
+                    if (info) {
+                        ImGui::TextColored({0.6f, 0.85f, 1.0f, 1}, "%s", info->title.c_str());
+                        if (!info->doc.empty()) {
+                            const std::string first = info->doc.substr(0, info->doc.find('\n'));
+                            ImGui::SameLine();
+                            ImGui::TextDisabled("  %s", first.c_str());
+                            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", info->doc.c_str());
+                        }
+                    } else {
+                        ImGui::TextDisabled("Ctrl+Space completes, Ctrl+click goes to a definition (built-ins: their Swag header, then its C++)");
+                    }
+                }
+
                 // The text itself.
                 doc.editor.SetPalette(palette);
                 doc.editor.SetTabSize(static_cast<size_t>(std::clamp(style.tabSize, 1, 8)));
@@ -325,11 +467,13 @@ void CodeEditor::draw(EditorContext& ctx, bool* visible, const CodeEditorStyle& 
                 const size_t before = doc.editor.GetUndoIndex();
                 doc.editor.Render("##text");
                 if (doc.editor.GetUndoIndex() != before) doc.lastEdit = ImGui::GetTime();
-                // Ctrl+click a name: go to where it's defined (this file, a library, or a built-in's doc).
-                if (doc.lang == Lang::Swag && ImGui::IsItemHovered() && ctrl()) {
+                // Ctrl+click a name: where it's defined (this file, a library, a built-in's Swag header); on a
+                // header's "// C++ file:line": that code.
+                if (ImGui::IsItemHovered() && ctrl() && (doc.lang == Lang::Swag || isApiHeader(doc.file))) {
                     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) goToDefinition(ctx, doc, doc.editor.GetWordAtMousePos(ImGui::GetMousePos()));
+                    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) goToDefinition(ctx, doc, doc.editor.GetDocPosAtMousePos(ImGui::GetMousePos()));
                 }
+                if (doc.lang == Lang::Swag) assist(ctx, doc);
                 if (style.fontSize > 0.0f) ImGui::PopFont();
                 diagnose(ctx, doc);
                 ImGui::EndTabItem();
@@ -341,7 +485,8 @@ void CodeEditor::draw(EditorContext& ctx, bool* visible, const CodeEditorStyle& 
     select_ = nullptr;
     if (jump_) {
         const auto [file, line] = *std::exchange(jump_, std::nullopt);
-        open(file, line);
+        if (std::exchange(jumpOut_, false) && ctx.openCode) ctx.openCode(file, line); // C++: the editor's choice of IDE
+        else open(file, line);
     }
 
     // Keys for the tab that's in front.

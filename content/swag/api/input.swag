@@ -1,0 +1,61 @@
+// input (device): The player's controls: actions bound in Project Settings > Input ("jump", "move"),
+// read for the player who owns this entity. pressed / down / released, axes, the mouse.
+//
+// Generated from the engine's C++ (ScriptSystem::api) each time the editor starts: don't edit, it's rewritten.
+// Ctrl+click a built-in in a script to land here; Ctrl+click a "C++" line to open the code that implements it
+// (Editor Settings > Scripts & Code chooses the built-in editor or your IDE). Properties read and write like
+// variables (me.x = 3), functions are called (hud.text("hi", 10, 10, 20, white)), events are listened to (when me.hit(other)).
+// C++ engine/src/script/ScriptSystem.cpp:1666
+device input
+
+    // ---- properties ----
+
+    // Mouse movement right since the last tick, pixels
+    // C++ engine/src/script/ScriptSystem.cpp:1681
+    float mouseDX  // read-only
+
+    // Mouse movement down since the last tick, pixels
+    // C++ engine/src/script/ScriptSystem.cpp:1683
+    float mouseDY  // read-only
+
+    // Gamepads plugged in
+    // C++ engine/src/script/ScriptSystem.cpp:1685
+    int gamepads  // read-only
+
+    // C++ engine/src/script/ScriptSystem.cpp:1693
+    bool mouseLocked  // read-only
+
+    // ---- functions ----
+
+    // Is a bound action held
+    // C++ engine/src/script/ScriptSystem.cpp:1666
+    bool down(string action)
+
+    // Was it pressed since the last tick
+    // C++ engine/src/script/ScriptSystem.cpp:1667
+    bool pressed(string action)
+
+    // Was it let go since the last tick
+    // C++ engine/src/script/ScriptSystem.cpp:1668
+    bool released(string action)
+
+    // How hard an action is pushed, 0..1 (keys are 0 or 1; sticks and triggers in between)
+    // C++ engine/src/script/ScriptSystem.cpp:1669
+    float value(string action)
+
+    // Bind a control for this run: bind("jump", "space"). Project Settings > Game > Input keeps bindings
+    // for good
+    // C++ engine/src/script/ScriptSystem.cpp:1671
+    void bind(string action, string control)
+
+    // -1..1 from two actions: input.axis("left", "right") (analog with a stick)
+    // C++ engine/src/script/ScriptSystem.cpp:1678
+    float axis(string negative, string positive)
+
+    // Hide and capture the mouse for looking around (Esc in the editor frees it)
+    // C++ engine/src/script/ScriptSystem.cpp:1686
+    void lockMouse(bool on)
+
+    // Is a key or button held (no binding needed)
+    // C++ engine/src/script/ScriptSystem.cpp:1694
+    bool key(string control)

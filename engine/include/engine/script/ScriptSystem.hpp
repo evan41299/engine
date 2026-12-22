@@ -14,6 +14,7 @@
 
 #include "engine/core/Players.hpp"
 #include "engine/script/Hud.hpp"
+#include "engine/script/ScriptApi.hpp"
 #include "engine/script/ScriptValue.hpp"
 
 namespace eng {
@@ -136,6 +137,12 @@ public:
     /// functions, structs, enums, args and variables, then its imports/includes (engine libraries
     /// too), then built-in device functions (`moveTo`, `x` -> getX...). nullopt if nothing matches.
     [[nodiscard]] std::optional<ScriptLocation> findDefinition(const std::string& path, std::string_view source, const std::string& word);
+    /// Every built-in a script can use (Entity, the global devices, builtins), with docs. Built once.
+    [[nodiscard]] const ScriptApi& api() const;
+    /// The declarations of `source` (in-game `path`) and of the libraries it includes or imports.
+    [[nodiscard]] std::vector<ScriptSymbol> symbols(const std::string& path, std::string_view source);
+    /// What a script type offers (door.swag is Door): for `Door d` and its members. Empty if there's no such script.
+    [[nodiscard]] std::vector<ScriptSymbol> typeMembers(std::string_view type);
 
     /// The `arg`s of a script (path relative to the scripts folder), for the inspector. Compiled
     /// quietly and cached until the file changes; empty if it doesn't compile or has no args.

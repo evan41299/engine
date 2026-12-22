@@ -38,6 +38,8 @@ public:
         // Scripts & Code
         bool builtInCodeEditor = true; // else open scripts/shaders with externalEditor
         std::string externalEditor;    // command with {file} and {line}; empty = the system's default app
+        bool cppBuiltIn = true;        // C++ (the engine's, from a Swag header's link) in the built-in editor, else cppEditor
+        std::string cppEditor;         // like externalEditor, for C++ (Rider, CLion, Visual Studio, VS Code)
         float codeFontSize = 0.0f;     // 0 = UI size
         float codeTabSize = 4.0f;
         float browserZoom = 76.0f;     // Content Browser tile size

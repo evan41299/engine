@@ -1,0 +1,23 @@
+// Pickup (component): A C++ game component. Scripts read and write its fields by name:
+// me.readField("Pickup", "field"), me.writeField("Pickup", "field", value); me.hasComponent("Pickup").
+//
+// Generated from the engine's C++ (ScriptSystem::api) each time the editor starts: don't edit, it's rewritten.
+// Ctrl+click a built-in in a script to land here; Ctrl+click a "C++" line to open the code that implements it
+// (Editor Settings > Scripts & Code chooses the built-in editor or your IDE). Properties read and write like
+// variables (me.x = 3), functions are called (hud.text("hi", 10, 10, 20, white)), events are listened to (when me.hit(other)).
+// C++ engine/src/game/Interaction.cpp:121
+component Pickup
+
+    // ---- properties ----
+
+    // What prompts call it. Empty: the entity's name
+    string name
+
+    // Takes both hands
+    bool twoHanded
+
+    // Nudge from the hand's hold point, meters (x right, y up, z toward you)
+    Vector3 holdOffset
+
+    // Turned in the hand, degrees
+    Vector3 holdRotation

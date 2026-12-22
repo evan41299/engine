@@ -1,0 +1,53 @@
+// debug (device): Shapes in the world for working things out (shown by the debug overlay, Shift+F2,
+// and the editor).
+//
+// Generated from the engine's C++ (ScriptSystem::api) each time the editor starts: don't edit, it's rewritten.
+// Ctrl+click a built-in in a script to land here; Ctrl+click a "C++" line to open the code that implements it
+// (Editor Settings > Scripts & Code chooses the built-in editor or your IDE). Properties read and write like
+// variables (me.x = 3), functions are called (hud.text("hi", 10, 10, 20, white)), events are listened to (when me.hit(other)).
+// C++ engine/src/script/ScriptSystem.cpp:1951
+device debug
+
+    // ---- properties ----
+
+    // Seconds the following debug shapes stay (this tick): 0 = one tick, draw them every tick
+    // C++ engine/src/script/ScriptSystem.cpp:1970
+    float duration
+
+    // Channel of the following debug shapes (this tick): show or hide each in the editor's Show menu
+    // C++ engine/src/script/ScriptSystem.cpp:1973
+    string channel
+
+    // Draw the following debug shapes over everything (this tick); else walls hide them
+    // C++ engine/src/script/ScriptSystem.cpp:1976
+    bool onTop
+
+    // Whether this build draws debug shapes (false in release builds): skip costly debug work when not
+    // C++ engine/src/script/ScriptSystem.cpp:1979
+    bool available  // read-only
+
+    // ---- functions ----
+
+    // A line between two points
+    // C++ engine/src/script/ScriptSystem.cpp:1951
+    void line(float x1, float y1, float z1, float x2, float y2, float z2, color color)
+
+    // An arrow from the first point to the second (a direction, a velocity)
+    // C++ engine/src/script/ScriptSystem.cpp:1955
+    void arrow(float x1, float y1, float z1, float x2, float y2, float z2, color color)
+
+    // A wire sphere (a range, a radius)
+    // C++ engine/src/script/ScriptSystem.cpp:1959
+    void sphere(float x, float y, float z, float radius, color color)
+
+    // A wire box: centre and half sizes
+    // C++ engine/src/script/ScriptSystem.cpp:1961
+    void box(float x, float y, float z, float halfX, float halfY, float halfZ, color color)
+
+    // A small cross at a point
+    // C++ engine/src/script/ScriptSystem.cpp:1965
+    void point(float x, float y, float z, color color)
+
+    // A label at a point in the world, facing the camera ("hp {hp}")
+    // C++ engine/src/script/ScriptSystem.cpp:1967
+    void text(string text, float x, float y, float z, color color)

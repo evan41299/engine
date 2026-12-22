@@ -1,0 +1,32 @@
+// save (device): Values that outlive the game: high scores, unlocked levels, settings. Saved to disk.
+//
+// Generated from the engine's C++ (ScriptSystem::api) each time the editor starts: don't edit, it's rewritten.
+// Ctrl+click a built-in in a script to land here; Ctrl+click a "C++" line to open the code that implements it
+// (Editor Settings > Scripts & Code chooses the built-in editor or your IDE). Properties read and write like
+// variables (me.x = 3), functions are called (hud.text("hi", 10, 10, 20, white)), events are listened to (when me.hit(other)).
+// C++ engine/src/script/ScriptSystem.cpp:1910
+device save
+
+    // ---- functions ----
+
+    // Remember a bool, number, text, color, or an array or map of those, under a name
+    // C++ engine/src/script/ScriptSystem.cpp:1910
+    void set(string key, any value value)
+
+    // The value saved under a name, or the default
+    // C++ engine/src/script/ScriptSystem.cpp:1920
+    auto get(string key, any value default)
+
+    // C++ engine/src/script/ScriptSystem.cpp:1926
+    bool has(string key)
+
+    // C++ engine/src/script/ScriptSystem.cpp:1927
+    void remove(string key)
+
+    // Forget everything saved
+    // C++ engine/src/script/ScriptSystem.cpp:1928
+    void clear()
+
+    // Write to disk now (also happens when the game stops)
+    // C++ engine/src/script/ScriptSystem.cpp:1929
+    bool write()

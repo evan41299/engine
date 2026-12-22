@@ -1,0 +1,133 @@
+// world (device): The level: players, spawning, finding things, raycasts, the time scale, events like
+// playerJoined.
+//
+// Generated from the engine's C++ (ScriptSystem::api) each time the editor starts: don't edit, it's rewritten.
+// Ctrl+click a built-in in a script to land here; Ctrl+click a "C++" line to open the code that implements it
+// (Editor Settings > Scripts & Code chooses the built-in editor or your IDE). Properties read and write like
+// variables (me.x = 3), functions are called (hud.text("hi", 10, 10, 20, white)), events are listened to (when me.hit(other)).
+// C++ engine/src/script/ScriptSystem.cpp:1704
+device world
+
+    // ---- properties ----
+
+    // How many local players are playing: 1..4
+    // C++ engine/src/script/ScriptSystem.cpp:1704
+    int playerCount
+
+    // Every playing player's character, in player order (foreach p in world.players; p.player is its
+    // number)
+    // C++ engine/src/script/ScriptSystem.cpp:1710
+    auto players  // read-only
+
+    // The player who just joined (in `when world.playerJoined`): 1..4
+    // C++ engine/src/script/ScriptSystem.cpp:1718
+    int joined  // read-only
+
+    // How many players can play at once (joining stops there)
+    // C++ engine/src/script/ScriptSystem.cpp:1725
+    int maxPlayers  // read-only
+
+    // Surface direction at the last hit
+    // C++ engine/src/script/ScriptSystem.cpp:1806
+    float hitNormalX  // read-only
+
+    // C++ engine/src/script/ScriptSystem.cpp:1807
+    float hitNormalY  // read-only
+
+    // C++ engine/src/script/ScriptSystem.cpp:1808
+    float hitNormalZ  // read-only
+
+    // How far along the last cast it hit
+    // C++ engine/src/script/ScriptSystem.cpp:1813
+    float hitDistance  // read-only
+
+    // C++ engine/src/script/ScriptSystem.cpp:1814
+    float hitX  // read-only
+
+    // C++ engine/src/script/ScriptSystem.cpp:1815
+    float hitY  // read-only
+
+    // C++ engine/src/script/ScriptSystem.cpp:1816
+    float hitZ  // read-only
+
+    // Local time of day in hours (0..24), where the sun and moon are
+    // C++ engine/src/script/ScriptSystem.cpp:1817
+    float timeOfDay
+
+    // Cloud cover: 0 clear .. 1 overcast
+    // C++ engine/src/script/ScriptSystem.cpp:1825
+    float clouds
+
+    // Fog density (0: none)
+    // C++ engine/src/script/ScriptSystem.cpp:1830
+    float fog
+
+    // Seconds since Play
+    // C++ engine/src/script/ScriptSystem.cpp:1835
+    float time  // read-only
+
+    // ---- functions ----
+
+    // Whether player n (1..4) is playing (joined and hasn't left)
+    // C++ engine/src/script/ScriptSystem.cpp:1720
+    bool isPlaying(float number)
+
+    // Player n's character (1..4): the top-most entity they own, or null
+    // C++ engine/src/script/ScriptSystem.cpp:1727
+    Entity player(float number)
+
+    // The device with this id (from getId), or null
+    // C++ engine/src/script/ScriptSystem.cpp:1732
+    Entity find(string id)
+
+    // Create an entity from prefabs/<name>.prefab.json
+    // C++ engine/src/script/ScriptSystem.cpp:1737
+    Entity spawn(string prefab)
+
+    // Spawn at a position
+    // C++ engine/src/script/ScriptSystem.cpp:1742
+    Entity spawnAt(string prefab, float x, float y, float z)
+
+    // Play a particle effect once at a position; it removes itself when done. A built-in one (Fire, Smoke,
+    // Sparks, Embers, Magic, Dust, Confetti, Explosion, Poof) or a prefab with a ParticleEmitter
+    // C++ engine/src/script/ScriptSystem.cpp:1749
+    Entity effect(string name, float x, float y, float z)
+
+    // First thing along (x,y,z) + (dx,dy,dz), or null (skips the calling script's own entity).
+    // world.hitX/Y/Z give the point
+    // C++ engine/src/script/ScriptSystem.cpp:1772
+    Entity raycast(float x, float y, float z, float dx, float dy, float dz)
+
+    // Sweep a ball along (dx,dy,dz): the first thing it would touch, or null. Fills hitX/Y/Z like raycast
+    // C++ engine/src/script/ScriptSystem.cpp:1779
+    Entity sphereCast(float x, float y, float z, float radius, float dx, float dy, float dz)
+
+    // How many things touch the ball at (x,y,z); world.overlapAt(i) gives each one (0 to count-1)
+    // C++ engine/src/script/ScriptSystem.cpp:1786
+    int overlap(float x, float y, float z, float radius)
+
+    // One result of the last world.overlap
+    // C++ engine/src/script/ScriptSystem.cpp:1795
+    Entity overlapAt(int index)
+
+    // Like spawnAt, but reuses one given back with me.recycle (bullets, coins, effects: no spawning cost)
+    // C++ engine/src/script/ScriptSystem.cpp:1800
+    Entity take(string prefab, float x, float y, float z)
+
+    // Did the last cast hit anything (the terrain too, which isn't an entity: the cast returns null)
+    // C++ engine/src/script/ScriptSystem.cpp:1809
+    bool didHit()
+
+    // Height of the ground (the terrain) at (x, z); 0 where there's none
+    // C++ engine/src/script/ScriptSystem.cpp:1811
+    float groundHeight(float x, float z)
+
+    // ---- events ----
+
+    // Listen with: when x.playerJoined(...)
+    // C++ engine/src/script/ScriptSystem.cpp:478
+    event playerJoined(int player)
+
+    // Listen with: when x.playerLeft(...)
+    // C++ engine/src/script/ScriptSystem.cpp:479
+    event playerLeft(int player)

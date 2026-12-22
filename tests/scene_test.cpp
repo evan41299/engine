@@ -266,8 +266,20 @@ void players() {
     s.padButtons[0].set(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
     input.process(s);
     input.beginStep();
-    check(!input.down("jump", 1) && !input.pressed("jump", 1), "while the UI has focus, no player gets input");
+    check(input.pressed("jump", 1), "while the UI has keyboard & mouse, gamepads still reach the game (they never drive the UI)");
+    s.padButtons[0].reset();
+    s.keysMouse.set(KEY_SPACE);
+    s.mouseDelta = {7, 0};
+    input.process(s);
+    input.beginStep();
+    check(!input.down("jump", 0) && !input.pressed("jump", 0) && input.step(0).mouseDelta.x == 0, "...but the keyboard player gets no keys or mouse");
     input.setBlocked(false);
+    s.mouseDelta = {};
+    input.process(s);
+    input.beginStep();
+    check(input.down("jump", 0) && !input.pressed("jump", 0), "a key held out of the UI is down, not a fresh press");
+    s.keysMouse.reset();
+    input.process(s);
 
     input.setDevices(1, {});
     s.connected = 0b0011;

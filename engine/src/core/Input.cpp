@@ -10,6 +10,11 @@ namespace {
 
 constexpr int kMouseBase = InputFrame::kKeys;
 constexpr int kPadBase = InputFrame::kKeys + InputFrame::kMouse;
+const std::bitset<InputFrame::kButtons> kKeysMouseBits = [] {
+    std::bitset<InputFrame::kButtons> b;
+    for (int i = 0; i < kPadBase; ++i) b.set(static_cast<size_t>(i));
+    return b;
+}();
 const InputFrame kNoInput{};
 
 int bit(Control c) {
@@ -146,17 +151,24 @@ DeviceState Input::sample() {
     return s;
 }
 
-void Input::update() { process(sample()); }
+void Input::update() {
+    const DeviceState s = sample();
+    for (int g = 0; g < DeviceState::kGamepads; ++g) // say what was plugged in: an unmapped pad shows up here but sends nothing
+        if ((s.connected ^ connected_) & (1u << g))
+            TraceLog(LOG_INFO, "INPUT: gamepad %d %s %s", g + 1, s.connected & (1u << g) ? "connected:" : "disconnected", s.connected & (1u << g) ? GetGamepadName(g) : "");
+    process(s);
+}
 
 void Input::process(const DeviceState& state) {
     if (state.connected != connected_) { // plugged in or out: hand the pads out again
         connected_ = state.connected;
         if (autoDevices_) devices_ = autoAssign(players_, connected_);
     }
-    if (players() < joinUpTo_ && !blocked_) detectJoins(state);
+    // Blocked = the editor UI has keyboard & mouse. Gamepads never drive the UI, so they always reach the game.
+    if (players() < joinUpTo_) detectJoins(state);
     prev_ = state;
     std::vector<int> leaveBits;
-    if (leaving_ && !blocked_) {
+    if (leaving_) {
         const auto [keys, buttons] = keysAndButtons("leave", {KEY_BACKSPACE}, {GAMEPAD_BUTTON_MIDDLE_LEFT});
         for (const int k : keys) leaveBits.push_back(k);
         for (const int b : buttons) leaveBits.push_back(kPadBase + b);
@@ -165,23 +177,19 @@ void Input::process(const DeviceState& state) {
     for (int i = 0; i < players_; ++i) {
         const auto p = static_cast<size_t>(i);
         if (!playing(static_cast<PlayerId>(i))) continue;
-        std::bitset<InputFrame::kButtons> now;
+        std::bitset<InputFrame::kButtons> now, live;
         std::array<float, InputFrame::kPadAxes> axes{};
         merge(state, devices_[p], now, axes);
-        if (std::ranges::any_of(leaveBits, [&](int b) { return b >= 0 && b < InputFrame::kButtons && now[static_cast<size_t>(b)] && !prevDown_[p][static_cast<size_t>(b)]; }))
+        live = now;
+        if (blocked_ && devices_[p].keyboardMouse) live &= ~kKeysMouseBits; // keys held into or out of the UI don't "press" either
+        if (std::ranges::any_of(leaveBits, [&](int b) { return b >= 0 && b < InputFrame::kButtons && live[static_cast<size_t>(b)] && !prevDown_[p][static_cast<size_t>(b)]; }))
             leaving.push_back(static_cast<PlayerId>(i));
         InputFrame& g = gathering_[p];
-        if (blocked_) { // the UI has the devices: the game sees nothing, and keys held into or out of it don't "press"
-            prevDown_[p] = now;
-            g.down.reset();
-            g.axes = {};
-            continue;
-        }
-        g.pressed |= now & ~prevDown_[p];
-        g.released |= prevDown_[p] & ~now;
-        g.down = now;
+        g.pressed |= live & ~prevDown_[p];
+        g.released |= prevDown_[p] & ~now & (blocked_ ? ~kKeysMouseBits : ~decltype(now){});
+        g.down = live;
         g.axes = axes;
-        if (devices_[p].keyboardMouse) g.mouseDelta.x += state.mouseDelta.x, g.mouseDelta.y += state.mouseDelta.y;
+        if (devices_[p].keyboardMouse && !blocked_) g.mouseDelta.x += state.mouseDelta.x, g.mouseDelta.y += state.mouseDelta.y;
         prevDown_[p] = now;
     }
     for (const PlayerId p : leaving) removePlayer(p);
@@ -234,7 +242,7 @@ void Input::detectJoins(const DeviceState& state) {
             if (playing(static_cast<PlayerId>(p)) && owns(devices_[static_cast<size_t>(p)])) return p;
         return -1;
     };
-    if (owner([](PlayerDevices d) { return d.keyboardMouse; }) < 0)
+    if (!blocked_ && owner([](PlayerDevices d) { return d.keyboardMouse; }) < 0)
         for (const int k : keys)
             if (state.keysMouse[static_cast<size_t>(k)] && !prev_.keysMouse[static_cast<size_t>(k)] && addPlayer(state, {true, 0})) break;
     for (int g = 0; g < DeviceState::kGamepads; ++g) {

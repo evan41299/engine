@@ -108,7 +108,7 @@ public:
                       std::array<float, InputFrame::kPadAxes>& axes);
 
     // ---- frame side (Application) ----
-    /// While the UI has focus the game sees no input.
+    /// While the UI has keyboard & mouse the game doesn't see them (gamepads never drive the UI: they always reach the game).
     void setBlocked(bool blocked) noexcept { blocked_ = blocked; }
     [[nodiscard]] bool blocked() const noexcept { return blocked_; }
     /// Once per frame: samples every device and gathers each player's presses, releases and mouse

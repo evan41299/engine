@@ -237,7 +237,7 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
     const Workspace::Prefs& prefs = workspace_->prefs();
 
     // Space: press over the viewport, hold to open the wheel, release to choose. A quick tap: the last again.
-    if (!spaceHeld_ && imageHovered && !io.WantTextInput && !camera_.capturingMouse() && !ImGui::IsAnyItemActive() &&
+    if (!spaceHeld_ && !radial_.isOpen() && imageHovered && !io.WantTextInput && !camera_.capturingMouse() && !ImGui::IsAnyItemActive() &&
         ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
         spaceHeld_ = true;
         spaceDownAt_ = ImGui::GetTime();
@@ -263,6 +263,10 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
             buildQuickMenu();
         if (!down) {
             spaceHeld_ = false;
+            if (radial_.isOpen() && !padMenu_ && !menuKeys_ && dx * dx + dy * dy < 36.0f) { // let go without pointing (a trackpad
+                menuSticky_ = true;                                                         // is often off while a key is held):
+                radial_.setClickToChoose(true);                                             // it stays open, click to choose
+            }
             if (!radial_.isOpen() && !lastCommand_.empty()) runEditorCommand(lastCommand_, lastLabel_);
         }
     }
@@ -282,7 +286,11 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
             if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_1 + k), false) || ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_Keypad1 + k), false))
                 in.number = k + 1;
         in.cancel = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-        in.release = padMenu_ ? pad_.pressed(EditorGamepad::RT) || pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN) : !ImGui::IsKeyDown(ImGuiKey_Space);
+        menuKeys_ |= in.left || in.right || in.up || in.down || in.number > 0;
+        in.release = padMenu_      ? pad_.pressed(EditorGamepad::RT) || pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)
+                     : menuSticky_ ? ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsKeyPressed(ImGuiKey_Space, false) || ImGui::IsKeyPressed(ImGuiKey_Enter, false)
+                                   : !ImGui::IsKeyDown(ImGuiKey_Space);
+        in.cancel |= menuSticky_ && ImGui::IsMouseClicked(ImGuiMouseButton_Right);
         in.cancel |= padMenu_ && pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
         in.left |= pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT), in.right |= pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT);
         in.up |= pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP), in.down |= pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN);
@@ -292,11 +300,11 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
             lastCommand_ = item.command, lastLabel_ = item.label;
             runEditorCommand(item.command, item.label);
         }
-        if (!radial_.isOpen()) padMenu_ = false;
+        if (!radial_.isOpen()) padMenu_ = menuSticky_ = menuKeys_ = false;
         radial_.draw(*ImGui::GetForegroundDrawList()); // over everything: near an edge it may pass the viewport
         return true;
     }
-    padMenu_ = false;
+    padMenu_ = menuSticky_ = menuKeys_ = false;
 
     if (placement_.active()) {
         quickmenu::PlacementInput in;

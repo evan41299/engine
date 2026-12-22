@@ -48,6 +48,8 @@ public:
     void open(ImVec2 center, std::vector<Section> sections, std::optional<Choice> last = std::nullopt);
     void close() { open_ = false; }
     [[nodiscard]] bool isOpen() const noexcept { return open_; }
+    /// The middle says "click" instead of "release" (it stays open: Space was let go without pointing).
+    void setClickToChoose(bool on) noexcept { click_ = on; }
 
     /// A frame of input. Returns what was chosen when Space is released over an item (and closes);
     /// nothing otherwise (still open, or closed without a choice: released over nothing, or Esc).
@@ -74,6 +76,7 @@ private:
     [[nodiscard]] float itemStep(int s) const;
 
     bool open_ = false;
+    bool click_ = false;
     ImVec2 center_{};
     std::vector<Section> sections_;
     int section_ = -1, item_ = -1;

@@ -5,6 +5,7 @@
 #include <imgui.h>
 #include <rlgl.h>
 
+#include "engine/assets/AssetManager.hpp"
 #include "engine/core/Profiler.hpp"
 #include "engine/project/Project.hpp"
 #include "engine/render/GlobalIllumination.hpp"
@@ -44,6 +45,12 @@ Window::Window(const AppConfig& cfg) {
     InitWindow(cfg.width, cfg.height, cfg.title.c_str());
     SetTargetFPS(cfg.targetFps);
     SetExitKey(KEY_NULL); // Esc is for gameplay/UI, not quitting
+    // Controller layouts newer than GLFW's own list: without one a pad is "connected" but sends nothing.
+    if (char* db = LoadFileText((engineContentDir() / "input" / "gamecontrollerdb.txt").string().c_str())) {
+        const int n = SetGamepadMappings(db);
+        TraceLog(n > 0 ? LOG_INFO : LOG_WARNING, "INPUT: controller layouts %s", n > 0 ? "loaded (content/input/gamecontrollerdb.txt)" : "not applied (this platform has no GLFW)");
+        UnloadFileText(db);
+    }
 }
 
 Window::~Window() { CloseWindow(); }

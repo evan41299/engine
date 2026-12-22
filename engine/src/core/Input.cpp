@@ -3,6 +3,12 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <iterator>
+
+#if __has_include(<GLFW/glfw3.h>)
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+#endif
 
 namespace eng {
 
@@ -152,11 +158,49 @@ DeviceState Input::sample() {
     return s;
 }
 
+namespace {
+const char* padButtonName(int b) {
+    static constexpr const char* kNames[]{"?", "D-pad up", "D-pad right", "D-pad down", "D-pad left", "Y", "B", "A", "X", "LB", "LT",
+                                          "RB", "RT", "Back", "Guide", "Start", "L3", "R3"};
+    return b >= 0 && b < static_cast<int>(std::size(kNames)) ? kNames[b] : "?";
+}
+const char* padAxisName(int a) {
+    static constexpr const char* kNames[]{"left stick X", "left stick Y", "right stick X", "right stick Y", "LT", "RT"};
+    return a >= 0 && a < static_cast<int>(std::size(kNames)) ? kNames[a] : "?";
+}
+} // namespace
+
 void Input::update() {
     const DeviceState s = sample();
-    for (int g = 0; g < DeviceState::kGamepads; ++g) // say what was plugged in: an unmapped pad shows up here but sends nothing
-        if ((s.connected ^ connected_) & (1u << g))
-            TraceLog(LOG_INFO, "INPUT: gamepad %d %s %s", g + 1, s.connected & (1u << g) ? "connected:" : "disconnected", s.connected & (1u << g) ? GetGamepadName(g) : "");
+    for (int g = 0; g < DeviceState::kGamepads; ++g) { // say what was plugged in: a pad without a layout shows up but sends nothing
+        const auto bit = 1u << g;
+        if (!((s.connected ^ connected_) & bit)) continue;
+        if (!(s.connected & bit)) {
+            TraceLog(LOG_INFO, "INPUT: gamepad %d disconnected", g + 1);
+            continue;
+        }
+#if __has_include(<GLFW/glfw3.h>)
+        if (!glfwJoystickIsGamepad(g)) {
+            TraceLog(LOG_WARNING, "INPUT: gamepad %d connected: %s, but there's no button layout for it (GUID %s), so it sends nothing. "
+                     "Add its line to content/input/gamecontrollerdb.txt", g + 1, GetGamepadName(g), glfwGetJoystickGUID(g));
+            continue;
+        }
+#endif
+        TraceLog(LOG_INFO, "INPUT: gamepad %d connected: %s", g + 1, GetGamepadName(g));
+    }
+    if (logPads_) // each button and each stick or trigger crossing half way, to test a pad
+        for (int g = 0; g < DeviceState::kGamepads; ++g) {
+            const auto& now = s.padButtons[static_cast<size_t>(g)], &was = prev_.padButtons[static_cast<size_t>(g)];
+            for (int b = 1; b < InputFrame::kPadButtons; ++b)
+                if (now[static_cast<size_t>(b)] != was[static_cast<size_t>(b)])
+                    TraceLog(LOG_INFO, "INPUT: gamepad %d %s %s", g + 1, padButtonName(b), now[static_cast<size_t>(b)] ? "down" : "up");
+            for (int a = 0; a < InputFrame::kPadAxes; ++a) {
+                const auto zone = [](float v) { return v > kThreshold ? 1 : v < -kThreshold ? -1 : 0; };
+                const float v = s.padAxes[static_cast<size_t>(g)][static_cast<size_t>(a)];
+                if (const int z = zone(v); z != zone(prev_.padAxes[static_cast<size_t>(g)][static_cast<size_t>(a)]))
+                    TraceLog(LOG_INFO, "INPUT: gamepad %d %s %s (%.2f)", g + 1, padAxisName(a), z > 0 ? "+" : z < 0 ? "-" : "back to centre", v);
+            }
+        }
     process(s);
 }
 

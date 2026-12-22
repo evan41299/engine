@@ -41,6 +41,7 @@ ImU32 mix(ImU32 a, ImU32 b, float t) {
 
 void RadialMenu::open(ImVec2 center, std::vector<Section> sections, std::optional<Choice> last) {
     open_ = !sections.empty();
+    click_ = false;
     center_ = center;
     sections_ = std::move(sections);
     section_ = item_ = -1;
@@ -178,7 +179,7 @@ void RadialMenu::draw(ImDrawList& dl) const {
     if (section_ >= 0) {
         const Section& s = sections_[static_cast<size_t>(section_)];
         title = item_ >= 0 ? s.items[static_cast<size_t>(item_)].label : s.name;
-        hint = item_ >= 0 ? "release" : s.items.empty() ? "empty" : "go further";
+        hint = item_ >= 0 ? (click_ ? "click" : "release") : s.items.empty() ? "empty" : "go further";
     }
     const float fontScale = 0.85f;
     ImFont* font = ImGui::GetFont();

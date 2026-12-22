@@ -95,6 +95,7 @@ else()
 endif()
 
 target_include_directories(engine PUBLIC include PRIVATE src)
+target_include_directories(engine SYSTEM PRIVATE ${ENGINE_GLFW_INCLUDE}) # raylib's GLFW: whether a pad has a layout (Input)
 
 # PUBLIC = types that appear in include/ (raylib math, EnTT registry, ImGui for layers).
 target_link_libraries(engine

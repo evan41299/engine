@@ -410,8 +410,8 @@ drag-to-attach in the Hierarchy and Add Component work on the whole selection.
 shows values that aren't the default; click it to reset. Works for C++ components too.
 
 **Editor modes (Unreal's).** The toolbar's Mode menu, or **Shift+number**, switches what the viewport's
-tools and keys do: **Shift+1 Selection** (the usual editor: pick, gizmo W/E, **G** shows / hides the gizmos, Delete..., plus Blender-style **M** move
-and **R** rotate), **Shift+2
+tools and keys do: **Shift+1 Selection** (the usual editor: pick, gizmo W/E/R move/rotate/scale, **G** shows / hides the gizmos, Delete..., plus
+Blender-style **M** move), **Shift+2
 Landscape** (from the Terrain plugin: brings the Terrain window forward), **Shift+4 Paint** (the Pixel
 Editor), **Shift+5 Modeling** (meshes in
 the level with Blender's keys, below). Each mode decides whether the editor's picking, gizmo and
@@ -434,7 +434,7 @@ an `editor::EditorMode` (`editor/src/EditorMode.hpp`).
 - **Esc** (when nothing is being moved or cut) goes back to Selection mode; while editing a mesh it
   cancels the whole edit first (the mesh as it was before Tab; a copy Tab made is dropped and the entity
   is back on its original). Modeling shows selected meshes as an orange wireframe instead of boxes.
-- **While moving** (G/R/S/E/I, and M/R in Selection mode): **X/Y/Z** lock an axis, Blender's way round:
+- **While moving** (G/R/S/E/I, and M in Selection mode): **X/Y/Z** lock an axis, Blender's way round:
   **Z is up** (the engine's Y) and Y is the engine's Z (again: free; **Shift+Z** everything but up), type
   a number (metres, degrees, a factor; `-` flips it), **Ctrl** snaps (the toolbar's steps), **Enter** or
   click confirms, **Esc** or right-click cancels.
@@ -530,7 +530,9 @@ timeline. A **Camera Cuts** row switches cameras.
 **Quick menu (hold Space over the viewport).** A radial menu for blocking out and building levels
 fast. It opens where the mouse is. Move toward a section (Shapes, Prefabs, World, Lights, VFX),
 keep going toward an item, and let go of Space. Arrow keys and 1-9 pick too, and Esc closes it. It
-reopens on the last choice, and **a quick tap of Space does the last one again**.
+reopens on the last choice, and **a quick tap of Space does the last one again**. Let go of Space
+without moving (a laptop trackpad is usually off while a key is held) and it **stays open**: point, then
+click (or Space / Enter) to choose; right click or Esc closes it.
 
 Shapes, prefabs and effects then follow the mouse, sitting on whatever is under it (meshes, terrain, the
 ground), until you place them:
@@ -551,6 +553,12 @@ the middle of the view: push the left stick half way toward a section and all th
 choice again. While placing, a crosshair in the middle of the view aims: RT / A places, **X** places
 and keeps placing, B cancels, D-pad left/right turns, up/down raises and Y lines it up. Moving the
 mouse hands aiming back to the cursor. **Start** plays; in Play, **Start + Back** together stops.
+
+**Controllers that don't respond.** The engine loads SDL's community controller layouts
+(`content/input/gamecontrollerdb.txt`) at startup, so pads newer than GLFW's own list read their
+buttons. One that still has no layout says so in the Log with its GUID. Project Settings > Players >
+**Log controller input** (on in the editor for now) logs every button and every stick or trigger past
+half way: `INPUT: gamepad 1 A down`.
 
 **Project Settings > Editor > Quick Menu** sets the sections (name, color, hidden, and a prefab folder
 whose prefabs appear automatically) and their items. Every item runs a little Swag in the editor with
@@ -584,7 +592,7 @@ Enter opens.
 **Play** focuses the viewport and hides the mouse for the game; **Esc stops Play**. Ctrl+S during
 Play saves the level as it was before Play (and keeps playing). **Shift+F1 frees the mouse to edit
 live**: click objects to select them (a yellow box that turns with the object, with fainter boxes
-around what's attached under it), move them with the gizmo (W/E) or M/R, change anything in the inspector. The game keeps
+around what's attached under it), move them with the gizmo (W/E/R) or M, change anything in the inspector. The game keeps
 running but doesn't get input until you press Shift+F1 again or "Back to game".
 Turn capturing off under View > Capture Mouse in Play.
 

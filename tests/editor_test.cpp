@@ -372,10 +372,9 @@ void modeling() {
         const float x = reg.get<TransformComponent>(a).position.x;
         selTap(KEY_R), selTap(KEY_Z), selTap(KEY_NINE), selTap(KEY_ZERO), selTap(KEY_ENTER);
         const Vector3 turned = Vector3RotateByQuaternion({1, 0, 0}, reg.get<TransformComponent>(a).rotation);
-        check(std::fabs(x - 8.0f) < 1e-4f && std::fabs(turned.y) < 1e-4f && std::fabs(std::fabs(turned.z) - 1.0f) < 1e-4f && !select.busy(),
-              "Selection mode: M X 5 Enter moves it, R Z 90 Enter turns it about the up axis");
+        check(std::fabs(x - 8.0f) < 1e-4f && std::fabs(turned.x - 1.0f) < 1e-4f && !select.busy(),
+              "Selection mode: M X 5 Enter moves it; R isn't a modal rotate (it's the scale gizmo)");
         selTap(KEY_M), selTap(KEY_X), selTap(KEY_MINUS), selTap(KEY_FIVE), selTap(KEY_ENTER);
-        selTap(KEY_R), selTap(KEY_Z), selTap(KEY_MINUS), selTap(KEY_NINE), selTap(KEY_ZERO), selTap(KEY_ENTER);
     }
 
     // Tab: edit a copy; the other users of the built-in cube keep theirs.

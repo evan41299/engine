@@ -105,7 +105,7 @@ void EditorLayer::onAttach(Application& app) {
     gameView_ = std::make_unique<GameView>(app.materials(), pipeline_.get()); // one view: the editor's pipeline (GI stays warm)
     gizmoOp_ = ImGuizmo::TRANSLATE;
     // Built-in modes (plugins add theirs, e.g. Landscape on 2). Unreal's numbers.
-    editor::extensions::addMode({"Selection", 1, "Select, move, rotate and scale things (the gizmo: W/E, G shows it; M/R move/rotate Blender-style; H hides)",
+    editor::extensions::addMode({"Selection", 1, "Select, move, rotate and scale things (the gizmo: W/E/R, G shows it; M moves Blender-style; H hides)",
                                  [] { return std::make_unique<editor::SelectionMode>(); }});
     editor::extensions::addPanel({"Pixel Editor", [this](EditorContext& c, bool* open) { pixel_.draw(c, open); }});
     editor::extensions::addPanel({"Sequencer", [this](EditorContext& c, bool* open) { sequencer_.draw(c, open); }});
@@ -178,6 +178,8 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     reportGameCode();
 
     std::error_code ec;
+    app_->input().setLogGamepads(true); // for now: every pad press in the Log (Project Settings > Players turns it off)
+    setMode(modeName_); // the starting mode for real (mode_ was a blank placeholder: Selection's M did nothing until you switched modes)
     if (std::filesystem::exists(project_.startupScenePath(), ec)) loadScene(project_.startupScenePath());
     else newScene();
     return true;
@@ -633,6 +635,7 @@ void EditorLayer::shortcuts() {
     if (playing() && mouseCaptured_) return;
     if (IsKeyPressed(KEY_W)) gizmoOp_ = ImGuizmo::TRANSLATE;
     if (IsKeyPressed(KEY_E)) gizmoOp_ = ImGuizmo::ROTATE;
+    if (IsKeyPressed(KEY_R)) gizmoOp_ = ImGuizmo::SCALE;
     if (IsKeyPressed(KEY_F)) focusSelection();
 }
 
@@ -1090,8 +1093,8 @@ void EditorLayer::toolBar() {
     ImGui::SameLine();
     if (toggleButton("Rotate (E)", gizmoOp_ == ImGuizmo::ROTATE)) gizmoOp_ = ImGuizmo::ROTATE;
     ImGui::SameLine();
-    if (toggleButton("Scale", gizmoOp_ == ImGuizmo::SCALE)) gizmoOp_ = ImGuizmo::SCALE;
-    ImGui::SetItemTooltip("The scale gizmo. (R is Blender's rotate now: G moves, R rotates, typing a number and X/Y/Z work as in Blender)");
+    if (toggleButton("Scale (R)", gizmoOp_ == ImGuizmo::SCALE)) gizmoOp_ = ImGuizmo::SCALE;
+    ImGui::SetItemTooltip("The scale gizmo. M moves Blender-style (X/Y/Z lock an axis, type a number, click or Enter to finish)");
     ImGui::SameLine();
     if (ImGui::Button(p.gizmoWorld ? "World" : "Local")) p.gizmoWorld = !p.gizmoWorld;
     ImGui::SetItemTooltip("Gizmo axes: the object's own (Local) or the world's");
@@ -1417,7 +1420,7 @@ void EditorLayer::buildSettingsPages() {
                               "Takes effect at the next Play. Physics results are the same for any count.");
         return done;
     });
-    add("Game", "Players", "local players join split screen layout shared gi gamepad keyboard", [&s] {
+    add("Game", "Players", "local players join split screen layout shared gi gamepad keyboard", [this, &s] {
         bool done = false;
         if (ui::SliderInt("Local Players", &s.localPlayers, 1, kMaxPlayers)) s.maxPlayers = std::max(s.maxPlayers, s.localPlayers), done = true;
         ImGui::SetItemTooltip("Players on one machine when the game starts. Scripts: world.playerCount");
@@ -1442,6 +1445,8 @@ void EditorLayer::buildSettingsPages() {
                                       "Players far apart get its coarser levels. Off: split views use only the sun and sky light");
             }
         }
+        if (bool log = app_->input().logGamepads(); ImGui::Checkbox("Log controller input", &log)) app_->input().setLogGamepads(log);
+        ImGui::SetItemTooltip("Every gamepad button, and every stick or trigger past half way, goes to the Log (Console > Log): to test a pad");
         if (s.localPlayers > 1) {
             const auto devices = Input::autoAssign(s.localPlayers, [&] {
                 uint8_t mask = 0;
@@ -1529,7 +1534,7 @@ void EditorLayer::drawStats() {
         ImGui::Text("Script instructions/step: %u", scripts_->instructionsLastStep());
         ImGui::Text("Fly speed: %.1f", static_cast<double>(camera_.flySpeed()));
         ImGui::TextDisabled("RMB look + WASD/QE fly, Shift fast\nAlt+LMB orbit, MMB pan, wheel zoom, F focus\n"
-                            "LMB select, W/E move/rotate gizmo, M/R move/rotate (Blender's G/R), G gizmos, H hide");
+                            "LMB select, W/E/R move/rotate/scale gizmo, M move (Blender's G), G gizmos, H hide");
     }
     ImGui::End();
 }

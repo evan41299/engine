@@ -134,6 +134,7 @@ private:
     void gamepad(float dt); // EditorGamepad's controls outside Play (and Start + Back to stop)
     EditorGamepad pad_;
     bool padMenu_ = false; // the wheel was opened with LT: the stick points, RT chooses
+    bool menuSticky_ = false, menuKeys_ = false; // Space let go without pointing: stays open, click chooses; arrows/digits were used
     ImVec2 padCursor_{};
 
     quickmenu::RadialMenu radial_;

@@ -1,7 +1,0 @@
-// A key: its Interactable's "Pick up" calls take(by), and it goes along with whoever took it, out of
-// sight. An option that needs "Key" (the Vault Door's Open) then lets them: their Interactor has
-// something named Key attached under it. (A script with hasItem("Key") answers instead, an inventory.)
-void take(Entity by)
-    me.attachTo(by)
-    me.setActive(false)
-    print "{by} took the key"

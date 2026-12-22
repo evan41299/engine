@@ -39,6 +39,7 @@ add_library(engine STATIC
     src/core/Input.cpp
     src/game/GameSession.cpp
     src/game/Interaction.cpp
+    src/game/Hands.cpp
     src/game/Registry.cpp
     src/core/InputMap.cpp
     src/core/Log.cpp

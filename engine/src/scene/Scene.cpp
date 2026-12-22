@@ -155,7 +155,7 @@ void Scene::setSimulating(bool on) {
     simulating_ = on;
     if (!on)
         for (const auto& s : subsystems()) s->stoppedSimulating();
-    if (!on) registry_.clear<PhysicsBody, PreviousPose, ArmState, CameraShake, HeldForce>(); // destroys every body
+    if (!on) registry_.clear<PhysicsBody, PreviousPose, ArmState, CameraShake, HeldForce, PhysicsOff>(); // destroys every body
     if (on) physics_.setJobs(PhysicsWorld::defaultJobs()); // match the current worker count (world is empty here)
     timeScale_ = 1.0f;
 }
@@ -195,13 +195,13 @@ std::vector<Vec3f> Scene::hullPoints(entt::entity e, Vector3 scale) const {
 const PhysicsBody* Scene::ensureBody(entt::entity e) {
     if (!registry_.valid(e)) return nullptr;
     if (const auto* b = registry_.try_get<PhysicsBody>(e)) return b;
-    if (!simulating_ || registry_.all_of<Inactive>(e) || !registry_.all_of<TransformComponent, RigidBody, Collider>(e)) return nullptr;
+    if (!simulating_ || registry_.any_of<Inactive, PhysicsOff>(e) || !registry_.all_of<TransformComponent, RigidBody, Collider>(e)) return nullptr;
     createBody(e);
     return registry_.try_get<PhysicsBody>(e);
 }
 
 void Scene::createPendingBodies() {
-    auto pending = registry_.view<const TransformComponent, const RigidBody, const Collider>(entt::exclude<PhysicsBody, Inactive>);
+    auto pending = registry_.view<const TransformComponent, const RigidBody, const Collider>(entt::exclude<PhysicsBody, Inactive, PhysicsOff>);
     if (pending.begin() == pending.end()) return;
     // Collect first: adding PhysicsBody while iterating a view that excludes it is unsafe.
     std::vector<entt::entity> batch(pending.begin(), pending.end());

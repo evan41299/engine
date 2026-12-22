@@ -1192,7 +1192,8 @@ Contact shadows stay on.
 
 Anything can be interacted with: give it an **Interactable**, and give whoever uses it (a player's
 character, an NPC) an **Interactor**. The Demo's `FirstPerson` level has a lamp to switch, a key to pick
-up and a vault door that needs it (hold E to open, F to knock).
+up and a vault door that needs it (hold E to open, F to knock), a bottle to drink from, a ball to throw,
+a barrel to drag and a boulder too heavy to move.
 
 **Interactable** (Add Component > Interactable): Name (what prompts call it), Range, Who (anyone /
 players / non-players) and a list of **options**. Each option:
@@ -1200,7 +1201,7 @@ players / non-players) and a list of **options**. Each option:
 | Field | What it does |
 |---|---|
 | Label | what the prompt says: Open, Pick up, Talk |
-| Button | Use (the `interact` action: E, pad X) or Alt (`interact2`: F, pad Y). Bind those actions to change the keys |
+| Button | Use (the `interact` action: E, pad X), Alt (`interact2`: F, pad Y), or Held: while it's in a hand, that hand's use button (see Hands), and the function also gets the hand: `use(by, label, hand)` |
 | Mode | Press, or Hold for Hold Time seconds (a bar fills) |
 | Target | whose function runs: none = this entity, or another (a lever's door) |
 | Call | a function of the target's script, or a **component action**; the picker lists both. Empty: only the events |
@@ -1229,6 +1230,39 @@ camera under it (first person), else from its eye height along its facing. Scrip
 button). `include "interact"` and `interactHud(me, hud)` draws a dot and the prompts (the Demo's
 first-person controller does). Players are entities like any other: give a player prefab an
 Interactable and the others can interact with them (never with themselves).
+
+### Hands and pickups
+
+Give the Interactor **Hands** too and it can pick things up, use them, throw them and pull physics
+objects Skyrim-style. A **Pickup** (Add Component > Pickup: name, two-handed, hold offset and rotation)
+isn't an Interactable: it's something hands take. What it *does* in a hand is its own Interactable
+options with button **Held**, so a pickup's script stays about the item.
+
+| Control (action, unbound default) | Does |
+|---|---|
+| `interact` (E, pad X) | tap: pick up a Pickup into a free hand (right first). Hold: drag it, or any dynamic physics body; let go to drop it |
+| `useLeft` / `useRight` (RMB / LMB, LT / RT) | the item in that hand: its Held options (`drink(by, label, hand)`) |
+| `dropLeft` / `dropRight` (Z / C, LB / RB) | tap: drop it. Hold and let go: throw it along the aim, farther the longer (a second is full Throw Speed) |
+
+**Hands**: Strength (kg, the heaviest thing it can pull; x 1.5 with both hands free, none with both
+full), Carry Fraction (up to Strength x this floats to the middle of the view at the distance you grabbed
+it; heavier things drag along the ground, slower the heavier), Throw Speed, Drag Break (a dragged thing
+farther than this from where it's being pulled to is let go: out of range, or snagged), Left / Right Hold
+(where each hand holds, from the camera). A held item has **no physics** while it's held (`PhysicsOff`),
+rides under the camera, and counts for an option's **Needs**; a dragged one doesn't. Its physics comes
+back where it is when dropped, with your velocity (plus the throw).
+
+Scripts: `me.heldLeft`, `me.heldRight`, `me.dragging`, `me.pickUp(thing)`, `me.drop("left", speed)`; an
+item hears `when me.pickedUp(by, hand)` and `when me.dropped(by, thrown)`. The prompt says "Bottle: Pick
+up / hold: Drag", "Barrel: Hold: Drag", "Boulder: Drag (Too heavy)", and `interactHud` shows what each
+hand holds.
+
+**What's C++ and what's Swag.** C++ (`game/Interaction.cpp`, `game/Hands.cpp`): the components, focus
+and aim, requirements, input timing (tap / hold / long press), picking up and attaching, turning physics
+off and on, throwing, the drag forces and strength rules, and the component actions. Swag: what things
+*do*: the functions options call (`open`, `drink`, `canOpen`), `hasItem` for an inventory, reactions to
+`interacted` / `pickedUp` / `dropped`, and the HUD (`lib/interact.swag`, or your own from the same
+values).
 
 The engine also gained **list fields** for this: a game component can have `std::vector<Struct>` where
 the struct has `fields()`; it saves, loads, remaps references in prefabs and shows as an add / remove

@@ -245,6 +245,10 @@ struct PhysicsBody {
     BodyId id = 0;
 };
 
+/// Runtime: no physics body while it's on (a pickup in a hand). Its RigidBody and Collider stay, and
+/// the body comes back where it is when this goes.
+struct PhysicsOff {};
+
 /// Post Process (Unreal's Post Process Volume): rendering and post processing for this level, on top
 /// of the project's. Each ticked section replaces the project's; unbound, it applies everywhere,
 /// else only while the camera is inside its box (a 1 m cube scaled by the entity's Transform). Of

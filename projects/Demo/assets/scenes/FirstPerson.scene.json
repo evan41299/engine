@@ -452,6 +452,22 @@
         "shape": "capsule",
         "trigger": false
       },
+      "Hands": {
+        "carryFraction": 0.25,
+        "dragBreak": 2.5,
+        "leftHold": [
+          -0.3,
+          -0.28,
+          -0.6
+        ],
+        "rightHold": [
+          0.3,
+          -0.28,
+          -0.6
+        ],
+        "strength": 60.0,
+        "throwSpeed": 14.0
+      },
       "Id": "1b189cbfc677d63f",
       "Interactor": {
         "aimAssist": 8.0,
@@ -631,27 +647,17 @@
       }
     },
     {
-      "Id": "a11ce5000000f002",
-      "Interactable": {
-        "enabled": true,
-        "name": "Key",
-        "options": [
-          {
-            "button": "use",
-            "call": "take",
-            "condition": "",
-            "cooldown": 0.0,
-            "holdTime": 0.6,
-            "label": "Pick up",
-            "mode": "press",
-            "needs": "",
-            "once": false,
-            "target": null
-          }
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
         ],
-        "range": 2.5,
-        "who": "anyone"
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
       },
+      "Id": "a11ce5000000f002",
       "MeshRenderer": {
         "material": "",
         "model": "builtin:cube",
@@ -662,8 +668,26 @@
           255
         ]
       },
-      "Script": {
-        "path": "key.swag"
+      "Pickup": {
+        "holdOffset": [
+          0,
+          0,
+          0
+        ],
+        "holdRotation": [
+          0,
+          90,
+          0
+        ],
+        "name": "",
+        "twoHanded": false
+      },
+      "RigidBody": {
+        "density": 200.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "dynamic"
       },
       "Tag": "Key",
       "Transform": {
@@ -769,6 +793,253 @@
           1.6,
           2.5,
           0.3
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "a11ce5000000f004",
+      "Interactable": {
+        "enabled": true,
+        "name": "Bottle",
+        "options": [
+          {
+            "button": "held",
+            "call": "drink",
+            "condition": "",
+            "cooldown": 0.8,
+            "holdTime": 0.6,
+            "label": "Drink",
+            "mode": "press",
+            "needs": "",
+            "once": false,
+            "target": null
+          }
+        ],
+        "range": 2.5,
+        "who": "anyone"
+      },
+      "MeshRenderer": {
+        "material": "",
+        "model": "builtin:cylinder",
+        "tint": [
+          90,
+          170,
+          110,
+          255
+        ]
+      },
+      "Pickup": {
+        "holdOffset": [
+          0,
+          0,
+          0
+        ],
+        "holdRotation": [
+          0,
+          0,
+          0
+        ],
+        "name": "",
+        "twoHanded": false
+      },
+      "RigidBody": {
+        "density": 300.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "dynamic"
+      },
+      "Script": {
+        "path": "bottle.swag"
+      },
+      "Tag": "Bottle",
+      "Transform": {
+        "position": [
+          0.6,
+          0.2,
+          -2.4
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          0.14,
+          0.4,
+          0.14
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "sphere",
+        "trigger": false
+      },
+      "Id": "a11ce5000000f005",
+      "MeshRenderer": {
+        "material": "",
+        "model": "builtin:sphere",
+        "tint": [
+          230,
+          80,
+          70,
+          255
+        ]
+      },
+      "Pickup": {
+        "holdOffset": [
+          0,
+          0,
+          0
+        ],
+        "holdRotation": [
+          0,
+          0,
+          0
+        ],
+        "name": "",
+        "twoHanded": false
+      },
+      "RigidBody": {
+        "density": 20.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.5,
+        "type": "dynamic"
+      },
+      "Tag": "Ball",
+      "Transform": {
+        "position": [
+          -0.8,
+          0.25,
+          -2.2
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "a11ce5000000f006",
+      "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          150,
+          110,
+          70,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 70.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "dynamic"
+      },
+      "Tag": "Barrel",
+      "Transform": {
+        "position": [
+          1.8,
+          0.4,
+          -1.2
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      }
+    },
+    {
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "box",
+        "trigger": false
+      },
+      "Id": "a11ce5000000f007",
+      "MeshRenderer": {
+        "material": "materials/Stone.mat.json",
+        "model": "builtin:cube",
+        "tint": [
+          110,
+          110,
+          115,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 100.0,
+        "friction": 0.6,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "dynamic"
+      },
+      "Tag": "Boulder",
+      "Transform": {
+        "position": [
+          -1.6,
+          0.6,
+          -1.0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1.2,
+          1.2,
+          1.2
         ]
       }
     }

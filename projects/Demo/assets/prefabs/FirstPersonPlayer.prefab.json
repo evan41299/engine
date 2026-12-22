@@ -11,6 +11,22 @@
         "shape": "capsule",
         "trigger": false
       },
+      "Hands": {
+        "carryFraction": 0.25,
+        "dragBreak": 2.5,
+        "leftHold": [
+          -0.3,
+          -0.28,
+          -0.6
+        ],
+        "rightHold": [
+          0.3,
+          -0.28,
+          -0.6
+        ],
+        "strength": 60.0,
+        "throwSpeed": 14.0
+      },
       "Id": "d25cc64c6cc45137",
       "Interactor": {
         "aimAssist": 8.0,

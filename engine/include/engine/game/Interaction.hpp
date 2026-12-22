@@ -11,6 +11,7 @@
 #include <entt/entity/entity.hpp>
 
 #include "engine/game/Fields.hpp"
+#include "engine/game/Hands.hpp"
 
 namespace eng {
 
@@ -34,7 +35,9 @@ class ScriptSystem;
 /// Scripts: me.focus, me.interactPrompt / interactPromptAlt / interactAllowed / interactProgress,
 /// me.interact(), me.interactWith(thing, "label"). Other players are interactables like anything else.
 
-enum class InteractButton : uint8_t { Use, Alt };   ///< the "interact" / "interact2" actions (E / F, pad X / Y by default)
+/// Use / Alt: the "interact" / "interact2" actions (E / F, pad X / Y by default). Held: while it's in a
+/// hand (Hands), that hand's use button (useLeft / useRight: LT / RT); the function also gets the hand.
+enum class InteractButton : uint8_t { Use, Alt, Held };
 enum class InteractMode : uint8_t { Press, Hold };  ///< Hold: down for holdTime seconds
 enum class InteractWho : uint8_t { Anyone, Players, NonPlayers };
 
@@ -88,6 +91,16 @@ struct InteractorState {
     int holding = -1; ///< the option being held down
     float held = 0.0f;
     bool wasDown[2]{};
+    // Hands (when it has them)
+    bool grabbable = false;       ///< the focus is a Pickup or a physics body it could pull
+    bool grabAllowed = false;     ///< ...and it can pick it up or pull it now
+    float focusMass = 0.0f;       ///< kg (grabbable)
+    entt::entity hand[2]{entt::null, entt::null}; ///< held items, Left / Right (a two-handed one in both)
+    entt::entity dragged = entt::null;
+    float dragDistance = 0.0f;
+    float pressing = -1.0f;       ///< seconds interact has been down on something grabbable (-1: not)
+    float dropping[2]{-1.0f, -1.0f};
+    bool wasUse[2]{}, wasDrop[2]{};
 };
 
 class Interactions {
@@ -116,10 +129,24 @@ public:
     /// "Door: Open" (or "Door: Open (Locked)") for the focus's first option on `button`; "" = nothing.
     [[nodiscard]] std::string prompt(const Scene& scene, entt::entity interactor, InteractButton button) const;
 
+    // ---- Hands (game/Hands.hpp) ----
+    /// Into a free hand (right first; both for a two-handed one). False: not a Pickup, held, or no hand free.
+    bool pickUp(Scene& scene, ScriptSystem& scripts, entt::entity by, entt::entity item);
+    /// Lets go of what's in that hand: speed 0 drops it, more throws it along the aim.
+    bool release(Scene& scene, ScriptSystem& scripts, entt::entity by, Hand hand, float speed);
+    /// Starts pulling a physics body (it must be light enough). False if it can't.
+    bool startDrag(Scene& scene, entt::entity by, entt::entity body);
+    void stopDrag(entt::entity by);
+    /// The heaviest thing `by` could pull now (strength, x 1.5 with both hands free; 0 with none free).
+    [[nodiscard]] float pullStrength(const Scene& scene, entt::entity by) const;
+
 private:
     [[nodiscard]] InteractOffer evaluate(Scene& scene, ScriptSystem& scripts, entt::entity by, entt::entity what, int option);
-    void run(Scene& scene, ScriptSystem& scripts, entt::entity by, entt::entity what, int option);
+    void run(Scene& scene, ScriptSystem& scripts, entt::entity by, entt::entity what, int option, const char* hand = nullptr);
     [[nodiscard]] entt::entity findFocus(Scene& scene, entt::entity by, const Interactor& who) const;
+    void handsTick(Scene& scene, Input& input, ScriptSystem& scripts, entt::entity by, InteractorState& st, float dt);
+    void dragTick(Scene& scene, entt::entity by, InteractorState& st);
+    void runHeld(Scene& scene, ScriptSystem& scripts, entt::entity by, entt::entity item, Hand hand);
 
     std::unordered_map<entt::entity, InteractorState> states_;
     std::unordered_map<uint64_t, double> lastUsed_; // (interactable id, option) -> when

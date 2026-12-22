@@ -12,12 +12,15 @@
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
 #include "engine/script/ScriptSystem.hpp"
+#include "InteractionDetail.hpp"
 
 namespace eng {
 
 namespace {
 
-constexpr const char* kButtons[]{"use", "alt"};
+using namespace interaction_detail;
+
+constexpr const char* kButtons[]{"use", "alt", "held"};
 constexpr const char* kModes[]{"press", "hold"};
 constexpr const char* kWho[]{"anyone", "players", "nonPlayers"};
 
@@ -36,27 +39,11 @@ bool truthy(const ScriptValue& v) {
     return true;
 }
 
-/// Where `e` looks from and which way: its camera (first person), else its eye height and facing.
-Ray aimOf(const entt::registry& reg, entt::entity e, const Interactor& who) {
-    for (const entt::entity x : hierarchy::subtree(reg, e))
-        if (reg.all_of<CameraComponent>(x) && !reg.all_of<Inactive>(x)) {
-            const auto pose = hierarchy::worldPose(reg, x);
-            return {pose.position, Vector3RotateByQuaternion({0, 0, -1}, pose.rotation)};
-        }
-    const auto pose = hierarchy::worldPose(reg, e);
-    return {Vector3Add(pose.position, {0, who.eyeHeight, 0}), Vector3RotateByQuaternion({0, 0, -1}, pose.rotation)};
-}
-
 /// The interactable `e` is part of (itself or the nearest above it), or null.
 entt::entity interactableOf(const entt::registry& reg, entt::entity e) {
     for (; e != entt::null; e = hierarchy::parentOf(reg, e))
-        if (const auto* it = reg.try_get<Interactable>(e); it && it->enabled && !reg.all_of<Inactive>(e)) return e;
+        if (const auto* it = reg.try_get<Interactable>(e); it && it->enabled && !reg.any_of<Inactive, HeldBy>(e)) return e;
     return entt::null;
-}
-
-entt::entity rootOf(const entt::registry& reg, entt::entity e) {
-    for (entt::entity p = hierarchy::parentOf(reg, e); p != entt::null; p = hierarchy::parentOf(reg, p)) e = p;
-    return e;
 }
 
 /// Whether `a` and `b` are parts of the same thing (one under the other, or the same).
@@ -65,12 +52,20 @@ bool related(const entt::registry& reg, entt::entity a, entt::entity b) {
 }
 
 bool buttonDown(const Input& input, InteractButton b, PlayerId p) {
-    const char* action = b == InteractButton::Use ? "interact" : "interact2";
-    if (input.map().find(action)) return input.down(action, p);
-    // Unbound: E / F, pad X / Y.
-    const Control key{Control::Kind::Key, static_cast<uint16_t>(b == InteractButton::Use ? KEY_E : KEY_F)};
-    const Control pad{Control::Kind::PadButton, static_cast<uint16_t>(b == InteractButton::Use ? GAMEPAD_BUTTON_RIGHT_FACE_LEFT : GAMEPAD_BUTTON_RIGHT_FACE_UP)};
-    return input.down(key, p) || input.down(pad, p);
+    return b == InteractButton::Use ? controlDown(input, "interact", {"e", "pad_x"}, p) : controlDown(input, "interact2", {"f", "pad_y"}, p);
+}
+
+/// A Pickup (not in a hand) that `e` is part of, or null.
+entt::entity pickupOf(const entt::registry& reg, entt::entity e) {
+    for (; e != entt::null; e = hierarchy::parentOf(reg, e))
+        if (reg.all_of<Pickup>(e) && !reg.any_of<HeldBy, Inactive>(e)) return e;
+    return entt::null;
+}
+
+/// A physics body Hands could pull: dynamic, not held.
+bool pullable(const entt::registry& reg, entt::entity e) {
+    const auto* rb = reg.try_get<RigidBody>(e);
+    return rb && rb->type == BodyType::Dynamic && reg.all_of<PhysicsBody>(e) && !reg.any_of<HeldBy, Inactive>(e);
 }
 
 struct SwitchedOff { // runtime: a light an action switched off, and how bright it was
@@ -86,7 +81,9 @@ std::vector<Interactions::Action>& actionList() {
 
 void InteractOption::fields(Fields& f) {
     f("label", label, {.tip = "What the prompt says: Open, Pick up, Talk"});
-    f("button", button, {.tip = "Which button: Use (interact: E, pad X) or Alt (interact2: F, pad Y)", .names = kButtons});
+    f("button", button, {.tip = "Which button: Use (interact: E, pad X), Alt (interact2: F, pad Y), or Held: while it's in a hand, that hand's use "
+                                "button (LT / RT), and the function also gets the hand (use(by, label, hand))",
+                         .names = kButtons});
     f("mode", mode, {.tip = "Press, or Hold for Hold Time seconds", .names = kModes});
     f("holdTime", holdTime, {.min = 0.1f, .max = 5.0f, .tip = "Seconds a Hold option is held down"});
     f("target", target, {.tip = "Whose function runs (a lever's door). None: this entity"});
@@ -121,6 +118,8 @@ void Interactions::registerTypes() {
     static const bool once = [] {
         game::registry().addComponent<Interactable>();
         game::registry().addComponent<Interactor>();
+        game::registry().addComponent<Pickup>();
+        game::registry().addComponent<Hands>();
         // A light switched off keeps its intensity aside (SwitchedOff) for switching it back on.
         const auto light = [](int to) { // 0 off, 1 on, -1 toggle
             return [to](Scene& s, entt::entity t, entt::entity) {
@@ -196,33 +195,42 @@ entt::entity Interactions::findFocus(Scene& scene, entt::entity by, const Intera
     const auto& reg = scene.registry();
     const Ray aim = aimOf(reg, by, who);
     const entt::entity self = rootOf(reg, by);
-    const auto inRange = [&](entt::entity what) {
-        const auto& it = reg.get<Interactable>(what);
-        const float d = Vector3Distance(aim.position, hierarchy::worldPose(reg, what).position);
-        return d <= std::min(who.reach, it.range) + 0.5f; // + a little: range is to its middle, the ray hits its surface
+    const auto rangeOf = [&](entt::entity what) {
+        const auto* it = reg.try_get<Interactable>(what);
+        return std::min(who.reach, it ? it->range : who.reach);
+    };
+    const auto inRange = [&](entt::entity what) { // + a little: range is to its middle, the ray hits its surface
+        return Vector3Distance(aim.position, hierarchy::worldPose(reg, what).position) <= rangeOf(what) + 0.5f;
     };
     // What the aim hits (skipping our own body).
     const auto hit = scene.physics().raycast({aim.position.x, aim.position.y, aim.position.z},
                                              {aim.direction.x * who.reach, aim.direction.y * who.reach, aim.direction.z * who.reach},
                                              static_cast<uint32_t>(entt::to_integral(self)));
     float wall = who.reach;
+    const bool hands = reg.all_of<Hands>(by);
     if (hit) {
         const auto e = static_cast<entt::entity>(hit->userData);
         wall = hit->fraction * who.reach;
-        if (reg.valid(e))
-            if (const entt::entity what = interactableOf(reg, e); what != entt::null && !related(reg, what, self) && inRange(what)) return what;
+        if (reg.valid(e) && !related(reg, e, self)) {
+            if (const entt::entity item = hands ? pickupOf(reg, e) : entt::null; item != entt::null) return item; // a Pickup first
+            if (const entt::entity what = interactableOf(reg, e); what != entt::null && inRange(what)) return what;
+            if (hands && pullable(reg, e)) return e; // anything physical can be dragged
+        }
     }
     // Else the interactable nearest the aim, within aim assist and not behind what the aim hit.
     entt::entity best = entt::null;
     float bestAngle = who.aimAssist * DEG2RAD;
-    for (auto [e, it] : reg.view<const Interactable>(entt::exclude<Inactive>).each()) {
-        if (!it.enabled || related(reg, e, self)) continue;
+    const auto consider = [&](entt::entity e) {
+        if (related(reg, e, self)) return;
         const Vector3 to = Vector3Subtract(hierarchy::worldPose(reg, e).position, aim.position);
         const float d = Vector3Length(to);
-        if (d < 1e-4f || d > std::min(who.reach, it.range) || d > wall + 0.5f) continue;
-        const float angle = Vector3Angle(aim.direction, to);
-        if (angle < bestAngle) bestAngle = angle, best = e;
-    }
+        if (d < 1e-4f || d > rangeOf(e) || d > wall + 0.5f) return;
+        if (const float angle = Vector3Angle(aim.direction, to); angle < bestAngle) bestAngle = angle, best = e;
+    };
+    for (auto [e, it] : reg.view<const Interactable>(entt::exclude<Inactive, HeldBy>).each())
+        if (it.enabled) consider(e);
+    if (hands)
+        for (const entt::entity e : reg.view<const Pickup>(entt::exclude<Inactive, HeldBy>)) consider(e);
     return best;
 }
 
@@ -274,7 +282,7 @@ InteractOffer Interactions::evaluate(Scene& scene, ScriptSystem& scripts, entt::
     return offer;
 }
 
-void Interactions::run(Scene& scene, ScriptSystem& scripts, entt::entity by, entt::entity what, int option) {
+void Interactions::run(Scene& scene, ScriptSystem& scripts, entt::entity by, entt::entity what, int option, const char* hand) {
     auto& reg = scene.registry();
     const InteractOption o = reg.get<Interactable>(what).options[static_cast<size_t>(option)]; // a copy: the call may change the component
     const uint64_t key = optionKey(scene, what, option);
@@ -288,8 +296,8 @@ void Interactions::run(Scene& scene, ScriptSystem& scripts, entt::entity by, ent
         } else if (const auto a = std::ranges::find(actions(), o.call, &Action::name); a != actions().end()) {
             a->run(scene, target, by);
         } else {
-            const ScriptValue args[]{byRef, o.label};
-            if (!scripts.call(target, o.call, args).found && warned_.insert("call:" + o.call).second)
+            const ScriptValue args[]{byRef, o.label, std::string(hand ? hand : "")};
+            if (!scripts.call(target, o.call, {args, hand ? 3u : 2u}).found && warned_.insert("call:" + o.call).second)
                 TraceLog(LOG_WARNING, "INTERACT: '%s' isn't a function of the target's script or an action", o.call.c_str());
         }
     }
@@ -331,14 +339,24 @@ void Interactions::tick(Scene& scene, Input& input, ScriptSystem& scripts, float
         if (focus != st.focus) st.holding = -1, st.held = 0.0f;
         st.focus = focus;
         st.offers.clear();
-        if (focus != entt::null)
-            for (int i = 0; i < static_cast<int>(reg.get<Interactable>(focus).options.size()); ++i) st.offers.push_back(evaluate(scene, scripts, e, focus, i));
-        if (!who.playerInput) continue;
+        if (const auto* it = focus != entt::null ? reg.try_get<Interactable>(focus) : nullptr)
+            for (int i = 0; i < static_cast<int>(it->options.size()); ++i)
+                if (it->options[static_cast<size_t>(i)].button != InteractButton::Held) st.offers.push_back(evaluate(scene, scripts, e, focus, i));
+        st.grabbable = focus != entt::null && reg.all_of<Hands>(e) && (reg.all_of<Pickup>(focus) || pullable(reg, focus));
+        st.focusMass = 0.0f;
+        if (st.grabbable)
+            if (const auto* body = reg.try_get<PhysicsBody>(focus)) st.focusMass = scene.physics().mass(body->id);
+        st.grabAllowed = st.grabbable && ((st.focusMass > 0.0f && st.focusMass <= pullStrength(scene, e)) ||
+                                          (reg.all_of<Pickup>(focus) && (reg.get<Pickup>(focus).twoHanded ? st.hand[0] == entt::null && st.hand[1] == entt::null
+                                                                                                        : st.hand[0] == entt::null || st.hand[1] == entt::null)));
+        if (reg.all_of<Hands>(e)) handsTick(scene, input, scripts, e, st, dt); // drags go on even without player input
+        if (!who.playerInput || !reg.valid(e)) continue;
         const PlayerId p = hierarchy::ownerOf(reg, e);
         for (const InteractButton b : {InteractButton::Use, InteractButton::Alt}) {
             const auto bi = static_cast<size_t>(b);
             const bool down = buttonDown(input, b, p), pressed = down && !st.wasDown[bi];
             st.wasDown[bi] = down;
+            if (b == InteractButton::Use && (st.grabbable || st.dragged != entt::null)) continue; // Hands has the button
             const auto offer = std::ranges::find_if(st.offers, [&](const InteractOffer& o) { return o.button == b && o.allowed; });
             if (offer == st.offers.end() || focus == entt::null) {
                 if (st.holding >= 0 && !down) st.holding = -1, st.held = 0.0f;
@@ -372,13 +390,31 @@ const InteractorState* Interactions::state(entt::entity interactor) const {
 std::string Interactions::prompt(const Scene& scene, entt::entity interactor, InteractButton button) const {
     const InteractorState* st = state(interactor);
     if (!st || st->focus == entt::null || !scene.registry().valid(st->focus)) return {};
+    const auto& reg = scene.registry();
+    const auto nameOf = [&](entt::entity e) {
+        const auto* pick = reg.try_get<Pickup>(e);
+        const auto* it = reg.try_get<Interactable>(e);
+        const auto* tag = reg.try_get<Tag>(e);
+        return pick && !pick->name.empty() ? pick->name : it && !it->name.empty() ? it->name : tag ? tag->name : std::string();
+    };
+    if (button == InteractButton::Use && st->dragged != entt::null) return nameOf(st->dragged) + ": Let go";
+    if (button == InteractButton::Use && st->grabbable) { // Hands: tap picks up, hold drags
+        const float strength = pullStrength(scene, interactor);
+        const bool canDrag = st->focusMass > 0.0f && st->focusMass <= strength;
+        std::string line = nameOf(st->focus) + ": ";
+        if (const auto* pick = reg.try_get<Pickup>(st->focus)) {
+            const bool free = pick->twoHanded ? st->hand[0] == entt::null && st->hand[1] == entt::null
+                                              : st->hand[0] == entt::null || st->hand[1] == entt::null;
+            line += free ? "Pick up" : "Pick up (Hands full)";
+            return line + (canDrag ? " / hold: Drag" : "");
+        }
+        return line + (canDrag ? "Hold: Drag" : st->focusMass > 0.0f && strength > 0.0f ? "Drag (Too heavy)" : "Drag (Hands full)");
+    }
     const auto offer = std::ranges::find_if(st->offers, [&](const InteractOffer& o) { return o.button == button && o.allowed; });
     const auto any = std::ranges::find_if(st->offers, [&](const InteractOffer& o) { return o.button == button; });
     const InteractOffer* shown = offer != st->offers.end() ? &*offer : any != st->offers.end() ? &*any : nullptr;
     if (!shown) return {};
-    const auto& it = scene.registry().get<Interactable>(st->focus);
-    const auto* tag = scene.registry().try_get<Tag>(st->focus);
-    const std::string name = !it.name.empty() ? it.name : tag ? tag->name : "";
+    const std::string name = nameOf(st->focus);
     return (name.empty() ? "" : name + ": ") + shown->label + (shown->allowed ? "" : " (" + shown->reason + ")");
 }
 

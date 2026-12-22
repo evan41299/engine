@@ -1247,16 +1247,146 @@ void giveKey()
     const entt::entity me = named("FirstPersonPlayer"), key = named("Key"), vault = named("Vault Door");
     std::string why;
     const bool lockedOut = !demo.interactions().interact(level, demoScripts, me, vault, "Open", &why) && why == "Needs Key";
-    const bool took = demo.interactions().interact(level, demoScripts, me, key, "");
+    const bool took = demo.interactions().pickUp(level, demoScripts, me, key); // a Pickup: into a hand
     for (int i = 0; i < 2; ++i) demo.fixedUpdate(1.0f / 60.0f);
     const bool opened = demo.interactions().interact(level, demoScripts, me, vault, "Open");
     const auto isOpen = demoScripts.call(vault, "getIsOpen").value;
     for (const ScriptMessage& m : demoScripts.messages())
         if (m.kind == ScriptMessage::Kind::Error) std::printf("     %s:%d %s\n", m.file.c_str(), m.line, m.text.c_str());
-    check(lockedOut && took && level.registry().all_of<Inactive>(key) && hierarchy::isAncestor(level.registry(), me, key) && opened &&
+    check(lockedOut && took && level.registry().all_of<HeldBy>(key) && hierarchy::isAncestor(level.registry(), me, key) && opened &&
               std::get<bool>(isOpen) && demoScripts.errorCount() == 0,
-          "FirstPerson demo: the vault door needs the key; picking it up (key.swag take) lets you open it");
+          "FirstPerson demo: the vault door needs the key; with it in a hand you can open it");
     demo.stop();
+}
+
+void hands() {
+    const auto dir = std::filesystem::temp_directory_path() / "eng_hands";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "scripts");
+    std::ofstream(dir / "scripts" / "mug.swag") << R"(sips is 0
+lastHand is ""
+picked is 0
+void drink(Entity by, string label, string hand)
+    sips += 1
+    lastHand = hand
+int getSips()
+    return sips
+string getLastHand()
+    return lastHand
+int getPicked()
+    return picked
+when me.pickedUp(by, hand)
+    picked += 1
+)";
+    AssetManager assets{dir};
+    Scene scene(assets);
+    Interactions::registerTypes();
+    auto& reg = scene.registry();
+    const auto solid = [&](const char* name, Vector3 at, Vector3 half, BodyType type, float density) {
+        const entt::entity e = scene.create(name);
+        reg.get<TransformComponent>(e).position = at;
+        auto& col = reg.emplace<Collider>(e);
+        col.shape = ColliderShape::Box, col.halfExtents = half;
+        auto& rb = reg.emplace<RigidBody>(e);
+        rb.type = type, rb.density = density;
+        return e;
+    };
+    solid("Floor", {0, -0.5f, 0}, {20, 0.5f, 20}, BodyType::Static, 1);
+    const entt::entity pedestal = solid("Pedestal", {0, 0.7f, -1.5f}, {0.4f, 0.75f, 0.4f}, BodyType::Static, 1);
+    const entt::entity mug = solid("Mug", {0, 1.56f, -1.5f}, {0.1f, 0.1f, 0.1f}, BodyType::Dynamic, 1);
+    reg.emplace<Script>(mug).path = "mug.swag";
+    reg.emplace<Pickup>(mug);
+    auto& mugUse = reg.emplace<Interactable>(mug);
+    mugUse.options[0].label = "Drink", mugUse.options[0].button = InteractButton::Held, mugUse.options[0].call = "drink";
+    const entt::entity player = scene.create("Player");
+    reg.emplace<Interactor>(player);
+    reg.emplace<Hands>(player); // strength 60: carry up to 15 kg, drag up to 90 with both hands free
+    const entt::entity eye = scene.create("Camera");
+    reg.emplace<CameraComponent>(eye);
+    reg.get<TransformComponent>(eye).position = {0, 1.6f, 0};
+    hierarchy::attach(reg, eye, player);
+
+    AudioEngine audio;
+    Input input;
+    ScriptSystem scripts(dir, input, audio);
+    GameSession session(scene, scripts, input);
+    scene.setSimulating(true);
+    session.start(ProjectSettings{});
+    DeviceState dev;
+    const auto run = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) input.process(dev), session.fixedUpdate(1.0f / 60.0f);
+    };
+    const auto hold = [&](size_t bit, int ticks) {
+        dev.keysMouse.set(bit), run(ticks);
+        dev.keysMouse.reset(bit), run(1);
+    };
+    auto& in = session.interactions();
+    const auto st = [&] { return in.state(player); };
+    run(3);
+    check(st()->focus == mug && in.prompt(scene, player, InteractButton::Use) == "Mug: Pick up / hold: Drag", "Hands: a Pickup in view offers pick up / hold to drag");
+    hold(KEY_E, 2);
+    run(1);
+    check(st()->hand[1] == mug && reg.all_of<HeldBy, PhysicsOff>(mug) && !reg.all_of<PhysicsBody>(mug) && hierarchy::parentOf(reg, mug) == eye,
+          "a tap of interact puts it in the right hand: no physics, riding under the camera");
+    check(std::get<int64_t>(scripts.call(mug, "getPicked").value) == 1, "...and it hears when me.pickedUp");
+    hold(InputFrame::kKeys + MOUSE_BUTTON_LEFT, 1);
+    check(std::get<int64_t>(scripts.call(mug, "getSips").value) == 1 && std::get<std::string>(scripts.call(mug, "getLastHand").value) == "right",
+          "the right hand's use button (LMB / RT) runs its Held option, with the hand");
+    hold(KEY_C, 3);
+    run(1);
+    check(st()->hand[1] == entt::null && !reg.any_of<HeldBy, PhysicsOff>(mug) && reg.all_of<PhysicsBody>(mug) && hierarchy::parentOf(reg, mug) == entt::null,
+          "a tap of drop lets go: physics again, in the world");
+    in.pickUp(scene, scripts, player, mug);
+    dev.keysMouse.set(KEY_C);
+    run(66);
+    dev.keysMouse.reset(KEY_C);
+    run(2);
+    const Vec3f thrown = scene.physics().velocity(reg.get<PhysicsBody>(mug).id);
+    check(thrown.z < -10.0f && thrown.y > 0.0f, "holding drop and letting go throws it along the aim, a little up");
+
+    // Pulling: a light crate floats to the middle of the view, a heavy one drags, a heavier one won't.
+    scene.destroy(pedestal); // out of the way of looking down
+    const entt::entity crate = solid("Crate", {0, 0.3f, -2.0f}, {0.3f, 0.3f, 0.3f}, BodyType::Dynamic, 20); // 4.3 kg
+    run(30);
+    reg.get<TransformComponent>(eye).rotation = QuaternionFromEuler(-0.55f, 0, 0); // look down at it
+    run(2);
+    check(st()->focus == crate && st()->grabbable && in.prompt(scene, player, InteractButton::Use) == "Crate: Hold: Drag", "any physics body can be pulled");
+    dev.keysMouse.set(KEY_E);
+    run(20);
+    reg.get<TransformComponent>(eye).rotation = QuaternionIdentity(); // look ahead: it comes up to the middle
+    run(40);
+    const Vector3 at = reg.get<TransformComponent>(crate).position;
+    check(st()->dragged == crate && std::abs(at.x) < 0.3f && std::abs(at.y - 1.6f) < 0.4f, "holding interact: a light thing floats to the middle of the view");
+    dev.keysMouse.reset(KEY_E);
+    run(2);
+    check(st()->dragged == entt::null, "letting go drops it");
+    scene.destroy(crate);
+    const entt::entity heavy = solid("Heavy", {0, 0.5f, -2.2f}, {0.5f, 0.5f, 0.5f}, BodyType::Dynamic, 50); // 50 kg
+    run(30);
+    reg.get<TransformComponent>(eye).rotation = QuaternionFromEuler(-0.5f, 0, 0);
+    run(2);
+    const float startZ = reg.get<TransformComponent>(heavy).position.z;
+    dev.keysMouse.set(KEY_E);
+    run(20);
+    reg.get<TransformComponent>(player).position.z = 1.0f; // step back: it should follow, along the ground
+    run(60);
+    const Vector3 dragged = reg.get<TransformComponent>(heavy).position;
+    check(st()->dragged == heavy && dragged.z > startZ + 0.3f && dragged.y < 0.7f, "a heavy one drags along the ground toward you");
+    reg.get<TransformComponent>(player).position.z = 9.0f; // far away: out of range, let go
+    run(3);
+    check(st()->dragged == entt::null, "...and is let go when it's out of range");
+    dev.keysMouse.reset(KEY_E);
+    run(1);
+    reg.get<RigidBody>(heavy).density = 200; // 200 kg
+    scene.invalidateBody(heavy);
+    reg.get<TransformComponent>(player).position.z = 0.0f;
+    run(30);
+    check(st()->focus == heavy && in.prompt(scene, player, InteractButton::Use) == "Heavy: Drag (Too heavy)", "past its strength: too heavy");
+    for (const ScriptMessage& m : scripts.messages())
+        if (m.kind == ScriptMessage::Kind::Error) std::printf("     %s:%d %s\n", m.file.c_str(), m.line, m.text.c_str());
+    check(scripts.errorCount() == 0, "hands scripts ran without errors");
+    session.stop();
+    std::filesystem::remove_all(dir);
 }
 
 void sequences() {
@@ -1673,6 +1803,7 @@ int main() {
     sequences();
     spawnedBodyMoves();
     interaction();
+    hands();
 #ifdef ENGINE_DEMO_ASSETS
     arenaDemo();
 #endif

@@ -459,6 +459,8 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         t.Events.Add(event("sequenceEnd", {})); // its SequencePlayer reached the end (not looping)
         t.Events.Add(event("interacted", {{"by", "Entity"}, {"label", "string"}}));       // an Interactor used one of its Interactable options
         t.Events.Add(event("interactedWith", {{"what", "Entity"}, {"label", "string"}})); // this Interactor used something's option
+        t.Events.Add(event("pickedUp", {{"by", "Entity"}, {"hand", "string"}}));          // a Pickup went into a hand ("left", "right", "both")
+        t.Events.Add(event("dropped", {{"by", "Entity"}, {"thrown", "bool"}}));           // ...and out of it
         return t;
     }
     [[nodiscard]] FSwagTypeInfo worldInfo() const {
@@ -1522,6 +1524,7 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     E.add("getInteractAllowed", {}, "true/false", "Whether the interact button's option can be used now (else the prompt says why not)",
           [](Call& c) {
               const auto* st = interactorState(c);
+              if (st && (st->grabbable || st->dragged != entt::null)) return c.retBool(st->grabAllowed || st->dragged != entt::null);
               return c.retBool(st && std::ranges::any_of(st->offers, [](const InteractOffer& o) { return o.button == InteractButton::Use && o.allowed; }));
           });
     E.add("getInteractProgress", {}, "float", "0..1 while a Hold option is held down, else 0",
@@ -1543,6 +1546,23 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           [](Call& c) {
               if (!c.sys.interactions || c.entity(0) == entt::null) return c.retBool(false);
               return c.retBool(c.sys.interactions->interact(*c.sys.scene, *c.sys.owner, c.self, c.entity(0), c.str(1)));
+          });
+
+    // Hands (game/Hands.hpp): needs Hands and an Interactor on this entity.
+    E.add("getHeldLeft", {}, "device", "What the left hand holds (a two-handed thing is in both), or null",
+          [](Call& c) { const auto* st = interactorState(c); return c.retDevice(st ? st->hand[0] : entt::null); });
+    E.add("getHeldRight", {}, "device", "What the right hand holds, or null",
+          [](Call& c) { const auto* st = interactorState(c); return c.retDevice(st ? st->hand[1] : entt::null); });
+    E.add("getDragging", {}, "device", "The physics object it's pulling, or null",
+          [](Call& c) { const auto* st = interactorState(c); return c.retDevice(st ? st->dragged : entt::null); });
+    E.add("pickUp", {Param("thing", D)}, "true/false", "Take a Pickup into a free hand (right first), wherever it is",
+          [](Call& c) {
+              return c.retBool(c.sys.interactions && c.entity(0) != entt::null && c.sys.interactions->pickUp(*c.sys.scene, *c.sys.owner, c.self, c.entity(0)));
+          });
+    E.add("drop", {Param("hand", S), Param("speed", F)}, "true/false", "Let go of what's in \"left\" or \"right\": speed 0 drops it, more throws it (m/s)",
+          [](Call& c) {
+              const Hand hand = c.str(0) == "left" ? Hand::Left : Hand::Right;
+              return c.retBool(c.sys.interactions && c.sys.interactions->release(*c.sys.scene, *c.sys.owner, c.self, hand, std::max(0.0f, c.num(1))));
           });
 
     // ---- camera arm and shake ----

@@ -1,0 +1,11 @@
+// A bottle: a Pickup whose Interactable has one Held option, Drink. In a hand, that hand's use button
+// (LT / RT, RMB / LMB) calls drink(by, label, hand). On the ground, interact picks it up (tap) or
+// drags it (hold) like any Pickup: that's all C++ (Hands), nothing here.
+sips is 0
+
+void drink(Entity by, string label, string hand)
+    sips += 1
+    print "{by} drinks from the bottle in their {hand} hand ({sips})"
+
+when me.dropped(by, thrown)
+    if thrown then print "{by} threw the bottle"

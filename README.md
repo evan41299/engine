@@ -546,13 +546,17 @@ Blockout shapes (cube, wall, floor, ramp, stairs, cylinder, pillar, sphere, cone
 `engine:materials/Blockout.mat.json`, a world-space 1 m checker. They are static, with a collider that
 fits: ramps and stairs use a **Hull** collider (the convex hull of the mesh), so you can walk up them.
 
-**With a controller** (outside Play, any connected pad): left stick flies, right stick looks, LB / RB
-go down / up, L3 held is fast and the D-pad's up/down sets the fly speed. **LT** opens the quick menu in
-the middle of the view: push the left stick half way toward a section and all the way toward an item
-(the D-pad steps too), then **RT** or A chooses; B or LT closes it, and RT straight away does the last
-choice again. While placing, a crosshair in the middle of the view aims: RT / A places, **X** places
-and keeps placing, B cancels, D-pad left/right turns, up/down raises and Y lines it up. Moving the
-mouse hands aiming back to the cursor. **Start** plays; in Play, **Start + Back** together stops.
+**With a controller** (editor only; a shipped game has none of this): left stick flies, right stick
+looks, LB / RB go down / up, R3 turns fast on and off and the D-pad's up/down sets the fly speed.
+**LT** opens the quick menu in the middle of the view: push the left stick half way toward a section and
+all the way toward an item (the D-pad steps too), then A or RT chooses; B or LT closes it. **RT** on its
+own does the last quick menu choice again. **A** picks what's under the crosshair (the whole thing, from
+its root) and moves it: it follows the crosshair over the level, A puts it down (one undo step), B puts
+it back, LB / RB or D-pad left/right turn it, D-pad up/down size it and Y lines it up with the surface.
+Placing from the menu works the same, plus X to put one down and keep placing. Moving the mouse hands
+aiming back to the cursor. **L3** plays. In Play, **Share** switches to editing while playing: the pads
+drive the editor (the game gets none), the view is the editor camera and L3 stops; Share again goes back
+to the game. Pads whose Share can't be read (XInput has none) use **Back + Start** instead.
 
 **Controllers that don't respond.** The engine loads SDL's community controller layouts
 (`content/input/gamecontrollerdb.txt`) at startup, so pads newer than GLFW's own list read their

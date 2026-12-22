@@ -113,6 +113,8 @@ public:
     void setBlocked(bool blocked) noexcept { blocked_ = blocked; }
     /// update() logs every gamepad button and every stick / trigger crossing half way (to test a pad).
     void setLogGamepads(bool on) noexcept { logPads_ = on; }
+    /// The game gets no gamepad input (the editor has the pads: editing while playing).
+    void setGamepadsBlocked(bool on) noexcept { padsBlocked_ = on; }
     [[nodiscard]] bool logGamepads() const noexcept { return logPads_; }
     [[nodiscard]] bool blocked() const noexcept { return blocked_; }
     /// Once per frame: samples every device and gathers each player's presses, releases and mouse
@@ -160,6 +162,7 @@ private:
     std::unordered_map<Action, std::vector<Control>> byId_;
     bool blocked_ = false;
     bool logPads_ = false;
+    bool padsBlocked_ = false;
     int players_ = 1;
     bool autoDevices_ = true;
     uint8_t connected_ = 0;

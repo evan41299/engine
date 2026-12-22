@@ -4,6 +4,7 @@ add_executable(editor
     src/EditActions.cpp
     src/EditorExtensions.cpp
     src/EditorQuickMenu.cpp
+    src/EditorGamepad.cpp
     src/quickmenu/RadialMenu.cpp
     src/quickmenu/PlacementTool.cpp
     src/quickmenu/QuickMenuSettings.cpp

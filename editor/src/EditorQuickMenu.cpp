@@ -318,13 +318,16 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         in.shift = io.KeyShift, in.alt = io.KeyAlt;
         in.wheel = imageHovered ? io.MouseWheel : 0.0f;
         in.toggleAlign = ImGui::IsKeyPressed(ImGuiKey_N, false) || pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP);
-        // Pad: RT / A put it down, X and keep placing, B cancel, D-pad left/right turn, up/down raise.
+        // Pad: A / RT put it down, X and keep placing, B cancel (something moved goes back), LB / RB and
+        // D-pad left/right turn, D-pad up/down size.
         const bool keepOn = pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
         in.click |= pad_.pressed(EditorGamepad::RT) || pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN) || keepOn;
         in.shift |= keepOn;
         in.cancel |= pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
-        if (const int turn = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) - pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT)) in.wheel = static_cast<float>(turn);
-        if (const int up = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP) - pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) in.wheel = static_cast<float>(up), in.alt = true;
+        const int turn = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) + pad_.pressed(GAMEPAD_BUTTON_RIGHT_TRIGGER_1) -
+                         pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) - pad_.pressed(GAMEPAD_BUTTON_LEFT_TRIGGER_1);
+        if (turn) in.wheel = static_cast<float>(turn);
+        if (const int grow = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP) - pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) in.wheel = static_cast<float>(grow), in.shift = true;
         in.snap = prefs.snap != io.KeyCtrl; // Ctrl inverts, as for the gizmo
         in.snapMove = prefs.snapMove, in.snapRotate = prefs.snapRotate, in.snapScale = prefs.snapScale;
         if (placement_.update(*scene_, in) == quickmenu::PlacementTool::Result::Placed) {
@@ -334,6 +337,22 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         }
         placement_.drawHint(*ImGui::GetWindowDrawList(), min, size, pad);
         return true;
+    }
+
+    // Pad, nothing on: RT does the last choice again; A picks what's under the crosshair and moves it.
+    if (pad_.pressed(EditorGamepad::RT) && !lastCommand_.empty()) {
+        runEditorCommand(lastCommand_, lastLabel_);
+        return true;
+    }
+    if (pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) {
+        entt::entity e = viewport::pick(*scene_, renderCam_, {size.x / 2.0f, size.y / 2.0f}, viewportW_, viewportH_);
+        auto& reg = scene_->registry();
+        for (entt::entity up = e; up != entt::null; up = eng::hierarchy::parentOf(reg, up)) e = up; // the whole thing: its root
+        if (e != entt::null) {
+            const auto* tag = reg.try_get<eng::Tag>(e);
+            ctx_->selection.set(e);
+            if (placement_.adopt(*scene_, e, tag ? tag->name : "it")) return true;
+        }
     }
     return false;
 }

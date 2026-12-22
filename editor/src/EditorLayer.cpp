@@ -385,6 +385,7 @@ void EditorLayer::play() {
 }
 
 void EditorLayer::stop() {
+    setPadEditing(false);
     session_->stop();
     setMouseCaptured(false); // also frees a mouse a script locked
     scene_->setSkyClock(skyClockAtPlay_); // the sky goes back with the rest of the level
@@ -553,19 +554,35 @@ void EditorLayer::onUpdate(float dt) {
     }
 }
 
+void EditorLayer::setPadEditing(bool on) {
+    if (padEditing_ == on) return;
+    padEditing_ = on;
+    bool& gameCam = workspace_->prefs().gameCamera;
+    if (on) { // the pads drive the editor; the game waits for them (keys and mouse: as Shift+F1 left them)
+        gameCamBeforePadEdit_ = std::exchange(gameCam, false);
+        if (mouseCaptured_) setMouseCaptured(false);
+    } else {
+        gameCam = gameCamBeforePadEdit_;
+        placement_.cancel(*scene_), radial_.close();
+        if (playing() && workspace_->prefs().captureMouse) setMouseCaptured(true);
+    }
+    app_->input().setGamepadsBlocked(on);
+}
+
 void EditorLayer::gamepad(float dt) {
     pad_.update();
-    if (playing()) { // the game has the pads; Start + Back together gets out
-        if (pad_.down(GAMEPAD_BUTTON_MIDDLE_RIGHT) && pad_.down(GAMEPAD_BUTTON_MIDDLE_LEFT) &&
-            (pad_.pressed(GAMEPAD_BUTTON_MIDDLE_RIGHT) || pad_.pressed(GAMEPAD_BUTTON_MIDDLE_LEFT)))
-            stop();
+    if (playing() && !padEditing_) { // the game has the pads; Share: edit while playing
+        if (pad_.sharePressed()) setPadEditing(true);
         return;
     }
-    if (pad_.pressed(GAMEPAD_BUTTON_MIDDLE_RIGHT) && !mode().busy() && !radial_.isOpen()) return play();
+    if (playing() && pad_.sharePressed()) return setPadEditing(false); // back to the game
+    if (pad_.pressed(GAMEPAD_BUTTON_LEFT_THUMB) && !mode().busy() && !radial_.isOpen()) return playing() ? stop() : play();
+    if (pad_.pressed(GAMEPAD_BUTTON_RIGHT_THUMB)) padFast_ = !padFast_;
     if (gameCamActive_ || radial_.isOpen() || mode().busy()) return; // the menu has the sticks
-    const float rise = (pad_.down(GAMEPAD_BUTTON_RIGHT_TRIGGER_1) ? 1.0f : 0.0f) - (pad_.down(GAMEPAD_BUTTON_LEFT_TRIGGER_1) ? 1.0f : 0.0f);
-    camera_.padFly(pad_.leftStick(), pad_.rightStick(), rise, pad_.down(GAMEPAD_BUTTON_LEFT_THUMB), dt);
-    if (!placement_.active()) { // placing: the D-pad turns and raises
+    const bool placing = placement_.active(); // LB / RB and the D-pad turn and size it
+    const float rise = placing ? 0.0f : (pad_.down(GAMEPAD_BUTTON_RIGHT_TRIGGER_1) ? 1.0f : 0.0f) - (pad_.down(GAMEPAD_BUTTON_LEFT_TRIGGER_1) ? 1.0f : 0.0f);
+    camera_.padFly(pad_.leftStick(), pad_.rightStick(), rise, padFast_, dt);
+    if (!placing) {
         if (pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP)) camera_.scaleFlySpeed(1.25f);
         if (pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) camera_.scaleFlySpeed(0.8f);
     }
@@ -921,8 +938,8 @@ void EditorLayer::drawViewport() {
             const bool imageHovered = ImGui::IsItemHovered();
             viewportDrop({min.x, min.y});
             // The quick menu (hold Space) and placing by pointing: while either is on, it has the mouse.
-            const bool quick = !playing() && mode().picking() && !mode().busy() && quickMenuFrame({min.x, min.y}, {size.x, size.y}, imageHovered);
-            if (pad_.active() && !playing() && !radial_.isOpen()) { // a gamepad aims with the middle of the view
+            const bool quick = (!playing() || padEditing_) && mode().picking() && !mode().busy() && quickMenuFrame({min.x, min.y}, {size.x, size.y}, imageHovered);
+            if (pad_.active() && (!playing() || padEditing_) && !radial_.isOpen()) { // a gamepad aims with the middle of the view
                 const ImVec2 c{min.x + size.x / 2.0f, min.y + size.y / 2.0f};
                 ImDrawList& dl = *ImGui::GetWindowDrawList();
                 for (const ImU32 col : {IM_COL32(0, 0, 0, 160), IM_COL32(255, 255, 255, 230)}) {

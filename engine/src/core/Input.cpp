@@ -232,11 +232,12 @@ void Input::process(const DeviceState& state) {
         merge(state, devices_[p], now, axes);
         live = now;
         if (blocked_ && devices_[p].keyboardMouse) live &= ~kKeysMouseBits; // keys held into or out of the UI don't "press" either
+        if (padsBlocked_) live &= kKeysMouseBits, axes = {};
         if (std::ranges::any_of(leaveBits, [&](int b) { return b >= 0 && b < InputFrame::kButtons && live[static_cast<size_t>(b)] && !prevDown_[p][static_cast<size_t>(b)]; }))
             leaving.push_back(static_cast<PlayerId>(i));
         InputFrame& g = gathering_[p];
         g.pressed |= live & ~prevDown_[p];
-        g.released |= prevDown_[p] & ~now & (blocked_ ? ~kKeysMouseBits : ~decltype(now){});
+        g.released |= prevDown_[p] & ~now & (blocked_ ? ~kKeysMouseBits : ~decltype(now){}) & (padsBlocked_ ? kKeysMouseBits : ~decltype(now){});
         g.down = live;
         g.axes = axes;
         if (devices_[p].keyboardMouse && !blocked_) g.mouseDelta.x += state.mouseDelta.x, g.mouseDelta.y += state.mouseDelta.y;
@@ -300,7 +301,7 @@ void Input::detectJoins(const DeviceState& state) {
     if (!blocked_ && owner([](PlayerDevices d) { return d.keyboardMouse; }) < 0)
         for (const int k : keys)
             if (state.keysMouse[static_cast<size_t>(k)] && !prev_.keysMouse[static_cast<size_t>(k)] && addPlayer(state, {true, 0})) break;
-    for (int g = 0; g < DeviceState::kGamepads; ++g) {
+    for (int g = 0; g < DeviceState::kGamepads && !padsBlocked_; ++g) {
         if (!(state.connected & (1u << g))) continue;
         const auto bitOf = static_cast<uint8_t>(1u << g);
         const bool pressed = std::ranges::any_of(buttons, [&](int b) {

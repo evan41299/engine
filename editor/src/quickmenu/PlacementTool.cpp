@@ -27,9 +27,30 @@ bool PlacementTool::begin(Scene& scene, PlacementRequest request) {
     return ghost_ != entt::null;
 }
 
+bool PlacementTool::adopt(Scene& scene, entt::entity e, std::string label) {
+    cancel(scene);
+    auto* t = scene.registry().try_get<TransformComponent>(e);
+    if (!t || hierarchy::parentOf(scene.registry(), e) != entt::null) return false; // roots: their transform is the world one
+    request_ = {{}, t->scale, std::move(label)};
+    ghost_ = e, base_ = t->rotation, yaw_ = 0.0f, scale_ = 1.0f, raise_ = 0.0f;
+    restore_ = {t->position, t->rotation};
+    surface_.reset();
+    return true;
+}
+
 void PlacementTool::cancel(Scene& scene) {
-    if (ghost_ != entt::null && scene.registry().valid(ghost_)) scene.destroy(ghost_);
+    auto& reg = scene.registry();
+    if (ghost_ != entt::null && reg.valid(ghost_)) {
+        if (restore_) {
+            auto& t = reg.get<TransformComponent>(ghost_);
+            t.position = restore_->first, t.rotation = restore_->second, t.scale = request_.scale;
+            scene.invalidateBody(ghost_);
+        } else {
+            scene.destroy(ghost_);
+        }
+    }
     ghost_ = entt::null;
+    restore_.reset();
 }
 
 PlacementTool::Result PlacementTool::update(Scene& scene, const PlacementInput& in) {
@@ -39,6 +60,7 @@ PlacementTool::Result PlacementTool::update(Scene& scene, const PlacementInput& 
     auto& reg = scene.registry();
     if (!reg.valid(ghost_)) { // deleted under us (undo, scene change)
         ghost_ = entt::null;
+        restore_.reset();
         return Result::Cancelled;
     }
     if (in.cancel) {
@@ -87,11 +109,13 @@ PlacementTool::Result PlacementTool::update(Scene& scene, const PlacementInput& 
         }
     }
     t.position = Vector3Add(point, Vector3Scale(up, below + raise_));
+    if (restore_ && scene.simulating()) scene.invalidateBody(ghost_); // in Play its body comes along
 
     if ((in.click && in.hovered) || in.enter) {
         placed_ = ghost_;
         ghost_ = entt::null;
-        again_ = in.shift;
+        again_ = in.shift && !restore_;
+        restore_.reset();
         return Result::Placed;
     }
     return Result::Active;
@@ -112,8 +136,9 @@ void PlacementTool::drawWorld(const Scene& scene) const {
 
 void PlacementTool::drawHint(ImDrawList& dl, ImVec2 min, ImVec2 size, bool gamepad) const {
     if (!active()) return;
-    const std::string what = "Placing " + (request_.label.empty() ? request_.asset : request_.label);
-    const char* keys = gamepad ? "RT / A place   X place more   B cancel   D-pad left/right turn   D-pad up/down raise   Y align"
+    const std::string what = (restore_ ? "Moving " : "Placing ") + (request_.label.empty() ? request_.asset : request_.label);
+    const char* keys = gamepad ? (restore_ ? "A put down   B put back   LB/RB or D-pad left/right turn   D-pad up/down size   Y align"
+                                           : "A / RT place   X place more   B cancel   LB/RB or D-pad left/right turn   D-pad up/down size   Y align")
                                : "Click place   Shift+Click place more   Right click / Esc cancel   Wheel turn   Shift+Wheel size   Alt+Wheel raise   N align";
     const ImVec2 a = ImGui::CalcTextSize(what.c_str()), b = ImGui::CalcTextSize(keys);
     const float w = std::max(a.x, b.x) + 24.0f, h = a.y + b.y + 16.0f;

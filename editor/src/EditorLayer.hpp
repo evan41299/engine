@@ -131,7 +131,9 @@ private:
     /// The wheel's sections from Project Settings > Quick Menu (hidden ones out, folder prefabs in).
     void buildQuickMenu();
     [[nodiscard]] bool quickMenuBusy() const { return radial_.isOpen() || placement_.active(); }
-    void gamepad(float dt); // EditorGamepad's controls outside Play (and Start + Back to stop)
+    void gamepad(float dt); // EditorGamepad's controls: outside Play, and editing while playing (Share)
+    void setPadEditing(bool on);
+    bool padEditing_ = false, padFast_ = false, gameCamBeforePadEdit_ = true;
     EditorGamepad pad_;
     bool padMenu_ = false; // the wheel was opened with LT: the stick points, RT chooses
     bool menuSticky_ = false, menuKeys_ = false; // Space let go without pointing: stays open, click chooses; arrows/digits were used

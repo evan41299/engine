@@ -48,8 +48,11 @@ public:
 
     /// Starts placing (replacing anything being placed). False if the asset can't be made.
     bool begin(eng::Scene& scene, PlacementRequest request);
-    /// Removes what's being placed (Esc, Play, a scene change).
+    /// Moves something already in the level the same way (a gamepad's A on it). Cancel puts it back.
+    bool adopt(eng::Scene& scene, entt::entity e, std::string label);
+    /// Removes what's being placed (Esc, Play, a scene change); something adopted goes back where it was.
     void cancel(eng::Scene& scene);
+    [[nodiscard]] bool adopted() const noexcept { return restore_.has_value(); }
     [[nodiscard]] bool active() const noexcept { return ghost_ != entt::null; }
     [[nodiscard]] const PlacementRequest& request() const noexcept { return request_; }
 
@@ -74,6 +77,7 @@ private:
     Quaternion base_{0, 0, 0, 1}; // the spawned ghost's own rotation
     bool align_ = false, again_ = false;
     std::optional<Vector3> surface_;
+    std::optional<std::pair<Vector3, Quaternion>> restore_; // adopted: where it was (position, rotation; scale is request_.scale)
     Vector3 normal_{0, 1, 0};
 };
 

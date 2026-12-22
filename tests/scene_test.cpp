@@ -1053,6 +1053,39 @@ void arenaDemo() {
 }
 #endif
 
+/// A body that doesn't exist yet (spawned this tick, or just rebuilt: me.scale) can still be moved:
+/// scripts make its physics body on the spot instead of failing with "no physics body".
+void spawnedBodyMoves() {
+    const auto dir = std::filesystem::temp_directory_path() / "eng_spawn_body";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "scripts"), std::filesystem::create_directories(dir / "prefabs");
+    std::ofstream(dir / "scripts" / "mover.swag") << "on begin\n    me.setVelocity(3, 0, 0)\n\nwhen tick\n    me.scale = 1.0\n    me.setVelocity(3, me.vy, 0)\n";
+    std::ofstream(dir / "scripts" / "maker.swag") << "when tick\n    if world.time > 0.05 and world.time < 0.07 then world.spawnAt(\"Mover\", 0, 2, 0)\n";
+    std::ofstream(dir / "prefabs" / "Mover.prefab.json") << R"({"version":2,"entities":[{"Id":"00000000000000a1","Tag":"Mover",
+        "Transform":{"position":[0,2,0],"rotation":[0,0,0,1],"scale":[1,1,1]},
+        "RigidBody":{"type":"dynamic","density":1,"friction":0,"restitution":0,"lockRotation":true},
+        "Collider":{"shape":"capsule","radius":0.4,"halfExtents":[0.4,0.9,0.4],"trigger":false},"Script":{"path":"mover.swag"}}]})";
+    AssetManager assets{dir};
+    Scene scene(assets);
+    scene.registry().emplace<Script>(scene.create("Maker")).path = "maker.swag";
+    AudioEngine audio;
+    Input input;
+    ScriptSystem scripts(dir, input, audio);
+    GameSession session(scene, scripts, input);
+    scene.setSimulating(true);
+    session.start(ProjectSettings{});
+    for (int i = 0; i < 30; ++i) session.fixedUpdate(1.0f / 60.0f);
+    for (const ScriptMessage& m : scripts.messages())
+        if (m.kind != ScriptMessage::Kind::Print) std::printf("     %s:%d %s\n", m.file.c_str(), m.line, m.text.c_str());
+    entt::entity mover = entt::null;
+    for (auto [e, tag] : scene.registry().view<const Tag>().each())
+        if (tag.name == "Mover") mover = e;
+    check(scripts.errorCount() == 0 && mover != entt::null && scene.registry().get<TransformComponent>(mover).position.x > 0.5f,
+          "a body spawned or rebuilt this tick can still be moved (no 'no physics body')");
+    session.stop();
+    std::filesystem::remove_all(dir);
+}
+
 void sequences() {
     using namespace seq;
     // ---- curves ----
@@ -1465,6 +1498,7 @@ int main() {
     devicesDemo(); // before tests register C++ systems that would run in its session
     particlesDemo();
     sequences();
+    spawnedBodyMoves();
 #ifdef ENGINE_DEMO_ASSETS
     arenaDemo();
 #endif

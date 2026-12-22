@@ -1113,7 +1113,8 @@ struct ScriptSystem::Impl::Call {
     // rotations (yaw/pitch/roll/turn) stay relative to the parent.
     [[nodiscard]] Vector3 pos() const { return hierarchy::worldPose(reg(), self).position; }
     void setPos(Vector3 p) const { hierarchy::setWorldPosition(reg(), self, p); }
-    [[nodiscard]] const PhysicsBody* body() const { return reg().try_get<PhysicsBody>(self); }
+    /// Made on the spot if it was spawned this tick (a joining player's character moves on its first tick).
+    [[nodiscard]] const PhysicsBody* body() const { return sys.scene->ensureBody(self); }
     [[nodiscard]] float num(int i) const { return static_cast<float>(args[i].AsDouble()); }
     [[nodiscard]] Vector3 vec(int i) const { return {num(i), num(i + 1), num(i + 2)}; }
     [[nodiscard]] const std::string& str(int i) const { return args[i].GetString().S; }
@@ -1496,7 +1497,7 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
               const entt::entity p = c.entity(0);
               if (p == entt::null) return c.fail("attachTo needs an entity, like: me.attachTo(Player)");
               const bool ok = hierarchy::attach(c.reg(), c.self, p);
-              if (ok && c.body()) c.sys.scene->invalidateBody(c.self);
+              if (ok && c.reg().all_of<PhysicsBody>(c.self)) c.sys.scene->invalidateBody(c.self); // re-made where it now is
               return c.retBool(ok);
           });
     E.add("detach", {}, "", "Let go of the parent, staying where it is in the world",

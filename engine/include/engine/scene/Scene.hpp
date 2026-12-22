@@ -73,6 +73,9 @@ public:
 
     /// Rebuild an entity's physics body after editing its RigidBody/Collider/TransformComponent.
     void invalidateBody(entt::entity e);
+    /// The entity's physics body, made now if it has RigidBody + Collider but none yet (spawned this
+    /// tick: bodies are otherwise made at the next physics step). Null: not a physics entity / not simulating.
+    const PhysicsBody* ensureBody(entt::entity e);
 
     [[nodiscard]] entt::registry& registry() noexcept { return registry_; }
     [[nodiscard]] const entt::registry& registry() const noexcept { return registry_; }
@@ -106,6 +109,7 @@ public:
 private:
     mutable DebugDraw debug_; // drawing is allowed from const code (debug.* from anywhere)
     void createPendingBodies();
+    void createBody(entt::entity e);
     /// A Hull collider's points: its mesh's vertices, scaled (body space).
     [[nodiscard]] std::vector<Vec3f> hullPoints(entt::entity e, Vector3 scale) const;
     void updateCameraArms(float dt);

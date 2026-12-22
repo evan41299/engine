@@ -192,16 +192,29 @@ std::vector<Vec3f> Scene::hullPoints(entt::entity e, Vector3 scale) const {
     return out;
 }
 
+const PhysicsBody* Scene::ensureBody(entt::entity e) {
+    if (!registry_.valid(e)) return nullptr;
+    if (const auto* b = registry_.try_get<PhysicsBody>(e)) return b;
+    if (!simulating_ || registry_.all_of<Inactive>(e) || !registry_.all_of<TransformComponent, RigidBody, Collider>(e)) return nullptr;
+    createBody(e);
+    return registry_.try_get<PhysicsBody>(e);
+}
+
 void Scene::createPendingBodies() {
     auto pending = registry_.view<const TransformComponent, const RigidBody, const Collider>(entt::exclude<PhysicsBody, Inactive>);
     if (pending.begin() == pending.end()) return;
-
     // Collect first: adding PhysicsBody while iterating a view that excludes it is unsafe.
     std::vector<entt::entity> batch(pending.begin(), pending.end());
-    for (const entt::entity e : batch) {
+    for (const entt::entity e : batch) createBody(e);
+}
+
+void Scene::createBody(entt::entity e) {
+    {
         // Simulated bodies leave their parent (as in Unreal): physics owns where they are now.
         if (registry_.get<RigidBody>(e).type == BodyType::Dynamic) hierarchy::attach(registry_, e, entt::null);
-        const auto& [t, rb, col] = pending.get<const TransformComponent, const RigidBody, const Collider>(e);
+        const auto& t = registry_.get<const TransformComponent>(e);
+        const auto& rb = registry_.get<const RigidBody>(e);
+        const auto& col = registry_.get<const Collider>(e);
         const auto world = hierarchy::worldPose(registry_, e);
         const BodyDesc desc{
             .type = rb.type,

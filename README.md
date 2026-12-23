@@ -570,8 +570,9 @@ console makes one any time).
 | LB / RB | down / up (turn what you're placing, smoothly while held) |
 | LT | your quick menu (its first section, **Co-op**: Simulate / Stop, Play, Restart, Leave) |
 | A | grab what's under your cursor and move it (A / RT put it down, X puts a copy down and keeps going, B puts it back) |
-| Y | the **tweak card** of what you're pointing at or holding: its components and settings, a Script's `arg`s (with their `@range`), **Add component** and Delete. D-pad up / down pick, stick (faster the longer it's held) or D-pad left / right change, A flips toggles, cycles choices, opens a component; B or Y closes it |
+| Y | the **tweak card** of what you're pointing at or holding: its components and settings, a Script's `arg`s (with their `@range`), the MeshRenderer's material (pick from the project's) and that material's parameters (a bare material gets the entity's own instance, `materials/<Name>.mat.json`, on the first change; saved when the card closes; instance edits change everything using that instance and aren't in undo), **Add component** and Delete. D-pad up / down pick, stick (faster the longer it's held) or D-pad left / right change, A flips toggles, cycles choices, opens a component; B or Y closes it |
 | RT | again: your last placement |
+| (quick menu) Snap | controller placement snaps to the grid, the snap angle and size: on by default, toggled in the quick menu (co-op section, or Controller when opened with a pad) |
 | D-pad left / right | **undo / redo, yours only** |
 | D-pad up / down | render mode in your view (lit, unlit, wireframe, lighting, collision, normals) / clean view (no grid, helpers, boxes) |
 | R3 | ping where you're looking: everyone sees a marker in your color (at the screen edge if it's off screen) |

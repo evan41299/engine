@@ -3,12 +3,18 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <map>
 
 #include <raylib.h>
 #include <raymath.h>
 
+#include <engine/assets/AssetManager.hpp>
+#include <engine/core/Platform.hpp>
 #include <engine/game/Registry.hpp>
+#include <engine/render/MaterialLibrary.hpp>
+#include <engine/render/MaterialParams.hpp>
 #include <engine/scene/ComponentJson.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Particles.hpp>
@@ -64,6 +70,11 @@ void flatten(Scene& scene, entt::entity e, const std::string& comp, const json& 
         CoopCard::Row r = row(K::Text, label, v.get<std::string>());
         r.choices = CoopCard::choicesFor(scene, e, comp, key);
         if (!r.choices.empty()) r.kind = K::Choice;
+        if (comp == "MeshRenderer" && key == "material") { // "materials/Gold.mat.json": "Gold"
+            const std::string& k = v.get_ref<const std::string&>();
+            r.value = k.empty() ? "(default)" : k.substr(k.find_last_of("/:") + 1);
+            r.value.resize(std::min(r.value.find('.'), r.value.size()));
+        }
         return out.push_back(std::move(r));
     }
     if (depth > 3) return;
@@ -186,7 +197,128 @@ bool CoopCard::editArg(Scene& scene, entt::entity e, const Row& r, float a, int 
     return true;
 }
 
+namespace {
+// A material's parameters from its GLSL (pure text), cached by file time.
+const std::vector<material::ParamDesc>& paramsOf(const AssetManager& assets, const std::string& materialKey) {
+    struct Cached {
+        std::filesystem::file_time_type stamp;
+        std::vector<material::ParamDesc> params;
+    };
+    static std::map<std::string, Cached> cache;
+    const std::filesystem::path file = assets.path(materialKey);
+    std::error_code ec;
+    const auto stamp = std::filesystem::last_write_time(file, ec);
+    Cached& c = cache[materialKey];
+    if (c.stamp != stamp || c.params.empty()) {
+        std::ifstream in(file, std::ios::binary);
+        c = {stamp, material::parse(std::string{std::istreambuf_iterator<char>(in), {}})};
+    }
+    return c.params;
+}
+constexpr const char* kVecAxes[]{"x", "y", "z", "w"};
+} // namespace
+
+std::vector<std::string> CoopCard::materialChoices(const Scene& scene) {
+    namespace fs = std::filesystem;
+    std::vector<std::string> out{""};
+    const AssetManager& assets = scene.assets();
+    std::error_code ec;
+    for (auto it = fs::recursive_directory_iterator(assets.root(), ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+        if (const std::string key = assets.keyOf(it->path()); material::isMaterial(key) || material::isInstance(key)) out.push_back(key);
+    std::sort(out.begin() + 1, out.end());
+    for (const auto& f : fs::directory_iterator(engineContentDir() / "materials", ec))
+        if (const std::string key = "engine:materials/" + utf8(f.path().filename()); material::isMaterial(key) || material::isInstance(key)) out.push_back(key);
+    return out;
+}
+
+void CoopCard::materialRows(Scene& scene, entt::entity e, std::vector<Row>& out) const {
+    const auto& mr = scene.registry().get<MeshRenderer>(e);
+    const MaterialInstance* inst = materials_->instance(mr.material);
+    if (!inst) return;
+    for (const material::ParamDesc& d : paramsOf(scene.assets(), inst->material)) {
+        if (d.hidden) continue;
+        const material::ParamValue& v = inst->value(d);
+        Row r;
+        r.component = "MeshRenderer", r.param = d.name, r.label = d.label, r.depth = 2;
+        switch (d.type) {
+        case material::ParamType::Bool: r.kind = Row::Kind::Toggle, r.value = v.v[0] != 0.0f ? "on" : "off"; break;
+        case material::ParamType::Int:
+            r.kind = d.options.empty() ? Row::Kind::Integer : Row::Kind::Choice, r.choices = d.options;
+            r.value = d.options.empty() ? std::to_string(static_cast<int>(v.v[0])) : d.options[static_cast<size_t>(std::clamp(static_cast<int>(v.v[0]), 0, static_cast<int>(d.options.size()) - 1))];
+            break;
+        case material::ParamType::Texture: r.kind = Row::Kind::Text, r.value = v.texture.empty() ? d.textureDefault : v.texture.substr(v.texture.find_last_of("/:") + 1); break;
+        default:
+            for (int k = 0; k < material::components(d.type); ++k) {
+                Row c = r;
+                c.kind = Row::Kind::Number, c.channel = k, c.value = fmt("%.2f", v.v[static_cast<size_t>(k)]);
+                if (material::components(d.type) > 1) c.label += std::string(" ") + (d.color ? kChannels[k] : kVecAxes[k]);
+                out.push_back(std::move(c));
+            }
+            continue;
+        }
+        out.push_back(std::move(r));
+    }
+}
+
+bool CoopCard::editParam(Scene& scene, entt::entity e, const Row& r, float a, int step, bool press) {
+    auto& mr = scene.registry().get<MeshRenderer>(e);
+    MaterialInstance* inst = materials_->instance(mr.material);
+    if (!inst) return false;
+    const auto& params = paramsOf(scene.assets(), inst->material);
+    const auto d = std::ranges::find(params, r.param, &material::ParamDesc::name);
+    if (d == params.end()) return false;
+    material::ParamValue v = inst->value(*d);
+    bool changed = false;
+    switch (d->type) {
+    case material::ParamType::Bool:
+        if (press || step) v.v[0] = v.v[0] != 0.0f ? 0.0f : 1.0f, changed = true;
+        break;
+    case material::ParamType::Int: {
+        const int n = static_cast<int>(d->options.size());
+        if (n && (press || step)) v.v[0] = static_cast<float>((static_cast<int>(v.v[0]) + (step < 0 ? -1 : 1) + n) % n), changed = true;
+        else if (!n) {
+            carry_ += a * 6.0f;
+            const int whole = static_cast<int>(carry_);
+            carry_ -= static_cast<float>(whole);
+            if (whole || step) v.v[0] += static_cast<float>(whole + step), changed = true;
+        }
+        break;
+    }
+    case material::ParamType::Texture: break;
+    default: {
+        float& x = v.v[static_cast<size_t>(std::clamp(r.channel, 0, 3))];
+        const float span = d->hasRange() ? (d->max - d->min) * 0.5f : d->color ? 0.5f : std::max(std::abs(x), 1.0f) * 1.5f;
+        float now = x + a * span + static_cast<float>(step) * (d->hasRange() ? span * 0.1f : d->color ? 0.05f : 0.1f);
+        if (d->hasRange()) now = std::clamp(now, d->min, d->max);
+        else if (d->color) now = std::clamp(now, 0.0f, 1.0f);
+        if (now != x) x = std::round(now * 1000.0f) / 1000.0f, changed = true;
+    }
+    }
+    if (!changed) return false;
+    if (!material::isInstance(mr.material)) { // a bare material: give this entity an instance of its own
+        const auto* tag = scene.registry().try_get<Tag>(e);
+        const std::string base = "materials/" + (tag && !tag->name.empty() ? tag->name : std::string("Entity"));
+        std::string key = base + std::string(material::kInstanceExt);
+        for (int i = 2; std::filesystem::exists(scene.assets().path(key)); ++i) key = base + std::to_string(i) + std::string(material::kInstanceExt);
+        if (!materials_->createInstance(key, mr.material.empty() ? std::string(material::kDefaultMaterial) : mr.material)) return false;
+        mr.material = key;
+        inst = materials_->instance(key);
+        if (!inst) return false;
+    }
+    inst->set(d->name, v);
+    editedMaterials_.insert(mr.material);
+    return true;
+}
+
+void CoopCard::close() {
+    open_ = false;
+    if (materials_)
+        for (const std::string& key : std::exchange(editedMaterials_, {}))
+            if (MaterialInstance* inst = materials_->instance(key)) materials_->save(*inst);
+}
+
 std::vector<std::string> CoopCard::choicesFor(Scene& scene, entt::entity e, const std::string& component, const std::string& key) {
+    if (component == "MeshRenderer" && key == "material") return materialChoices(scene);
     static const std::map<std::pair<std::string, std::string>, std::vector<std::string>> builtIn{
         {{"RigidBody", "type"}, {"static", "kinematic", "dynamic"}},
         {{"Collider", "shape"}, {"box", "sphere", "capsule", "hull"}},
@@ -205,8 +337,9 @@ std::vector<std::string> CoopCard::choicesFor(Scene& scene, entt::entity e, cons
     return {};
 }
 
-void CoopCard::open(Scene& scene, entt::entity e, ScriptSystem* scripts) {
-    scripts_ = scripts, adding_ = false, held_ = 0.0f;
+void CoopCard::open(Scene& scene, entt::entity e, ScriptSystem* scripts, MaterialLibrary* materials) {
+    if (open_) close();
+    scripts_ = scripts, materials_ = materials, adding_ = false, held_ = 0.0f;
     open_ = scene.registry().valid(e);
     if (!open_) return;
     id_ = scene.idOf(e);
@@ -239,6 +372,7 @@ std::vector<CoopCard::Row> CoopCard::rows(Scene& scene) const {
         out.push_back(std::move(head));
         if (open && comp == "Script" && scripts_) scriptRows(scene, e, out);
         else if (open) flatten(scene, e, comp, v, json::json_pointer("/" + comp), "", 1, out);
+        if (open && comp == "MeshRenderer" && materials_) materialRows(scene, e, out);
     }
     Row add;
     add.kind = Row::Kind::AddMenu, add.label = "Add component";
@@ -286,6 +420,7 @@ CoopCard::Outcome CoopCard::update(Scene& scene, const Input& in) {
     const float boost = 1.0f + std::min(held_ * held_, 19.0f);
     const float a = std::abs(in.adjust) > 0.2f ? in.adjust * std::abs(in.adjust) * boost : 0.0f;
     if (!r.arg.empty()) return scripts_ && editArg(scene, e, r, a * in.dt, in.step, in.press) ? Outcome::Changed : Outcome::None;
+    if (!r.param.empty()) return materials_ && editParam(scene, e, r, a * in.dt, in.step, in.press) ? Outcome::Changed : Outcome::None;
     if (r.kind == K::Component) {
         if (in.press && !expanded_.erase(r.component)) expanded_.insert(r.component);
         return Outcome::None;

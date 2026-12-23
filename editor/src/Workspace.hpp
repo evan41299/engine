@@ -33,6 +33,7 @@ public:
         std::string packageCMake, packageGenerator, packageCompiler, packageOutput, packageEngineSource;
         bool packageShipping = true;
         bool snap = false;      // Ctrl inverts
+        bool padSnap = true;    // placing with a controller (solo and co-op): its own snap, on unless turned off in the quick menu
         float snapMove = 0.5f, snapRotate = 15.0f, snapScale = 0.1f;
 
         // Scripts & Code

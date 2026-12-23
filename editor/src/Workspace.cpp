@@ -92,6 +92,7 @@ const PrefField kPrefFields[] = {
     {"PackageEngineSource", nullptr, nullptr, &P::packageEngineSource},
     {"PackageShipping", &P::packageShipping},
     {"Snap", &P::snap},
+    {"PadSnap", &P::padSnap},
     {"SnapMove", nullptr, &P::snapMove},
     {"SnapRotate", nullptr, &P::snapRotate},
     {"SnapScale", nullptr, &P::snapScale},

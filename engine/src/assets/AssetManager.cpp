@@ -1,4 +1,5 @@
 #include "engine/assets/AssetManager.hpp"
+#include "engine/assets/Gltf.hpp"
 #include "engine/plugin/Plugins.hpp"
 
 #include <algorithm>
@@ -191,6 +192,10 @@ ModelHandle AssetManager::model(std::string_view key) {
     return models_.acquire(key, [this](std::string_view k) {
         if (k.starts_with(kBuiltin)) return loadBuiltin(k.substr(kBuiltin.size()));
         const std::filesystem::path path = this->path(k);
+        if (const std::string why = gltf::problem(path); !why.empty()) { // raylib crashes on a glTF without its buffers
+            TraceLog(LOG_ERROR, "ASSETS: can't load '%s': %s. Using a cube", eng::utf8(path).c_str(), why.c_str());
+            return loadBuiltin("cube");
+        }
         Model m = LoadModel(eng::utf8(path).c_str());
         if (m.meshCount > 0 && m.meshes[0].vertexCount > 0) return m;
         UnloadModel(m); // missing/corrupt file: keep the handle valid with a visible fallback

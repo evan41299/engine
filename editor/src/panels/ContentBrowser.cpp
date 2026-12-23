@@ -1,6 +1,7 @@
 #include "../ui/NumberFields.hpp"
 #include "panels/ContentBrowser.hpp"
 #include "../NameCheck.hpp"
+#include <engine/assets/Gltf.hpp>
 #include <engine/core/Platform.hpp>
 
 #include <algorithm>
@@ -428,6 +429,7 @@ void ContentBrowser::drawPopups(EditorContext& ctx) {
 void ContentBrowser::importFiles(const std::vector<std::string>& paths) {
     int copied = 0;
     std::string badName; // a file that copies fine here but can't exist on another OS
+    std::string missing; // a glTF whose .bin wasn't beside it
     for (const std::string& src : paths) {
         std::error_code ec;
         const fs::path from = eng::fromUtf8(src);
@@ -435,6 +437,13 @@ void ContentBrowser::importFiles(const std::vector<std::string>& paths) {
         fs::copy(from, to, fs::copy_options::recursive, ec);
         if (ec) continue;
         ++copied;
+        for (const eng::gltf::External& x : eng::gltf::externalFiles(from)) { // a .gltf's .bin and textures come along
+            const fs::path need = from.parent_path() / eng::fromUtf8(x.path), there = to.parent_path() / eng::fromUtf8(x.path);
+            if (fs::exists(there, ec) || !fs::exists(need, ec)) continue;
+            fs::create_directories(there.parent_path(), ec);
+            fs::copy(need, there, ec);
+        }
+        if (const std::string why = eng::gltf::problem(to); !why.empty() && missing.empty()) missing = "'" + eng::utf8(to.filename()) + "' is " + why;
         if (!badName.empty()) continue;
         const std::string name = eng::utf8(to.filename());
         if (const auto problem = eng::files::nameProblem(name); !problem.empty()) badName = "'" + name + "': " + std::string(problem);
@@ -443,6 +452,7 @@ void ContentBrowser::importFiles(const std::vector<std::string>& paths) {
     status_ = "Imported " + std::to_string(copied) + " of " + std::to_string(paths.size()) + " into " +
               (current_ == root_ ? "assets" : relative(current_));
     if (!badName.empty()) status_ += ". Rename " + badName;
+    if (!missing.empty()) status_ += ". " + missing;
     dirty_ = true;
 }
 

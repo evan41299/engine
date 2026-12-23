@@ -11,6 +11,7 @@
 namespace eng {
 class Scene;
 class ScriptSystem;
+class MaterialLibrary;
 }
 
 namespace editor {
@@ -19,7 +20,10 @@ namespace editor {
 /// (Y on something). Works from each component's saved JSON, so every component, the engine's and
 /// the game's C++ ones, shows up without UI code of its own: numbers adjust with the stick (faster the
 /// longer it's held), toggles and choices (enum names) flip with A, the D-pad steps. Rotation shows as
-/// degrees; a Script shows its script's `arg`s; "Add component" lists what it doesn't have yet.
+/// degrees; a Script shows its script's `arg`s; a MeshRenderer picks its material from the project's
+/// and shows that material instance's parameters (a bare material gets an instance of its own, made
+/// on the first change: <Entity>.mat.json, saved when the card closes); "Add component" lists what it
+/// doesn't have yet.
 class CoopCard {
 public:
     struct Row {
@@ -33,7 +37,8 @@ public:
         std::string value;     // as shown
         int depth = 0;
         std::string arg;       // a script arg's name (Script rows)
-        int channel = -1;      // a color arg's r, g, b, a
+        int channel = -1;      // a color arg's r, g, b, a; a vector parameter's x, y, z, w
+        std::string param;     // a material parameter's name (MeshRenderer rows)
     };
     struct Input {
         int move = 0;        // D-pad up / down: -1 / +1
@@ -45,8 +50,9 @@ public:
     };
     enum class Outcome { None, Changed, Delete, Close };
 
-    void open(eng::Scene& scene, entt::entity e, eng::ScriptSystem* scripts = nullptr); // scripts: Script args
-    void close() noexcept { open_ = false; }
+    /// scripts: Script args; materials: material parameters (either may be null: not shown).
+    void open(eng::Scene& scene, entt::entity e, eng::ScriptSystem* scripts = nullptr, eng::MaterialLibrary* materials = nullptr);
+    void close(); // saves material instances it changed
     [[nodiscard]] bool isOpen() const noexcept { return open_; }
     [[nodiscard]] eng::EntityId id() const noexcept { return id_; }
     [[nodiscard]] const std::string& before() const noexcept { return before_; } // the entity as it was when opened (undo)
@@ -66,6 +72,9 @@ public:
     };
     [[nodiscard]] static std::vector<Addable> addables();
 
+    /// Material keys to pick from: "" (the default), the project's materials and instances, the engine's.
+    [[nodiscard]] static std::vector<std::string> materialChoices(const eng::Scene& scene);
+
     /// Enum names for a field: the engine's own components and game components' FieldInfo::names.
     [[nodiscard]] static std::vector<std::string> choicesFor(eng::Scene& scene, entt::entity e, const std::string& component, const std::string& key);
 
@@ -79,6 +88,10 @@ private:
     float carry_ = 0.0f; // integers: the stick's fraction so far
     float held_ = 0.0f;  // how long the stick has been held on this row: the faster it changes
     eng::ScriptSystem* scripts_ = nullptr;
+    eng::MaterialLibrary* materials_ = nullptr;
+    std::set<std::string> editedMaterials_;
+    void materialRows(eng::Scene& scene, entt::entity e, std::vector<Row>& out) const;
+    bool editParam(eng::Scene& scene, entt::entity e, const Row& r, float a, int step, bool press);
     void scriptRows(eng::Scene& scene, entt::entity e, std::vector<Row>& out) const;
     bool editArg(eng::Scene& scene, entt::entity e, const Row& r, float a, int step, bool press);
 };

@@ -323,7 +323,7 @@ void EditorLayer::coopIdle(CoopMember& m, ImVec2 sz) {
             m.placement.adopt(*scene_, e, tag ? tag->name : "it");
         }
     } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP)) { // Y: its card
-        if (const entt::entity e = pointedAt(); e != entt::null && free(e)) m.card.open(*scene_, e, scripts_.get());
+        if (const entt::entity e = pointedAt(); e != entt::null && free(e)) m.card.open(*scene_, e, scripts_.get(), &app_->materials());
     } else if (in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) || in.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) { // undo / redo, theirs only
         const bool undo = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT);
         const std::string what = undo ? coopHistory_.undo(m.pad, *scene_, blocked) : coopHistory_.redo(m.pad, *scene_, blocked);
@@ -486,14 +486,14 @@ void EditorLayer::coopImGui() {
             if (const int turn = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) - in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT)) pi.wheel = static_cast<float>(turn); // a snap step
             pi.turn = in.shoulderTurn(io.DeltaTime); // LB / RB: smooth while held
             if (const int grow = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP) - in.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) pi.wheel = static_cast<float>(grow), pi.shift = true;
-            pi.snap = prefs.snap, pi.snapMove = prefs.snapMove, pi.snapRotate = prefs.snapRotate, pi.snapScale = prefs.snapScale;
+            pi.snap = prefs.padSnap, pi.snapMove = prefs.snapMove, pi.snapRotate = prefs.snapRotate, pi.snapScale = prefs.snapScale;
             const bool adopted = m.placement.adopted();
             if (m.placement.update(*scene_, pi) == quickmenu::PlacementTool::Result::Placed) {
                 const entt::entity put = m.placement.placed();
                 coopHistory_.record(m.pad, {m.placement.request().label, {editor::CoopHistory::change(*scene_, put, adopted ? std::exchange(m.grabBefore, {}) : std::string{})}});
                 ctx_->selection.set(put);
                 if (!playing()) actions_->commit();
-                if (edit) m.card.open(*scene_, put, scripts_.get());
+                if (edit) m.card.open(*scene_, put, scripts_.get(), &app_->materials());
                 else if (m.placement.again()) m.placement.begin(*scene_, m.placement.request());
             }
             m.placement.drawHint(dl, o, sz, true);

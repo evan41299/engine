@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include <engine/assets/AssetManager.hpp>
+#include <engine/assets/Gltf.hpp>
 #include <engine/render/PointLights.hpp>
 #include <engine/render/PostProcessVolumes.hpp>
 #include <engine/scene/CameraLens.hpp>
@@ -26,6 +27,7 @@
 #include <engine/project/Project.hpp>
 #include <engine/project/QuickMenu.hpp>
 #include <engine/render/GameView.hpp>
+#include <engine/render/MaterialLibrary.hpp>
 #include <engine/render/SceneRenderer.hpp>
 #include <engine/script/Hud.hpp>
 #include <engine/script/ScriptSystem.hpp>
@@ -1487,6 +1489,50 @@ void coopEditing() {
     const auto& args = reg.get<Script>(c).args;
     const bool argsSet = args.contains("speed") && std::get<double>(args.at("speed")) == 2.5 && args.contains("lit") && !std::get<bool>(args.at("lit"));
     check(listed && added && argsSet && card.update(s, {.back = true}) == editor::CoopCard::Outcome::Close, "Co-op card: add component, script args");
+
+    // A material's parameters: a bare material gets an instance of the entity's own on the first change, saved on close.
+    const auto mdir = std::filesystem::temp_directory_path() / "eng_coopmat";
+    std::filesystem::remove_all(mdir);
+    std::filesystem::create_directories(mdir / "materials");
+    std::ofstream(mdir / "materials" / "Plain.material.glsl") << "uniform float roughness = 0.5; // @range(0,1)\nuniform vec3 glow = vec3(0.0); // @color\n";
+    AssetManager massets{mdir};
+    Scene ms(massets);
+    MaterialLibrary lib(massets);
+    const entt::entity block = ms.create("Block");
+    ms.registry().emplace<MeshRenderer>(block).material = "materials/Plain.material.glsl";
+    editor::CoopCard mc;
+    mc.open(ms, block, nullptr, &lib);
+    const auto mgo = [&](const std::string& label) {
+        const auto at = [&] {
+            const auto rows = mc.rows(ms);
+            const auto it = std::ranges::find_if(rows, [&](const auto& r) { return r.label == label; });
+            return it == rows.end() ? -1 : static_cast<int>(it - rows.begin());
+        };
+        for (int i = 0; i < 200 && mc.cursor() != at(); ++i) mc.update(ms, {.move = 1});
+        return mc.cursor() == at();
+    };
+    const auto choices = editor::CoopCard::materialChoices(ms);
+    mgo("MeshRenderer") && (mc.update(ms, {.press = true}), true);
+    const bool found = mgo("Roughness") && mgo("Glow g");
+    mgo("Roughness");
+    mc.update(ms, {.step = 1}); // a tenth of half its range
+    const std::string key = ms.registry().get<MeshRenderer>(block).material;
+    mc.close();
+    std::ifstream saved(mdir / "materials" / "Block.mat.json");
+    const std::string text{std::istreambuf_iterator<char>(saved), {}};
+    check(found && key == "materials/Block.mat.json" && text.find("roughness") != std::string::npos && text.find("0.55") != std::string::npos &&
+              std::ranges::find(choices, "materials/Plain.material.glsl") != choices.end() && choices.front().empty(),
+          "Co-op card: material choices, parameters, its own instance, saved");
+
+    // A .gltf without its .bin crashed raylib's loader: it's caught before loading.
+    std::ofstream(mdir / "car.gltf") << R"({"asset": {"version": "2.0"}, "buffers": [{"uri": "car%20parts.bin", "byteLength": 4}],
+        "images": [{"uri": "paint.png"}, {"uri": "data:image/png;base64,AAAA"}]})";
+    const auto ext = eng::gltf::externalFiles(mdir / "car.gltf");
+    const std::string missing = eng::gltf::problem(mdir / "car.gltf");
+    std::ofstream(mdir / "car parts.bin") << "abcd";
+    check(ext.size() == 2 && ext[0].path == "car parts.bin" && ext[0].buffer && !ext[1].buffer && missing.find("car parts.bin") != std::string::npos &&
+              eng::gltf::problem(mdir / "car.gltf").empty(),
+          "glTF: the files it points at, a missing buffer caught");
 }
 
 void consoleAndStarts() {

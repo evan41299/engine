@@ -8,6 +8,7 @@
 #include <imgui.h>
 #include <raymath.h>
 
+#include <engine/core/Console.hpp>
 #include <engine/core/Platform.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
@@ -128,6 +129,13 @@ const std::vector<CommandDevice>& EditorLayer::editorDevices() {
     f.push_back({"simulate", {}, "", "Run the level with nobody in it: scripts, physics, AI tick (Stop goes back)", run(RunRequest::Simulate)});
     f.push_back({"play", {}, "", "Play: in co-op, a player for each of you, where you're looking from", run(RunRequest::Play)});
     f.push_back({"stop", {}, "", "Back to editing the level as it was", run(RunRequest::Stop)});
+    f.push_back({"toggleSnap", {}, "", "Snap on / off for placing with a controller (to the grid, by the snap angle and size)",
+                 [this](Args, std::string&) -> CommandResult {
+                     bool& on = workspace_->prefs().padSnap;
+                     on = !on;
+                     eng::console().print(std::string("Controller snap ") + (on ? "on" : "off"));
+                     return {};
+                 }});
     f.push_back({"restart", {}, "", "Start the simulation or Play again from the level as it was", run(RunRequest::Restart)});
     f.push_back({"coop", {"on:bool"}, "", "Co-op editing: every controller gets its own view, cursor and quick menu (F8)",
                  [this](Args a, std::string&) -> CommandResult {
@@ -226,9 +234,13 @@ void EditorLayer::buildQuickMenu(quickmenu::RadialMenu& radial, std::vector<std:
         };
         if (!playing()) add("Simulate", "play", "editor.simulate()"), add("Play", "player", "editor.play()");
         else add("Stop", "stop", "editor.stop()"), add("Restart", "restart", "editor.restart()"), add("Play", "player", "editor.play()");
+        add(workspace_->prefs().padSnap ? "Snap: on" : "Snap: off", "grid", "editor.toggleSnap()");
         add("Leave co-op", "close", "editor.coop(false)");
         sections.push_back(std::move(sec));
         quickItems.push_back(std::move(items));
+    } else if (pad_.active()) { // opened with a controller: its snap
+        sections.push_back({"Controller", IM_COL32(255, 196, 60, 255), {{workspace_->prefs().padSnap ? "Snap: on" : "Snap: off", "grid"}}, ""});
+        quickItems.push_back({{"Snap", "editor.toggleSnap()"}});
     }
     for (const QuickMenuSection& s : project_.quickMenu.sections) {
         if (s.hidden) continue;
@@ -326,7 +338,7 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         if (const auto choice = radial_.update(in)) {
             lastChoice_ = *choice;
             const QuickItem& item = quickItems_[static_cast<size_t>(choice->section)][static_cast<size_t>(choice->item)];
-            lastCommand_ = item.command, lastLabel_ = item.label;
+            if (item.command != "editor.toggleSnap()") lastCommand_ = item.command, lastLabel_ = item.label; // RT repeats placing, not toggling
             runEditorCommand(item.command, item.label);
         }
         if (!radial_.isOpen()) padMenu_ = menuSticky_ = menuKeys_ = false;
@@ -356,7 +368,7 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         if (const int turn = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) - pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT)) in.wheel = static_cast<float>(turn); // a snap step
         in.turn = pad_.shoulderTurn(io.DeltaTime); // LB / RB: smooth while held
         if (const int grow = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP) - pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) in.wheel = static_cast<float>(grow), in.shift = true;
-        in.snap = prefs.snap != io.KeyCtrl; // Ctrl inverts, as for the gizmo
+        in.snap = pad_.active() ? prefs.padSnap : prefs.snap != io.KeyCtrl; // Ctrl inverts, as for the gizmo; a controller has its own
         in.snapMove = prefs.snapMove, in.snapRotate = prefs.snapRotate, in.snapScale = prefs.snapScale;
         if (placement_.update(*scene_, in) == quickmenu::PlacementTool::Result::Placed) {
             ctx_->selection.set(placement_.placed());

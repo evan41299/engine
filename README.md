@@ -1166,7 +1166,7 @@ its own settings, who's connected and recent activity (also in the console).
 
 It can ship in a game too, for Jackbox-style phone controllers: Http is off by default, so a packaged
 game only has it when the project turns it on in Window > Plugins (an editor-only plugin that uses it,
-like the Web IDE, doesn't pull it into the game). There the console has `http.start [port] [lan]`,
+like Web Edit, doesn't pull it into the game). There the console has `http.start [port] [lan]`,
 `http.stop` and `http.status`, and the game pumps the server every frame. It's plain HTTP: don't
 forward the port to the internet.
 
@@ -1198,12 +1198,12 @@ always running, growing to 16 under load and shrinking again when idle; idle con
 3 s; requests over 32 MB refused. Plenty for a couple of people on phones; a party game with a room full
 of phones raises the thread cap.
 
-### Web IDE (plugin)
+### Web Edit (plugin)
 
 While some people build with controllers (F8), others can work on the code from a browser on any
-device on the network, at `/ide/` on the Http plugin's server (Window > Web Server; the QR code can
+device on the network, at `/edit/` on (old `/ide/` links still land there) the Http plugin's server (Window > Web Server; the QR code can
 open it directly). The page lists the project's Swag scripts and shaders (the engine's own content and
-the generated API headers read-only; *Allow editing the engine's content*, under Web IDE in the Web
+the generated API headers read-only; *Allow editing the engine's content*, under Web Edit in the Web
 Server window, unlocks the engine's), opens them in tabs in Monaco (VS Code's editor, from a CDN;
 offline it falls back to a plain text box) and saves with Ctrl+S or the header's **Save** button (every
 changed tab), which the editor hot-reloads as if you'd saved it yourself. Word wrap is on (Alt+Z toggles it).
@@ -1226,9 +1226,18 @@ changed tab), which the editor hot-reloads as if you'd saved it yourself. Word w
   the Web Server window's *Check for saves every* and *Check problems after typing* (0: only on save)
   set how often pages ask. Frames with nothing queued from the server cost one atomic read.
 
-Under the hood: the `/ide` mount (`WebIDEFiles.hpp`) serves `plugins/WebIDE/content/web/index.html`
+**Level** (the header's *Code / Level* switch): the level's hierarchy in the left drawer, and the
+picked entity's components in the middle, every value editable: numbers typed or dragged sideways on
+their name, on/offs, colors, rotations in degrees, named choices (a collider's shape, a body's type, a
+material, a script and its args with their defaults, entity args picked by name), anything else as
+JSON. *+ Add component* and *Remove* as in the controller Y card. It edits as a co-op player would:
+- its own **undo / redo** (↶ ↷, Ctrl+Z / Ctrl+Shift+Z), per name: one drag is one step;
+- what a controller is holding (grabbed, or its card open) is shown as theirs and can't be changed;
+- edits made while simulating stick, like co-op ones. The editor's own undo gets a step too.
+
+Under the hood: the `/edit` mount (`WebEditFiles.hpp`) serves `plugins/WebEdit/content/web/index.html`
 and a small JSON API; files are read and written on the server's threads (written whole, through a
-temporary file), and errors and code assist run on the main thread through `onMain()`.
+temporary file), and errors, code assist and level edits (`LevelEdit.hpp`, through the editor's `EditorContext::remote` hooks) run on the main thread through `onMain()`.
 
 ## Local multiplayer (split screen)
 

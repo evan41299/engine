@@ -1,11 +1,11 @@
 #include <chrono>
-#include "WebIDEFiles.hpp"
+#include "WebEditFiles.hpp"
 
 #include <algorithm>
 #include <fstream>
 #include <sstream>
 
-namespace webide {
+namespace webedit {
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
@@ -126,13 +126,13 @@ std::optional<fs::path> Files::resolve(std::string_view id, bool* readOnly) cons
     return root->dir / rel;
 }
 
-eng::http::Mount mount(std::shared_ptr<Files> files, fs::path webDir, Assist assist) {
+eng::http::Mount mount(std::shared_ptr<Files> files, fs::path webDir, Assist assist, Level level) {
     using eng::http::Request, eng::http::Response;
-    auto handle = [files, webDir = std::move(webDir), assist = std::move(assist)](const Request& req, Response& res) {
+    auto handle = [files, webDir = std::move(webDir), assist = std::move(assist), level = std::move(level)](const Request& req, Response& res) {
         auto& server = eng::http::server();
         if (req.path == "/" && req.method == "GET") {
             const auto page = readText(webDir / "index.html");
-            return page ? res.page(*page) : res.error(500, "index.html is missing from the WebIDE plugin's content/web");
+            return page ? res.page(*page) : res.error(500, "index.html is missing from the WebEdit plugin's content/web");
         }
         if (req.path == "/api/files" && req.method == "GET") {
             json list = json::array();
@@ -159,7 +159,7 @@ eng::http::Mount mount(std::shared_ptr<Files> files, fs::path webDir, Assist ass
                 return res.json({{"error", current.empty() ? "It was deleted" : "It changed since you opened it"}, {"version", current}}, 409);
             std::error_code ec;
             fs::create_directories(file->parent_path(), ec);
-            const fs::path temp = fs::path(*file) += ".webide-tmp";
+            const fs::path temp = fs::path(*file) += ".webedit-tmp";
             {
                 std::ofstream out(temp, std::ios::binary | std::ios::trunc);
                 if (!(out << req.body)) return res.error(500, "Can't write it");
@@ -172,7 +172,7 @@ eng::http::Mount mount(std::shared_ptr<Files> files, fs::path webDir, Assist ass
         }
         if (req.path == "/api/versions" && req.method == "GET") {
             const std::string name = req.param("name").empty() ? "someone" : req.param("name"), file = req.param("file");
-            server.seen(name, req.remote, "Web IDE" + (file.empty() ? std::string{} : ": " + file));
+            server.seen(name, req.remote, "Web Edit" + (file.empty() ? std::string{} : ": " + file));
             json versions = json::object(); // only the open tabs': a stat each, never a walk of the project
             const std::string idList = req.param("ids");
             for (std::string_view ids = idList; !ids.empty();) {
@@ -184,11 +184,23 @@ eng::http::Mount mount(std::shared_ptr<Files> files, fs::path webDir, Assist ass
             (void)files->files(&stamp);
             json people = json::array();
             for (const auto& p : server.people()) {
-                const std::string prefix = "Web IDE: ";
+                const std::string prefix = "Web Edit: ";
                 people.push_back({{"name", p.name}, {"file", p.where.starts_with(prefix) ? p.where.substr(prefix.size()) : std::string{}}});
             }
             const Tuning& t = files->tuning;
             return res.json({{"versions", versions}, {"list", stamp}, {"poll", t.pollMs.load()}, {"check", t.checkMs.load()}, {"people", people}});
+        }
+        if (req.path.starts_with("/api/level/") && level) {
+            json args = req.body.empty() ? json::object() : json::parse(req.body, nullptr, false);
+            if (!args.is_object()) return res.error(400, "Expected JSON");
+            for (const auto& [k, v] : req.params)
+                if (k != "t" && !args.contains(k)) args[k] = v;
+            if (!args.contains("name")) args["name"] = req.remote;
+            const std::string action = req.path.substr(std::string_view("/api/level/").size());
+            json out = server.onMain([level, action, args = std::move(args)] { return level(action, args); });
+            const int status = out.value("status", 200);
+            out.erase("status");
+            return res.json(out, status);
         }
         if (req.path == "/api/assist" && req.method == "POST") {
             const auto file = files->resolve(req.param("id"));
@@ -200,7 +212,7 @@ eng::http::Mount mount(std::shared_ptr<Files> files, fs::path webDir, Assist ass
         }
         res.notFound();
     };
-    return {"/ide", "Web IDE", "The project's Swag scripts and shaders: edit, save, errors and completion from the editor", std::move(handle), {}};
+    return {"/edit", "Web Edit", "The project's Swag scripts and shaders: edit, save, errors and completion from the editor", std::move(handle), {}};
 }
 
-} // namespace webide
+} // namespace webedit

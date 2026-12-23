@@ -73,7 +73,7 @@ void panel(EditorContext&, bool* open) {
         if (!want) s.stop();
         else if (s.start(st.port, st.lan, &st.error)) eng::console().print("Web server: " + s.url());
     }
-    ImGui::SetItemTooltip("A web server for the local network: plugins put pages on it (the Web IDE, phone controllers)");
+    ImGui::SetItemTooltip("A web server for the local network: plugins put pages on it (the Web Edit, phone controllers)");
     ImGui::SameLine();
     ImGui::TextColored(on ? ImVec4(0.4f, 0.9f, 0.5f, 1) : ImVec4(0.6f, 0.6f, 0.6f, 1), on ? "running" : "off");
 
@@ -146,14 +146,15 @@ void panel(EditorContext&, bool* open) {
             ImGui::TextDisabled("Point a phone's camera at it\n(same Wi-Fi network). It opens:");
             if (ImGui::RadioButton("Home (everything on it)", st.qrFor == "/")) st.qrFor = "/";
             for (const auto& m : mounts)
-                if (ImGui::RadioButton(m.title.c_str(), st.qrFor == m.prefix)) st.qrFor = m.prefix;
+                if (!m.title.empty() && ImGui::RadioButton(m.title.c_str(), st.qrFor == m.prefix)) st.qrFor = m.prefix;
             ImGui::EndGroup();
         }
     }
 
     ImGui::SeparatorText("On it");
-    if (mounts.empty()) ImGui::TextDisabled("Nothing: turn on a plugin that uses it (Web IDE) in Window > Plugins");
+    if (mounts.empty()) ImGui::TextDisabled("Nothing: turn on a plugin that uses it (Web Edit) in Window > Plugins");
     for (const auto& m : mounts) {
+        if (m.title.empty()) continue; // a redirect or helper
         ImGui::PushID(m.prefix.c_str());
         if (ImGui::CollapsingHeader((m.title + "   " + m.prefix + "/").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::TextDisabled("%s", m.description.c_str());

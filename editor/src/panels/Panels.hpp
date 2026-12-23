@@ -3,10 +3,13 @@
 #include <functional>
 #include <string>
 #include <unordered_set>
+#include <utility>
 
 #include <raylib.h>
 
 #include <entt/entity/entity.hpp>
+
+#include <engine/scene/EntityId.hpp>
 
 #include "../Selection.hpp"
 
@@ -54,13 +57,23 @@ struct EditorContext {
     std::unordered_set<uint64_t> hidden;
     /// Opens a sequence (asset key) in the Sequencer panel.
     std::function<void(const std::string& key)> openSequence;
+    /// Someone editing the level from outside the editor's window (the Web Edit plugin), as a co-op
+    /// player would: their own undo and redo (members from 100 up; pads are 0-3), and hands off what
+    /// a controller is holding.
+    struct RemoteEditing {
+        std::function<int(eng::EntityId)> holder; ///< the pad holding it (grabbed, its card open), or -1
+        /// They changed the entity (already in the level) from `before` (CoopHistory::capture, "" if it was made).
+        std::function<void(int member, const std::string& label, eng::EntityId id, const std::string& before)> record;
+        std::function<std::string(int member, bool undo)> step;        ///< their last step back (undo) or again: its label, "" for none
+        std::function<std::pair<size_t, size_t>(int member)> counts; ///< their undo and redo steps
+    } remote = {};
 
     /// The Console between frames: a tab to bring forward (the menu bar's error counts ask for one),
     /// and how many log errors had been logged when its Log tab was last on screen.
     struct ConsoleState {
         enum Tab { None, Scripts, Log } show = None;
         uint64_t logErrorsSeen = 0;
-    } console;
+    } console = {};
 };
 
 namespace panels {

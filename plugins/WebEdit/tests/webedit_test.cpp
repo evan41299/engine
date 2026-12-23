@@ -1,4 +1,4 @@
-// The Web IDE's mount on the Http server, over real HTTP on localhost.
+// The Web Edit's mount on the Http server, over real HTTP on localhost.
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -7,7 +7,7 @@
 
 #include <httplib.h>
 
-#include "WebIDEFiles.hpp"
+#include "WebEditFiles.hpp"
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
@@ -31,7 +31,7 @@ std::string read(const fs::path& p) {
 } // namespace
 
 int main() {
-    const fs::path dir = fs::temp_directory_path() / "eng_webide";
+    const fs::path dir = fs::temp_directory_path() / "eng_webedit";
     fs::remove_all(dir);
     write(dir / "project/scripts/door.swag", "arg Entity target\n");
     write(dir / "project/textures/rock.png", "not a script");
@@ -39,9 +39,9 @@ int main() {
     write(dir / "engine/shaders/lit.fs", "void main() {}\n");
     write(dir / "web/index.html", "<html>the page</html>");
 
-    auto files = std::make_shared<webide::Files>(std::vector<webide::Root>{{"project", dir / "project", false}, {"engine", dir / "engine", true}});
+    auto files = std::make_shared<webedit::Files>(std::vector<webedit::Root>{{"project", dir / "project", false}, {"engine", dir / "engine", true}});
     eng::http::Server& server = eng::http::server();
-    server.mount(webide::mount(files, dir / "web", [](const std::string& action, const fs::path& file, const json& req) {
+    server.mount(webedit::mount(files, dir / "web", [](const std::string& action, const fs::path& file, const json& req) {
         return json{{"action", action}, {"file", file.filename().string()}, {"line", req.value("line", -1)}};
     }));
     int port = 18571;
@@ -51,11 +51,11 @@ int main() {
     httplib::Client cli("127.0.0.1", port);
     const httplib::Headers auth{{"X-Token", server.token()}};
 
-    check(cli.Get("/ide/api/files")->status == 403 && cli.Get("/ide/")->status == 403, "no token: no files, no page");
-    const auto page = cli.Get("/ide/?t=" + server.token());
+    check(cli.Get("/edit/api/files")->status == 403 && cli.Get("/edit/")->status == 403, "no token: no files, no page");
+    const auto page = cli.Get("/edit/?t=" + server.token());
     check(page && page->status == 200 && page->body.find("the page") != std::string::npos, "the page, with the token");
 
-    const json list = json::parse(cli.Get("/ide/api/files", auth)->body)["files"];
+    const json list = json::parse(cli.Get("/edit/api/files", auth)->body)["files"];
     bool sawApi = false, sawShader = false, sawPng = false;
     for (const auto& f : list) {
         sawApi |= f["id"] == "project:api/Hands.swag" && f["readOnly"] == true;
@@ -64,12 +64,12 @@ int main() {
     }
     check(list.size() == 3 && sawApi && sawShader && !sawPng, "scripts and shaders listed (generated headers and read-only roots marked)");
 
-    const json doc = json::parse(cli.Get("/ide/api/file?id=project:scripts/door.swag", auth)->body);
+    const json doc = json::parse(cli.Get("/edit/api/file?id=project:scripts/door.swag", auth)->body);
     const std::string v1 = doc["version"];
     check(doc["text"] == "arg Entity target\n" && !v1.empty(), "a file and its version");
 
     const auto put = [&](const std::string& id, const std::string& version, const std::string& text) {
-        return cli.Put("/ide/api/file?id=" + id + "&version=" + version + "&name=Ana", auth, text, "text/plain");
+        return cli.Put("/edit/api/file?id=" + id + "&version=" + version + "&name=Ana", auth, text, "text/plain");
     };
     const auto saved = put("project:scripts/door.swag", v1, "arg Entity target\narg speed = 2\n");
     const std::string v2 = json::parse(saved->body).value("version", "");
@@ -78,11 +78,11 @@ int main() {
               json::parse(stale->body)["version"] == v2 && read(dir / "project/scripts/door.swag").find("old") == std::string::npos,
           "saving: with the version it was opened at; a stale one is refused (409, the current version)");
 
-    check(put("engine:shaders/lit.fs", json::parse(cli.Get("/ide/api/file?id=engine:shaders/lit.fs", auth)->body)["version"], "x")->status == 403 &&
+    check(put("engine:shaders/lit.fs", json::parse(cli.Get("/edit/api/file?id=engine:shaders/lit.fs", auth)->body)["version"], "x")->status == 403 &&
               put("project:api/Hands.swag", "x", "x")->status == 403,
           "read-only: the engine's content (unless allowed) and generated headers");
     files->setReadOnly("engine", false); // Allow editing the engine's content
-    check(put("engine:shaders/lit.fs", json::parse(cli.Get("/ide/api/file?id=engine:shaders/lit.fs", auth)->body)["version"], "void main() { }\n")->status == 200,
+    check(put("engine:shaders/lit.fs", json::parse(cli.Get("/edit/api/file?id=engine:shaders/lit.fs", auth)->body)["version"], "void main() { }\n")->status == 200,
           "the engine's content, once allowed");
     check(put("project:../outside.swag", "new", "x")->status == 404 && put("project:scripts/../../outside.swag", "new", "x")->status == 404 &&
               put("project:textures/rock.png", "x", "x")->status == 404 && !fs::exists(dir / "outside.swag"),
@@ -94,7 +94,7 @@ int main() {
     // Assist: answered on the main thread (pump), like the editor does once a frame.
     auto asked = std::async(std::launch::async, [&] {
         httplib::Client c("127.0.0.1", port);
-        return c.Post("/ide/api/assist?id=project:scripts/door.swag&action=hover", httplib::Headers{{"X-Token", server.token()}}, R"({"text":"x","line":3})",
+        return c.Post("/edit/api/assist?id=project:scripts/door.swag&action=hover", httplib::Headers{{"X-Token", server.token()}}, R"({"text":"x","line":3})",
                       "application/json");
     });
     std::vector<std::string> notes;
@@ -104,15 +104,15 @@ int main() {
     const json a = json::parse(answer->body);
     check(a["action"] == "hover" && a["file"] == "door.swag" && a["line"] == 3, "assist calls run on the main thread");
 
-    const json versions = json::parse(cli.Get("/ide/api/versions?name=Ana&file=project:scripts/door.swag&ids=project:scripts/door.swag%0Aproject:nope.swag", auth)->body);
+    const json versions = json::parse(cli.Get("/edit/api/versions?name=Ana&file=project:scripts/door.swag&ids=project:scripts/door.swag%0Aproject:nope.swag", auth)->body);
     const auto people = server.people();
     server.pump(collect);
-    check(versions["versions"]["project:scripts/door.swag"] == v2 && versions["versions"].size() == 2 && versions["versions"]["project:nope.swag"] == "" && versions["poll"] == 3000 && people.size() == 1 && people[0].name == "Ana" && people[0].where == "Web IDE: project:scripts/door.swag" &&
+    check(versions["versions"]["project:scripts/door.swag"] == v2 && versions["versions"].size() == 2 && versions["versions"]["project:nope.swag"] == "" && versions["poll"] == 3000 && people.size() == 1 && people[0].name == "Ana" && people[0].where == "Web Edit: project:scripts/door.swag" &&
               notes.size() >= 3,
           "versions of the open tabs only, the poll rate; who's here; saves noted for the console");
 
     { // the list is cached: a file that appears behind its back shows after invalidate() (or rescanS)
-        webide::Files f({{"project", dir / "project", false}});
+        webedit::Files f({{"project", dir / "project", false}});
         unsigned s1 = 0, s2 = 0, s3 = 0;
         const auto before = f.files(&s1)->size();
         std::ofstream(dir / "project/scripts/late.swag") << "on begin\n";
@@ -123,13 +123,13 @@ int main() {
     }
 
     server.setRequireToken(false);
-    const bool open = cli.Get("/ide/api/files")->status == 200 && cli.Get("/ide/")->status == 200;
+    const bool open = cli.Get("/edit/api/files")->status == 200 && cli.Get("/edit/")->status == 200;
     server.setRequireToken(true);
-    check(open && cli.Get("/ide/api/files")->status == 403, "the token can be turned off (anyone who reaches the port) and on again");
+    check(open && cli.Get("/edit/api/files")->status == 403, "the token can be turned off (anyone who reaches the port) and on again");
 
     const std::string old = server.token();
     server.newToken();
-    check(cli.Get("/ide/api/files", auth)->status == 403 && old != server.token(), "a new link: the old token stops working");
+    check(cli.Get("/edit/api/files", auth)->status == 403 && old != server.token(), "a new link: the old token stops working");
     server.stop();
     check(!server.running() && !httplib::Client("127.0.0.1", port).Get("/"), "stops");
     fs::remove_all(dir);

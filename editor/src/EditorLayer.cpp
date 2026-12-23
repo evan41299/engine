@@ -120,6 +120,26 @@ void EditorLayer::onAttach(Application& app) {
                                  [] { return std::make_unique<editor::SelectionMode>(); }});
     editor::extensions::addPanel({"Pixel Editor", [this](EditorContext& c, bool* open) { pixel_.draw(c, open); }});
     editor::extensions::addPanel({"Sequencer", [this](EditorContext& c, bool* open) { sequencer_.draw(c, open); }});
+    ctx_->remote.holder = [this](EntityId id) { return coopHolder(id); };
+    ctx_->remote.record = [this](int member, const std::string& label, EntityId id, const std::string& before) {
+        const entt::entity e = scene_->find(id);
+        editor::EditStep step{label, {}};
+        step.edits.push_back({id, {}, before, editor::CoopHistory::capture(*scene_, e)});
+        if (e != entt::null)
+            if (const entt::entity up = hierarchy::parentOf(scene_->registry(), e); up != entt::null) step.edits.back().parent = scene_->idOf(up);
+        coopHistory_.record(member, std::move(step));
+        if (!playing()) actions_->commit();
+    };
+    ctx_->remote.step = [this](int member, bool undo) {
+        const auto blocked = [this](EntityId id) { return coopHolder(id) >= 0; };
+        std::string what = undo ? coopHistory_.undo(member, *scene_, blocked) : coopHistory_.redo(member, *scene_, blocked);
+        if (!what.empty()) {
+            ctx_->selection.prune(scene_->registry());
+            if (!playing()) actions_->commit();
+        }
+        return what;
+    };
+    ctx_->remote.counts = [this](int member) { return std::pair{coopHistory_.undoCount(member), coopHistory_.redoCount(member)}; };
     ctx_->openSequence = [this](const std::string& key) {
         sequencer_.open(*ctx_, key);
         ctx_->openPanel("Sequencer");
@@ -562,7 +582,7 @@ void EditorLayer::onUpdate(float dt) {
         components = eng::game::registry().components().size();
         code::SwagAssist::writeHeaders(scripts_->api(), eng::engineContentDir() / "swag" / "api", project_.assets() / "api");
     }
-    for (const auto& t : editor::extensions::tickers()) t.tick(*ctx_); // plugins' per-frame work (the Web IDE's requests)
+    for (const auto& t : editor::extensions::tickers()) t.tick(*ctx_); // plugins' per-frame work (the Web Edit's requests)
     if (!pendingMode_.empty()) setMode(std::exchange(pendingMode_, {})); // asked for from inside a mode: not under its feet
     applyRunRequest(); // simulate / play / stop / restart / co-op, from commands and the console
     scripts_->pollHotReload(dt);

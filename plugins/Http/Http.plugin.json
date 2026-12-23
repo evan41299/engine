@@ -1,7 +1,7 @@
 {
   "name": "Http",
   "version": "1.0",
-  "description": "A small HTTP server for the local network that other plugins put pages and APIs on (the Web IDE, phone controllers for a party game): one port, one token, a QR code to connect. Window > Web Server in the editor; http.start / http.stop in the console.",
+  "description": "A small HTTP server for the local network that other plugins put pages and APIs on (the Web Edit, phone controllers for a party game): one port, one token, a QR code to connect. Window > Web Server in the editor; http.start / http.stop in the console.",
   "category": "Networking",
   "author": "Engine",
   "enabledByDefault": false,

@@ -1,0 +1,222 @@
+#include "LevelEdit.hpp"
+
+#include "CoopCard.hpp"
+#include "CoopHistory.hpp"
+#include "panels/Panels.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <variant>
+#include <engine/core/Platform.hpp>
+#include <engine/game/Registry.hpp>
+#include <engine/script/ScriptSystem.hpp>
+#include <engine/scene/ComponentJson.hpp>
+#include <engine/scene/Components.hpp>
+#include <engine/scene/Hierarchy.hpp>
+#include <engine/scene/Scene.hpp>
+#include <engine/scene/Sequence.hpp>
+
+namespace webedit {
+
+using json = nlohmann::json;
+using eng::EntityId;
+
+namespace {
+
+json fail(std::string why, int status = 400) { return {{"error", std::move(why)}, {"status", status}}; }
+
+std::string nameOf(const eng::Scene& scene, entt::entity e) {
+    const auto* tag = scene.registry().try_get<eng::Tag>(e);
+    return tag && !tag->name.empty() ? tag->name : "Entity";
+}
+
+bool hiddenComponent(const std::string& name) {
+    return name == "Id" || name == "Parent";
+} // the page edits names, not identities
+
+} // namespace
+
+const nlohmann::json& LevelEdit::scripts(EditorContext& ctx) const {
+    if (now_ - scriptsAt_ < 10.0 && !scripts_.is_null()) return scripts_;
+    namespace fs = std::filesystem;
+    std::vector<std::string> list{""};
+    std::error_code ec;
+    const fs::path root = ctx.scripts.scriptRoot();
+    for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+        if (it->path().extension() == ".swag") list.push_back(eng::utf8Generic(fs::relative(it->path(), root, ec)));
+    std::ranges::sort(list);
+    scripts_ = list, scriptsAt_ = now_;
+    return scripts_;
+}
+
+int LevelEdit::member(const std::string& name) {
+    const auto [it, made] = members_.try_emplace(name, kFirstMember + static_cast<int>(members_.size()));
+    return it->second;
+}
+
+void LevelEdit::finish(EditorContext& ctx, int who) {
+    for (auto it = pending_.begin(); it != pending_.end();) {
+        if (it->member != who) {
+            ++it;
+            continue;
+        }
+        if (ctx.remote.record) ctx.remote.record(it->member, it->label, it->id, it->before);
+        it = pending_.erase(it);
+    }
+}
+
+void LevelEdit::tick(EditorContext& ctx, double now) {
+    now_ = now;
+    std::vector<int> done;
+    for (const Pending& p : pending_)
+        if (now - p.last > kPause) done.push_back(p.member);
+    for (const int m : done)
+        finish(ctx, m);
+}
+
+json LevelEdit::entity(EditorContext& ctx, EntityId id, int who) const {
+    eng::Scene& scene = ctx.scene;
+    const entt::entity e = scene.find(id);
+    if (e == entt::null) return fail("It isn't in the level any more", 404);
+    json components = json::object(), order = json::array(), addable = json::array(), removable = json::array();
+    const json all = eng::scene_io::componentsJson(scene, e);
+    for (auto it = all.begin(); it != all.end(); ++it) {
+        if (hiddenComponent(it.key())) continue;
+        components[it.key()] = *it;
+        order.push_back(it.key());
+    }
+    std::stable_partition(order.begin(), order.end(), [](const json& n) { return n == "Tag" || n == "Transform"; }); // its name and where it is first
+    for (const editor::CoopCard::Addable& a : editor::CoopCard::addables())
+        (a.has(scene, e, a.name) ? removable : addable).push_back(a.name);
+    json choices = json::object();
+    for (auto& [comp, j] : components.items()) // named values (a collider's shape, a body's type, a mesh's material)
+        if (j.is_object())
+            for (const auto& [key, v] : j.items())
+                if (v.is_string())
+                    if (auto names = editor::CoopCard::choicesFor(scene, e, comp, key); !names.empty()) choices[comp + "." + key] = std::move(names);
+    if (const auto* script = scene.registry().try_get<eng::Script>(e)) {
+        choices["Script.path"] = scripts(ctx);
+        // Its args with the script's defaults filled in (the level file only keeps the ones changed).
+        json& args = components["Script"]["args"];
+        if (!args.is_object()) args = json::object();
+        json entities = json::array({json::array({"", "(none)"})});
+        for (const auto x : scene.registry().view<const eng::Tag>()) entities.push_back(json::array({scene.idOf(x).str(), nameOf(scene, x)}));
+        for (const eng::ScriptArgInfo& a : ctx.scripts.args(script->path)) {
+            if (std::holds_alternative<eng::EntityRef>(a.value)) choices["Script.args." + a.name + ".entity"] = entities;
+            if (args.contains(a.name)) continue;
+            std::visit(
+                [&]<class T>(const T& x) {
+                    if constexpr (std::is_same_v<T, eng::EntityRef>) args[a.name] = json{{"entity", x ? json(x.id.str()) : json("")}};
+                    else if constexpr (std::is_same_v<T, Color>) args[a.name] = json::array({x.r, x.g, x.b, x.a});
+                    else args[a.name] = x;
+                },
+                a.value);
+        }
+        if (args.empty()) components["Script"].erase("args");
+    }
+    const auto [undo, redo] = ctx.remote.counts ? ctx.remote.counts(who) : std::pair<size_t, size_t>{0, 0};
+    const int held = ctx.remote.holder ? ctx.remote.holder(id) : -1;
+    return {{"id", id.str()},
+            {"name", nameOf(scene, e)},
+            {"components", components},
+            {"order", order},
+            {"addable", addable}, {"removable", removable},
+            {"choices", choices},
+            {"held", held >= 0 ? "P" + std::to_string(held + 1) : ""},
+            {"undo", undo},
+            {"redo", redo}};
+}
+
+json LevelEdit::handle(EditorContext& ctx, const std::string& action, const json& args) {
+    eng::Scene& scene = ctx.scene;
+    const int who = member(args.value("name", std::string("someone")));
+    const auto idArg = EntityId::parse(args.value("id", std::string{}));
+    const entt::entity e = idArg ? scene.find(*idArg) : entt::null;
+    const auto heldBy = [&]() -> int { return idArg && ctx.remote.holder ? ctx.remote.holder(*idArg) : -1; };
+
+    if (action == "tree") {
+        auto& reg = scene.registry();
+        std::map<entt::entity, std::vector<entt::entity>> kids; // one pass, not childrenOf() per entity
+        std::vector<entt::entity> roots;
+        for (const entt::entity x : reg.view<const eng::Tag>()) {
+            const entt::entity p = eng::hierarchy::parentOf(reg, x);
+            (p == entt::null ? roots : kids[p]).push_back(x);
+        }
+        const auto byId = [&](entt::entity a, entt::entity b) {
+            return scene.idOf(a).value < scene.idOf(b).value;
+        };
+        std::ranges::sort(roots, byId);
+        json list = json::array();
+        const auto walk = [&](auto& self, entt::entity x, int depth, const std::string& parent) -> void {
+            const EntityId id = scene.idOf(x);
+            const int held = ctx.remote.holder ? ctx.remote.holder(id) : -1;
+            list.push_back({{"id", id.str()},
+                            {"name", nameOf(scene, x)},
+                            {"parent", parent},
+                            {"depth", depth},
+                            {"held", held >= 0 ? "P" + std::to_string(held + 1) : ""}});
+            auto& c = kids[x];
+            std::ranges::sort(c, byId);
+            for (const entt::entity k : c)
+                self(self, k, depth + 1, id.str());
+        };
+        for (const entt::entity r : roots)
+            walk(walk, r, 0, "");
+        return {{"entities", list}};
+    }
+    if (action == "undo" || action == "redo") {
+        finish(ctx, who);
+        const std::string what = ctx.remote.step ? ctx.remote.step(who, action == "undo") : std::string{};
+        const auto [u, r] = ctx.remote.counts ? ctx.remote.counts(who) : std::pair<size_t, size_t>{0, 0};
+        return {{"label", what}, {"undo", u}, {"redo", r}};
+    }
+    if (e == entt::null) return fail("It isn't in the level any more", 404);
+    if (action == "entity") return entity(ctx, *idArg, who);
+    if (const int held = heldBy(); held >= 0)
+        return fail("P" + std::to_string(held + 1) + " is holding it", 409);
+
+    const std::string component = args.value("component", std::string{});
+    if (action == "set") {
+        const std::string path = args.value("path", std::string{}); // "": the whole component (a name: Tag)
+        if (component.empty() || hiddenComponent(component)) return fail("Which value?");
+        auto j = eng::scene_io::componentJson(scene, e, component);
+        const bool scriptArg = component == "Script" && path.starts_with("args."); // may only be a default so far
+        if (!j || (!path.empty() && !scriptArg && !eng::seq::at(*j, path)) || (path.empty() && j->is_object())) return fail("No " + component + "." + path, 404);
+        // One drag, one undo step: the first change keeps what it was.
+        auto p = std::ranges::find_if(pending_,
+                                      [&](const Pending& x) { return x.member == who && x.id == *idArg; });
+        if (p == pending_.end()) {
+            finish(ctx, who); // a different entity: the last one's step is done
+            pending_.push_back({who, *idArg, editor::CoopHistory::capture(scene, e),
+                                nameOf(scene, e) + ": " + component + (path.empty() ? "" : "." + path), now_});
+            p = std::prev(pending_.end());
+        }
+        p->last = now_;
+        if (path.empty()) *j = args.at("value");
+        else eng::seq::set(*j, path, args.at("value"));
+        if (!eng::scene_io::setComponentJson(scene, e, component, *j))
+            return fail("The editor didn't take that value");
+        if (args.value("done", false)) finish(ctx, who);
+        const auto now = eng::scene_io::componentJson(scene, e, component);
+        return {{"component", component}, {"value", now ? *now : json()}, {"name", nameOf(scene, e)}};
+    }
+    if (action == "add" || action == "remove") {
+        const auto list = editor::CoopCard::addables();
+        const auto a = std::ranges::find(list, component, &editor::CoopCard::Addable::name);
+        if (a == list.end())
+            return fail("Not a component that can be " + std::string(action == "add" ? "added" : "removed") +
+                        ": " + component);
+        if ((action == "add") == a->has(scene, e, a->name)) return entity(ctx, *idArg, who); // already so
+        finish(ctx, who);
+        const std::string before = editor::CoopHistory::capture(scene, e);
+        (action == "add" ? a->add : a->remove)(scene, e, a->name);
+        if (ctx.remote.record)
+            ctx.remote.record(who,
+                              (action == "add" ? "Add " : "Remove ") + component + " to " + nameOf(scene, e),
+                              *idArg, before);
+        return entity(ctx, *idArg, who);
+    }
+    return fail("Unknown action " + action, 404);
+}
+
+} // namespace webedit

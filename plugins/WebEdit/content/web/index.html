@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
-<title>Web IDE</title>
+<title>Web Edit</title>
 <style>
   :root { --bg:#16181d; --panel:#1d2027; --line:#2b2f38; --text:#d7dae0; --dim:#8a909c; --accent:#ffb347; --err:#ff6b6b; --warn:#e5c07b; --ok:#7ec699; --side:270px; --probs:320px; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -55,9 +55,35 @@
   #editor { flex:1; min-height:0; min-width:0; position:relative; }
   #fallback { display:none; width:100%; height:100%; background:var(--bg); color:var(--text); border:0; padding:10px; font:14px/1.45 ui-monospace,Consolas,monospace; resize:none; outline:none; }
   #empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); padding:20px; text-align:center; }
+  /* Code / Level */
+  .seg { display:inline-flex; } .seg button { border-radius:0; } .seg button:first-child { border-radius:6px 0 0 6px; } .seg button:last-child { border-radius:0 6px 6px 0; border-left:0; }
+  body.level .code, body:not(.level) .lvl { display:none !important; }
+  #inspector { flex:1; overflow:auto; padding:10px 12px 40px; -webkit-overflow-scrolling:touch; }
+  #inspector .hint { color:var(--dim); padding:30px 0; text-align:center; }
+  #inspector h2 { font-size:16px; margin:2px 0 8px; display:flex; gap:8px; align-items:center; }
+  #inspector .held { background:#3a2f18; color:var(--warn); padding:6px 10px; border-radius:6px; margin-bottom:8px; }
+  details.comp { background:var(--panel); border:1px solid var(--line); border-radius:8px; margin-bottom:8px; }
+  details.comp > summary { padding:9px 10px; cursor:pointer; font-weight:600; display:flex; align-items:center; gap:8px; list-style:none; }
+  details.comp > summary::before { content:"▸"; color:var(--dim); } details.comp[open] > summary::before { content:"▾"; }
+  details.comp > summary .grow { flex:1; }
+  details.comp > summary button { font-weight:normal; padding:2px 8px; }
+  .fields { padding:2px 10px 10px; }
+  .f { display:grid; grid-template-columns:minmax(90px, 38%) 1fr; gap:8px; align-items:center; padding:3px 0; }
+  .f > label { color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; touch-action:none; cursor:ew-resize; user-select:none; }
+  .f > label.plain { cursor:default; }
+  .f .v { display:flex; gap:4px; min-width:0; }
+  .f input, .f select, .f textarea { min-width:0; flex:1; width:100%; background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:5px; padding:5px 6px; font:inherit; font-size:16px; }
+  .f input[type=checkbox] { flex:0 0 auto; width:22px; height:22px; }
+  .f input[type=color] { flex:0 0 44px; padding:0 2px; height:32px; }
+  .f textarea { font:12px ui-monospace,Consolas,monospace; min-height:60px; }
+  .group { color:var(--dim); font-size:12px; padding:8px 0 2px; border-top:1px solid #262a33; margin-top:4px; }
+  #addComp { margin-top:6px; width:100%; background:var(--panel); color:var(--text); border:1px dashed var(--line); border-radius:8px; padding:10px; font:inherit; font-size:16px; }
+  .ent { padding:6px 8px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ent:hover { background:#252a33; } .ent.open { background:#2d3340; color:#fff; }
+  .ent .h { color:var(--warn); font-size:11px; margin-left:6px; }
   #scrim { display:none; }
   @media (max-width: 900px) {
-    header b { display:none; }
+    header b { display:none; } .seg button { padding:4px 8px; }
     #status { display:none; }
     .drawer { position:fixed; top:44px; bottom:0; z-index:20; width:min(85vw, 340px); box-shadow:0 0 30px rgba(0,0,0,.5); }
     #side { left:0; } #probs { right:0; }
@@ -70,21 +96,26 @@
 <div id="app">
   <header>
     <button id="filesBtn" class="icon" title="Files">☰</button>
-    <b>WEB IDE</b><span id="status">connecting…</span>
+    <b>WEB EDIT</b>
+    <span class="seg"><button id="codeBtn" title="Scripts and shaders">Code</button><button id="levelBtn" title="The level: pick something, change its components">Level</button></span>
+    <span id="status">connecting…</span>
     <span class="grow"></span>
     <span id="people"></span>
-    <button id="saveBtn" title="Save every changed file (Ctrl+S saves this one); the editor reloads them" disabled>Save</button>
+    <button id="undoBtn" class="icon lvl" title="Undo your last change (yours only)" disabled>↶</button><button id="redoBtn" class="icon lvl" title="Redo" disabled>↷</button>
+    <button id="saveBtn" class="code" title="Save every changed file (Ctrl+S saves this one); the editor reloads them" disabled>Save</button>
     <button id="nameBtn" title="Your name (others see it)"></button>
-    <button id="probsBtn" class="icon" title="Problems">⚠<span id="pcount" class="badge">0</span></button>
+    <button id="probsBtn" class="icon code" title="Problems">⚠<span id="pcount" class="badge">0</span></button>
   </header>
   <aside id="side" class="drawer">
-    <div class="tools"><input id="filter" placeholder="Find a file…" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="new" title="A new Swag script in scripts/">+ New</button></div>
-    <div id="tree"></div>
+    <div class="tools"><input id="filter" placeholder="Find a file…" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="new" class="code" title="A new Swag script in scripts/">+ New</button></div>
+    <div id="tree" class="code"></div>
+    <div id="htree" class="lvl"></div>
   </aside>
   <section id="main">
-    <div id="tabs"></div>
+    <div id="inspector" class="lvl"><div class="hint">Pick something from the level (☰).</div></div>
+    <div id="tabs" class="code"></div>
     <div id="banner"></div>
-    <div id="editor"><div id="empty">Open a script or shader from Files (☰). Ctrl+S saves; the editor reloads it.</div><textarea id="fallback" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
+    <div id="editor" class="code"><div id="empty">Open a script or shader from Files (☰). Ctrl+S saves; the editor reloads it.</div><textarea id="fallback" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
   </section>
   <aside id="probs" class="drawer">
     <div class="tools"><span class="title">Problems</span></div>
@@ -98,19 +129,19 @@ const token = new URLSearchParams(location.search).get("t") || "";
 const $ = id => document.getElementById(id);
 const cfg = { poll: 3000, check: 1200 }; // the editor's Web Server window sets these (each poll brings them)
 let listStamp = -1;
-const state = { files: [], tabs: [], active: null, closed: JSON.parse(localStorage.getItem("webide.closed") || "{}") };
+const state = { files: [], tabs: [], active: null, closed: JSON.parse(localStorage.getItem("webedit.closed") || "{}") };
 let monaco = null, editor = null;
 
 // Your name: a button, not a text field (a field on the page would give the phone keyboard Previous / Next arrows).
-let myName = new URLSearchParams(location.search).get("name") || localStorage.getItem("webide.name") || "";
+let myName = new URLSearchParams(location.search).get("name") || localStorage.getItem("webedit.name") || "";
 if (!myName) myName = prompt("Your name (others see it):", "") || "Someone";
-const setName = n => { myName = n.trim().slice(0, 24) || myName; localStorage.setItem("webide.name", myName); $("nameBtn").textContent = myName; };
+const setName = n => { myName = n.trim().slice(0, 24) || myName; localStorage.setItem("webedit.name", myName); $("nameBtn").textContent = myName; };
 setName(myName);
 $("nameBtn").onclick = () => { const n = prompt("Your name (others see it):", myName); if (n) setName(n); };
 
 // ---- The drawers: Files (left) and Problems (right), each opened and closed from the header ----
 const narrow = () => matchMedia("(max-width: 900px)").matches;
-const drawers = { side: localStorage.getItem("webide.side") !== "0", probs: localStorage.getItem("webide.probs") === "1" };
+const drawers = { side: localStorage.getItem("webedit.side") !== "0", probs: localStorage.getItem("webedit.probs") === "1" };
 function layout() {
   if (narrow() && drawers.side && drawers.probs) drawers.probs = false; // one over the editor at a time
   $("side").classList.toggle("closed", !drawers.side);
@@ -118,7 +149,7 @@ function layout() {
   $("filesBtn").classList.toggle("on", drawers.side);
   $("probsBtn").classList.toggle("on", drawers.probs);
   $("scrim").classList.toggle("on", narrow() && (drawers.side || drawers.probs));
-  if (!narrow()) { localStorage.setItem("webide.side", drawers.side ? "1" : "0"); localStorage.setItem("webide.probs", drawers.probs ? "1" : "0"); }
+  if (!narrow()) { localStorage.setItem("webedit.side", drawers.side ? "1" : "0"); localStorage.setItem("webedit.probs", drawers.probs ? "1" : "0"); }
 }
 function toggle(which, on = !drawers[which]) {
   drawers[which] = on;
@@ -184,7 +215,7 @@ function drawTree() {
       d.className = "folder" + (isClosed(folder) && !f ? " closed" : "");
       d.textContent = folder;
       const name = folder;
-      d.onclick = () => { state.closed[name] = !isClosed(name); localStorage.setItem("webide.closed", JSON.stringify(state.closed)); drawTree(); };
+      d.onclick = () => { state.closed[name] = !isClosed(name); localStorage.setItem("webedit.closed", JSON.stringify(state.closed)); drawTree(); };
       tree.appendChild(d);
     }
     if (isClosed(folder) && !f) continue;
@@ -198,7 +229,7 @@ function drawTree() {
     tree.appendChild(e);
   }
 }
-$("filter").oninput = drawTree;
+$("filter").oninput = () => { drawTree(); if (inLevel()) drawHierarchy(); };
 
 // ---- Tabs and documents ----
 const langOf = id => id.endsWith(".swag") ? "swag" : "glsl";
@@ -292,9 +323,9 @@ function banner(text, actions) {
 function hideBanner() { $("banner").style.display = "none"; }
 $("saveBtn").onclick = async () => { for (const t of state.tabs.filter(t => !t.readOnly && dirty(t))) await save(t); };
 // Word wrap: on unless turned off (Alt+Z, as in VS Code); remembered.
-let wrap = localStorage.getItem("webide.wrap") !== "0";
+let wrap = localStorage.getItem("webedit.wrap") !== "0";
 function setWrap(on) {
-  wrap = on; localStorage.setItem("webide.wrap", on ? "1" : "0");
+  wrap = on; localStorage.setItem("webedit.wrap", on ? "1" : "0");
   if (editor) editor.updateOptions({ wordWrap: on ? "on" : "off" });
   $("fallback").wrap = on ? "soft" : "off";
 }
@@ -463,6 +494,217 @@ loader.onload = () => {
 };
 document.head.appendChild(loader);
 
+
+// ---- Level: the hierarchy (left) and the picked entity's components (middle), edited as a co-op player ----
+const lvl = { tree: [], id: new URLSearchParams(location.search).get("entity") || "", data: null, dragging: false, closedComps: JSON.parse(localStorage.getItem("webedit.comps") || "{}") };
+const L = (action, args = {}, body) => api("api/level/" + action + "?" + q(Object.assign({ name: myName }, args)), body ? { method: "POST", body: JSON.stringify(body) } : {});
+function setView(level) {
+  document.body.classList.toggle("level", level);
+  $("codeBtn").classList.toggle("on", !level); $("levelBtn").classList.toggle("on", level);
+  $("filter").placeholder = level ? "Find in the level…" : "Find a file…";
+  localStorage.setItem("webedit.view", level ? "level" : "code");
+  if (level) { loadTree(); if (lvl.id) loadEntity(); } else if (editor) editor.layout();
+}
+$("codeBtn").onclick = () => setView(false);
+$("levelBtn").onclick = () => setView(true);
+const inLevel = () => document.body.classList.contains("level");
+
+async function loadTree() {
+  const r = await L("tree");
+  if (!r.ok) return;
+  lvl.tree = r.body.entities; drawHierarchy();
+}
+function drawHierarchy() {
+  const f = $("filter").value.toLowerCase(), box = $("htree");
+  box.innerHTML = "";
+  for (const e of lvl.tree) {
+    if (f && !e.name.toLowerCase().includes(f)) continue;
+    const d = document.createElement("div");
+    d.className = "ent" + (e.id === lvl.id ? " open" : "");
+    d.style.paddingLeft = (8 + (f ? 0 : e.depth * 16)) + "px";
+    d.textContent = e.name;
+    if (e.held) d.insertAdjacentHTML("beforeend", `<span class="h">${e.held} has it</span>`);
+    d.onclick = () => { lvl.id = e.id; drawHierarchy(); loadEntity(); if (narrow()) toggle("side", false); };
+    box.appendChild(d);
+  }
+}
+async function loadEntity(quiet) {
+  if (!lvl.id) return;
+  const r = await L("entity", { id: lvl.id });
+  if (!r.ok) { if (!quiet) $("inspector").innerHTML = `<div class="hint">${esc(r.body.error || "Can't reach the editor")}</div>`; lvl.data = null; return; }
+  const same = lvl.data && JSON.stringify(lvl.data) === JSON.stringify(r.body);
+  lvl.data = r.body;
+  $("undoBtn").disabled = !r.body.undo; $("redoBtn").disabled = !r.body.redo;
+  const busy = lvl.dragging || $("inspector").contains(document.activeElement);
+  if (!same && !busy) drawInspector();
+}
+const esc = t => String(t).replace(/[<&"]/g, c => ({ "<": "&lt;", "&": "&amp;", '"': "&quot;" })[c]);
+
+// Rotations are quaternions in the level file: shown as degrees (raylib's QuaternionToEuler / FromEuler).
+function toEuler(q) {
+  const [x, y, z, w] = q, d = 180 / Math.PI;
+  const ex = Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y));
+  const ey = Math.asin(Math.max(-1, Math.min(1, 2 * (w * y - z * x))));
+  const ez = Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
+  return [ex * d, ey * d, ez * d];
+}
+function fromEuler([p, yw, r]) {
+  const k = Math.PI / 360, x0 = Math.cos(p * k), x1 = Math.sin(p * k), y0 = Math.cos(yw * k), y1 = Math.sin(yw * k), z0 = Math.cos(r * k), z1 = Math.sin(r * k);
+  return [x1 * y0 * z0 - x0 * y1 * z1, x0 * y1 * z0 + x1 * y0 * z1, x0 * y0 * z1 - x1 * y1 * z0, x0 * y0 * z0 + x1 * y1 * z1];
+}
+const isNums = (v, n) => Array.isArray(v) && v.length === n && v.every(x => typeof x === "number");
+const hex = c => "#" + c.slice(0, 3).map(x => Math.max(0, Math.min(255, x | 0)).toString(16).padStart(2, "0")).join("");
+
+// One value to the editor. During a drag at most every 80 ms; `done` ends the undo step.
+let sendTimer = null, sendWant = null;
+function send(component, path, value, done) {
+  sendWant = { component, path, value, done };
+  if (done) { clearTimeout(sendTimer); sendTimer = null; return flush(); }
+  if (!sendTimer) sendTimer = setTimeout(flush, 80);
+}
+async function flush() {
+  sendTimer = null;
+  const w = sendWant; sendWant = null;
+  if (!w || !lvl.id) return;
+  const r = await L("set", { id: lvl.id, component: w.component }, { path: w.path, value: w.value, done: !!w.done });
+  if (!r.ok) { banner(r.body.error || "The editor didn't take that", []); setTimeout(hideBanner, 2500); loadEntity(); return; }
+  if (lvl.data) lvl.data.components[w.component] = r.body.value;
+  if (w.done) { loadEntity(true); if (w.component === "Tag") loadTree(); }
+}
+
+// A number: type it, or drag its label sideways (finer near zero, coarser for big values).
+function numberInput(value, onChange, step) {
+  const i = document.createElement("input");
+  i.type = "number"; i.step = step || "any"; i.inputMode = "decimal";
+  i.value = +(+value).toFixed(4);
+  i.onchange = () => { if (i.value !== "") onChange(+i.value, true); };
+  return i;
+}
+function scrub(label, get, set) {
+  let start = null;
+  label.addEventListener("pointerdown", e => { start = { x: e.clientX, v: get() }; lvl.dragging = true; label.setPointerCapture(e.pointerId); e.preventDefault(); });
+  label.addEventListener("pointermove", e => {
+    if (!start) return;
+    const dx = e.clientX - start.x, speed = Math.max(0.01, Math.abs(start.v) * 0.01);
+    set(start.v + dx * speed, false);
+  });
+  const end = () => { if (!start) return; start = null; lvl.dragging = false; set(get(), true); };
+  label.addEventListener("pointerup", end); label.addEventListener("pointercancel", end);
+}
+function field(box, comp, path, key, value, choices) {
+  const row = document.createElement("div"); row.className = "f";
+  const label = document.createElement("label"); label.textContent = key; label.title = comp + "." + path;
+  const v = document.createElement("div"); v.className = "v";
+  row.append(label, v);
+  const full = comp + "." + path;
+  if (choices[full]) {
+    const sel = document.createElement("select"), opts = choices[full].map(c => Array.isArray(c) ? c : [c, c || "(default)"]);
+    for (const [val, text] of opts) sel.add(new Option(text, val, false, val === value));
+    if (!opts.some(([val]) => val === value)) sel.add(new Option(value, value, true, true));
+    sel.onchange = () => send(comp, path, sel.value, true);
+    v.append(sel); label.className = "plain";
+  } else if (typeof value === "boolean") {
+    const c = document.createElement("input"); c.type = "checkbox"; c.checked = value;
+    c.onchange = () => send(comp, path, c.checked, true);
+    v.append(c); label.className = "plain";
+  } else if (typeof value === "number") {
+    const isInt = Number.isInteger(value) && !String(value).includes(".");
+    let cur = value;
+    const i = numberInput(value, (x, done) => { cur = isInt ? Math.round(x) : x; send(comp, path, cur, done); }, isInt ? 1 : "any");
+    scrub(label, () => cur, (x, done) => { cur = isInt ? Math.round(x) : x; i.value = +cur.toFixed(4); send(comp, path, cur, done); });
+    v.append(i);
+  } else if (typeof value === "string") {
+    const t = document.createElement("input"); t.value = value; t.autocapitalize = "off"; t.spellcheck = false;
+    t.onchange = () => send(comp, path, t.value, true);
+    v.append(t); label.className = "plain";
+  } else if (comp === "Transform" && path === "rotation" && isNums(value, 4)) {
+    let deg = toEuler(value);
+    const inputs = deg.map((d, k) => numberInput(d, (x, done) => { deg[k] = x; send(comp, path, fromEuler(deg), done); }));
+    scrub(label, () => deg[1], (x, done) => { deg[1] = x; inputs[1].value = +x.toFixed(2); send(comp, path, fromEuler(deg), done); }); // the label turns it (yaw)
+    v.append(...inputs); label.textContent = key + " °";
+  } else if (isNums(value, 4) && value.every(Number.isInteger) && value.every(x => x >= 0 && x <= 255)) { // a color
+    const c = document.createElement("input"); c.type = "color"; c.value = hex(value);
+    const a = numberInput(value[3], (x, done) => send(comp, path, [...rgb(), Math.round(Math.max(0, Math.min(255, x)))], done), 1);
+    const rgb = () => [1, 3, 5].map(o => parseInt(c.value.substr(o, 2), 16));
+    c.oninput = () => send(comp, path, [...rgb(), +a.value], false);
+    c.onchange = () => send(comp, path, [...rgb(), +a.value], true);
+    v.append(c, a); label.className = "plain";
+  } else if (isNums(value, 3) || isNums(value, 4) || isNums(value, 2)) {
+    const cur = value.slice();
+    const inputs = cur.map((x, k) => numberInput(x, (nx, done) => { cur[k] = nx; send(comp, path, cur.slice(), done); }));
+    scrub(label, () => cur[0], (x, done) => { const d = x - cur[0]; for (let k = 0; k < cur.length; ++k) { cur[k] += comp === "Transform" && path === "scale" ? d : (k === 0 ? d : 0); inputs[k].value = +cur[k].toFixed(4); } send(comp, path, cur.slice(), done); });
+    v.append(...inputs);
+  } else { // lists and anything else: as JSON
+    const t = document.createElement("textarea"); t.value = JSON.stringify(value); t.spellcheck = false;
+    t.onchange = () => { try { send(comp, path, JSON.parse(t.value), true); } catch (_) { t.style.borderColor = "var(--err)"; } };
+    v.append(t); label.className = "plain";
+  }
+  box.appendChild(row);
+}
+function fields(box, comp, obj, prefix, choices) {
+  for (const [k, val] of Object.entries(obj)) {
+    const path = prefix ? prefix + "." + k : k;
+    if (val && typeof val === "object" && !Array.isArray(val)) {
+      const g = document.createElement("div"); g.className = "group"; g.textContent = path;
+      box.appendChild(g);
+      fields(box, comp, val, path, choices);
+    } else field(box, comp, path, k, val, choices);
+  }
+}
+function drawInspector() {
+  const d = lvl.data, ins = $("inspector");
+  ins.innerHTML = "";
+  if (!d) return;
+  const h = document.createElement("h2"); h.textContent = d.name; ins.appendChild(h);
+  if (d.held) ins.insertAdjacentHTML("beforeend", `<div class="held">${esc(d.held)} is holding it: look, don't touch (until they let go).</div>`);
+  const removable = new Set([...(d.removable || [])]);
+  for (const comp of d.order) {
+    const det = document.createElement("details"); det.className = "comp"; det.open = !lvl.closedComps[comp];
+    det.ontoggle = () => { lvl.closedComps[comp] = !det.open; localStorage.setItem("webedit.comps", JSON.stringify(lvl.closedComps)); };
+    const sum = document.createElement("summary");
+    sum.innerHTML = `<span>${esc(comp)}</span><span class="grow"></span>`;
+    if (removable.has(comp) && !d.held) {
+      const x = document.createElement("button"); x.textContent = "Remove";
+      x.onclick = async ev => { ev.preventDefault(); if (!confirm("Remove " + comp + " from " + d.name + "?")) return; const r = await L("remove", { id: lvl.id, component: comp }); if (r.ok) { lvl.data = r.body; drawInspector(); } };
+      sum.appendChild(x);
+    }
+    det.appendChild(sum);
+    const box = document.createElement("div"); box.className = "fields";
+    const val = d.components[comp];
+    if (val && typeof val === "object" && !Array.isArray(val)) fields(box, comp, val, "", d.choices || {});
+    else field(box, comp, "", comp === "Tag" ? "name" : "value", val, d.choices || {}); // a component that's one value
+    det.appendChild(box);
+    ins.appendChild(det);
+  }
+  if (d.addable.length && !d.held) {
+    const sel = document.createElement("select"); sel.id = "addComp";
+    sel.add(new Option("+ Add component…", ""));
+    for (const a of d.addable) sel.add(new Option(a, a));
+    sel.onchange = async () => { if (!sel.value) return; const r = await L("add", { id: lvl.id, component: sel.value }); if (r.ok) { lvl.data = r.body; drawInspector(); } };
+    ins.appendChild(sel);
+  }
+  if (d.held) ins.querySelectorAll("input, select, textarea").forEach(x => x.disabled = true);
+}
+async function undoRedo(undo) {
+  const r = await L(undo ? "undo" : "redo");
+  if (!r.ok) return;
+  banner(r.body.label ? (undo ? "Undid: " : "Redid: ") + r.body.label : undo ? "Nothing to undo" : "Nothing to redo", []); setTimeout(hideBanner, 1800);
+  $("undoBtn").disabled = !r.body.undo; $("redoBtn").disabled = !r.body.redo;
+  lvl.data = null; loadEntity(); loadTree();
+}
+$("undoBtn").onclick = () => undoRedo(true);
+$("redoBtn").onclick = () => undoRedo(false);
+window.addEventListener("keydown", e => {
+  if (!inLevel() || !(e.ctrlKey || e.metaKey) || e.target.closest("input, textarea")) return;
+  if (e.key === "z") { e.preventDefault(); undoRedo(!e.shiftKey); } else if (e.key === "y") { e.preventDefault(); undoRedo(false); }
+});
+// While the Level view is up: the picked entity often, the hierarchy now and then (others change it too).
+let lvlTick = 0;
+(function levelPoll() {
+  if (inLevel() && !document.hidden) { if (!lvl.dragging) loadEntity(true); if (++lvlTick % 3 === 0) loadTree(); }
+  setTimeout(levelPoll, Math.max(800, cfg.poll / 2));
+})();
+setView((new URLSearchParams(location.search).get("view") || localStorage.getItem("webedit.view")) === "level");
 loadFiles().then(() => { const f = new URLSearchParams(location.search).get("file"); if (f) open(f); poll(); });
 </script>
 </body>

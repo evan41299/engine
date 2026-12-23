@@ -31,7 +31,7 @@ editor::PackageSettings EditorLayer::packageSettings() const {
     const Workspace::Prefs& p = workspace_->prefs();
     editor::PackageSettings s{p.packageCMake, p.packageGenerator, p.packageCompiler, p.packageShipping, fromUtf8(p.packageOutput), fromUtf8(p.packageEngineSource), {}};
     // What the game needs: the plugins this project turned on (or that are on by default) that have
-    // runtime code, and what they depend on. Editor-only plugins (Web IDE) stay out, and so do plugins
+    // runtime code, and what they depend on. Editor-only plugins (Web Edit) stay out, and so do plugins
     // only they pull in (Http, unless the game turns it on itself: a phone-controller party game).
     const auto& m = eng::plugins::manager();
     std::vector<std::string> todo;

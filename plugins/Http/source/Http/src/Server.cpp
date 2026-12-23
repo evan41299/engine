@@ -236,10 +236,11 @@ void Server::dispatch(const Request& req, Response& res) {
         std::string html = "<!DOCTYPE html><meta name=viewport content='width=device-width,initial-scale=1'><title>Engine</title>"
                            "<body style='background:#16181d;color:#d7dae0;font:16px system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 16px'>"
                            "<h2 style='color:#ffb347'>On this server</h2>";
-        if (list.empty()) html += "<p>Nothing yet: turn on a plugin that uses it (Web IDE...).</p>";
+        if (list.empty()) html += "<p>Nothing yet: turn on a plugin that uses it (Web Edit...).</p>";
         for (const Mount& m : list)
-            html += "<p><a style='color:#8ecbff;font-size:20px' href='" + escape(m.prefix) + "/" + t + "'>" + escape(m.title) + "</a><br><span style='color:#8a909c'>" +
-                    escape(m.description) + "</span></p>";
+            if (!m.title.empty()) // untitled: a redirect or helper, not a page to list
+                html += "<p><a style='color:#8ecbff;font-size:20px' href='" + escape(m.prefix) + "/" + t + "'>" + escape(m.title) +
+                        "</a><br><span style='color:#8a909c'>" + escape(m.description) + "</span></p>";
         return res.page(html);
     }
     if (req.path == best->prefix && req.method == "GET") { // /ide -> /ide/ (so the page's relative links work)

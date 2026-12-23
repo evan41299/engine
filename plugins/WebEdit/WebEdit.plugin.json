@@ -1,5 +1,5 @@
 {
-  "name": "WebIDE",
+  "name": "WebEdit",
   "version": "1.0",
   "description": "A web IDE for the project's Swag scripts and shaders, on the Http plugin's server (Window > Web Server): others open it in a browser to browse, edit and save files, with completion, hover, parameter hints and live errors from the editor.",
   "category": "Tools",
@@ -10,7 +10,7 @@
   ],
   "modules": [
     {
-      "name": "WebIDEEditor",
+      "name": "WebEditEditor",
       "type": "editor"
     }
   ]

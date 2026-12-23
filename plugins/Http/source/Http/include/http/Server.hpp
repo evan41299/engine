@@ -1,6 +1,6 @@
 #pragma once
 // The Http plugin: one HTTP server for the local network that other plugins mount pages and APIs on
-// (the Web IDE at /ide, a phone controller at /pad...). One port, one secret token, one QR code.
+// (the Web Edit at /ide, a phone controller at /pad...). One port, one secret token, one QR code.
 //
 //     http::server().mount({"/pad", "Controller", "Your phone as a gamepad", [](const http::Request& req, http::Response& res) {
 //         if (req.path == "/") return res.page(myHtml);                 // /pad/
@@ -53,7 +53,7 @@ using Handler = std::function<void(const Request&, Response&)>;
 /// A plugin's part of the server: everything under `prefix`.
 struct Mount {
     std::string prefix;      ///< "/ide": its page is /ide/, its calls /ide/...
-    std::string title;       ///< "Web IDE": on the home page and in the editor's window
+    std::string title;       ///< "Web Edit": on the home page and in the editor's window ("": not listed, e.g. a redirect)
     std::string description; ///< one line under it
     Handler handle;
     std::function<void()> panel = {}; ///< optional: its own settings in the editor's Web Server window (ImGui)

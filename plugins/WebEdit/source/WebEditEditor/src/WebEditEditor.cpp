@@ -1,4 +1,4 @@
-// The WebIDE plugin's editor module: the /ide mount on the Http plugin's server (Window > Web Server
+// The WebEdit plugin's editor module: the /edit mount on the Http plugin's server (Window > Web Server
 // turns it on), with its setting there (the engine's content editable or not), and the main-thread
 // answers for the page: errors (Swag diagnose / shader compile, as the built-in code editor does),
 // completion, hover and parameter hints (SwagAssist).
@@ -13,7 +13,8 @@
 #include <engine/script/ScriptSystem.hpp>
 
 #include "EditorExtensions.hpp"
-#include "WebIDEFiles.hpp"
+#include "LevelEdit.hpp"
+#include "WebEditFiles.hpp"
 #include "code/SwagAssist.hpp"
 #include "panels/Panels.hpp"
 
@@ -23,9 +24,10 @@ namespace fs = std::filesystem;
 using json = nlohmann::json;
 
 struct State {
-    std::shared_ptr<webide::Files> files; // made on the first frame (the project's folders come from the editor)
+    std::shared_ptr<webedit::Files> files; // made on the first frame (the project's folders come from the editor)
     code::SwagAssist assist;              // the last document asked about
     std::string assisted;                 // its file + text
+    webedit::LevelEdit level;             // the hierarchy and components, edited as a co-op player
 };
 
 State& state() {
@@ -93,7 +95,7 @@ json assist(EditorContext& ctx, const std::string& action, const fs::path& file,
     return {{"error", "Unknown action " + action}};
 }
 
-/// The Web IDE's part of Window > Web Server.
+/// The Web Edit's part of Window > Web Server.
 void settings() {
     State& st = state();
     if (!st.files) return;
@@ -102,7 +104,7 @@ void settings() {
     ImGui::SetItemTooltip("The engine's own shaders and Swag libraries (content/): read-only unless this is on");
 
     // How often the pages ask for things: slower is lighter on the editor (polls stat the open tabs; checks run on the main thread).
-    webide::Tuning& t = st.files->tuning;
+    webedit::Tuning& t = st.files->tuning;
     const auto slider = [](const char* label, std::atomic<int>& v, int lo, int hi, const char* fmt, const char* tip) {
         int x = v.load();
         ImGui::SetNextItemWidth(160);
@@ -116,25 +118,33 @@ void settings() {
 
 void mountOnce(EditorContext& ctx) {
     State& st = state();
-    if (st.files) return;
+    if (st.files) return st.level.tick(ctx, ImGui::GetTime());
     const fs::path assets = ctx.materials ? ctx.materials->assets().root() : ctx.scripts.scriptRoot().parent_path();
-    st.files = std::make_shared<webide::Files>(std::vector<webide::Root>{{"project", assets, false}, {"engine", eng::engineContentDir(), true}});
-    eng::http::Mount m = webide::mount(st.files, eng::plugins::enginePluginDir() / "WebIDE" / "content" / "web",
-                                       [&ctx](const std::string& action, const fs::path& file, const json& req) { return assist(ctx, action, file, req); });
+    st.files = std::make_shared<webedit::Files>(std::vector<webedit::Root>{{"project", assets, false}, {"engine", eng::engineContentDir(), true}});
+    eng::http::Mount m = webedit::mount(st.files, eng::plugins::enginePluginDir() / "WebEdit" / "content" / "web",
+                                       [&ctx](const std::string& action, const fs::path& file, const json& req) { return assist(ctx, action, file, req); },
+                                        [&ctx](const std::string& action, const json& args) { return state().level.handle(ctx, action, args); });
     m.panel = settings;
     eng::http::server().mount(std::move(m));
+    // Old links and QR codes (the Web IDE's /ide) still land on the page.
+    eng::http::server().mount({"/ide", "", "", [](const eng::http::Request& req, eng::http::Response& res) {
+                                   res.status = 302;
+                                   const std::string t = req.param("t");
+                                   res.headers.emplace_back("Location", "/edit" + (req.path == "/" ? std::string("/") : req.path) + (t.empty() ? "" : "?t=" + t));
+                               }});
 }
 
-class WebIDEEditorModule final : public eng::plugins::Module {
+class WebEditEditorModule final : public eng::plugins::Module {
 public:
-    void startup() override { editor::extensions::addTicker({"Web IDE", mountOnce}); }
+    void startup() override { editor::extensions::addTicker({"Web Edit", mountOnce}); }
     void shutdown() override {
+        eng::http::server().unmount("/edit");
         eng::http::server().unmount("/ide");
-        editor::extensions::removeTicker("Web IDE");
+        editor::extensions::removeTicker("Web Edit");
         state().files.reset();
     }
 };
 
 } // namespace
 
-ENGINE_MODULE(WebIDEEditor, WebIDEEditorModule);
+ENGINE_MODULE(WebEditEditor, WebEditEditorModule);

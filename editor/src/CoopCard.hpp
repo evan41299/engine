@@ -86,6 +86,7 @@ public:
         std::string name;
         bool (*has)(eng::Scene&, entt::entity, const std::string&);
         void (*add)(eng::Scene&, entt::entity, const std::string&);
+        void (*remove)(eng::Scene&, entt::entity, const std::string&);
     };
     [[nodiscard]] static std::vector<Addable> addables();
 

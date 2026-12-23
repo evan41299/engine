@@ -108,7 +108,8 @@ CoopCard::Addable builtIn() {
             [](Scene& s, entt::entity e, const std::string&) {
                 if constexpr (std::is_same_v<C, MeshRenderer>) s.registry().emplace<C>(e, MeshRenderer{s.assets().model("builtin:cube"), WHITE, {}, false});
                 else s.registry().emplace<C>(e);
-            }};
+            },
+            [](Scene& s, entt::entity e, const std::string&) { s.registry().remove<C>(e); }};
 }
 
 // A script arg's value as the entity has it (an override, else the script's default; numbers follow
@@ -131,7 +132,8 @@ std::vector<CoopCard::Addable> CoopCard::addables() {
                              builtIn<PostProcess>(),      builtIn<SequencePlayer>()};
     for (const game::ComponentType& t : game::registry().components()) // the game's C++ components
         out.push_back({t.name, [](Scene& s, entt::entity e, const std::string& n) { const auto* c = game::registry().component(n); return c && c->get(s.registry(), e); },
-                       [](Scene& s, entt::entity e, const std::string& n) { if (const auto* c = game::registry().component(n)) c->emplace(s.registry(), e); }});
+                       [](Scene& s, entt::entity e, const std::string& n) { if (const auto* c = game::registry().component(n)) c->emplace(s.registry(), e); },
+                       [](Scene& s, entt::entity e, const std::string& n) { if (const auto* c = game::registry().component(n)) c->remove(s.registry(), e); }});
     return out;
 }
 

@@ -14,7 +14,7 @@ struct EditorContext;
 ///
 ///     editor::extensions::addPanel({"Terrain", [](EditorContext& ctx, bool* open) { ... }});
 ///     editor::extensions::addWorldSettingsSection({"Terrain", [](EditorContext& ctx) { ... }});
-///     editor::extensions::addTicker({"Web IDE", [](EditorContext& ctx) { ... }}); // every frame
+///     editor::extensions::addTicker({"Web Edit", [](EditorContext& ctx) { ... }}); // every frame
 ///
 /// Panels are dockable windows listed in the Window menu (their open state is remembered by name).
 /// Inside them, use the editor's own pieces: ctx.scene, ctx.actions->commit() for undo, ui:: number

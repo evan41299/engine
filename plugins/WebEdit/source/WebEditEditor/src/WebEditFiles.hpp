@@ -1,13 +1,14 @@
 #pragma once
-// The Web IDE's part of the Http plugin's server: the files it can see and the /ide mount.
+// The Web Edit's part of the Http plugin's server: the files it can see and the /edit mount.
 //
-//   GET  /ide/                          the page (content/web/index.html)
-//   GET  /ide/api/files                 [{id, name, folder, kind, readOnly}]
-//   GET  /ide/api/file?id=              {text, version, readOnly}
-//   PUT  /ide/api/file?id=&version=     body: the text. 409 {version} if it changed since (version "new": create)
-//   GET  /ide/api/versions?name=&file=&ids=  {versions: {id: version} of ids (the open tabs), list, poll, check, people}:
+//   GET  /edit/                          the page (content/web/index.html)
+//   GET  /edit/api/files                 [{id, name, folder, kind, readOnly}]
+//   GET  /edit/api/file?id=              {text, version, readOnly}
+//   PUT  /edit/api/file?id=&version=     body: the text. 409 {version} if it changed since (version "new": create)
+//   GET  /edit/api/versions?name=&file=&ids=  {versions: {id: version} of ids (the open tabs), list, poll, check, people}:
 //                                       polled every `poll` ms; `list` changes when files come or go; says who's here
-//   POST /ide/api/assist?id=&action=    body: {text, line, column, prefix}: check | complete | hover | signature (main thread)
+//   POST /edit/api/assist?id=&action=    body: {text, line, column, prefix}: check | complete | hover | signature (main thread)
+//   GET|POST /edit/api/level/<action>    the level: tree, entity, set, add, remove, undo, redo (LevelEdit.hpp; main thread)
 //
 // Lines and columns are 0-based.
 #include <atomic>
@@ -23,7 +24,7 @@
 
 #include <http/Server.hpp>
 
-namespace webide {
+namespace webedit {
 
 /// A folder the page can see: "project" (assets/) or "engine" (the engine's content/).
 struct Root {
@@ -77,7 +78,11 @@ private:
 /// On the main thread: an assist action for `file` (check, complete, hover, signature).
 using Assist = std::function<nlohmann::json(const std::string& action, const std::filesystem::path& file, const nlohmann::json& request)>;
 
-/// The /ide mount: the page from `webDir`, the API over `files`, assist on the main thread.
-[[nodiscard]] eng::http::Mount mount(std::shared_ptr<Files> files, std::filesystem::path webDir, Assist assist);
+/// On the main thread: a level action with its arguments (the query's and the body's, and "name").
+/// An answer with "status" is sent with that HTTP status.
+using Level = std::function<nlohmann::json(const std::string& action, const nlohmann::json& args)>;
 
-} // namespace webide
+/// The /edit mount: the page from `webDir`, the API over `files`, assist and the level on the main thread.
+[[nodiscard]] eng::http::Mount mount(std::shared_ptr<Files> files, std::filesystem::path webDir, Assist assist, Level level = {});
+
+} // namespace webedit

@@ -10,7 +10,7 @@
 //   GET  /api/versions?name=&file=        {versions: {id: version}, people: [...]}: polled; says who's here
 //   POST /api/assist?id=&action=          body: {text, line, column, prefix}: check | complete | hover | signature
 //
-// Every /api call needs the token (X-Token header, or ?t=). Lines and columns are 0-based.
+// Every /api call needs the token (X-Token header, or ?t=), unless setRequireToken(false). Lines and columns are 0-based.
 #include <atomic>
 #include <chrono>
 #include <deque>
@@ -70,8 +70,11 @@ public:
     void stop();
     [[nodiscard]] bool running() const noexcept { return running_; }
     [[nodiscard]] int port() const noexcept { return port_; }
-    [[nodiscard]] const std::string& token() const noexcept { return token_; }
+    [[nodiscard]] std::string token() const;
     void newToken(); ///< the old link stops working
+    /// Off: anyone who can reach the port may use it, no token (on by default).
+    void setRequireToken(bool on) noexcept { requireToken_ = on; }
+    [[nodiscard]] bool requireToken() const noexcept { return requireToken_; }
 
     /// Main thread, once a frame: runs what the server queued, and passes its notes on (`note`, e.g. to the console).
     void pump(const std::function<void(const std::string&)>& note = {});
@@ -96,7 +99,7 @@ private:
     Assist assist_;
     std::unique_ptr<httplib::Server> http_;
     std::thread thread_;
-    std::atomic<bool> running_{false}, listening_{false};
+    std::atomic<bool> running_{false}, listening_{false}, requireToken_{true};
     int port_ = 0;
     std::string token_;
 

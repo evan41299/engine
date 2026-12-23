@@ -106,6 +106,11 @@ int main() {
     check(versions["versions"]["project:scripts/door.swag"] == v2 && people.size() == 1 && people[0].name == "Ana" && notes.size() >= 3,
           "versions for polling; who's here; saves noted for the console");
 
+    server.setRequireToken(false);
+    const bool open = cli.Get("/api/files")->status == 200 && cli.Get("/")->status == 200;
+    server.setRequireToken(true);
+    check(open && cli.Get("/api/files")->status == 403, "the token can be turned off (anyone who reaches the port) and on again");
+
     const std::string old = server.token();
     server.newToken();
     check(cli.Get("/api/files", auth)->status == 403 && old != server.token(), "a new link: the old token stops working");

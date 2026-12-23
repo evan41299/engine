@@ -80,7 +80,13 @@ void Server::newToken() {
     std::mt19937_64 rng((static_cast<uint64_t>(rd()) << 32) ^ rd());
     char buf[33];
     std::snprintf(buf, sizeof buf, "%016llx%016llx", static_cast<unsigned long long>(rng()), static_cast<unsigned long long>(rng()));
+    std::scoped_lock lock(mutex_); // handlers read it on their threads
     token_ = buf;
+}
+
+std::string Server::token() const {
+    std::scoped_lock lock(mutex_);
+    return token_;
 }
 
 double Server::now() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started_).count(); }
@@ -221,7 +227,9 @@ void Server::stop() {
 void Server::routes() {
     httplib::Server& s = *http_;
     const auto allowed = [this](const httplib::Request& req) {
-        return req.get_header_value("X-Token") == token_ || req.get_param_value("t") == token_;
+        if (!requireToken_) return true;
+        const std::string t = token();
+        return req.get_header_value("X-Token") == t || req.get_param_value("t") == t;
     };
     s.set_pre_routing_handler([allowed](const httplib::Request& req, httplib::Response& res) {
         if (req.path.starts_with("/api/") && !allowed(req)) {

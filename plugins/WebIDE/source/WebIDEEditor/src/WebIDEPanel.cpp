@@ -16,6 +16,8 @@
 #include <engine/render/ShaderBuild.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
+#include <qrcodegen.hpp>
+
 #include "EditorExtensions.hpp"
 #include "WebIDEServer.hpp"
 #include "code/SwagAssist.hpp"
@@ -28,6 +30,7 @@ using json = nlohmann::json;
 
 struct State {
     std::unique_ptr<webide::Server> server;
+    bool requireToken = true; // the link carries a secret; off: anyone who reaches the port
     int port = 8079;
     bool lan = true;          // other devices on the network may connect
     bool engineFiles = false; // the engine's content/ is editable too (else read-only)
@@ -110,8 +113,26 @@ void start(EditorContext& ctx) {
     st.server = std::make_unique<webide::Server>(std::move(roots), eng::plugins::enginePluginDir() / "WebIDE" / "content" / "web",
                                                  [&ctx](const std::string& action, const fs::path& file, const json& req) { return assist(ctx, action, file, req); });
     st.error.clear();
+    st.server->setRequireToken(st.requireToken);
     if (!st.server->start(st.port, st.lan, &st.error)) st.server.reset();
     else eng::console().print("Web IDE: http://" + (st.lan && !webide::lanAddress().empty() ? webide::lanAddress() : std::string("localhost")) + ":" + std::to_string(st.port));
+}
+
+/// `text` as a QR code (dark modules on a white quiet zone): phones open the link from their camera.
+void qr(const std::string& text, float module) {
+    const qrcodegen::QrCode code = qrcodegen::QrCode::encodeText(text.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
+    const int n = code.getSize(), quiet = 4;
+    const float side = static_cast<float>(n + quiet * 2) * module;
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    ImDrawList& dl = *ImGui::GetWindowDrawList();
+    dl.AddRectFilled(at, {at.x + side, at.y + side}, IM_COL32_WHITE);
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x)
+            if (code.getModule(x, y)) {
+                const ImVec2 p{at.x + static_cast<float>(x + quiet) * module, at.y + static_cast<float>(y + quiet) * module};
+                dl.AddRectFilled(p, {p.x + module, p.y + module}, IM_COL32_BLACK);
+            }
+    ImGui::Dummy({side, side});
 }
 
 void link(const char* label, const std::string& url) {
@@ -127,7 +148,7 @@ void link(const char* label, const std::string& url) {
 }
 
 void panel(EditorContext& ctx, bool* open) {
-    ImGui::SetNextWindowSize({460, 360}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize({480, 620}, ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Web IDE", open)) return ImGui::End();
     State& st = state();
     const bool on = st.server && st.server->running();
@@ -150,18 +171,30 @@ void panel(EditorContext& ctx, bool* open) {
     ImGui::Checkbox("Allow editing the engine's content", &st.engineFiles);
     ImGui::SetItemTooltip("The engine's own shaders and Swag libraries (content/): read-only unless this is on");
     ImGui::EndDisabled();
+    if (ImGui::Checkbox("Require the link's token", &st.requireToken) && st.server) st.server->setRequireToken(st.requireToken);
+    ImGui::SetItemTooltip("On: only people with the link (it carries a secret) get in. Off: anyone who can reach this port, by just the address");
+    if (!st.requireToken && st.lan) ImGui::TextColored({1, 0.75f, 0.3f, 1}, "Anyone on your network can open and save files");
     if (!st.error.empty()) ImGui::TextColored({1, 0.45f, 0.4f, 1}, "%s", st.error.c_str());
 
     if (on) {
         ImGui::SeparatorText("Link");
-        const std::string tail = ":" + std::to_string(st.server->port()) + "/?t=" + st.server->token();
+        const std::string tail = ":" + std::to_string(st.server->port()) + "/" + (st.requireToken ? "?t=" + st.server->token() : "");
         link("This PC", "http://localhost" + tail);
         static std::string ip;
         static double asked = -10.0;
         if (ImGui::GetTime() - asked > 5.0) ip = webide::lanAddress(), asked = ImGui::GetTime(); // (the network may change)
-        if (st.lan && !ip.empty()) link("Network", "http://" + ip + tail);
-        if (ImGui::SmallButton("New link")) st.server->newToken();
-        ImGui::SetItemTooltip("A new token: pages opened with the old link stop working");
+        const bool network = st.lan && !ip.empty();
+        if (network) link("Network", "http://" + ip + tail);
+        if (st.requireToken) {
+            if (ImGui::SmallButton("New link")) st.server->newToken();
+            ImGui::SetItemTooltip("A new token: pages opened with the old link stop working");
+        }
+        if (network) {
+            ImGui::Spacing();
+            qr("http://" + ip + tail, 4.0f);
+            ImGui::SameLine();
+            ImGui::TextDisabled("Point a phone's camera at it\n(same Wi-Fi network)");
+        }
 
         ImGui::SeparatorText("Here now");
         const auto people = st.server->people();

@@ -1154,8 +1154,9 @@ plugins (`-DENGINE_PLUGINS=Terrain;...`) and copies their descriptors and `conte
 ### Web IDE (plugin)
 
 While some people build with controllers (F8), others can work on the code from a browser on any
-device on the network: **Window > Web IDE**, tick **Server**, and give them the link it shows (it
-carries a secret token; **New link** retires it). The page lists the project's Swag scripts and
+device on the network: **Window > Web IDE**, tick **Server**, and give them the link it shows, or let
+them scan its **QR code** with a phone's camera. The link carries a secret token (**New link** retires
+it); untick **Require the link's token** to let anyone who can reach the port in by the plain address. The page lists the project's Swag scripts and
 shaders (the engine's own content and the generated API headers read-only, unless *Allow editing the
 engine's content*), opens them in tabs in Monaco (VS Code's editor, from a CDN; offline it falls back to
 a plain text box) and saves with Ctrl+S, which the editor hot-reloads as if you'd saved it yourself.

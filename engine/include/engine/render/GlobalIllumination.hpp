@@ -48,6 +48,8 @@ public:
 
     /// Main thread, once per frame before drawing; outside any render target (it may capture the sky).
     /// `emitters`: moving glowing objects' lights (EmitterLights), bounced when the settings say so.
+    /// Waits for an update still running on the workers (tools and tests; update() never waits).
+    void waitForUpdate() { if (worker_) worker_->finish(); }
     void update(const Scene& scene, const Environment& env, const SkyState* sky, const SkySettings& skySettings, Vector3 focus,
                 const std::vector<PointLight>& emitters, float emitterRange);
 
@@ -75,7 +77,14 @@ private:
     SkyCapture capture_;
     Texture2D atlas_{};
     GIFrame frame_;
-    uint64_t uploaded_ = 0, geometryHash_ = 0;
+    uint64_t uploaded_ = 0, geometryHash_ = 0, subsystemHash_ = 0;
+    struct CachedStatic { // a static entity as GI last saw it: only what changed is collected again
+        uint64_t key = 0;
+        std::shared_ptr<const GIMesh> mesh; // null: it has no triangles
+        GIWorker::Box box{};
+    };
+    std::unordered_map<entt::entity, CachedStatic> statics_;
+    std::vector<std::shared_ptr<const GIMesh>> subsystemMeshes_;
     int share_ = 1, appliedShare_ = 1;
     double nextGeometryCheck_ = 0, lastUpdate_ = -1;
     struct SkyKey {

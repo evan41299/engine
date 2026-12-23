@@ -392,10 +392,16 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         runEditorCommand(lastCommand_, lastLabel_);
         return true;
     }
-    if (pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) {
+    // A: tap moves the part under the crosshair, hold (kCoopHoldWhole) the whole thing it's part of.
+    if (padAHeld_ >= 0.0f || pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) {
+        padAHeld_ = padAHeld_ < 0.0f ? 0.0f : padAHeld_ + io.DeltaTime;
+        const bool whole = padAHeld_ >= kCoopHoldWhole;
+        if (!whole && pad_.down(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) return true;
+        padAHeld_ = -1.0f;
         entt::entity e = viewport::pick(*scene_, renderCam_, {size.x / 2.0f, size.y / 2.0f}, viewportW_, viewportH_);
         auto& reg = scene_->registry();
-        for (entt::entity up = e; up != entt::null; up = eng::hierarchy::parentOf(reg, up)) e = up; // the whole thing: its root
+        if (whole)
+            for (entt::entity up = e; up != entt::null; up = eng::hierarchy::parentOf(reg, up)) e = up;
         if (e != entt::null) {
             const auto* tag = reg.try_get<eng::Tag>(e);
             ctx_->selection.set(e);

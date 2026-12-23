@@ -294,9 +294,10 @@ bool EditorLayer::coopRender(float blend) {
     return true;
 }
 
-entt::entity EditorLayer::coopPointedAt(const CoopMember& m, ImVec2 sz) const {
+entt::entity EditorLayer::coopPointedAt(const CoopMember& m, ImVec2 sz, bool whole) const {
     entt::entity e = viewport::pick(*scene_, m.camera.camera(), {sz.x / 2.0f, sz.y / 2.0f}, static_cast<int>(sz.x), static_cast<int>(sz.y));
-    for (entt::entity up = e; up != entt::null; up = hierarchy::parentOf(scene_->registry(), up)) e = up;
+    if (whole)
+        for (entt::entity up = e; up != entt::null; up = hierarchy::parentOf(scene_->registry(), up)) e = up;
     return e;
 }
 
@@ -305,7 +306,7 @@ bool EditorLayer::coopCard(CoopMember& m, ImVec2 sz) {
     if (m.card.picking()) { // an entity field: they fly and point; A picks, Y none, B never mind
         std::string why;
         if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) {
-            if (const entt::entity e = coopPointedAt(m, sz); e == entt::null) m.say("Point at something");
+            if (const entt::entity e = coopPointedAt(m, sz, true); e == entt::null) m.say("Point at something");
             else if (m.card.pick(*scene_, e, &why)) m.say("Set");
             else m.say(why);
         } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP)) {
@@ -338,24 +339,35 @@ bool EditorLayer::coopCard(CoopMember& m, ImVec2 sz) {
 
 void EditorLayer::coopIdle(CoopMember& m, ImVec2 sz) {
     EditorGamepad& in = m.input;
-    const auto pointedAt = [&] { return coopPointedAt(m, sz); };
-    const auto free = [&](entt::entity e) {
-        const int who = coopHolder(scene_->idOf(e), &m);
+    const auto free = [&](entt::entity e) { // nobody else holds it, anything in it, or anything it's in
+        auto& reg = scene_->registry();
+        int who = -1;
+        for (const entt::entity x : hierarchy::subtree(reg, e))
+            if (who < 0) who = coopHolder(scene_->idOf(x), &m);
+        for (entt::entity up = hierarchy::parentOf(reg, e); up != entt::null && who < 0; up = hierarchy::parentOf(reg, up)) who = coopHolder(scene_->idOf(up), &m);
         if (who >= 0) m.say("P" + std::to_string(who + 1) + " has it");
         return who < 0;
     };
     const auto blocked = [this, &m](EntityId id) { return coopHolder(id, &m) >= 0; };
     if (in.pressed(EditorGamepad::RT) && !m.lastCommand.empty()) {
         runEditorCommand(m.lastCommand, m.lastLabel, &m.placement);
-    } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) { // A: grab what's under their cursor
-        if (const entt::entity e = pointedAt(); e != entt::null && free(e)) {
-            const auto* tag = scene_->registry().try_get<Tag>(e);
-            m.grabBefore = editor::CoopHistory::capture(*scene_, e);
-            ctx_->selection.set(e);
-            m.placement.adopt(*scene_, e, tag ? tag->name : "it");
+    } else if (m.aHeld >= 0.0f || in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) {
+        // A: tap grabs the part under their cursor; hold grabs the whole thing it's part of (its topmost parent).
+        const bool down = in.down(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+        m.aHeld = m.aHeld < 0.0f ? 0.0f : m.aHeld + ImGui::GetIO().DeltaTime;
+        const bool whole = m.aHeld >= kCoopHoldWhole;
+        if (whole || !down) {
+            m.aHeld = -1.0f;
+            if (const entt::entity e = coopPointedAt(m, sz, whole); e != entt::null && free(e)) {
+                const auto* tag = scene_->registry().try_get<Tag>(e);
+                m.grabBefore = editor::CoopHistory::capture(*scene_, e);
+                ctx_->selection.set(e);
+                m.placement.adopt(*scene_, e, tag ? tag->name : "it");
+                if (whole) m.say("Whole " + (tag ? tag->name : std::string("thing")));
+            }
         }
-    } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP)) { // Y: its card
-        if (const entt::entity e = pointedAt(); e != entt::null && free(e)) m.card.open(*scene_, e, scripts_.get(), &app_->materials(), editor::callSuggestions());
+    } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP)) { // Y: the card of the part they're aiming at
+        if (const entt::entity e = coopPointedAt(m, sz, false); e != entt::null && free(e)) m.card.open(*scene_, e, scripts_.get(), &app_->materials(), editor::callSuggestions());
     } else if (in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) || in.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) { // undo / redo, theirs only
         const bool undo = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT);
         const std::string what = undo ? coopHistory_.undo(m.pad, *scene_, blocked) : coopHistory_.redo(m.pad, *scene_, blocked);

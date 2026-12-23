@@ -26,6 +26,19 @@ struct StaticMesh {
 /// GI scene when it differs from the last build. Cheap enough to check every frame.
 [[nodiscard]] uint64_t staticGeometryHash(const Scene& scene, MaterialLibrary& materials);
 
+/// The same, per static entity (its key changes when it does), and the plugins' part (terrain) apart:
+/// what lets GI rebuild only what moved and re-light only the probes near it.
+struct StaticKey {
+    entt::entity entity = entt::null;
+    uint64_t key = 0;
+};
+[[nodiscard]] std::vector<StaticKey> staticGeometryKeys(const Scene& scene, MaterialLibrary& materials);
+[[nodiscard]] uint64_t subsystemGeometryHash(const Scene& scene, MaterialLibrary& materials);
+/// One static entity's triangles (none: empty indices).
+[[nodiscard]] StaticMesh collectStaticMesh(const Scene& scene, MaterialLibrary& materials, entt::entity e);
+/// The plugins' static meshes (terrain tiles).
+[[nodiscard]] std::vector<StaticMesh> collectSubsystemGeometry(const Scene& scene, MaterialLibrary& materials);
+
 /// Every active static MeshRenderer's triangles in world space.
 [[nodiscard]] std::vector<StaticMesh> collectStaticGeometry(const Scene& scene, MaterialLibrary& materials);
 

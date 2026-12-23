@@ -247,6 +247,11 @@ void courtyardGI(AssetManager& assets, MaterialLibrary& materials) {
         }
         std::printf("     main thread: %.3f ms per frame in update() (steady state)\n", mainMs / 60);
         check(mainMs / 60 < 2.0, "GI costs the main thread under 2 ms a frame (the probes re-light on the workers)");
+        for (int n = 0; n < 400 && (n < 2 || gi.stats().dirty > 0); ++n) { // let it catch up (update() doesn't wait for the workers)
+            gi.waitForUpdate();
+            gi.update(scene, env, &state, scene.world().sky, eye, emitters.collect(scene, 6.0f), 6.0f);
+        }
+        gi.waitForUpdate();
         const auto st = gi.stats();
         std::printf("     %zu triangles, %d probes re-lit in the last update, %d dirty, %.1f ms on %u threads, frame active %d\n", st.triangles,
                     st.probes, st.dirty, st.totalMs, st.threads, gi.frame().active() ? 1 : 0);

@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <quilt.h>
@@ -60,8 +61,18 @@ public:
     /// New settings. True if the probe layout changed (every probe starts over).
     bool configure(const SwagGI::GIConfig& config);
 
-    /// The static scene. Rebuilds the ray scene and re-lights every probe.
-    void setStatic(std::vector<GIMesh> meshes);
+    /// A box in the world: where static geometry changed.
+    struct Box {
+        SwagGI::Vec3 min, max;
+    };
+    /// The static scene: rebuilds the ray scene, then re-lights the probes near `changed` (the old and new
+    /// places of what moved), or every probe when `changed` is empty (lights, terrain, the first build).
+    void setStatic(std::vector<std::shared_ptr<const GIMesh>> meshes, std::vector<Box> changed = {});
+    void setStatic(std::vector<GIMesh> meshes) { // all new: every probe
+        std::vector<std::shared_ptr<const GIMesh>> shared;
+        for (GIMesh& m : meshes) shared.push_back(std::make_shared<const GIMesh>(std::move(m)));
+        setStatic(std::move(shared));
+    }
     /// Lights (sun/moon). A real change re-lights every probe, at most every kRelightInterval.
     void setLights(std::vector<SwagGI::Light> lights);
     /// Moving emitters' point lights (analytic: no ray noise, no probes masked inside them). Probes
@@ -80,6 +91,14 @@ public:
     void start(float dt, SwagGI::Vec3 focus);
     void finish();
     [[nodiscard]] bool busy() const noexcept { return started_; }
+    /// An update is still running on the workers: finish() would wait for it.
+    [[nodiscard]] bool inFlight() const noexcept { return started_ && jobs_ && !group_.done(); }
+
+    /// On: probe resolves per update follow how long the last ones took, to keep an update near
+    /// kTargetMs (wall time), so a burst of dirty probes (geometry moved) spreads over more, shorter
+    /// updates. Off (the default): always the config's maxDirtyPerFrame (deterministic).
+    void setAdaptive(bool on) noexcept { adaptive_ = on; }
+    static constexpr double kTargetMs = 12.0;
 
     // After finish():
     [[nodiscard]] const GIPacked& packed() const noexcept { return packed_; }
@@ -104,8 +123,7 @@ private:
     void run();
     void markNear(SwagGI::Vec3 centre, float reach);
     void relightEmitters();
-    void maskUnlit(std::vector<float>& atlas);
-    bool smooth();
+    bool pack();
 
     Jobs* jobs_ = nullptr;
 
@@ -113,11 +131,14 @@ private:
     SwagGI::ProbeGrid grid_;
     SwagGI::TriScene scene_;
     bool built_ = false, sceneDirty_ = false, relight_ = false;
-    std::vector<GIMesh> static_;
+    std::vector<std::shared_ptr<const GIMesh>> static_;
+    std::vector<Box> changed_;  // static geometry that moved: re-light the probes near it
+    int budget_ = 0;            // probes per update (adaptive, up to the config's maxDirtyPerFrame)
+    int configured_ = 64;       // the config's maxDirtyPerFrame
+    bool adaptive_ = false;
     std::vector<SwagGI::Light> sun_, emitters_;
     std::vector<SwagGI::Light> applied_; // per emitter light: as it was when its probes were last re-lit
     float reach_ = 8.0f, sinceRelight_ = 1e9f, dt_ = 0, smoothing_ = 0.15f;
-    std::vector<float> fresh_;            // this update's atlas, before smoothing
     std::vector<SwagGI::Vec3> slotCell_;  // per probe slot: the cell (position) the displayed values are for
     bool settling_ = false;               // the displayed atlas is still easing toward the probes
     SwagGI::Vec3 focus_;

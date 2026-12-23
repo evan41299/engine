@@ -180,6 +180,7 @@ private:
         quickmenu::PlacementTool placement;
         ImVec2 menuCursor{};
         float sprint = 0.0f;           // how long the left stick has been pushed all the way (flies fast)
+        float aHeld = -1.0f;           // A held on nothing in hand: seconds (tap: the part, hold: the whole thing)
         editor::CoopCard card;         // Y: the tweak card
         std::string grabBefore;        // what they adopted, as it was (their undo step)
         int view = 0;                  // Up: render mode (kCoopViews)
@@ -201,7 +202,10 @@ private:
     [[nodiscard]] int coopHolder(eng::EntityId id, const CoopMember* except = nullptr) const; // the pad holding it (grabbed / card), or -1
     void coopIdle(CoopMember& m, ImVec2 viewSize);    // flying about: A grab, Y card, RT again, D-pad undo / redo / view / clean, R3 ping
     bool coopCard(CoopMember& m, ImVec2 viewSize);
-    [[nodiscard]] entt::entity coopPointedAt(const CoopMember& m, ImVec2 viewSize) const; // under their cursor (its topmost parent)                     // the card has their controller this frame (false once it closes)
+    /// Under their cursor: the part itself, or (whole) its topmost parent.
+    [[nodiscard]] entt::entity coopPointedAt(const CoopMember& m, ImVec2 viewSize, bool whole) const;
+    static constexpr float kCoopHoldWhole = 0.35f; // A held this long: grab the whole thing
+    float padAHeld_ = -1.0f; // solo pad: A held (tap: the part, hold: the whole thing)                     // the card has their controller this frame (false once it closes)
     void coopCloseCard(CoopMember& m, bool remove = false);
     void coopFinish(CoopMember& m);                   // card closed (step recorded), placement cancelled
     void coopBackup();

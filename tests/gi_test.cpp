@@ -388,6 +388,27 @@ void halfFloats() {
 
 } // namespace
 
+/// Something static moved: only the probes near where it was and where it is re-light (not all of
+/// them), and with adaptive budgets each update stays short.
+void localChanges() {
+    GIWorker w(config());
+    std::vector<GIMesh> scene = courtyard();
+    scene.push_back(box({-2, 0, 2}, {-1, 1, 3}));
+    w.setStatic(scene);
+    w.setLights({sun()});
+    settle(w, {0, 1.5f, 0}, 200);
+    const int total = [&] { int n = 0; for (const auto& l : w.grid().clipmap.levels) n += static_cast<int>(l.probes.size()); return n; }();
+    std::vector<std::shared_ptr<const GIMesh>> moved;
+    for (size_t i = 0; i + 1 < scene.size(); ++i) moved.push_back(std::make_shared<const GIMesh>(scene[i]));
+    moved.push_back(std::make_shared<const GIMesh>(box({-1, 0, 2}, {0, 1, 3})));
+    w.setStatic(std::move(moved), {{{-2, 0, 2}, {-1, 1, 3}}, {{-1, 0, 2}, {0, 1, 3}}});
+    w.start(1.0f / 60.0f, {0, 1.5f, 0});
+    w.finish();
+    const int dirty = w.stats().dirty + w.stats().probes;
+    std::printf("     moved a crate: %d of %d probes re-lit\n", dirty, total);
+    check(dirty > 0 && dirty < total / 2 && w.stats().triangles == 12u * (scene.size()), "a moved static box re-lights the probes near it, not all");
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc > 1 && std::string_view(argv[1]) == "--bench") {
@@ -404,6 +425,7 @@ int main(int argc, char** argv) {
     unlitProbesAreInvalid();
     flicker();
     smoothing();
+    localChanges();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

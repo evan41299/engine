@@ -47,7 +47,7 @@ uint16_t toHalf(float f) noexcept {
     return static_cast<uint16_t>(sign | (h + (rest > 0x1000u || (rest == 0x1000u && (h & 1u)) ? 1u : 0u)));
 }
 
-GIWorker::GIWorker(const SwagGI::GIConfig& config) {
+GIWorker::GIWorker(const SwagGI::GIConfig& config) : configured_(config.maxDirtyPerFrame) {
     grid_.init(config);
     // Direct calls on the BVH: no std::function chain per ray. Read-only, so any thread.
     grid_.cast = [this](SwagGI::Vec3 o, SwagGI::Vec3 d, float maxDist) { return built_ ? scene_.cast(o, d, maxDist) : SwagGI::Hit{}; };
@@ -66,16 +66,23 @@ void GIWorker::setJobs(Jobs* jobs) {
 
 bool GIWorker::configure(const SwagGI::GIConfig& config) {
     finish();
+    configured_ = config.maxDirtyPerFrame;
+    budget_ = 0;
     const bool rebuilt = grid_.setConfig(config);
     if (rebuilt) applied_.clear();
     packed_.atlas.clear(); // repack next update: bias and leak settings travel with the atlas
     return rebuilt;
 }
 
-void GIWorker::setStatic(std::vector<GIMesh> meshes) {
+void GIWorker::setStatic(std::vector<std::shared_ptr<const GIMesh>> meshes, std::vector<Box> changed) {
     static_ = std::move(meshes);
-    sceneDirty_ = relight_ = true;
-    sinceRelight_ = 1e9f; // geometry changed: no waiting
+    sceneDirty_ = true;
+    if (changed.empty()) {
+        relight_ = true;
+        sinceRelight_ = 1e9f; // geometry changed: no waiting
+    } else {
+        changed_.insert(changed_.end(), changed.begin(), changed.end());
+    }
 }
 
 void GIWorker::setLights(std::vector<SwagGI::Light> lights) {
@@ -130,62 +137,55 @@ void GIWorker::markNear(SwagGI::Vec3 c, float reach) {
             if ((p.pos - c).lenSq() < r2) p.dirty = true;
 }
 
-void GIWorker::maskUnlit(std::vector<float>& atlas) {
-    // packAtlas marks only probes inside geometry invalid. A probe that has never been resolved (just
-    // scrolled in, or at start) holds zeros: invalid too, so the shader leans on its lit neighbours.
+bool GIWorker::pack() {
+    // The grid -> packed_.atlas (RGBA32F, as SwagGI::packAtlas lays it out) and packed_.half, in one pass
+    // over the atlas rows on the workers. A probe never resolved (just scrolled in, or at start) holds
+    // zeros: marked invalid so the shader leans on its lit neighbours. Each slot eases toward its new
+    // value when it still shows the same cell and was valid both times. Returns whether any is still easing.
     const SwagGI::AtlasInfo info = SwagGI::atlasInfo(grid_);
-    for (size_t l = 0; l < grid_.clipmap.levels.size(); ++l) {
-        const auto& level = grid_.clipmap.levels[l];
-        for (int sz = 0; sz < level.dimZ; ++sz)
-            for (int sy = 0; sy < level.dimY; ++sy)
-                for (int sx = 0; sx < level.dimX; ++sx)
-                    if (!level.at(sx, sy, sz).resolved) {
-                        const size_t row = l * static_cast<size_t>(level.dimY * level.dimZ) + static_cast<size_t>(sz * level.dimY + sy);
-                        atlas[(row * static_cast<size_t>(info.width) + static_cast<size_t>(sx * SwagGI::ATLAS_TEXELS)) * 4 + 3] = 0.0f;
-                    }
-    }
-}
-
-bool GIWorker::smooth() {
-    // fresh_ -> packed_.atlas, easing each probe slot that still shows the same cell and was valid in both.
-    // Returns whether anything is still on its way.
-    const bool resized = packed_.atlas.size() != fresh_.size();
+    const size_t floats = static_cast<size_t>(info.width) * static_cast<size_t>(info.height) * 4;
+    const bool resized = packed_.atlas.size() != floats;
     const float k = smoothing_ <= 0.0f || resized ? 1.0f : 1.0f - std::exp(-dt_ / smoothing_);
-    if (resized) packed_.atlas.assign(fresh_.size(), 0.0f);
-    size_t probes = 0;
-    for (const auto& level : grid_.clipmap.levels) probes += level.probes.size();
-    if (slotCell_.size() != probes) slotCell_.assign(probes, SwagGI::Vec3{1e30f, 1e30f, 1e30f});
-    const SwagGI::AtlasInfo info = SwagGI::atlasInfo(grid_);
-    bool moving = false;
-    size_t index = 0;
-    for (size_t l = 0; l < grid_.clipmap.levels.size(); ++l) {
-        const auto& level = grid_.clipmap.levels[l];
-        for (int sz = 0; sz < level.dimZ; ++sz)
-            for (int sy = 0; sy < level.dimY; ++sy)
-                for (int sx = 0; sx < level.dimX; ++sx, ++index) {
-                    const size_t row = l * static_cast<size_t>(level.dimY * level.dimZ) + static_cast<size_t>(sz * level.dimY + sy);
-                    const size_t first = (row * static_cast<size_t>(info.width) + static_cast<size_t>(sx * SwagGI::ATLAS_TEXELS)) * 4;
-                    const size_t last = first + SwagGI::ATLAS_TEXELS * 4;
-                    const SwagGI::Vec3 cell = level.at(sx, sy, sz).pos;
-                    const bool same = (cell - slotCell_[index]).lenSq() < 1e-6f && fresh_[first + 3] > 0.5f && packed_.atlas[first + 3] > 0.5f;
-                    slotCell_[index] = cell;
-                    if (!same || k >= 1.0f) {
-                        std::copy(fresh_.begin() + static_cast<std::ptrdiff_t>(first), fresh_.begin() + static_cast<std::ptrdiff_t>(last),
-                                  packed_.atlas.begin() + static_cast<std::ptrdiff_t>(first));
-                        continue;
-                    }
-                    for (size_t i = first; i < last; ++i) {
-                        const float d = fresh_[i] - packed_.atlas[i];
-                        if (std::abs(d) > 1e-4f * (std::abs(fresh_[i]) + 1e-2f)) {
-                            packed_.atlas[i] += d * k;
-                            moving = true;
-                        } else {
-                            packed_.atlas[i] = fresh_[i];
-                        }
+    if (resized) packed_.atlas.assign(floats, 0.0f);
+    packed_.half.resize(floats);
+    const auto& l0 = grid_.clipmap.levels[0];
+    const int dimX = l0.dimX, dimY = l0.dimY, perLevel = l0.dimY * l0.dimZ, rows = info.height;
+    if (slotCell_.size() != static_cast<size_t>(rows) * static_cast<size_t>(dimX)) slotCell_.assign(static_cast<size_t>(rows) * static_cast<size_t>(dimX), SwagGI::Vec3{1e30f, 1e30f, 1e30f});
+    std::atomic<bool> moving{false};
+    const auto body = [&](int r0, int r1) {
+        bool easing = false;
+        constexpr int kFloats = SwagGI::ATLAS_TEXELS * 4;
+        float probe[kFloats];
+        for (int row = r0; row < r1; ++row) {
+            const auto& level = grid_.clipmap.levels[static_cast<size_t>(row / perLevel)];
+            const int sz = (row % perLevel) / dimY, sy = (row % perLevel) % dimY;
+            for (int sx = 0; sx < dimX; ++sx) {
+                const SwagGI::SH::Probe& p = level.at(sx, sy, sz);
+                for (int i = 0; i < 9; ++i) probe[i * 4] = p.c[i][0], probe[i * 4 + 1] = p.c[i][1], probe[i * 4 + 2] = p.c[i][2], probe[i * 4 + 3] = 0.0f;
+                probe[3] = p.valid && p.resolved ? 1.0f : 0.0f;
+                for (int t = 0; t < 16; ++t) probe[36 + t] = std::min(p.dist[t], 1e4f);
+                const size_t first = (static_cast<size_t>(row) * static_cast<size_t>(info.width) + static_cast<size_t>(sx * SwagGI::ATLAS_TEXELS)) * 4;
+                const size_t index = static_cast<size_t>(row) * static_cast<size_t>(dimX) + static_cast<size_t>(sx);
+                float* shown = packed_.atlas.data() + first;
+                const bool same = (p.pos - slotCell_[index]).lenSq() < 1e-6f && probe[3] > 0.5f && shown[3] > 0.5f;
+                slotCell_[index] = p.pos;
+                if (!same || k >= 1.0f) {
+                    std::copy(probe, probe + kFloats, shown);
+                } else {
+                    for (int i = 0; i < kFloats; ++i) {
+                        const float d = probe[i] - shown[i];
+                        if (std::abs(d) > 1e-4f * (std::abs(probe[i]) + 1e-2f)) shown[i] += d * k, easing = true;
+                        else shown[i] = probe[i];
                     }
                 }
-    }
-    return moving;
+                std::transform(shown, shown + kFloats, packed_.half.begin() + static_cast<std::ptrdiff_t>(first), toHalf);
+            }
+        }
+        if (easing) moving.store(true, std::memory_order_relaxed);
+    };
+    if (grid_.parallelFor) grid_.parallelFor(0, rows, 8, body);
+    else body(0, rows);
+    return moving.load(std::memory_order_relaxed);
 }
 
 void GIWorker::start(float dt, SwagGI::Vec3 focus) {
@@ -244,7 +244,7 @@ void GIWorker::run() {
     stats_.threads = 1;
     if (sceneDirty_) {
         scene_.clear();
-        for (const GIMesh& m : static_) scene_.addMesh(m.vertices, m.indices, m.material, m.occludes);
+        for (const auto& m : static_) scene_.addMesh(m->vertices, m->indices, m->material, m->occludes);
         if (scene_.triangleCount() > 0) scene_.build();
         built_ = scene_.triangleCount() > 0;
         sceneDirty_ = false;
@@ -257,6 +257,21 @@ void GIWorker::run() {
         sinceRelight_ = 0;
     }
 
+    // What moved: the probes near where it was and where it is now (bounces and shadows reach a few cells).
+    for (const Box& b : changed_)
+        for (auto& level : grid_.clipmap.levels) {
+            const float m = std::max(3.0f, 2.5f * level.spacing);
+            for (auto& p : level.probes)
+                if (p.pos.x > b.min.x - m && p.pos.x < b.max.x + m && p.pos.y > b.min.y - m && p.pos.y < b.max.y + m && p.pos.z > b.min.z - m &&
+                    p.pos.z < b.max.z + m)
+                    p.dirty = true;
+        }
+    changed_.clear();
+    // Adaptive budget: as many probes as fit kTargetMs going by the last update (never fewer than a few).
+    const int most = std::max(1, configured_);
+    if (budget_ <= 0 || budget_ > most || !adaptive_) budget_ = most;
+    grid_.cfg.maxDirtyPerFrame = budget_;
+
     std::array<int, SwagGI::MAX_GPU_LEVELS * 3> before{};
     if (!packed_.atlas.empty()) std::copy(std::begin(packed_.levels.base), std::end(packed_.levels.base), before.begin());
     grid_.lights = sun_;
@@ -267,11 +282,7 @@ void GIWorker::run() {
     const SwagGI::GpuLevels levels = SwagGI::gpuLevels(grid_);
     const bool scrolled = !std::equal(before.begin(), before.end(), std::begin(levels.base));
     if (grid_.lastUpdated > 0 || scrolled || packed_.atlas.empty() || settling_) { // nothing new: keep the GPU copy
-        SwagGI::packAtlas(grid_, fresh_);
-        maskUnlit(fresh_);
-        settling_ = smooth();
-        packed_.half.resize(packed_.atlas.size());
-        std::ranges::transform(packed_.atlas, packed_.half.begin(), toHalf);
+        settling_ = pack();
         packed_.size = SwagGI::atlasInfo(grid_);
         packed_.levels = levels;
         packed_.normalBias = grid_.cfg.normalBias;
@@ -279,6 +290,11 @@ void GIWorker::run() {
         ++packed_.version;
     }
     packed_.focus = focus_; // every update: unless the windows scrolled (repacked above), the GPU's atlas still matches
+    if (!adaptive_) {
+    } else if (grid_.stats.probes >= budget_ && grid_.stats.updateMs > 0.0) // a full batch: scale it toward the target
+        budget_ = std::clamp(static_cast<int>(budget_ * std::clamp(kTargetMs / grid_.stats.updateMs, 0.5, 1.25)), std::min(8, most), most);
+    else if (budget_ < most)
+        budget_ = std::min(most, budget_ + std::max(1, budget_ / 8));
     stats_.probes = grid_.stats.probes;
     stats_.rays = grid_.stats.castRays;
     stats_.resolveMs = grid_.stats.updateMs;

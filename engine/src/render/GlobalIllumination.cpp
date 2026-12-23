@@ -53,7 +53,9 @@ void GlobalIllumination::release() {
     if (atlas_.id) UnloadTexture(atlas_);
     atlas_ = {};
     frame_ = {};
-    uploaded_ = geometryHash_ = 0;
+    uploaded_ = geometryHash_ = subsystemHash_ = 0;
+    statics_.clear();
+    subsystemMeshes_.clear();
     nextGeometryCheck_ = 0;
     skyKey_ = {};
 }
@@ -82,7 +84,14 @@ void GlobalIllumination::update(const Scene& scene, const Environment& env, cons
         appliedShare_ = share_;
     }
     worker_->setJobs(gDefaultJobs);
+    worker_->setAdaptive(true);
     worker_->setSmoothing(settings_.smoothing);
+    // Never wait for it: an update still running (a burst of probes after something moved) keeps the
+    // light as it is for now, and the frame goes on. Its next update starts when this one's done.
+    if (worker_->inFlight()) {
+        ENG_PROFILE_COUNT("GI update still running", 1);
+        return;
+    }
     {
         ENG_PROFILE("GI Wait");
         worker_->finish(); // usually long done: it had a whole frame
@@ -168,20 +177,63 @@ void GlobalIllumination::gatherStatic(const Scene& scene) {
     const double now = GetTime();
     if (now < nextGeometryCheck_) return;
     nextGeometryCheck_ = now + 0.25; // moving a static wall in the editor shows up within a quarter second
-    const uint64_t hash = staticGeometryHash(scene, materials_);
-    if (hash == geometryHash_ && geometryHash_ != 0) return;
-    geometryHash_ = hash ? hash : 1;
-    std::vector<GIMesh> meshes;
-    for (StaticMesh& m : collectStaticGeometry(scene, materials_)) {
-        GIMesh g;
-        g.vertices.reserve(m.vertices.size());
-        for (const Vector3& v : m.vertices) g.vertices.push_back(vec(v));
-        g.indices.assign(m.indices.begin(), m.indices.end());
-        g.material = materialOf(m.surface, WHITE); // collectStaticGeometry already tinted it
-        g.occludes = true;
-        meshes.push_back(std::move(g));
+    // Per entity: only what changed is collected again, and only the probes near it re-lit.
+    const auto toGI = [](StaticMesh& m, GIWorker::Box* box) -> std::shared_ptr<const GIMesh> {
+        if (m.indices.empty()) return nullptr;
+        auto g = std::make_shared<GIMesh>();
+        g->vertices.reserve(m.vertices.size());
+        SwagGI::Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+        for (const Vector3& v : m.vertices) {
+            g->vertices.push_back(vec(v));
+            lo = {std::min(lo.x, v.x), std::min(lo.y, v.y), std::min(lo.z, v.z)}, hi = {std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z)};
+        }
+        g->indices.assign(m.indices.begin(), m.indices.end());
+        g->material = materialOf(m.surface, WHITE); // already tinted
+        g->occludes = true;
+        if (box) *box = {lo, hi};
+        return g;
+    };
+    const bool first = geometryHash_ == 0;
+    bool changed = false, everything = first;
+    std::vector<GIWorker::Box> moved;
+    std::unordered_map<entt::entity, CachedStatic> kept;
+    kept.reserve(statics_.size());
+    for (const StaticKey& k : staticGeometryKeys(scene, materials_)) {
+        auto it = statics_.find(k.entity);
+        if (it != statics_.end() && it->second.key == k.key) {
+            kept.emplace(k.entity, std::move(it->second));
+            statics_.erase(it);
+            continue;
+        }
+        if (it != statics_.end()) { // moved / changed: where it was
+            if (it->second.mesh) moved.push_back(it->second.box);
+            statics_.erase(it);
+        }
+        StaticMesh m = collectStaticMesh(scene, materials_, k.entity);
+        CachedStatic c{k.key, nullptr, {}};
+        c.mesh = toGI(m, &c.box);
+        if (c.mesh) moved.push_back(c.box); // and where it is now
+        kept.emplace(k.entity, std::move(c));
+        changed = true;
     }
-    worker_->setStatic(std::move(meshes));
+    for (const auto& [e, c] : statics_) // gone
+        if (c.mesh) moved.push_back(c.box), changed = true;
+    statics_ = std::move(kept);
+    if (const uint64_t sub = subsystemGeometryHash(scene, materials_); sub != subsystemHash_ || first) { // terrain: all of it
+        subsystemHash_ = sub;
+        subsystemMeshes_.clear();
+        for (StaticMesh& m : collectSubsystemGeometry(scene, materials_))
+            if (auto g = toGI(m, nullptr)) subsystemMeshes_.push_back(std::move(g));
+        changed = everything = true;
+    }
+    if (!changed) return;
+    geometryHash_ = 1;
+    std::vector<std::shared_ptr<const GIMesh>> meshes = subsystemMeshes_;
+    for (const auto& [e, c] : statics_)
+        if (c.mesh) meshes.push_back(c.mesh);
+    if (everything || moved.size() > 64) moved.clear(); // lots changed: re-light it all
+    ENG_PROFILE_COUNT("GI static changes", static_cast<int64_t>(moved.size()));
+    worker_->setStatic(std::move(meshes), std::move(moved));
 }
 
 void GlobalIllumination::gatherSky(const Environment& env, const SkyState* sky, const SkySettings& skySettings) {

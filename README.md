@@ -220,6 +220,13 @@ Unreal's material → material instance split, in GLSL:
     in the GI test. A probe that just scrolled in shows at once. The atlas is half floats. Cost
     on 2 cores (Release, Medium, every probe kept dirty): 96 probes × 128 rays a frame, 2.2 ms on
     the workers.
+  - **Never waits:** if the last update is still running (a burst of probes after something moved),
+    the frame goes on with the light as it is and the next update starts when that one's done, so a
+    slow update costs latency, not frame time. Probes per update adapt to keep each one near 12 ms,
+    and the atlas pack, smoothing and half-float conversion run on the workers too.
+  - **Moving static meshes** (dragging a blockout wall) collects again only the entities that changed
+    and re-lights only the probes near where they were and are now (a few cells around), instead of
+    every probe; terrain and lights still re-light everything.
   - **Profiler:** "Global Illumination" (main thread: GI Wait, Upload, Gather, Sky), plus counters
     for probes re-lit, update ms on the workers, and threads used.
   - Code: `engine/render/GIWorker.*` (the CPU side, no raylib: tested headless and under
@@ -576,7 +583,7 @@ console makes one any time).
 | Left stick / right stick | fly / look (stick held all the way: faster) |
 | LB / RB | down / up (turn what you're placing, smoothly while held) |
 | LT | your quick menu (its first section, **Co-op**: Simulate / Stop, Play, Restart, Leave) |
-| A | grab what's under your cursor and move it (A / RT put it down, X puts a copy down and keeps going, B puts it back) |
+| A | tap: grab the part under your cursor and move it; hold: the whole thing it's part of (its topmost parent). A / RT put it down, X puts a copy down and keeps going, B puts it back |
 | Y | the **tweak card** of what you're pointing at or holding: its components and settings, a Script's `arg`s (with their `@range`), the MeshRenderer's material (pick from the project's) and that material's parameters (a bare material gets the entity's own instance, `materials/<Name>.mat.json`, on the first change; saved when the card closes; instance edits change everything using that instance and aren't in undo), **Add component** and Delete. D-pad up / down pick, stick (faster the longer it's held) or D-pad left / right change, A flips toggles, cycles choices, opens a component; B or Y closes it |
 | RT | again: your last placement |
 | (quick menu) Snap | controller placement snaps to the grid, the snap angle and size: on by default, toggled in the quick menu (co-op section, or Controller when opened with a pad) |

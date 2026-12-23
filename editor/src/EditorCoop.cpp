@@ -108,6 +108,21 @@ void EditorLayer::registerConsole() {
                console().print("timescale = " + std::to_string(playing() ? scene_->timeScale() : 1.0f) + (playing() ? "" : " (only in Play)"));
            }});
     c.add({"save", "", "Save the level", [this](Console::Args) { save(); }});
+    // Pivots: where the selected meshes' origin is (they stay where they are; children too).
+    const auto pivot = [this](std::string where) {
+        return [this, where](Console::Args a) {
+            std::string what = where;
+            for (const std::string& w : a) what += " " + w;
+            std::string why;
+            if (const int n = setPivot(what, &why); n > 0) console().print("Pivot of " + std::to_string(n) + " moved (" + where + ")");
+            else console().error(why);
+        };
+    };
+    c.add({"pivot.center", "", "The selected meshes' pivot (origin) to the middle of their bounds: the mesh stays put", pivot("center")});
+    c.add({"pivot.bottom", "", "The selected meshes' pivot to the middle of their bottom: they sit on what they're placed on", pivot("bottom")});
+    c.add({"pivot.top", "", "The selected meshes' pivot to the middle of their top", pivot("top")});
+    c.add({"pivot.reset", "", "Back to the model's own origin", pivot("reset")});
+    c.add({"pivot.set", "<x> <y> <z>", "The pivot at this point of the model (its own space, meters)", pivot("set")});
     c.add({"backup", "", "A copy of the level in <project>/Backups, named with the date and time (co-op makes one on the way in)",
            [this](Console::Args) { coopBackup(); }});
     c.add({"open", "<scenes/Level.scene.json>", "Open a level", [this](Console::Args a) {

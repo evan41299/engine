@@ -179,7 +179,10 @@ entt::entity ModelingMode::entity(const EditorContext& ctx) const { return edit_
 
 Matrix ModelingMode::world(const EditorContext& ctx) const {
     const entt::entity e = entity(ctx);
-    return e == entt::null ? MatrixIdentity() : hierarchy::worldMatrix(ctx.scene.registry(), e);
+    if (e == entt::null) return MatrixIdentity();
+    const auto* mr = ctx.scene.registry().try_get<MeshRenderer>(e);
+    const Matrix world = hierarchy::worldMatrix(ctx.scene.registry(), e);
+    return mr ? MatrixMultiply(MatrixTranslate(-mr->pivot.x, -mr->pivot.y, -mr->pivot.z), world) : world; // the mesh sits shifted by its pivot
 }
 
 Vector2 ModelingMode::screen(Vector3 w) const {
@@ -788,7 +791,7 @@ void ModelingMode::drawWorld(EditorContext& ctx, const Camera3D& cam) {
             const Model* model = mr ? ctx.scene.assets().get(mr->model) : nullptr;
             if (!model) continue;
             Model m = *model;
-            m.transform = MatrixMultiply(model->transform, hierarchy::worldMatrix(reg, e));
+            m.transform = meshMatrix(*model, *mr, hierarchy::worldMatrix(reg, e));
             DrawModelWires(m, {0, 0, 0}, 1.0f, Color{255, 160, 40, e == ctx.selection.primary() ? uint8_t{170} : uint8_t{90}});
         }
     }

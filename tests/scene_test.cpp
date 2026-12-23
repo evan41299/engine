@@ -33,9 +33,11 @@
 #include <engine/script/ScriptSystem.hpp>
 #include <engine/debug/DebugDraw.hpp>
 #include <engine/scene/Components.hpp>
+#include <engine/scene/ComponentJson.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include "CoopCard.hpp"
 #include "CoopHistory.hpp"
+#include "Pivot.hpp"
 #include <engine/scene/Particles.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
@@ -1570,6 +1572,35 @@ void coopEditing() {
     check(found && key == "materials/Block.mat.json" && text.find("roughness") != std::string::npos && text.find("0.55") != std::string::npos &&
               std::ranges::find(choices, "materials/Plain.material.glsl") != choices.end() && choices.front().empty(),
           "Co-op card: material choices, parameters, its own instance, saved");
+
+    // Pivots: the mesh and children stay put while the origin moves to the bounds' center / bottom.
+    {
+        float verts[]{0, 0, 0, 2, 0, 0, 0, 4, 0, 2, 4, 2}; // bounds (0,0,0)..(2,4,2): an off-center mesh
+        Mesh mesh{};
+        mesh.vertexCount = 4, mesh.vertices = verts;
+        Model model{};
+        model.transform = MatrixIdentity(), model.meshCount = 1, model.meshes = &mesh;
+        const entt::entity rock = ms.create("Rock"), pebble = ms.create("Pebble");
+        auto& t = ms.registry().get<TransformComponent>(rock);
+        t.position = {10, 0, 0}, t.rotation = QuaternionFromEuler(0, PI / 2, 0), t.scale = {2, 2, 2};
+        ms.registry().emplace<MeshRenderer>(rock);
+        hierarchy::attach(ms.registry(), pebble, rock);
+        ms.registry().get<TransformComponent>(pebble).position = {1, 1, 1};
+        const auto& mr = ms.registry().get<MeshRenderer>(rock);
+        const auto world = [&](Vector3 v) { return Vector3Transform(v, meshMatrix(model, mr, hierarchy::worldMatrix(ms.registry(), rock))); };
+        const Vector3 cornerBefore = world({2, 4, 2}), pebbleBefore = hierarchy::worldPose(ms.registry(), pebble).position;
+        const auto center = editor::pivotOf(model, "center"), bottom = editor::pivotOf(model, "bottom");
+        editor::movePivot(ms, rock, *center);
+        const Vector3 originAt = ms.registry().get<TransformComponent>(rock).position, expect = world({1, 2, 1});
+        const bool still = Vector3Distance(world({2, 4, 2}), cornerBefore) < 1e-3f &&
+                           Vector3Distance(hierarchy::worldPose(ms.registry(), pebble).position, pebbleBefore) < 1e-3f;
+        editor::movePivot(ms, rock, *bottom);
+        check(center && Vector3Distance(*center, {1, 2, 1}) < 1e-4f && bottom && Vector3Distance(*bottom, {1, 0, 1}) < 1e-4f && still &&
+                  Vector3Distance(originAt, expect) < 1e-3f && Vector3Distance(world({2, 4, 2}), cornerBefore) < 1e-3f &&
+                  scene_io::componentJson(ms, rock, "MeshRenderer")->contains("pivot"),
+              "Pivot: center / bottom move the origin, the mesh and children stay, it's saved");
+        mesh.vertices = nullptr;
+    }
 
     // A .gltf without its .bin crashed raylib's loader: it's caught before loading.
     std::ofstream(mdir / "car.gltf") << R"({"asset": {"version": "2.0"}, "buffers": [{"uri": "car%20parts.bin", "byteLength": 4}],

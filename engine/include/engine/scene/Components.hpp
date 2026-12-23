@@ -58,7 +58,13 @@ struct MeshRenderer {
     bool isStatic = false; // never moves: part of the static geometry GI rays hit (StaticGeometry.hpp)
     Visibility visibleTo = Visibility::Everyone; // by owner (Owner, inherited); shared views draw everything
     bool castShadow = true; // in shadow maps (cascades, far shadows) and as a blob (Blob Shadows)
+    Vector3 pivot{};        // the point of the model (its own space) that is the entity's origin: pivot.center / .bottom
 };
+
+/// Where a MeshRenderer's model is drawn: its own transform, moved so `pivot` sits at the entity's origin, then `world`.
+[[nodiscard]] inline Matrix meshMatrix(const Model& model, const MeshRenderer& mr, const Matrix& world) {
+    return MatrixMultiply(MatrixMultiply(model.transform, MatrixTranslate(-mr.pivot.x, -mr.pivot.y, -mr.pivot.z)), world);
+}
 
 struct RigidBody {
     static constexpr const char* kName = "RigidBody";

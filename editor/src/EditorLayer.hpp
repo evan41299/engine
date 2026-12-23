@@ -204,7 +204,10 @@ private:
     [[nodiscard]] entt::entity coopPointedAt(const CoopMember& m, ImVec2 viewSize) const; // under their cursor (its topmost parent)                     // the card has their controller this frame (false once it closes)
     void coopCloseCard(CoopMember& m, bool remove = false);
     void coopFinish(CoopMember& m);                   // card closed (step recorded), placement cancelled
-    void coopBackup();                                // the level into <project>/Backups/<Level>_<date>_<time>.scene.json
+    void coopBackup();
+    /// The selection's MeshRenderer pivot: "center", "bottom", "top", "reset" or "set x y z" (model
+    /// space). Meshes and children stay where they are. Returns how many changed (0: `why` says).
+    int setPivot(std::string_view where, std::string* why = nullptr);                                // the level into <project>/Backups/<Level>_<date>_<time>.scene.json
     void setCoop(bool on);
     void coopUpdate(float dt);   // instead of gamepad(): members come and go, fly
     bool coopRender(float blend); // instead of the editor's view: one per member (false: draw as usual)

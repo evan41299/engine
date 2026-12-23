@@ -52,6 +52,7 @@ uint64_t staticGeometryHash(const Scene& scene, MaterialLibrary& materials) {
         mix(h, &mr.tint, sizeof mr.tint);
         const Matrix world = hierarchy::worldMatrix(reg, e);
         mix(h, &world, sizeof world);
+        mix(h, &mr.pivot, sizeof mr.pivot);
         const material::GISurface s = materials.giSurface(mr.material);
         mix(h, s.albedo.data(), sizeof s.albedo);
         mix(h, s.emissive.data(), sizeof s.emissive);
@@ -75,7 +76,7 @@ std::vector<StaticMesh> collectStaticGeometry(const Scene& scene, MaterialLibrar
         StaticMesh m;
         m.entity = e;
         m.surface = tinted(materials.giSurface(mr.material), mr.tint);
-        const Matrix world = MatrixMultiply(model->transform, hierarchy::worldMatrix(reg, e));
+        const Matrix world = meshMatrix(*model, mr, hierarchy::worldMatrix(reg, e));
         for (int i = 0; i < model->meshCount; ++i) appendMeshTriangles(model->meshes[i], world, m.vertices, m.indices);
         if (!m.indices.empty()) out.push_back(std::move(m));
     });

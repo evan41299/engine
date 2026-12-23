@@ -185,7 +185,7 @@ std::vector<Vec3f> Scene::hullPoints(entt::entity e, Vector3 scale) const {
         const Mesh& mesh = model->meshes[m];
         if (!mesh.vertices) continue;
         for (int i = 0; i < mesh.vertexCount; i += static_cast<int>(stride)) {
-            const Vector3 v = Vector3Multiply(Vector3Transform({mesh.vertices[i * 3], mesh.vertices[i * 3 + 1], mesh.vertices[i * 3 + 2]}, model->transform), scale);
+            const Vector3 v = Vector3Multiply(Vector3Subtract(Vector3Transform({mesh.vertices[i * 3], mesh.vertices[i * 3 + 1], mesh.vertices[i * 3 + 2]}, model->transform), mr->pivot), scale);
             out.push_back({v.x, v.y, v.z});
         }
     }

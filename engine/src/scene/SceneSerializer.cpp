@@ -103,6 +103,7 @@ struct Codec {
         if (!c.material.empty()) j["material"] = c.material;
         if (c.isStatic) j["static"] = true;
         if (!c.castShadow) j["castShadow"] = false;
+        if (c.pivot.x != 0.0f || c.pivot.y != 0.0f || c.pivot.z != 0.0f) j["pivot"] = c.pivot;
         if (c.visibleTo != Visibility::Everyone)
             j["visibleTo"] = c.visibleTo == Visibility::Owner ? "owner" : c.visibleTo == Visibility::Others ? "others" : "debug";
         return j;
@@ -113,6 +114,7 @@ struct Codec {
         c.material = j.value("material", std::string{});
         c.isStatic = j.value("static", false);
         c.castShadow = j.value("castShadow", true);
+        c.pivot = j.value("pivot", Vector3{});
         const std::string vis = j.value("visibleTo", std::string{});
         c.visibleTo = vis == "owner" ? Visibility::Owner : vis == "others" ? Visibility::Others : vis == "debug" ? Visibility::Debug : Visibility::Everyone;
     }

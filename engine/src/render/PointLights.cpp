@@ -37,7 +37,7 @@ const std::vector<PointLight>& EmitterLights::collect(const Scene& scene, float 
         auto [it, fresh] = bounds_.try_emplace(model);
         if (fresh) it->second = GetModelBoundingBox(*model);
         const BoundingBox b = it->second;
-        const Matrix world = MatrixMultiply(model->transform, hierarchy::worldMatrix(reg, e));
+        const Matrix world = meshMatrix(*model, mr, hierarchy::worldMatrix(reg, e));
         Vector3 mn{1e30f, 1e30f, 1e30f}, mx{-1e30f, -1e30f, -1e30f};
         for (int i = 0; i < 8; ++i) {
             const Vector3 p = Vector3Transform({i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z}, world);

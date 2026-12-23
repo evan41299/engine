@@ -43,7 +43,7 @@ entt::entity pick(const Scene& scene, const Camera3D& cam, Vector2 local, int w,
     for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive, Hidden>).each()) {
         const Model* m = scene.assets().get(mr.model);
         if (!m) continue;
-        const Matrix world = MatrixMultiply(m->transform, hierarchy::worldMatrix(reg, e));
+        const Matrix world = meshMatrix(*m, mr, hierarchy::worldMatrix(reg, e));
         const Vector3 eye = Vector3Transform(ray.position, MatrixInvert(world)); // the view, in the mesh's space
         for (int i = 0; i < m->meshCount; ++i)
             if (!inside(eye, GetMeshBoundingBox(m->meshes[i]))) consider(GetRayCollisionMesh(ray, m->meshes[i], world), e);
@@ -66,7 +66,7 @@ std::optional<SurfaceHit> raycastSurface(const Scene& scene, Ray ray, entt::enti
         if (skipped.contains(e) || mr.visibleTo == Visibility::Debug) continue;
         const Model* m = scene.assets().get(mr.model);
         if (!m) continue;
-        const Matrix world = MatrixMultiply(m->transform, hierarchy::worldMatrix(reg, e));
+        const Matrix world = meshMatrix(*m, mr, hierarchy::worldMatrix(reg, e));
         for (int i = 0; i < m->meshCount; ++i) {
             BoundingBox b = GetMeshBoundingBox(m->meshes[i]); // cheap reject first: the box in world space
             Vector3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
@@ -145,7 +145,7 @@ BoundingBox worldBounds(const Scene& scene, entt::entity e) {
         const Vector3 at = hierarchy::worldPose(reg, e).position, half = Vector3Scale(kHelperSize, 0.5f);
         return {Vector3Subtract(at, half), Vector3Add(at, half)};
     }
-    const Matrix world = MatrixMultiply(model->transform, hierarchy::worldMatrix(reg, e));
+    const Matrix world = meshMatrix(*model, *mr, hierarchy::worldMatrix(reg, e));
     BoundingBox out{{FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
     for (int i = 0; i < model->meshCount; ++i) {
         const BoundingBox b = GetMeshBoundingBox(model->meshes[i]);
@@ -180,7 +180,7 @@ int dropToSurface(Scene& scene, const Selection& selection) {
             if (moving.contains(e)) continue;
             const Model* m = scene.assets().get(mr.model);
             if (!m) continue;
-            const Matrix world = MatrixMultiply(m->transform, hierarchy::worldMatrix(reg, e));
+            const Matrix world = meshMatrix(*m, mr, hierarchy::worldMatrix(reg, e));
             for (int i = 0; i < m->meshCount; ++i)
                 if (const RayCollision rc = GetRayCollisionMesh(ray, m->meshes[i], world); rc.hit && rc.distance < best) best = rc.distance;
         }
@@ -258,7 +258,7 @@ void drawSelectionBox(const Scene& scene, entt::entity e, Color color) {
     }
     // The mesh's own bounds, drawn in its space: the box turns and scales with the object.
     rlPushMatrix();
-    rlMultMatrixf(MatrixToFloatV(MatrixMultiply(model->transform, hierarchy::worldMatrix(reg, e))).v);
+    rlMultMatrixf(MatrixToFloatV(meshMatrix(*model, *mr, hierarchy::worldMatrix(reg, e))).v);
     for (int i = 0; i < model->meshCount; ++i) DrawBoundingBox(GetMeshBoundingBox(model->meshes[i]), color);
     rlPopMatrix();
 }

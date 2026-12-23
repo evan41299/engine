@@ -305,7 +305,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     for (auto [e, t, mr] : reg.view<const TransformComponent, const MeshRenderer>(entt::exclude<Inactive, Hidden>).each())
         if (const Model* src = assets.get(mr.model);
             src && (mr.isStatic ? view_.staticMeshes : view_.movableMeshes) && (mr.visibleTo != Visibility::Debug || view_.debugMeshes)) { // Show flags
-            Draw& d = draws_.emplace_back(Draw{&mr, src, MatrixMultiply(src->transform, hierarchy::worldMatrix(reg, e, alpha)), true, e});
+            Draw& d = draws_.emplace_back(Draw{&mr, src, meshMatrix(*src, mr, hierarchy::worldMatrix(reg, e, alpha)), true, e});
             d.base = src;
         }
     // Plugins' draws that aren't entities (terrain tiles): as this view needs them.

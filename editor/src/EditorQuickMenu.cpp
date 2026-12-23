@@ -2,6 +2,8 @@
 #include "EditorLayer.hpp"
 
 #include <algorithm>
+#include <cfloat>
+#include <charconv>
 #include <cmath>
 #include <fstream>
 
@@ -18,6 +20,7 @@
 #include <engine/scene/SceneSerializer.hpp>
 
 #include "Assets.hpp"
+#include "Pivot.hpp"
 
 using namespace eng;
 
@@ -129,6 +132,10 @@ const std::vector<CommandDevice>& EditorLayer::editorDevices() {
     f.push_back({"simulate", {}, "", "Run the level with nobody in it: scripts, physics, AI tick (Stop goes back)", run(RunRequest::Simulate)});
     f.push_back({"play", {}, "", "Play: in co-op, a player for each of you, where you're looking from", run(RunRequest::Play)});
     f.push_back({"stop", {}, "", "Back to editing the level as it was", run(RunRequest::Stop)});
+    f.push_back({"pivot", {"where:string"}, "int", "The selected meshes' pivot: \"center\", \"bottom\", \"top\", \"reset\" (they stay put)",
+                 [this](Args a, std::string& err) -> CommandResult {
+                     return ScriptValue{static_cast<int64_t>(setPivot(std::get<std::string>(a[0]), &err))};
+                 }});
     f.push_back({"toggleSnap", {}, "", "Snap on / off for placing with a controller (to the grid, by the snap angle and size)",
                  [this](Args, std::string&) -> CommandResult {
                      bool& on = workspace_->prefs().padSnap;
@@ -395,4 +402,39 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         }
     }
     return false;
+}
+
+int EditorLayer::setPivot(std::string_view where, std::string* why) {
+    auto& reg = scene_->registry();
+    std::vector<std::string_view> words;
+    for (size_t at = 0; at < where.size();) {
+        const size_t end = std::min(where.find(' ', at), where.size());
+        if (end > at) words.push_back(where.substr(at, end - at));
+        at = end + 1;
+    }
+    const std::string_view how = words.empty() ? std::string_view{} : words[0];
+    Vector3 point{};
+    if (how == "set") {
+        float v[3]{};
+        for (int i = 0; i < 3; ++i)
+            if (static_cast<size_t>(i + 1) >= words.size() || std::from_chars(words[static_cast<size_t>(i + 1)].data(), words[static_cast<size_t>(i + 1)].data() + words[static_cast<size_t>(i + 1)].size(), v[i]).ec != std::errc{}) {
+                if (why) *why = "pivot.set needs x y z";
+                return 0;
+            }
+        point = {v[0], v[1], v[2]};
+    } else if (how != "center" && how != "bottom" && how != "top" && how != "reset") {
+        if (why) *why = "Pivot: center, bottom, top, reset or set x y z";
+        return 0;
+    }
+    int n = 0;
+    for (const entt::entity e : ctx_->selection.all()) {
+        const auto* mr = reg.valid(e) ? reg.try_get<MeshRenderer>(e) : nullptr;
+        const Model* model = mr ? scene_->assets().get(mr->model) : nullptr;
+        if (!model) continue;
+        const std::optional<Vector3> p = how == "set" ? point : how == "reset" ? Vector3{} : editor::pivotOf(*model, how);
+        if (p && editor::movePivot(*scene_, e, *p)) ++n;
+    }
+    if (n == 0 && why) *why = ctx_->selection.size() ? "Nothing to change (no mesh selected, or the pivot is there already)" : "Select a mesh first";
+    if (n) actions_->commit();
+    return n;
 }

@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web IDE</title>
+<style>
+  :root { --bg:#16181d; --panel:#1d2027; --line:#2b2f38; --text:#d7dae0; --dim:#8a909c; --accent:#ffb347; --err:#ff6b6b; --warn:#e5c07b; --ok:#7ec699; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  #app { display:grid; grid-template-columns:260px 1fr; grid-template-rows:40px 1fr; height:100%; }
+  header { grid-column:1/3; display:flex; align-items:center; gap:12px; padding:0 12px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header b { color:var(--accent); letter-spacing:.5px; }
+  header .grow { flex:1; }
+  header input { background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:4px; padding:3px 6px; width:120px; }
+  #people { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:45vw; }
+  #side { background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  #side .tools { display:flex; gap:6px; padding:8px; }
+  #filter { flex:1; background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:4px; padding:4px 6px; }
+  button { white-space:nowrap; background:#2a2f3a; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:3px 9px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  #tree { overflow:auto; flex:1; padding-bottom:12px; }
+  .folder { padding:4px 8px; color:var(--dim); cursor:pointer; user-select:none; white-space:nowrap; }
+  .folder::before { content:"▾ "; }
+  .folder.closed::before { content:"▸ "; }
+  .file { padding:3px 8px 3px 22px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .file:hover { background:#252a33; }
+  .file.open { background:#2d3340; color:#fff; }
+  .file .k { display:inline-block; width:18px; color:var(--dim); font-size:11px; }
+  .file .ro { color:var(--dim); font-size:11px; margin-left:4px; }
+  #main { display:flex; flex-direction:column; min-height:0; min-width:0; }
+  #tabs { flex:0 0 32px; display:flex; background:var(--panel); border-bottom:1px solid var(--line); overflow-x:auto; }
+  .tab { padding:6px 12px; border-right:1px solid var(--line); cursor:pointer; white-space:nowrap; color:var(--dim); }
+  .tab.on { color:#fff; background:var(--bg); box-shadow:inset 0 2px 0 var(--accent); }
+  .tab .x { margin-left:8px; opacity:.6; }
+  .tab .dot { color:var(--accent); margin-left:4px; }
+  #banner { display:none; padding:6px 12px; background:#3a2f18; color:var(--warn); border-bottom:1px solid var(--line); }
+  #banner button { margin-left:8px; }
+  #editor { flex:1; min-height:0; min-width:0; position:relative; }
+  #fallback { display:none; width:100%; height:100%; background:var(--bg); color:var(--text); border:0; padding:10px; font:13px/1.45 ui-monospace,Consolas,monospace; resize:none; outline:none; }
+  #empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); }
+  #problems { flex:0 0 140px; border-top:1px solid var(--line); background:var(--panel); overflow:auto; font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  #problems .head { padding:4px 10px; color:var(--dim); position:sticky; top:0; background:var(--panel); border-bottom:1px solid var(--line); }
+  .p { padding:2px 10px; cursor:pointer; }
+  .p:hover { background:#252a33; }
+  .p.e { color:var(--err); } .p.w { color:var(--warn); }
+  #status { color:var(--dim); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <b>WEB IDE</b><span id="status">connecting…</span><span class="grow"></span>
+    <span id="people"></span>
+    <label>Name <input id="name" maxlength="24"></label>
+  </header>
+  <aside id="side">
+    <div class="tools"><input id="filter" placeholder="Find a file…"><button id="new" title="A new Swag script in scripts/">+ New</button></div>
+    <div id="tree"></div>
+  </aside>
+  <section id="main">
+    <div id="tabs"></div>
+    <div id="banner"></div>
+    <div id="editor"><div id="empty">Pick a script or shader on the left. Ctrl+S saves; the editor reloads it.</div><textarea id="fallback" spellcheck="false"></textarea></div>
+    <div id="problems"><div class="head">Problems</div><div id="plist"></div></div>
+  </section>
+</div>
+<script>
+"use strict";
+const token = new URLSearchParams(location.search).get("t") || "";
+const $ = id => document.getElementById(id);
+const state = { files: [], tabs: [], active: null, closed: JSON.parse(localStorage.getItem("webide.closed") || "{}") };
+let monaco = null, editor = null;
+
+$("name").value = new URLSearchParams(location.search).get("name") || localStorage.getItem("webide.name") || "";
+if (!$("name").value) $("name").value = prompt("Your name (others see it):", "") || "Someone";
+$("name").onchange = () => localStorage.setItem("webide.name", $("name").value);
+localStorage.setItem("webide.name", $("name").value);
+
+async function api(path, opts = {}) {
+  opts.headers = Object.assign({ "X-Token": token }, opts.headers || {});
+  const r = await fetch(path, opts);
+  let body = {};
+  try { body = await r.json(); } catch (_) {}
+  return { status: r.status, ok: r.ok, body };
+}
+const q = o => Object.entries(o).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+
+// ---- File tree ----
+async function loadFiles() {
+  const r = await api("/api/files");
+  if (!r.ok) { $("status").textContent = r.body.error || "can't reach the editor"; return; }
+  state.files = r.body.files;
+  drawTree();
+}
+// The engine's folders start closed: the project's own files come first.
+const isClosed = folder => folder in state.closed ? state.closed[folder] : folder.startsWith("engine");
+function drawTree() {
+  const f = $("filter").value.toLowerCase(), tree = $("tree");
+  tree.innerHTML = "";
+  let folder = null;
+  for (const file of state.files) {
+    if (f && !(file.folder + "/" + file.name).toLowerCase().includes(f)) continue;
+    if (file.folder !== folder) {
+      folder = file.folder;
+      const d = document.createElement("div");
+      d.className = "folder" + (isClosed(folder) && !f ? " closed" : "");
+      d.textContent = folder;
+      const name = folder;
+      d.onclick = () => { state.closed[name] = !isClosed(name); localStorage.setItem("webide.closed", JSON.stringify(state.closed)); drawTree(); };
+      tree.appendChild(d);
+    }
+    if (isClosed(folder) && !f) continue;
+    const e = document.createElement("div");
+    e.className = "file" + (state.active && state.active.id === file.id ? " open" : "");
+    e.innerHTML = `<span class="k">${file.kind === "swag" ? "S" : "◆"}</span>`;
+    e.appendChild(document.createTextNode(file.name));
+    if (file.readOnly) e.insertAdjacentHTML("beforeend", '<span class="ro">read-only</span>');
+    e.title = file.id;
+    e.onclick = () => open(file.id);
+    tree.appendChild(e);
+  }
+}
+$("filter").oninput = drawTree;
+
+// ---- Tabs and documents ----
+const langOf = id => id.endsWith(".swag") ? "swag" : "glsl";
+async function open(id) {
+  let tab = state.tabs.find(t => t.id === id);
+  if (!tab) {
+    const r = await api("/api/file?" + q({ id }));
+    if (!r.ok) return alert(r.body.error || "Can't open it");
+    tab = { id, name: id.split("/").pop(), version: r.body.version, saved: r.body.text, readOnly: r.body.readOnly, problems: [] };
+    if (monaco) tab.model = monaco.editor.createModel(r.body.text, langOf(id), monaco.Uri.parse("file:///" + id.replace(":", "/")));
+    else tab.text = r.body.text;
+    if (tab.model) tab.model.onDidChangeContent(() => { drawTabs(); scheduleCheck(tab); });
+    state.tabs.push(tab);
+  }
+  show(tab);
+}
+function show(tab) {
+  if (state.active && !editor) state.active.text = $("fallback").value;
+  state.active = tab;
+  $("empty").style.display = tab ? "none" : "flex";
+  if (editor) {
+    editor.setModel(tab ? tab.model : null);
+    editor.updateOptions({ readOnly: !!(tab && tab.readOnly) });
+  } else {
+    $("fallback").style.display = tab ? "block" : "none";
+    $("fallback").value = tab ? tab.text : "";
+    $("fallback").readOnly = !!(tab && tab.readOnly);
+  }
+  hideBanner();
+  drawTabs(); drawTree(); drawProblems();
+  if (tab) scheduleCheck(tab, 0);
+}
+const textOf = tab => tab.model ? tab.model.getValue() : (tab === state.active ? $("fallback").value : tab.text);
+const dirty = tab => textOf(tab) !== tab.saved;
+function drawTabs() {
+  const bar = $("tabs");
+  bar.innerHTML = "";
+  for (const t of state.tabs) {
+    const e = document.createElement("div");
+    e.className = "tab" + (t === state.active ? " on" : "");
+    e.textContent = t.name;
+    if (dirty(t)) e.insertAdjacentHTML("beforeend", '<span class="dot">●</span>');
+    const x = document.createElement("span");
+    x.className = "x"; x.textContent = "×";
+    x.onclick = ev => { ev.stopPropagation(); close(t); };
+    e.appendChild(x);
+    e.title = t.id;
+    e.onclick = () => show(t);
+    bar.appendChild(e);
+  }
+}
+function close(t) {
+  if (dirty(t) && !confirm(t.name + " has unsaved changes. Close anyway?")) return;
+  state.tabs = state.tabs.filter(x => x !== t);
+  if (t.model) t.model.dispose();
+  show(state.tabs[state.tabs.length - 1] || null);
+}
+
+// ---- Saving, and files that changed under you ----
+async function save(tab, force) {
+  if (!tab || tab.readOnly) return;
+  const text = textOf(tab);
+  const r = await api("/api/file?" + q({ id: tab.id, version: force ? force : tab.version, name: $("name").value }), { method: "PUT", body: text });
+  if (r.status === 409) {
+    banner(`${tab.name} changed since you opened it (someone saved it).`, [["Reload theirs", () => reload(tab)], ["Overwrite with mine", () => save(tab, r.body.version || "new")]]);
+    return;
+  }
+  if (!r.ok) return alert(r.body.error || "Not saved");
+  tab.version = r.body.version; tab.saved = text;
+  hideBanner(); drawTabs();
+  $("status").textContent = "saved " + tab.name;
+}
+async function reload(tab) {
+  const r = await api("/api/file?" + q({ id: tab.id }));
+  if (!r.ok) return;
+  tab.version = r.body.version; tab.saved = r.body.text;
+  if (tab.model) { const pos = editor && state.active === tab ? editor.getPosition() : null; tab.model.setValue(r.body.text); if (pos) editor.setPosition(pos); }
+  else { tab.text = r.body.text; if (tab === state.active) $("fallback").value = tab.text; }
+  hideBanner(); drawTabs();
+}
+function banner(text, actions) {
+  const b = $("banner");
+  b.textContent = text;
+  for (const [label, fn] of actions) { const btn = document.createElement("button"); btn.textContent = label; btn.onclick = fn; b.appendChild(btn); }
+  b.style.display = "block";
+}
+function hideBanner() { $("banner").style.display = "none"; }
+window.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(state.active); } });
+window.addEventListener("beforeunload", e => { if (state.tabs.some(dirty)) { e.preventDefault(); e.returnValue = ""; } });
+
+async function poll() {
+  const r = await api("/api/versions?" + q({ name: $("name").value, file: state.active ? state.active.id : "" }));
+  if (r.ok) {
+    $("status").textContent = $("status").textContent.startsWith("saved") ? $("status").textContent : "connected";
+    const others = r.body.people.filter(p => p.name !== $("name").value);
+    $("people").textContent = others.length ? others.map(p => p.name + (p.file ? " · " + p.file.split("/").pop() : "")).join("   ") : "";
+    for (const t of state.tabs) {
+      const v = r.body.versions[t.id];
+      if (v === undefined || v === t.version) continue;
+      if (!dirty(t)) reload(t);
+      else if (t === state.active) banner(`${t.name} was saved by someone else while you edited it.`, [["Reload theirs", () => reload(t)], ["Keep mine (overwrite on save)", () => { t.version = v; hideBanner(); }]]);
+    }
+    if (Object.keys(r.body.versions).length !== state.files.length) loadFiles();
+  } else {
+    $("status").textContent = r.status === 403 ? "the link's token is no longer valid" : "editor not reachable";
+  }
+  setTimeout(poll, 2500);
+}
+
+$("new").onclick = async () => {
+  const name = prompt("New script (in scripts/):", "my_script.swag");
+  if (!name) return;
+  const id = "project:scripts/" + name.replace(/^\/+/, "") + (name.endsWith(".swag") ? "" : ".swag");
+  const r = await api("/api/file?" + q({ id, version: "new", name: $("name").value }), { method: "PUT", body: "// " + name + "\n\non begin\n    print(\"hello\")\n" });
+  if (!r.ok) return alert(r.body.error || "Not made");
+  await loadFiles(); open(id);
+};
+
+// ---- Errors (the editor compiles the page's text), completion, hover, parameter hints ----
+async function assist(tab, action, extra) {
+  const r = await api("/api/assist?" + q({ id: tab.id, action }), { method: "POST", body: JSON.stringify(Object.assign({ text: textOf(tab) }, extra || {})) });
+  return r.ok ? r.body : {};
+}
+function scheduleCheck(tab, delay = 700) {
+  clearTimeout(tab.check);
+  tab.check = setTimeout(async () => {
+    const r = await assist(tab, "check");
+    tab.problems = r.problems || [];
+    if (tab.model && monaco) monaco.editor.setModelMarkers(tab.model, "engine", tab.problems.map(p => ({
+      severity: p.error ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning, message: p.text,
+      startLineNumber: Math.max(p.line, 1), endLineNumber: Math.max(p.line, 1), startColumn: 1, endColumn: 1000 })));
+    if (tab === state.active) drawProblems();
+  }, delay);
+}
+function drawProblems() {
+  const list = $("plist"), tab = state.active;
+  list.innerHTML = "";
+  if (!tab) return;
+  if (!tab.problems.length) { list.innerHTML = '<div class="p" style="color:var(--ok)">No problems</div>'; return; }
+  for (const p of tab.problems) {
+    const e = document.createElement("div");
+    e.className = "p " + (p.error ? "e" : "w");
+    e.textContent = (p.line > 0 ? "line " + p.line + ": " : "") + p.text;
+    e.onclick = () => { if (editor && p.line > 0) { editor.revealLineInCenter(p.line); editor.setPosition({ lineNumber: p.line, column: 1 }); editor.focus(); } };
+    list.appendChild(e);
+  }
+}
+
+function setupLanguages() {
+  monaco.languages.register({ id: "swag" });
+  monaco.languages.setLanguageConfiguration("swag", {
+    comments: { lineComment: "//", blockComment: ["/*", "*/"] },
+    brackets: [["{", "}"], ["[", "]"], ["(", ")"]],
+    autoClosingPairs: [{ open: "{", close: "}" }, { open: "[", close: "]" }, { open: "(", close: ")" }, { open: '"', close: '"' }],
+  });
+  monaco.languages.setMonarchTokensProvider("swag", {
+    ignoreCase: true,
+    keywords: ["and","are","arg","as","async","await","break","continue","do","else","emit","enum","event","false","fn","foreach","function","if","import","in","include","is","me","not","null","on","or","repeat","return","struct","then","this","true","until","when","while","tick"],
+    types: ["int","float","bool","string","text","color","void","auto","device","map","entity"],
+    builtins: ["print","wait","assert","find","isvalid","add","remove","count","deltatime","abs","min","max","clamp","round","floor","ceil","sqrt","pow","lerp","copy","rgb","hsv","has","keys","values","begin","input","world","audio"],
+    tokenizer: { root: [
+      [/\/\/.*$/, "comment"], [/\/\*/, "comment", "@comment"],
+      [/"([^"\\]|\\.)*"/, "string"],
+      [/\d+(\.\d+)?(ms|s)?\b/, "number"],
+      [/[a-zA-Z_]\w*/, { cases: { "@keywords": "keyword", "@types": "type", "@builtins": "predefined", "@default": "identifier" } }],
+    ], comment: [[/\*\//, "comment", "@pop"], [/./, "comment"]] },
+  });
+  monaco.languages.register({ id: "glsl" });
+  monaco.languages.setLanguageConfiguration("glsl", { comments: { lineComment: "//", blockComment: ["/*", "*/"] }, brackets: [["{", "}"], ["[", "]"], ["(", ")"]] });
+  monaco.languages.setMonarchTokensProvider("glsl", {
+    keywords: ["if","else","for","while","do","return","break","continue","discard","struct","uniform","in","out","inout","const","layout","precision","highp","mediump","lowp","true","false","switch","case","default"],
+    types: ["void","bool","int","uint","float","vec2","vec3","vec4","ivec2","ivec3","ivec4","bvec2","bvec3","bvec4","mat2","mat3","mat4","sampler2D","samplerCube","sampler2DArray","sampler3D"],
+    tokenizer: { root: [
+      [/\/\/.*$/, "comment"], [/\/\*/, "comment", "@comment"], [/#\s*\w+/, "keyword.directive"],
+      [/\d+(\.\d+)?([eE][-+]?\d+)?f?\b/, "number"],
+      [/[a-zA-Z_]\w*/, { cases: { "@keywords": "keyword", "@types": "type", "@default": "identifier" } }],
+    ], comment: [[/\*\//, "comment", "@pop"], [/./, "comment"]] },
+  });
+  const tabOf = model => state.tabs.find(t => t.model === model);
+  monaco.languages.registerCompletionItemProvider("swag", {
+    triggerCharacters: ["."],
+    async provideCompletionItems(model, pos) {
+      const tab = tabOf(model); if (!tab) return { suggestions: [] };
+      const word = model.getWordUntilPosition(pos);
+      const r = await assist(tab, "complete", { line: pos.lineNumber - 1, column: word.startColumn - 1, prefix: word.word });
+      const range = { startLineNumber: pos.lineNumber, endLineNumber: pos.lineNumber, startColumn: word.startColumn, endColumn: word.endColumn };
+      return { suggestions: (r.items || []).map((c, i) => ({
+        label: c.label, insertText: c.insert, filterText: c.insert, range, sortText: String(i).padStart(4, "0"),
+        kind: c.insert.endsWith("(") ? monaco.languages.CompletionItemKind.Function : monaco.languages.CompletionItemKind.Variable })) };
+    },
+  });
+  monaco.languages.registerHoverProvider("swag", {
+    async provideHover(model, pos) {
+      const tab = tabOf(model); if (!tab) return null;
+      const r = await assist(tab, "hover", { line: pos.lineNumber - 1, column: pos.column - 1 });
+      if (!r.title) return null;
+      return { contents: [{ value: "```swag\n" + r.title + "\n```" }].concat(r.doc ? [{ value: r.doc }] : []) };
+    },
+  });
+  monaco.languages.registerSignatureHelpProvider("swag", {
+    signatureHelpTriggerCharacters: ["(", ","],
+    async provideSignatureHelp(model, pos) {
+      const tab = tabOf(model); if (!tab) return null;
+      const r = await assist(tab, "signature", { line: pos.lineNumber - 1, column: pos.column - 1 });
+      if (!r.name) return null;
+      const params = r.params.map(p => p.type + " " + p.name);
+      return { value: { signatures: [{ label: (r.returns || "void") + " " + r.name + "(" + params.join(", ") + ")", documentation: r.doc,
+        parameters: params.map(p => ({ label: p })) }], activeSignature: 0, activeParameter: r.arg }, dispose() {} };
+    },
+  });
+}
+
+// ---- Monaco from a CDN (offline: a plain text box) ----
+function useFallback() {
+  if (monaco) return;
+  $("status").textContent = "plain editor (couldn't load Monaco: offline?)";
+  $("fallback").oninput = () => { if (state.active) { state.active.text = $("fallback").value; drawTabs(); scheduleCheck(state.active); } };
+  if (state.active) show(state.active);
+}
+const fallbackTimer = setTimeout(useFallback, 8000);
+const loader = document.createElement("script");
+loader.src = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js";
+loader.onerror = useFallback;
+loader.onload = () => {
+  require.config({ paths: { vs: "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs" } });
+  require(["vs/editor/editor.main"], () => {
+    clearTimeout(fallbackTimer);
+    monaco = window.monaco;
+    setupLanguages();
+    editor = monaco.editor.create($("editor"), { theme: "vs-dark", automaticLayout: true, minimap: { enabled: false }, fontSize: 13, tabSize: 4, model: null });
+    for (const t of state.tabs) if (!t.model) {
+      t.model = monaco.editor.createModel(textOf(t), langOf(t.id), monaco.Uri.parse("file:///" + t.id.replace(":", "/")));
+      t.model.onDidChangeContent(() => { drawTabs(); scheduleCheck(t); });
+    }
+    $("fallback").style.display = "none";
+    show(state.active);
+  }, useFallback);
+};
+document.head.appendChild(loader);
+
+loadFiles().then(() => { const f = new URLSearchParams(location.search).get("file"); if (f) open(f); poll(); });
+</script>
+</body>
+</html>

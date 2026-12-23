@@ -17,7 +17,18 @@ std::vector<WorldSettingsSection>& sectionList() {
     static std::vector<WorldSettingsSection> list;
     return list;
 }
+std::vector<Ticker>& tickerList() {
+    static std::vector<Ticker> list;
+    return list;
+}
 } // namespace
+
+void addTicker(Ticker ticker) {
+    removeTicker(ticker.name);
+    tickerList().push_back(std::move(ticker));
+}
+void removeTicker(std::string_view name) { std::erase_if(tickerList(), [&](const Ticker& t) { return t.name == name; }); }
+const std::vector<Ticker>& tickers() { return tickerList(); }
 
 void addPanel(Panel panel) {
     removePanel(panel.name);

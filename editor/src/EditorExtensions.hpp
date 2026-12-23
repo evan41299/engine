@@ -14,6 +14,7 @@ struct EditorContext;
 ///
 ///     editor::extensions::addPanel({"Terrain", [](EditorContext& ctx, bool* open) { ... }});
 ///     editor::extensions::addWorldSettingsSection({"Terrain", [](EditorContext& ctx) { ... }});
+///     editor::extensions::addTicker({"Web IDE", [](EditorContext& ctx) { ... }}); // every frame
 ///
 /// Panels are dockable windows listed in the Window menu (their open state is remembered by name).
 /// Inside them, use the editor's own pieces: ctx.scene, ctx.actions->commit() for undo, ui:: number
@@ -37,6 +38,16 @@ struct WorldSettingsSection {
 void addWorldSettingsSection(WorldSettingsSection section);
 void removeWorldSettingsSection(std::string_view name);
 [[nodiscard]] const std::vector<WorldSettingsSection>& worldSettingsSections();
+
+/// Something run once a frame on the main thread, whatever's open (a server handing its requests to
+/// the editor, say): it may use ctx's scene and scripts like a panel does.
+struct Ticker {
+    std::string name;
+    std::function<void(EditorContext&)> tick;
+};
+void addTicker(Ticker ticker);
+void removeTicker(std::string_view name);
+[[nodiscard]] const std::vector<Ticker>& tickers();
 
 /// An editor mode (EditorMode.hpp): in the toolbar's Mode menu, and Shift+slot switches to it (Unreal's
 /// numbers: 1 Selection, 2 Landscape, 3 Foliage, 4 Mesh Paint, 5 Modeling...). One mode per slot; the

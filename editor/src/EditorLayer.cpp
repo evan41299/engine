@@ -562,6 +562,7 @@ void EditorLayer::onUpdate(float dt) {
         components = eng::game::registry().components().size();
         code::SwagAssist::writeHeaders(scripts_->api(), eng::engineContentDir() / "swag" / "api", project_.assets() / "api");
     }
+    for (const auto& t : editor::extensions::tickers()) t.tick(*ctx_); // plugins' per-frame work (the Web IDE's requests)
     if (!pendingMode_.empty()) setMode(std::exchange(pendingMode_, {})); // asked for from inside a mode: not under its feet
     applyRunRequest(); // simulate / play / stop / restart / co-op, from commands and the console
     scripts_->pollHotReload(dt);

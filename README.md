@@ -1144,11 +1144,37 @@ What a plugin can hook into:
   and ground for `world.groundHeight` and editor drops. The terrain is one. While a plugin is off, a
   level keeps its settings and saves them back unchanged.
 - **Editor** (`editor/src/EditorExtensions.hpp`, editor modules only): dockable panels in the Window
-  menu, and sections in World Settings.
+  menu, sections in World Settings, editor modes, and tickers (run on the main thread every frame,
+  whatever's open).
 
 Every plugin found is compiled into the editor. Package Game builds only the project's enabled
 plugins (`-DENGINE_PLUGINS=Terrain;...`) and copies their descriptors and `content/` into the game's
 `plugins/` folder.
+
+### Web IDE (plugin)
+
+While some people build with controllers (F8), others can work on the code from a browser on any
+device on the network: **Window > Web IDE**, tick **Server**, and give them the link it shows (it
+carries a secret token; **New link** retires it). The page lists the project's Swag scripts and
+shaders (the engine's own content and the generated API headers read-only, unless *Allow editing the
+engine's content*), opens them in tabs in Monaco (VS Code's editor, from a CDN; offline it falls back to
+a plain text box) and saves with Ctrl+S, which the editor hot-reloads as if you'd saved it yourself.
+
+- **Errors as you type**: the editor checks the page's text (Swag diagnose; shaders compile for real,
+  and a material that compiles hot-swaps in the viewport), listed under the editor and marked in it.
+- **Swag help** from the editor's own code assist: completion after `.` and while typing, hover info,
+  parameter hints inside calls.
+- **Several people**: saving needs the version you opened, so someone else's save in between is caught
+  (reload theirs or overwrite with yours); an open file someone else saves reloads by itself if you
+  haven't changed it. The header shows who's in and which file they're on; the Web IDE window too,
+  with recent saves (also in the console).
+- **+ New** makes a Swag script in `scripts/`.
+- Off: only this computer (`localhost`); on: anyone on the network with the link. It's plain HTTP for
+  the local network: don't forward the port to the internet.
+
+Under the hood: cpp-httplib serving `plugins/WebIDE/content/web/index.html` and a small JSON API
+(`WebIDEServer.hpp`), files read and written on its threads (written whole, through a temporary file),
+anything needing the editor queued for the main thread through a ticker.
 
 ## Local multiplayer (split screen)
 

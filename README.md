@@ -1151,15 +1151,48 @@ Every plugin found is compiled into the editor. Package Game builds only the pro
 plugins (`-DENGINE_PLUGINS=Terrain;...`) and copies their descriptors and `content/` into the game's
 `plugins/` folder.
 
+### Http (plugin): a web server for the local network
+
+One HTTP server that other plugins put pages and APIs on: one port, one token, one QR code. In the
+editor, **Window > Web Server**: tick **Server**, pick the port and whether **other devices on the
+network** may connect, and hand people the link it shows or let them scan its **QR code** with a
+phone's camera (it opens the home page, which lists what's on the server, or straight into one of
+them). The link carries a secret token (**New link** retires it); untick **Require the link's token**
+to let anyone who can reach the port in by the plain address. The window also shows each mount with
+its own settings, who's connected and recent activity (also in the console).
+
+It can ship in a game too, for Jackbox-style phone controllers: Http is off by default, so a packaged
+game only has it when the project turns it on in Window > Plugins (an editor-only plugin that uses it,
+like the Web IDE, doesn't pull it into the game). There the console has `http.start [port] [lan]`,
+`http.stop` and `http.status`, and the game pumps the server every frame. It's plain HTTP: don't
+forward the port to the internet.
+
+A plugin mounts itself on it (`plugins/Http/source/Http/include/http/Server.hpp`):
+
+```cpp
+#include <http/Server.hpp>   // module.cmake: target_link_libraries(${PLUGIN_TARGET} PUBLIC plugin_Http)
+
+eng::http::server().mount({"/pad", "Controller", "Your phone as a gamepad", [](const eng::http::Request& req, eng::http::Response& res) {
+    if (req.path == "/") return res.page(html);                    // http://<pc>:8079/pad/
+    if (req.path == "/api/press")                                  // the scene and scripts only on the main thread:
+        return res.json(eng::http::server().onMain([&] { /* ... */ return nlohmann::json{{"ok", true}}; }));
+    res.notFound();
+}});
+```
+
+Handlers run on the server's threads; `onMain()` hands work to the main thread (the next frame) and
+waits for the answer. The token is checked before any mount sees a request. `seen(name, address,
+where)` shows people in the window, `note(text)` logs something.
+
 ### Web IDE (plugin)
 
 While some people build with controllers (F8), others can work on the code from a browser on any
-device on the network: **Window > Web IDE**, tick **Server**, and give them the link it shows, or let
-them scan its **QR code** with a phone's camera. The link carries a secret token (**New link** retires
-it); untick **Require the link's token** to let anyone who can reach the port in by the plain address. The page lists the project's Swag scripts and
-shaders (the engine's own content and the generated API headers read-only, unless *Allow editing the
-engine's content*), opens them in tabs in Monaco (VS Code's editor, from a CDN; offline it falls back to
-a plain text box) and saves with Ctrl+S, which the editor hot-reloads as if you'd saved it yourself.
+device on the network, at `/ide/` on the Http plugin's server (Window > Web Server; the QR code can
+open it directly). The page lists the project's Swag scripts and shaders (the engine's own content and
+the generated API headers read-only; *Allow editing the engine's content*, under Web IDE in the Web
+Server window, unlocks the engine's), opens them in tabs in Monaco (VS Code's editor, from a CDN;
+offline it falls back to a plain text box) and saves with Ctrl+S, which the editor hot-reloads as if
+you'd saved it yourself.
 
 - **Errors as you type**: the editor checks the page's text (Swag diagnose; shaders compile for real,
   and a material that compiles hot-swaps in the viewport), listed under the editor and marked in it.
@@ -1167,15 +1200,12 @@ a plain text box) and saves with Ctrl+S, which the editor hot-reloads as if you'
   parameter hints inside calls.
 - **Several people**: saving needs the version you opened, so someone else's save in between is caught
   (reload theirs or overwrite with yours); an open file someone else saves reloads by itself if you
-  haven't changed it. The header shows who's in and which file they're on; the Web IDE window too,
-  with recent saves (also in the console).
+  haven't changed it. The header shows who's in and which file they're on.
 - **+ New** makes a Swag script in `scripts/`.
-- Off: only this computer (`localhost`); on: anyone on the network with the link. It's plain HTTP for
-  the local network: don't forward the port to the internet.
 
-Under the hood: cpp-httplib serving `plugins/WebIDE/content/web/index.html` and a small JSON API
-(`WebIDEServer.hpp`), files read and written on its threads (written whole, through a temporary file),
-anything needing the editor queued for the main thread through a ticker.
+Under the hood: the `/ide` mount (`WebIDEFiles.hpp`) serves `plugins/WebIDE/content/web/index.html`
+and a small JSON API; files are read and written on the server's threads (written whole, through a
+temporary file), and errors and code assist run on the main thread through `onMain()`.
 
 ## Local multiplayer (split screen)
 

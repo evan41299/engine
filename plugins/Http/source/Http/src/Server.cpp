@@ -1,0 +1,275 @@
+#include "http/Server.hpp"
+
+#include <algorithm>
+#include <future>
+#include <random>
+
+#include <httplib.h>
+
+namespace eng::http {
+namespace {
+
+std::string escape(std::string_view s) { // for the home page
+    std::string out;
+    for (const char c : s) {
+        switch (c) {
+        case '<': out += "&lt;"; break;
+        case '>': out += "&gt;"; break;
+        case '&': out += "&amp;"; break;
+        case '"': out += "&quot;"; break;
+        default: out += c;
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+std::string Request::param(const std::string& name) const {
+    const auto it = params.find(name);
+    return it == params.end() ? std::string{} : it->second;
+}
+
+std::string Request::header(const std::string& name) const {
+    for (const auto& [k, v] : headers) // case-insensitive, as HTTP's are
+        if (std::ranges::equal(k, name, [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); }))
+            return v;
+    return {};
+}
+
+void Response::json(const nlohmann::json& j, int code) {
+    status = code, body = j.dump(), type = "application/json";
+}
+
+void Response::text(std::string s, std::string contentType, int code) {
+    status = code, body = std::move(s), type = std::move(contentType);
+}
+
+void Response::page(std::string html) {
+    text(std::move(html), "text/html; charset=utf-8");
+    headers.emplace_back("Cache-Control", "no-store");
+}
+
+struct Server::Impl {
+    httplib::Server http;
+};
+
+Server::Server() { newToken(); }
+Server::~Server() { stop(); }
+
+Server& server() {
+    static Server s;
+    return s;
+}
+
+double Server::now() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - made_).count(); }
+
+void Server::newToken() {
+    std::random_device rd;
+    std::mt19937_64 rng((static_cast<uint64_t>(rd()) << 32) ^ rd());
+    char buf[33];
+    std::snprintf(buf, sizeof buf, "%016llx%016llx", static_cast<unsigned long long>(rng()), static_cast<unsigned long long>(rng()));
+    std::scoped_lock lock(mutex_); // handlers read it on their threads
+    token_ = buf;
+}
+
+std::string Server::token() const {
+    std::scoped_lock lock(mutex_);
+    return token_;
+}
+
+std::string Server::url(const std::string& prefix, bool network) const {
+    std::string host = "localhost";
+    if (network && lan_)
+        if (std::string ip = lanAddress(); !ip.empty()) host = std::move(ip);
+    std::string path = prefix.empty() || prefix == "/" ? "/" : prefix + "/";
+    return "http://" + host + ":" + std::to_string(port_) + path + (requireToken_ ? "?t=" + token() : "");
+}
+
+void Server::mount(Mount m) {
+    std::scoped_lock lock(mutex_);
+    std::erase_if(mounts_, [&](const Mount& x) { return x.prefix == m.prefix; });
+    mounts_.push_back(std::move(m));
+    std::ranges::sort(mounts_, {}, &Mount::prefix);
+}
+
+void Server::unmount(const std::string& prefix) {
+    std::scoped_lock lock(mutex_);
+    std::erase_if(mounts_, [&](const Mount& x) { return x.prefix == prefix; });
+}
+
+std::vector<Mount> Server::mounts() const {
+    std::scoped_lock lock(mutex_);
+    return mounts_;
+}
+
+nlohmann::json Server::onMain(std::function<nlohmann::json()> f, std::chrono::milliseconds timeout) {
+    auto task = std::make_shared<std::packaged_task<nlohmann::json()>>(std::move(f));
+    std::future<nlohmann::json> done = task->get_future();
+    {
+        std::scoped_lock lock(mutex_);
+        jobs_.emplace_back([task] { (*task)(); });
+    }
+    if (done.wait_for(timeout) != std::future_status::ready) return {{"error", "The editor or game is busy (a long frame, a loading screen or a dialog): try again"}};
+    return done.get();
+}
+
+void Server::note(std::string text) {
+    std::scoped_lock lock(mutex_);
+    notes_.push_back(text);
+    recent_.push_back(std::move(text));
+    if (recent_.size() > 50) recent_.erase(recent_.begin());
+}
+
+void Server::pump(const std::function<void(const std::string&)>& note) {
+    std::vector<std::function<void()>> jobs;
+    std::vector<std::string> notes;
+    {
+        std::scoped_lock lock(mutex_);
+        jobs.swap(jobs_);
+        notes.swap(notes_);
+    }
+    for (auto& j : jobs) j();
+    if (note)
+        for (const auto& n : notes) note(n);
+}
+
+void Server::seen(const std::string& name, const std::string& address, const std::string& where) {
+    std::scoped_lock lock(mutex_);
+    auto it = std::ranges::find_if(people_, [&](const Person& p) { return p.name == name && p.address == address; });
+    if (it == people_.end()) {
+        people_.push_back({name, address, where, now()});
+        notes_.push_back(name + " connected (" + address + ")");
+        return;
+    }
+    it->where = where, it->seen = now();
+}
+
+std::vector<Person> Server::people() const {
+    std::scoped_lock lock(mutex_);
+    std::vector<Person> out;
+    for (const Person& p : people_)
+        if (now() - p.seen < 10.0) out.push_back(p);
+    return out;
+}
+
+std::vector<std::string> Server::recent() const {
+    std::scoped_lock lock(mutex_);
+    return recent_;
+}
+
+void Server::dispatch(const Request& req, Response& res) {
+    if (requireToken_) {
+        const std::string t = token();
+        if (req.header("X-Token") != t && req.param("t") != t) {
+            if (req.method == "GET" && !req.path.contains("/api/"))
+                return res.text("<p style='font-family:sans-serif'>Open the link (or scan the QR code) from the <b>Web Server</b> window: it has the access token.</p>",
+                                "text/html; charset=utf-8", 403);
+            return res.error(403, "Wrong or missing token: open the link from the Web Server window");
+        }
+    }
+    // The longest prefix that matches: /ide/api/files goes to /ide with path /api/files.
+    std::vector<Mount> list = mounts();
+    const Mount* best = nullptr;
+    for (const Mount& m : list)
+        if ((req.path == m.prefix || req.path.starts_with(m.prefix + "/")) && (!best || m.prefix.size() > best->prefix.size())) best = &m;
+    if (!best) {
+        if (req.path != "/") return res.notFound();
+        // Home: what's here. Links keep the token.
+        const std::string t = requireToken_ ? "?t=" + token() : "";
+        std::string html = "<!DOCTYPE html><meta name=viewport content='width=device-width,initial-scale=1'><title>Engine</title>"
+                           "<body style='background:#16181d;color:#d7dae0;font:16px system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 16px'>"
+                           "<h2 style='color:#ffb347'>On this server</h2>";
+        if (list.empty()) html += "<p>Nothing yet: turn on a plugin that uses it (Web IDE...).</p>";
+        for (const Mount& m : list)
+            html += "<p><a style='color:#8ecbff;font-size:20px' href='" + escape(m.prefix) + "/" + t + "'>" + escape(m.title) + "</a><br><span style='color:#8a909c'>" +
+                    escape(m.description) + "</span></p>";
+        return res.page(html);
+    }
+    if (req.path == best->prefix && req.method == "GET") { // /ide -> /ide/ (so the page's relative links work)
+        res.status = 302;
+        res.headers.emplace_back("Location", best->prefix + "/" + (requireToken_ ? "?t=" + token() : ""));
+        return;
+    }
+    Request inner = req;
+    inner.path = req.path == best->prefix ? "/" : req.path.substr(best->prefix.size());
+    best->handle(inner, res);
+}
+
+bool Server::start(int port, bool lan, std::string* error) {
+    stop();
+    impl_ = std::make_unique<Impl>();
+    const auto handler = [this](const httplib::Request& hr, httplib::Response& hres) {
+        Request req;
+        req.method = hr.method, req.path = hr.path, req.body = hr.body, req.remote = hr.remote_addr;
+        for (const auto& [k, v] : hr.params) req.params.emplace(k, v);
+        for (const auto& [k, v] : hr.headers) req.headers.emplace(k, v);
+        Response res;
+        try {
+            dispatch(req, res);
+        } catch (const std::exception& e) {
+            res.error(500, e.what());
+        }
+        hres.status = res.status;
+        for (const auto& [k, v] : res.headers) hres.set_header(k, v);
+        hres.set_content(res.body, res.type);
+    };
+    const char* any = R"(/.*)";
+    impl_->http.Get(any, handler).Post(any, handler).Put(any, handler).Delete(any, handler).Patch(any, handler);
+    if (!impl_->http.bind_to_port(lan ? "0.0.0.0" : "127.0.0.1", port)) {
+        if (error) *error = "Port " + std::to_string(port) + " is taken (or not allowed): try another";
+        impl_.reset();
+        return false;
+    }
+    port_ = port, lan_ = lan;
+    running_ = listening_ = true;
+    thread_ = std::thread([this] {
+        impl_->http.listen_after_bind(); // returns once stopped and its handlers are done
+        listening_ = false;
+    });
+    return true;
+}
+
+void Server::stop() {
+    if (impl_) impl_->http.stop();
+    while (listening_) { // a handler may be waiting for the main thread (this one): answer it
+        pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    if (thread_.joinable()) thread_.join();
+    impl_.reset();
+    running_ = false;
+    pump(); // nobody waits for these any more, but finish them
+    std::scoped_lock lock(mutex_);
+    people_.clear();
+}
+
+std::string lanAddress() {
+#ifdef _WIN32
+    using Socket = SOCKET;
+    const Socket bad = INVALID_SOCKET;
+#else
+    using Socket = int;
+    const Socket bad = -1;
+#endif
+    const Socket s = ::socket(AF_INET, SOCK_DGRAM, 0);
+    if (s == bad) return {};
+    sockaddr_in to{};
+    to.sin_family = AF_INET, to.sin_port = htons(53);
+    inet_pton(AF_INET, "192.0.2.1", &to.sin_addr); // TEST-NET: never routed anywhere, only chooses the interface
+    std::string out;
+    if (::connect(s, reinterpret_cast<sockaddr*>(&to), sizeof to) == 0) {
+        sockaddr_in me{};
+        socklen_t len = sizeof me;
+        char buf[INET_ADDRSTRLEN]{};
+        if (::getsockname(s, reinterpret_cast<sockaddr*>(&me), &len) == 0 && inet_ntop(AF_INET, &me.sin_addr, buf, sizeof buf)) out = buf;
+    }
+#ifdef _WIN32
+    closesocket(s);
+#else
+    ::close(s);
+#endif
+    return out == "0.0.0.0" ? std::string{} : out;
+}
+
+} // namespace eng::http

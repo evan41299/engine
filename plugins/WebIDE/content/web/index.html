@@ -88,7 +88,7 @@ const q = o => Object.entries(o).map(([k, v]) => k + "=" + encodeURIComponent(v)
 
 // ---- File tree ----
 async function loadFiles() {
-  const r = await api("/api/files");
+  const r = await api("api/files");
   if (!r.ok) { $("status").textContent = r.body.error || "can't reach the editor"; return; }
   state.files = r.body.files;
   drawTree();
@@ -128,7 +128,7 @@ const langOf = id => id.endsWith(".swag") ? "swag" : "glsl";
 async function open(id) {
   let tab = state.tabs.find(t => t.id === id);
   if (!tab) {
-    const r = await api("/api/file?" + q({ id }));
+    const r = await api("api/file?" + q({ id }));
     if (!r.ok) return alert(r.body.error || "Can't open it");
     tab = { id, name: id.split("/").pop(), version: r.body.version, saved: r.body.text, readOnly: r.body.readOnly, problems: [] };
     if (monaco) tab.model = monaco.editor.createModel(r.body.text, langOf(id), monaco.Uri.parse("file:///" + id.replace(":", "/")));
@@ -184,7 +184,7 @@ function close(t) {
 async function save(tab, force) {
   if (!tab || tab.readOnly) return;
   const text = textOf(tab);
-  const r = await api("/api/file?" + q({ id: tab.id, version: force ? force : tab.version, name: $("name").value }), { method: "PUT", body: text });
+  const r = await api("api/file?" + q({ id: tab.id, version: force ? force : tab.version, name: $("name").value }), { method: "PUT", body: text });
   if (r.status === 409) {
     banner(`${tab.name} changed since you opened it (someone saved it).`, [["Reload theirs", () => reload(tab)], ["Overwrite with mine", () => save(tab, r.body.version || "new")]]);
     return;
@@ -195,7 +195,7 @@ async function save(tab, force) {
   $("status").textContent = "saved " + tab.name;
 }
 async function reload(tab) {
-  const r = await api("/api/file?" + q({ id: tab.id }));
+  const r = await api("api/file?" + q({ id: tab.id }));
   if (!r.ok) return;
   tab.version = r.body.version; tab.saved = r.body.text;
   if (tab.model) { const pos = editor && state.active === tab ? editor.getPosition() : null; tab.model.setValue(r.body.text); if (pos) editor.setPosition(pos); }
@@ -213,7 +213,7 @@ window.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key 
 window.addEventListener("beforeunload", e => { if (state.tabs.some(dirty)) { e.preventDefault(); e.returnValue = ""; } });
 
 async function poll() {
-  const r = await api("/api/versions?" + q({ name: $("name").value, file: state.active ? state.active.id : "" }));
+  const r = await api("api/versions?" + q({ name: $("name").value, file: state.active ? state.active.id : "" }));
   if (r.ok) {
     $("status").textContent = $("status").textContent.startsWith("saved") ? $("status").textContent : "connected";
     const others = r.body.people.filter(p => p.name !== $("name").value);
@@ -235,14 +235,14 @@ $("new").onclick = async () => {
   const name = prompt("New script (in scripts/):", "my_script.swag");
   if (!name) return;
   const id = "project:scripts/" + name.replace(/^\/+/, "") + (name.endsWith(".swag") ? "" : ".swag");
-  const r = await api("/api/file?" + q({ id, version: "new", name: $("name").value }), { method: "PUT", body: "// " + name + "\n\non begin\n    print(\"hello\")\n" });
+  const r = await api("api/file?" + q({ id, version: "new", name: $("name").value }), { method: "PUT", body: "// " + name + "\n\non begin\n    print(\"hello\")\n" });
   if (!r.ok) return alert(r.body.error || "Not made");
   await loadFiles(); open(id);
 };
 
 // ---- Errors (the editor compiles the page's text), completion, hover, parameter hints ----
 async function assist(tab, action, extra) {
-  const r = await api("/api/assist?" + q({ id: tab.id, action }), { method: "POST", body: JSON.stringify(Object.assign({ text: textOf(tab) }, extra || {})) });
+  const r = await api("api/assist?" + q({ id: tab.id, action }), { method: "POST", body: JSON.stringify(Object.assign({ text: textOf(tab) }, extra || {})) });
   return r.ok ? r.body : {};
 }
 function scheduleCheck(tab, delay = 700) {

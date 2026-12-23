@@ -1,12 +1,17 @@
 {
   "name": "WebIDE",
   "version": "1.0",
-  "description": "A web IDE for the project's Swag scripts and shaders: an HTTP server (Window > Web IDE) others open in a browser to browse, edit and save files, with completion, hover, parameter hints and live errors from the editor.",
+  "description": "A web IDE for the project's Swag scripts and shaders, on the Http plugin's server (Window > Web Server): others open it in a browser to browse, edit and save files, with completion, hover, parameter hints and live errors from the editor.",
   "category": "Tools",
   "author": "Engine",
   "enabledByDefault": true,
-  "dependencies": [],
+  "dependencies": [
+    "Http"
+  ],
   "modules": [
-    {"name": "WebIDEEditor", "type": "editor"}
+    {
+      "name": "WebIDEEditor",
+      "type": "editor"
+    }
   ]
 }

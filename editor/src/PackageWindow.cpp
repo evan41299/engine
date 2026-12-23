@@ -1,5 +1,6 @@
 // File > Package Game: the window that checks the build tools, lets you pick them (each platform's
 // defaults preselected), and packages the open project with Packager.
+#include <algorithm>
 #include <chrono>
 
 #include <imgui.h>
@@ -29,8 +30,24 @@ void status(const editor::ToolCheck& t, const char* missingHelp) {
 editor::PackageSettings EditorLayer::packageSettings() const {
     const Workspace::Prefs& p = workspace_->prefs();
     editor::PackageSettings s{p.packageCMake, p.packageGenerator, p.packageCompiler, p.packageShipping, fromUtf8(p.packageOutput), fromUtf8(p.packageEngineSource), {}};
-    for (const auto& d : eng::plugins::manager().plugins()) // what this project has on (dependencies included)
-        if (eng::plugins::manager().enabled(d.name)) s.plugins.push_back(d.name);
+    // What the game needs: the plugins this project turned on (or that are on by default) that have
+    // runtime code, and what they depend on. Editor-only plugins (Web IDE) stay out, and so do plugins
+    // only they pull in (Http, unless the game turns it on itself: a phone-controller party game).
+    const auto& m = eng::plugins::manager();
+    std::vector<std::string> todo;
+    for (const auto& d : m.plugins()) {
+        const auto choice = project_.plugins.find(d.name);
+        const bool wanted = choice != project_.plugins.end() ? choice->second : d.enabledByDefault;
+        const bool runtime = std::ranges::any_of(d.modules, [](const auto& mod) { return mod.type == eng::plugins::ModuleType::Runtime; });
+        if (wanted && runtime && m.enabled(d.name)) todo.push_back(d.name);
+    }
+    while (!todo.empty()) {
+        const std::string name = std::move(todo.back());
+        todo.pop_back();
+        if (std::ranges::contains(s.plugins, name)) continue;
+        s.plugins.push_back(name);
+        if (const auto* d = m.find(name)) todo.insert(todo.end(), d->dependencies.begin(), d->dependencies.end());
+    }
     return s;
 }
 

@@ -54,12 +54,13 @@ int findShare(int pad) {
 
 } // namespace
 
-void EditorGamepad::update() {
+void EditorGamepad::update(int only) {
     const std::bitset<32> was = down_;
     down_.reset();
     ls_ = rs_ = {};
     bool any = false;
     for (int g = 0; g < 4; ++g) {
+        if (only >= 0 && g != only) continue;
         if (!IsGamepadAvailable(g)) {
             shareButton_[g] = -2; // look again when something's plugged in there
             continue;

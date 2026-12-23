@@ -26,7 +26,8 @@ public:
     static constexpr int LT = GAMEPAD_BUTTON_LEFT_TRIGGER_2, RT = GAMEPAD_BUTTON_RIGHT_TRIGGER_2;
     static constexpr int SHARE = 30; // not one of raylib's: read from the raw buttons (see update)
 
-    void update();
+    /// Reads the pads: all of them merged, or only pad `only` (co-op: one person each).
+    void update(int only = -1);
 
     [[nodiscard]] bool down(int button) const { return down_[static_cast<size_t>(button)]; }
     [[nodiscard]] bool pressed(int button) const { return pressed_[static_cast<size_t>(button)]; }

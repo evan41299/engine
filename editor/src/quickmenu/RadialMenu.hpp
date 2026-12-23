@@ -86,7 +86,8 @@ private:
 };
 
 /// A small drawn icon for an item (cube, wall, floor, ramp, stairs, cylinder, pillar, sphere, cone,
-/// prefab, sun, sunset, moon, drop, rotate, grid, vfx; anything else: a generic action mark).
+/// prefab, sun, sunset, moon, drop, rotate, grid, vfx, play, stop, restart, player, close; anything else:
+/// a generic action mark).
 void drawIcon(ImDrawList& dl, const std::string& icon, ImVec2 center, float size, ImU32 color);
 
 } // namespace quickmenu

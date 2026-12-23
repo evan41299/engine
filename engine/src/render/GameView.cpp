@@ -138,6 +138,24 @@ const Texture2D& GameView::render(const Scene& scene, float alpha, int w, int h,
         const entt::entity cam = playerCameraEntity(scene, v.player);
         v.dof = cam != entt::null ? lens::depthOfField(scene.registry().get<CameraComponent>(cam), aspect) : std::nullopt;
     }
+    return draw(scene, alpha, w, h, split, hud, split ? std::function<void(size_t)>{} : world ? std::function<void(size_t)>([&world](size_t) { world(); }) : std::function<void(size_t)>{});
+}
+
+const Texture2D& GameView::renderCameras(const Scene& scene, float alpha, int w, int h, std::span<const Camera3D> cameras,
+                                         const std::function<void(size_t)>& world) {
+    ENG_PROFILE("Game View (cameras)");
+    count_ = std::clamp<size_t>(cameras.size(), 1, kMaxPlayers);
+    const auto rects = splitViews(static_cast<int>(count_), w, h, settings_.splitLayout);
+    for (size_t i = 0; i < count_; ++i) {
+        GameViewport& v = views_[i];
+        v.player = kAnyPlayer, v.rect = rects[i], v.dof = std::nullopt;
+        v.camera = i < cameras.size() ? cameras[i] : cameras.empty() ? Camera3D{{0, 8, 14}, {0, 0, 0}, {0, 1, 0}, 60.0f, CAMERA_PERSPECTIVE} : cameras[0];
+    }
+    return draw(scene, alpha, w, h, count_ > 1, {}, world);
+}
+
+const Texture2D& GameView::draw(const Scene& scene, float alpha, int w, int h, bool split, const HudFn& hud,
+                                const std::function<void(size_t)>& world) {
     // Split-screen GI: players close together share one GI centred between them, players apart get
     // one each. A group's first view updates it (views render in order, so before the rest of its
     // group reads it); the groups split the probe budget.
@@ -180,7 +198,7 @@ const Texture2D& GameView::render(const Scene& scene, float alpha, int w, int h,
         }
         p.scene().setViewer(v.player);
         RenderPipeline::Overlays overlays;
-        if (!split) overlays.world = world;
+        if (world) overlays.world = [&world, i] { world(i); };
         p.setDepthOfField(v.dof);
         images[i] = &p.render(scene, alpha, v.camera, static_cast<int>(v.rect.width), static_cast<int>(v.rect.height), overlays);
     }

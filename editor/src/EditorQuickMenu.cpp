@@ -49,7 +49,7 @@ const std::vector<CommandDevice>& EditorLayer::editorDevices() {
         }
         std::string label = pendingLabel_;
         if (label.empty()) label = titleCase(std::filesystem::path(key.substr(key.find(':') + 1)).stem().stem().string());
-        if (!placement_.begin(*scene_, {key, scale, label})) err = "Can't place '" + asset + "': no such shape, prefab or model";
+        if (!placeInto_->begin(*scene_, {key, scale, label})) err = "Can't place '" + asset + "': no such shape, prefab or model";
         return {};
     };
     CommandDevice editor{"editor", {}};
@@ -67,7 +67,7 @@ const std::vector<CommandDevice>& EditorLayer::editorDevices() {
                      const std::string& name = std::get<std::string>(a[0]);
                      const quickmenu::LightPreset* p = quickmenu::lightPreset(name);
                      if (!p) err = "There's no light preset called '" + name + "'";
-                     else if (!placement_.begin(*scene_, {"light:" + std::string(p->name), {1, 1, 1}, pendingLabel_.empty() ? std::string(p->name) + " Light" : pendingLabel_}))
+                     else if (!placeInto_->begin(*scene_, {"light:" + std::string(p->name), {1, 1, 1}, pendingLabel_.empty() ? std::string(p->name) + " Light" : pendingLabel_}))
                          err = "Can't place '" + name + "'";
                      return {};
                  }});
@@ -76,7 +76,7 @@ const std::vector<CommandDevice>& EditorLayer::editorDevices() {
                  [this, place](Args a, std::string& err) -> CommandResult {
                      const std::string& effect = std::get<std::string>(a[0]);
                      if (!particles::preset(effect)) return place(effect, {1, 1, 1}, err);
-                     if (!placement_.begin(*scene_, {"vfx:" + effect, {1, 1, 1}, pendingLabel_.empty() ? effect : pendingLabel_}))
+                     if (!placeInto_->begin(*scene_, {"vfx:" + effect, {1, 1, 1}, pendingLabel_.empty() ? effect : pendingLabel_}))
                          err = "Can't place '" + effect + "'";
                      return {};
                  }});
@@ -123,19 +123,33 @@ const std::vector<CommandDevice>& EditorLayer::editorDevices() {
                      workspace_->prefs().snapMove = std::max(0.01f, static_cast<float>(std::get<double>(a[0])));
                      return {};
                  }});
+    // Running the level (deferred to the next frame: not from inside the command that asks).
+    const auto run = [this](RunRequest r) { return [this, r](Args, std::string&) -> CommandResult { runRequest_ = r; return {}; }; };
+    f.push_back({"simulate", {}, "", "Run the level with nobody in it: scripts, physics, AI tick (Stop goes back)", run(RunRequest::Simulate)});
+    f.push_back({"play", {}, "", "Play: in co-op, a player for each of you, where you're looking from", run(RunRequest::Play)});
+    f.push_back({"stop", {}, "", "Back to editing the level as it was", run(RunRequest::Stop)});
+    f.push_back({"restart", {}, "", "Start the simulation or Play again from the level as it was", run(RunRequest::Restart)});
+    f.push_back({"coop", {"on:bool"}, "", "Co-op editing: every controller gets its own view, cursor and quick menu (F8)",
+                 [this](Args a, std::string&) -> CommandResult {
+                     runRequest_ = std::get<bool>(a[0]) ? RunRequest::CoopOn : RunRequest::CoopOff;
+                     return {};
+                 }});
     editorDevices_.push_back(std::move(editor));
     return editorDevices_;
 }
 
-void EditorLayer::runEditorCommand(const std::string& command, const std::string& label) {
-    if (playing() || command.empty()) return;
-    placement_.cancel(*scene_); // whatever was being placed goes: this replaces it
+void EditorLayer::runEditorCommand(const std::string& command, const std::string& label, quickmenu::PlacementTool* into) {
+    if ((playing() && !coop_) || command.empty()) return; // co-op: placing into a running simulation too
+    quickmenu::PlacementTool& tool = into ? *into : placement_;
+    tool.cancel(*scene_); // whatever was being placed goes: this replaces it
     pendingLabel_ = label;
+    placeInto_ = &tool;
     const CommandOutcome out = scripts_->runCommand(*scene_, command, editorDevices());
+    placeInto_ = &placement_;
     pendingLabel_.clear();
     for (const ScriptMessage& m : out.messages)
         if (m.kind == ScriptMessage::Kind::Error) TraceLog(LOG_WARNING, "QUICK MENU: %s: %s", label.c_str(), m.text.c_str());
-    if (!placement_.active()) actions_->commit(); // a placement records its step when it's put down
+    if (!tool.active() && !playing()) actions_->commit(); // a placement records its step when it's put down
 }
 
 // ---- what gets placed ----------------------------------------------------------------------------
@@ -197,9 +211,25 @@ entt::entity EditorLayer::spawnForPlacement(Scene& scene, const quickmenu::Place
 
 // ---- the wheel -------------------------------------------------------------------------------------
 
-void EditorLayer::buildQuickMenu() {
+void EditorLayer::buildQuickMenu() { buildQuickMenu(radial_, quickItems_, spaceDownMouse_, lastChoice_, false); }
+
+void EditorLayer::buildQuickMenu(quickmenu::RadialMenu& radial, std::vector<std::vector<QuickItem>>& quickItems, ImVec2 at,
+                                 std::optional<quickmenu::Choice> last, bool coop) {
     std::vector<quickmenu::Section> sections;
-    quickItems_.clear();
+    quickItems.clear();
+    if (coop) { // first: running the level, together
+        quickmenu::Section sec{"Co-op", IM_COL32(255, 196, 60, 255), {}, ""};
+        std::vector<QuickItem> items;
+        const auto add = [&](const char* label, const char* icon, const char* command) {
+            sec.items.push_back({label, icon});
+            items.push_back({label, command});
+        };
+        if (!playing()) add("Simulate", "play", "editor.simulate()"), add("Play", "player", "editor.play()");
+        else add("Stop", "stop", "editor.stop()"), add("Restart", "restart", "editor.restart()"), add("Play", "player", "editor.play()");
+        add("Leave co-op", "close", "editor.coop(false)");
+        sections.push_back(std::move(sec));
+        quickItems.push_back(std::move(items));
+    }
     for (const QuickMenuSection& s : project_.quickMenu.sections) {
         if (s.hidden) continue;
         quickmenu::Section sec{s.name, toImColor(s.color), {}, "Add some in Project Settings > Quick Menu"};
@@ -223,13 +253,12 @@ void EditorLayer::buildQuickMenu() {
             }
         }
         sections.push_back(std::move(sec));
-        quickItems_.push_back(std::move(items));
+        quickItems.push_back(std::move(items));
     }
-    std::optional<quickmenu::Choice> last = lastChoice_;
     if (last && (last->section >= static_cast<int>(sections.size()) ||
                  last->item >= static_cast<int>(sections[static_cast<size_t>(last->section)].items.size())))
         last.reset();
-    radial_.open(spaceDownMouse_, std::move(sections), last);
+    radial.open(at, std::move(sections), last);
 }
 
 bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {

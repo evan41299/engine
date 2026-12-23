@@ -264,6 +264,19 @@ void drawIcon(ImDrawList& dl, const std::string& icon, ImVec2 c, float size, ImU
         line(-w, -0.7f, -w, 0.7f), line(w, -0.7f, w, 0.7f);
         dl.PathArcTo(P(0, 0.7f), w * h, 0.0f, kPi, 12); // only the front half of the bottom
         dl.PathStroke(col, 0, th);
+    } else if (icon == "play") {
+        dl.AddTriangleFilled(P(-0.6f, -0.8f), P(0.8f, 0), P(-0.6f, 0.8f), col);
+    } else if (icon == "stop") {
+        dl.AddRectFilled(P(-0.65f, -0.65f), P(0.65f, 0.65f), col);
+    } else if (icon == "restart") {
+        dl.PathArcTo(c, h * 0.75f, -kPi * 0.25f, kPi * 1.45f, 16);
+        dl.PathStroke(col, 0, th * 1.3f);
+        dl.AddTriangleFilled(P(0.35f, -0.95f), P(0.95f, -0.55f), P(0.3f, -0.25f), col);
+    } else if (icon == "player") {
+        dl.AddCircleFilled(P(0, -0.55f), h * 0.33f, col);
+        dl.AddTriangleFilled(P(-0.7f, 0.9f), P(0, -0.15f), P(0.7f, 0.9f), col);
+    } else if (icon == "close") {
+        line(-0.7f, -0.7f, 0.7f, 0.7f), line(0.7f, -0.7f, -0.7f, 0.7f);
     } else if (icon == "sphere") {
         dl.AddCircle(c, h * 0.95f, col, 20, th);
         dl.AddEllipse(c, ImVec2{h * 0.95f, h * 0.3f}, col, 0.0f, 16, th);

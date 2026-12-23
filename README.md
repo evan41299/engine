@@ -558,6 +558,24 @@ aiming back to the cursor. **L3** plays. In Play, **Share** switches to editing 
 drive the editor (the game gets none), the view is the editor camera and L3 stops; Share again goes back
 to the game. Pads whose Share can't be read (XInput has none) use **Back + Start** instead.
 
+**Co-op editing (F8, or `coop` in the console).** The editor goes full window and every connected
+controller gets its own split-screen view, colored frame, cursor (the middle of their view), quick menu
+and placement, so a group can build a level together like playing a game. Each flies their own camera
+(sticks, LB / RB, R3 fast), opens their wheel with LT (its first section, **Co-op**, has Simulate /
+Stop, Play, Restart and Leave co-op), grabs with A, repeats their last placement with RT. **Simulate**
+runs the level with nobody in it (scripts, physics, AI) while you keep building; **Play** (or L3)
+spawns a player for each controller where they were looking from; Share (Back + Start) or `stop` comes
+back to editing the level as it was; **Restart** starts the same way again. Controllers plugged in or
+out join and leave on the fly. F8 leaves co-op.
+
+**The console** (the ` key, in the editor and the shipped game's dev builds): `help` lists commands.
+Editor: `play`, `simulate`, `stop`, `restart`, `pause`, `step`, `coop [0/1]`, `timescale <x>`, `save`,
+`open <scene>`. Game: `restart`, `timescale`, `stat.fps 1`, `quit`. Anything that isn't a command runs
+as a line of Swag: `editor.setGrid(0.25)`, `editor.place("builtin:cube")`, `print(world.playerCount)`.
+Up / Down for history, Tab completes. C++ adds commands and settings with `eng::console().add(...)` /
+`.var(...)`; the editor also has `editor.simulate()`, `editor.play()`, `editor.stop()`,
+`editor.restart()`, `editor.coop(on)` for quick menu items.
+
 **Controllers that don't respond.** The engine loads SDL's community controller layouts
 (`content/input/gamecontrollerdb.txt`) at startup, so pads newer than GLFW's own list read their
 buttons. One that still has no layout says so in the Log with its GUID. Project Settings > Players >

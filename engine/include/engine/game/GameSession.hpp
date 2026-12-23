@@ -1,6 +1,10 @@
 #pragma once
 #include <array>
 #include <deque>
+#include <optional>
+#include <utility>
+
+#include <raylib.h>
 
 #include <entt/entity/entity.hpp>
 
@@ -35,6 +39,13 @@ struct ProjectSettings;
 /// Project Settings with the level's own player setup on top (World Settings > Players > Override).
 [[nodiscard]] ProjectSettings playSettings(ProjectSettings settings, const Scene& scene);
 
+/// How Play starts, when not the level's own way (the editor's simulate and co-op modes).
+struct PlayStart {
+    int players = -1; ///< local players: -1 the level's (or project's); 0 nobody: the world runs with no one in it (simulate)
+    /// Where player p appears instead of a PlayerStart (co-op editing: where they were looking from), and facing.
+    std::array<std::optional<std::pair<Vector3, Quaternion>>, kMaxPlayers> at{};
+};
+
 class GameSession {
 public:
     GameSession(Scene& scene, ScriptSystem& scripts, Input& input);
@@ -42,7 +53,8 @@ public:
     GameSession(const GameSession&) = delete;
     GameSession& operator=(const GameSession&) = delete;
 
-    void start(const ProjectSettings& settings);
+    using StartOptions = PlayStart;
+    void start(const ProjectSettings& settings, const StartOptions& how = {});
     void fixedUpdate(float dt);
     void frame(float dt);
     void stop();
@@ -81,6 +93,7 @@ private:
     std::array<EntityId, kMaxPlayers> characters_{};
     std::vector<EntityId> usedStarts_;
     std::array<EntityId, kMaxPlayers> startOf_{}; // the PlayerStart each player took (freed when they leave)
+    StartOptions how_;
     WorldPartition partition_;
     Interactions interactions_;
 };

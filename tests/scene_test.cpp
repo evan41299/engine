@@ -19,6 +19,7 @@
 #include <engine/core/Input.hpp>
 #include <engine/core/Migration.hpp>
 #include <engine/audio/AudioEngine.hpp>
+#include <engine/core/Console.hpp>
 #include <engine/game/GameSession.hpp>
 #include <engine/game/Interaction.hpp>
 #include <engine/game/Registry.hpp>
@@ -1389,6 +1390,55 @@ when me.pickedUp(by, hand)
     std::filesystem::remove_all(dir);
 }
 
+void consoleAndStarts() {
+    Console c;
+    float speed = 1.0f;
+    c.var("speed", speed, "test");
+    std::vector<std::string> got;
+    c.add({"say", "<words>", "test", [&](Console::Args a) { got.assign(a.begin(), a.end()); }});
+    c.run("say hello \"two words\"");
+    c.run("SPEED 2.5");
+    std::string fell;
+    c.setFallback([&](std::string_view line) { fell = line; return true; });
+    c.run("  editor.setGrid(0.25)  ");
+    c.setFallback({});
+    c.run("nope");
+    check(got == std::vector<std::string>{"hello", "two words"} && speed == 2.5f && fell == "editor.setGrid(0.25)" &&
+              c.lines().back().kind == Console::Line::Kind::Error && c.history().size() == 4 && c.complete("sp") == std::vector<std::string>{"speed"},
+          "Console: commands with quoted words, settings, the fallback, unknown commands, history, completion");
+
+    // Starting Play without the level's players (simulate), or with players placed where asked (co-op).
+    const auto dir = std::filesystem::temp_directory_path() / "eng_playstart";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "prefabs");
+    std::ofstream(dir / "prefabs" / "Dude.prefab.json") << R"({"entities": [{"Id": "1000000000000001", "Tag": "Dude"}]})";
+    AssetManager assets{dir};
+    Scene level(assets);
+    level.world().playerPrefab = "Dude";
+    const entt::entity start = level.create("Start");
+    level.registry().emplace<PlayerStart>(start);
+    const std::string doc = scene_io::toJson(level);
+    AudioEngine audio;
+    Input input;
+    ScriptSystem scripts(dir, input, audio);
+    GameSession session(level, scripts, input);
+    level.setSimulating(true);
+    session.start(ProjectSettings{}, {.players = 0});
+    for (int i = 0; i < 5; ++i) input.process(DeviceState{}), session.fixedUpdate(1.0f / 60.0f);
+    const bool nobody = session.character(0) == entt::null;
+    session.stop();
+    scene_io::fromJson(level, doc);
+    PlayStart two{.players = 2};
+    two.at[1] = std::pair{Vector3{3, 2, -4}, QuaternionIdentity()};
+    session.start(ProjectSettings{}, two);
+    for (int i = 0; i < 5; ++i) input.process(DeviceState{}), session.fixedUpdate(1.0f / 60.0f);
+    const entt::entity second = session.character(1);
+    const bool placed = second != entt::null && Vector3Distance(level.registry().get<TransformComponent>(second).position, {3, 2, -4}) < 0.5f;
+    check(nobody && session.character(0) != entt::null && placed, "PlayStart: nobody (simulate), or N players with chosen spots");
+    session.stop();
+    std::filesystem::remove_all(dir);
+}
+
 void sequences() {
     using namespace seq;
     // ---- curves ----
@@ -1804,6 +1854,7 @@ int main() {
     spawnedBodyMoves();
     interaction();
     hands();
+    consoleAndStarts();
 #ifdef ENGINE_DEMO_ASSETS
     arenaDemo();
 #endif

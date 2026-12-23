@@ -37,6 +37,8 @@ target_link_libraries(engine_lod PRIVATE meshoptimizer eng::warnings)
 add_library(engine STATIC
     src/core/Application.cpp
     src/core/Input.cpp
+    src/core/Console.cpp
+    src/ui/ConsoleWindow.cpp
     src/game/GameSession.cpp
     src/game/Interaction.cpp
     src/game/Hands.cpp

@@ -104,6 +104,7 @@ void EditorLayer::onAttach(Application& app) {
     };
     pipeline_ = std::make_unique<RenderPipeline>(app.materials());
     session_ = std::make_unique<GameSession>(*scene_, *scripts_, app.input());
+    registerConsole();
     // Interactable options' "call" / "condition" pickers: the target's script functions, then its components' actions.
     editor::callSuggestions() = [this](const eng::Scene& scene, entt::entity target) {
         std::vector<std::string> out;
@@ -373,13 +374,14 @@ void EditorLayer::setMouseCaptured(bool on) {
     }
 }
 
-void EditorLayer::play() {
+void EditorLayer::play(const eng::PlayStart& how) {
+    runMode_ = how.players == 0 ? RunMode::Simulate : coop_ && how.players > 0 ? RunMode::CoopPlay : RunMode::Play; // what Restart repeats
     if (modeName_ != "Selection") modeBeforePlay_ = modeName_, setMode("Selection"); // back after Stop
     placement_.cancel(*scene_); // nothing half-placed goes into Play
     radial_.close();
     actions_->commit(); // the pre-play state is an undo step of its own
     sequencer_.stopPreview(*ctx_); // Play starts from the level as it is (its SequencePlayers play)
-    if (workspace_->prefs().captureMouse) setMouseCaptured(true);
+    if (workspace_->prefs().captureMouse && how.players != 0) setMouseCaptured(true); // simulating: nobody to steer
     skyClockAtPlay_ = scene_->skyClock();
     snapshot_ = scene_io::toJson(*scene_);
     playChanges_.start(*scene_); // edits made by hand from here on: Stop offers to keep them
@@ -390,11 +392,12 @@ void EditorLayer::play() {
     paused_ = false;
     scene_->setSimulating(true);
     gameView_->configure(playSettings(app_->safeMode() ? safeSettings(project_.settings) : project_.settings, *scene_)); // split screen or not, per level
-    session_->start(project_.settings); // local players (the level's own if it overrides them), C++ Start systems, scripts
+    session_->start(project_.settings, how); // local players (the level's own if it overrides them), C++ Start systems, scripts
 }
 
 void EditorLayer::stop() {
     setPadEditing(false);
+    for (auto& m : coopMembers_) m->placement.cancel(*scene_), m->radial.close();
     session_->stop();
     setMouseCaptured(false); // also frees a mouse a script locked
     scene_->setSkyClock(skyClockAtPlay_); // the sky goes back with the rest of the level
@@ -553,11 +556,13 @@ void EditorLayer::onUpdate(float dt) {
         code::SwagAssist::writeHeaders(scripts_->api(), eng::engineContentDir() / "swag" / "api", project_.assets() / "api");
     }
     if (!pendingMode_.empty()) setMode(std::exchange(pendingMode_, {})); // asked for from inside a mode: not under its feet
+    applyRunRequest(); // simulate / play / stop / restart / co-op, from commands and the console
     scripts_->pollHotReload(dt);
     if (playing() && !paused_) session_->frame(dt); // presentation-only C++ systems
     app_->setTimeScale(playing() ? scene_->timeScale() : 1.0f); // time.scale from scripts
     if (!gameCamActive_) camera_.update(viewportHovered_ && !gizmoHot_ && !boxSelecting_ && !quickMenuBusy() && !mode().busy(), dt); // Alt+drag on the gizmo duplicates, not orbits
-    gamepad(dt);
+    if (coop_) coopUpdate(dt);
+    else gamepad(dt);
     sequencer_.update(*ctx_, dt, *workspace_->open("Sequencer") && !playing()); // before the pilot: a camera cut can take the view
     updatePilot();
     editor::syncHidden(*ctx_, playing()); // after undo/redo (entities remade), and off during Play
@@ -589,7 +594,7 @@ void EditorLayer::setPadEditing(bool on) {
 
 void EditorLayer::gamepad(float dt) {
     pad_.update();
-    if (playing() && !padEditing_) { // the game has the pads; Share: edit while playing
+    if (playing() && !padEditing_ && runMode_ != RunMode::Simulate) { // the game has the pads; Share: edit while playing
         if (pad_.sharePressed()) setPadEditing(true);
         return;
     }
@@ -613,6 +618,7 @@ void EditorLayer::shortcuts() {
     if (shiftDown() && IsKeyPressed(KEY_F2)) toggleDebugOverlay(); // works with the mouse captured: keep playing
     if (!playing() && IsCursorHidden() && IsKeyPressed(KEY_ESCAPE)) EnableCursor(); // a script locked it
     if (IsKeyPressed(KEY_F5)) playing() ? stop() : play();
+    if (IsKeyPressed(KEY_F8) && !ImGui::GetIO().WantTextInput) runRequest_ = coop_ ? RunRequest::CoopOff : RunRequest::CoopOn; // co-op editing
     if (IsKeyPressed(KEY_F6) && playing()) paused_ = !paused_;
     if (IsKeyPressed(KEY_F7) && playing()) paused_ = stepOnce_ = true;
 
@@ -844,7 +850,8 @@ void EditorLayer::onRender(float alpha) {
     gameView_->setView(view);
     const viewport::OverlayFlags flags = overlayFlags();
     // Play through the game's cameras: every local player's view (split screen), HUDs, listeners.
-    if (playing() && workspace_->prefs().gameCamera && primaryCamera(*scene_, blend)) {
+    if (coop_ && coopRender(blend)) return; // co-op: a view per controller
+    if (playing() && workspace_->prefs().gameCamera && runMode_ != RunMode::Simulate && primaryCamera(*scene_, blend)) {
         gameCamActive_ = true;
         viewportImage_ = gameView_->render(
             *scene_, blend, viewportW_, viewportH_, GameView::PlayingMask{app_->input().playingMask()},
@@ -956,8 +963,8 @@ void EditorLayer::drawViewport() {
             const bool imageHovered = ImGui::IsItemHovered();
             viewportDrop({min.x, min.y});
             // The quick menu (hold Space) and placing by pointing: while either is on, it has the mouse.
-            const bool quick = (!playing() || padEditing_) && mode().picking() && !mode().busy() && quickMenuFrame({min.x, min.y}, {size.x, size.y}, imageHovered);
-            if (pad_.active() && (!playing() || padEditing_) && !radial_.isOpen()) { // a gamepad aims with the middle of the view
+            const bool quick = (!playing() || padEditing_ || runMode_ == RunMode::Simulate) && mode().picking() && !mode().busy() && quickMenuFrame({min.x, min.y}, {size.x, size.y}, imageHovered);
+            if (pad_.active() && (!playing() || padEditing_ || runMode_ == RunMode::Simulate) && !radial_.isOpen()) { // a gamepad aims with the middle of the view
                 const ImVec2 c{min.x + size.x / 2.0f, min.y + size.y / 2.0f};
                 ImDrawList& dl = *ImGui::GetWindowDrawList();
                 for (const ImU32 col : {IM_COL32(0, 0, 0, 160), IM_COL32(255, 255, 255, 230)}) {
@@ -1030,7 +1037,7 @@ void EditorLayer::drawViewport() {
         // While dragging the camera (or playing), keyboard goes to the viewport, and ImGui must not
         // treat WASD/QE as text navigation.
         // Freed during Play (Shift+F1) the game doesn't get input: you're editing, and W/E/R/F are tools.
-        if ((viewportHovered_ || camera_.capturingMouse()) && !(playing() && !mouseCaptured_)) {
+        if ((viewportHovered_ || camera_.capturingMouse()) && !(playing() && !mouseCaptured_) && !console_.open()) {
             app_->allowInputThroughUi();
             ImGui::SetNextFrameWantCaptureKeyboard(false);
         } else if (viewportHovered_) {
@@ -1581,6 +1588,12 @@ void EditorLayer::onImGui() {
     ImGuizmo::BeginFrame();
     editor::dockTabKeys(); // Ctrl+Tab: the focused dock area's next tab
 
+    if (coop_) { // co-op editing: the views full window, nothing else
+        coopImGui();
+        popups();
+        console_.draw();
+        return;
+    }
     menuBar();
     toolBar();
     workspace_->dockSpace(); // after the bars: it fills what they leave
@@ -1611,6 +1624,7 @@ void EditorLayer::onImGui() {
     popups();
     palette_.draw([this](std::vector<editor::PaletteItem>& items) { paletteItems(items); });
     chrome_.edges();
+    console_.draw(); // ` : over everything
 
     // An edit is "done" when the mouse or Enter/Tab is released: record it as one undo step.
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) || ImGui::IsKeyReleased(ImGuiKey_Enter) ||

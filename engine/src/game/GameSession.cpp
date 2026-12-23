@@ -37,17 +37,19 @@ void GameSession::run(game::Phase phase, float dt, PlayerId player) {
     game::run(phase, ctx);
 }
 
-void GameSession::start(const ProjectSettings& project) {
-    const ProjectSettings settings = playSettings(project, scene_);
+void GameSession::start(const ProjectSettings& project, const StartOptions& how) {
+    ProjectSettings settings = playSettings(project, scene_);
+    how_ = how;
+    if (how.players >= 0) settings.localPlayers = how.players, settings.maxPlayers = std::max(how.players, 1);
     running_ = true;
     tickDt_ = 1.0f / static_cast<float>(std::max(1, settings.scriptRate));
     clock_ = 0.0f;
     characters_ = {};
     usedStarts_.clear();
     startOf_ = {};
-    input_.setPlayers(settings.localPlayers);
+    input_.setPlayers(std::max(settings.localPlayers, 1));
     input_.autoDevices();
-    input_.setJoining(settings.maxPlayers);
+    input_.setJoining(how.players == 0 ? 0 : settings.maxPlayers); // simulating: nobody joins
     input_.setLeaving(settings.allowLeaving);
     (void)input_.takeJoins(), (void)input_.takeLeaves(); // nothing from before Play
     pending_.clear();
@@ -116,7 +118,12 @@ void GameSession::join(PlayerId p) {
         const entt::entity e = scene_io::spawn(scene_, prefab);
         if (e != entt::null) {
             scene_.registry().emplace_or_replace<Owner>(e, p);
-            placeAtStart(e, p);
+            if (const auto& at = p < kMaxPlayers ? how_.at[p] : std::nullopt) { // where they asked to appear
+                auto& t = scene_.registry().get<TransformComponent>(e);
+                t.position = at->first, t.rotation = at->second;
+            } else {
+                placeAtStart(e, p);
+            }
             characters_[p] = scene_.idOf(e);
         }
     }

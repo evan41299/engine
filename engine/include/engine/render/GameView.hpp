@@ -74,6 +74,10 @@ public:
     };
     const Texture2D& render(const Scene& scene, float alpha, int w, int h, PlayingMask playing, const HudFn& hud = {},
                             const std::function<void()>& world = {});
+    /// The given cameras' views split the same way (one each), into one image: the editor's co-op mode.
+    /// `world(i)` draws overlays in view i's 3D pass. views() has their rectangles after.
+    const Texture2D& renderCameras(const Scene& scene, float alpha, int w, int h, std::span<const Camera3D> cameras,
+                                   const std::function<void(size_t view)>& world = {});
 
     [[nodiscard]] std::span<const GameViewport> views() const noexcept { return {views_.data(), count_}; }
     /// The GI view `i` drew with in the last split render (stats, tests); nullptr with one view or GI off.
@@ -82,6 +86,7 @@ public:
     [[nodiscard]] int giGroupCount() const noexcept { return groupCount_; }
 
 private:
+    const Texture2D& draw(const Scene& scene, float alpha, int w, int h, bool split, const HudFn& hud, const std::function<void(size_t)>& world);
     RenderPipeline& pipeline(size_t view, bool split);
 
     MaterialLibrary& materials_;

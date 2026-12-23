@@ -23,6 +23,7 @@
 #include "sequencer/Sequencer.hpp"
 #include "EditorCamera.hpp"
 #include "EditorGamepad.hpp"
+#include <engine/ui/ConsoleWindow.hpp>
 #include "ViewportTools.hpp"
 #include "WindowChrome.hpp"
 #include "Workspace.hpp"
@@ -85,7 +86,7 @@ private:
     [[nodiscard]] std::string sceneLabel() const;
 
     // play mode
-    void play();
+    void play(const eng::PlayStart& how = {});
     void stop();
     [[nodiscard]] bool playing() const { return scene_->simulating(); }
 
@@ -123,13 +124,19 @@ private:
     /// Space held / tapped, the wheel, and placement, inside the viewport window. True while it has the mouse.
     bool quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered);
     /// Runs a quick menu item's Swag (or any editor command): one undo step unless it starts a placement.
-    void runEditorCommand(const std::string& command, const std::string& label);
+    void runEditorCommand(const std::string& command, const std::string& label, quickmenu::PlacementTool* into = nullptr);
     /// The `editor` device commands see (place, selection, snap...).
     [[nodiscard]] const std::vector<eng::CommandDevice>& editorDevices();
     /// What placement puts in the level for an asset (a blockout shape, a prefab's root, a model).
     entt::entity spawnForPlacement(eng::Scene& scene, const quickmenu::PlacementRequest& request);
     /// The wheel's sections from Project Settings > Quick Menu (hidden ones out, folder prefabs in).
     void buildQuickMenu();
+    struct QuickItem {
+        std::string label, command;
+    };
+    /// The same into any wheel (a co-op member's), with a Co-op section (simulate, play, restart, leave) when `coop`.
+    void buildQuickMenu(quickmenu::RadialMenu& radial, std::vector<std::vector<QuickItem>>& items, ImVec2 at,
+                        std::optional<quickmenu::Choice> last, bool coop);
     [[nodiscard]] bool quickMenuBusy() const { return radial_.isOpen() || placement_.active(); }
     void gamepad(float dt); // EditorGamepad's controls: outside Play, and editing while playing (Share)
     void setPadEditing(bool on);
@@ -141,9 +148,44 @@ private:
 
     quickmenu::RadialMenu radial_;
     quickmenu::PlacementTool placement_{[this](eng::Scene& s, const quickmenu::PlacementRequest& r) { return spawnForPlacement(s, r); }};
-    struct QuickItem {
-        std::string label, command;
+    quickmenu::PlacementTool* placeInto_ = &placement_; // where editor.place puts what it starts (a co-op member's tool)
+
+    // ---- running the level (simulate / play / restart / co-op), asked for by commands, the console, menus ----
+    enum class RunRequest : uint8_t { None, Simulate, Play, Stop, Restart, CoopOn, CoopOff };
+    RunRequest runRequest_ = RunRequest::None;
+    enum class RunMode : uint8_t { Play, Simulate, CoopPlay };
+    RunMode runMode_ = RunMode::Play; // how the current (or last) run started: Restart does it again
+    void applyRunRequest();
+    void simulate();   // Play with nobody in it
+    void restart();    // stop, then the same again
+
+    // ---- the console (` key): engine/core/Console.hpp; the editor's commands in EditorCoop.cpp ----
+    eng::ConsoleWindow console_;
+    void registerConsole();
+
+    // ---- co-op editing (F8): EditorCoop.cpp ----
+    /// One person with a controller: their own camera, cursor (the middle of their view), wheel and placement.
+    struct CoopMember {
+        explicit CoopMember(quickmenu::PlacementTool::Spawner spawner) : placement(std::move(spawner)) {}
+        int pad = 0;
+        Color color{};
+        EditorCamera camera;
+        EditorGamepad input;
+        quickmenu::RadialMenu radial;
+        std::vector<std::vector<QuickItem>> items;
+        std::optional<quickmenu::Choice> lastChoice;
+        std::string lastCommand, lastLabel;
+        quickmenu::PlacementTool placement;
+        ImVec2 menuCursor{};
+        bool fast = false;
     };
+    bool coop_ = false, coopBorderless_ = false;
+    std::vector<std::unique_ptr<CoopMember>> coopMembers_;
+    void setCoop(bool on);
+    void coopUpdate(float dt);   // instead of gamepad(): members come and go, fly
+    bool coopRender(float blend); // instead of the editor's view: one per member (false: draw as usual)
+    void coopImGui();             // instead of the panels: the views full window, cursors, wheels, placing
+    void playCoop();              // Play with a player per member, where each is looking from
     std::vector<std::vector<QuickItem>> quickItems_; // per wheel section, what each item runs
     std::optional<quickmenu::Choice> lastChoice_;
     std::string lastCommand_, lastLabel_;           // tap Space: again

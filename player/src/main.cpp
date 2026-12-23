@@ -4,10 +4,12 @@
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <utility>
 
 #include <imgui.h>
 
 #include <engine/core/Application.hpp>
+#include <engine/core/Console.hpp>
 #include <engine/core/Log.hpp>
 #include <engine/core/Platform.hpp>
 #include <engine/game/GameSession.hpp>
@@ -19,6 +21,7 @@
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/script/ScriptSystem.hpp>
+#include <engine/ui/ConsoleWindow.hpp>
 
 namespace {
 
@@ -47,6 +50,23 @@ public:
         view_->configure(playSettings(app.safeMode() ? safeSettings(settings_) : settings_, *scene_)); // the level's own player setup
         scene_->setSimulating(true);
         session_->start(settings_);
+        registerConsole();
+    }
+
+    void registerConsole() {
+        Console& c = console();
+        c.add({"restart", "", "Start the level again", [this](Console::Args) { restartAsked_ = true; }});
+        c.add({"quit", "", "Close the game", [this](Console::Args) { app_->quit(); }});
+        c.add({"timescale", "<scale>", "Game speed: 0.5 half, 2 double", [this](Console::Args a) {
+                   if (!a.empty()) scene_->setTimeScale(static_cast<float>(std::atof(a[0].c_str())));
+                   console().print("timescale = " + std::to_string(scene_->timeScale()));
+               }});
+        c.var("stat.fps", showFps_, "Frames per second in the corner");
+        c.setFallback([this](std::string_view line) { // a line of Swag: world.spawn("Crate"), print(world.playerCount)
+            const CommandOutcome out = scripts_->runCommand(*scene_, std::string(line), {});
+            for (const ScriptMessage& m : out.messages) m.kind == ScriptMessage::Kind::Error ? console().error(m.text) : console().print(m.text);
+            return true;
+        });
     }
 
     void onDetach() override {
@@ -62,6 +82,12 @@ public:
     }
 
     void onUpdate(float dt) override {
+        if (std::exchange(restartAsked_, false) && loaded_) { // the console's restart: the level as it was saved
+            session_->stop();
+            scene_->setSimulating(false);
+            loaded_ = scene_io::load(*scene_, scenePath_);
+            if (loaded_) scene_->setSimulating(true), session_->start(settings_);
+        }
         scripts_->pollHotReload(dt); // handy when run from the build folder against the source assets
         session_->frame(dt);
         if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
@@ -95,6 +121,16 @@ public:
     }
 
     void onImGui() override {
+#if ENG_DEV_TOOLS
+        console_.draw(); // ` (keys go to it while it's open, not the game); release builds have none
+#endif
+        if (showFps_) {
+            ImGui::SetNextWindowPos({8, 8});
+            ImGui::SetNextWindowBgAlpha(0.5f);
+            ImGui::Begin("##fps", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings);
+            ImGui::Text("%d fps", GetFPS());
+            ImGui::End();
+        }
         // Script errors stay visible in the game itself, not just in a terminal.
         if (scripts_->errorCount() == 0) return;
         ImGui::SetNextWindowPos({10, 10}, ImGuiCond_FirstUseEver);
@@ -109,6 +145,8 @@ public:
 
 private:
     bool debugOverlay_ = false; // Shift+F2 (dev builds)
+    ConsoleWindow console_;
+    bool showFps_ = false, restartAsked_ = false;
     std::filesystem::path scenePath_;
     ProjectSettings settings_;
     std::unique_ptr<Scene> scene_;

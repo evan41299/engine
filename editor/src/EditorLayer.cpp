@@ -382,11 +382,11 @@ void EditorLayer::play(const eng::PlayStart& how) {
     radial_.close();
     actions_->commit(); // the pre-play state is an undo step of its own
     sequencer_.stopPreview(*ctx_); // Play starts from the level as it is (its SequencePlayers play)
-    if (workspace_->prefs().captureMouse && how.players != 0) setMouseCaptured(true); // simulating: nobody to steer
+    if (workspace_->prefs().captureMouse && how.players != 0 && !coop_) setMouseCaptured(true); // simulating: nobody to steer
     skyClockAtPlay_ = scene_->skyClock();
     snapshot_ = scene_io::toJson(*scene_);
     playChanges_.start(*scene_); // edits made by hand from here on: Stop offers to keep them (Simulate: keeps them)
-    if (runMode_ == RunMode::Simulate) coopHistory_.beginSimulation(); // co-op edits made while it runs stick
+    if (runMode_ == RunMode::Simulate || coop_) coopHistory_.beginSimulation(); // co-op edits made while it runs stick
     scene_->debug().clear();
     editor::PlayChanges::active() = &playChanges_;
     app_->input().setMap(project_.input); // each run starts from the project's bindings, not the last run's input.bind()s
@@ -416,7 +416,7 @@ void EditorLayer::stop() {
     for (const EntityId id : selected) ctx_->selection.add(scene_->find(id));
     ctx_->selection.prune(scene_->registry());
     scripts_->validate(*scene_);
-    if (runMode_ == RunMode::Simulate) {
+    if (runMode_ == RunMode::Simulate || coop_) {
         if (!playChanges_.empty()) keepPlayChanges(true); // simulating is editing: what you changed stays
     } else if (!playChanges_.empty()) openPopup_ = Popup::KeepPlayChanges; // ...then the edits made during it, if wanted
     if (replayed) actions_->commit();

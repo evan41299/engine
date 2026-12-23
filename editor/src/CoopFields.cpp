@@ -73,12 +73,14 @@ struct Build final : Walk {
         if (i.names.empty()) return void(add(K::Integer, n, std::to_string(v), i));
         Row& r = add(K::Choice, n, v >= 0 && static_cast<size_t>(v) < i.names.size() ? i.names[static_cast<size_t>(v)] : "?", i);
         r.choices.assign(i.names.begin(), i.names.end());
+        r.chosen = v;
     }
     void field(const char* n, float& v, const FieldInfo& i) override { add(K::Number, n, fmt(v), i); }
     void field(const char* n, std::string& v, const FieldInfo& i) override {
         auto choices = callChoices(i);
         if (choices.empty()) return void(add(K::Text, n, v.empty() ? "(empty)" : v, i));
         Row& r = add(K::Choice, n, v.empty() ? "(just the event)" : v, i);
+        if (const auto it = std::ranges::find(choices, v); it != choices.end()) r.chosen = static_cast<int>(it - choices.begin());
         r.choices = std::move(choices);
     }
     void vec(const char* n, float* v, int count, const FieldInfo& i) {
@@ -147,7 +149,8 @@ struct Apply final : Walk {
     void field(const char* n, int32_t& v, const FieldInfo& i) override {
         if (!mine(n)) return;
         if (const auto c = static_cast<int32_t>(i.names.size())) {
-            if (e.press || e.step) set(v, ((v + (e.step < 0 ? -1 : 1)) % c + c) % c);
+            if (e.choose >= 0) set(v, std::min<int32_t>(e.choose, c - 1));
+            else if (e.press || e.step) set(v, ((v + (e.step < 0 ? -1 : 1)) % c + c) % c);
             return;
         }
         long long now = v + whole(6.0f) + e.step;
@@ -158,9 +161,10 @@ struct Apply final : Walk {
         if (mine(n)) set(v, number(v, i));
     }
     void field(const char* n, std::string& v, const FieldInfo& i) override {
-        if (!mine(n) || !(e.press || e.step)) return;
+        if (!mine(n) || !(e.press || e.step || e.choose >= 0)) return;
         const auto choices = callChoices(i);
         if (choices.empty()) return;
+        if (e.choose >= 0) return static_cast<size_t>(e.choose) < choices.size() ? set(v, choices[static_cast<size_t>(e.choose)]) : void();
         const auto it = std::ranges::find(choices, v);
         const int at = it == choices.end() ? 0 : static_cast<int>(it - choices.begin()), c = static_cast<int>(choices.size());
         set(v, choices[static_cast<size_t>(((at + (e.step < 0 ? -1 : 1)) % c + c) % c)]);

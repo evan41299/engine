@@ -270,6 +270,13 @@ std::pair<std::vector<int>, std::vector<int>> Input::keysAndButtons(std::string_
 
 // ---- joining ----
 
+int Input::addPlayerNow(PlayerDevices devices) {
+    const int keep = std::exchange(joinUpTo_, kMaxPlayers);
+    const bool added = addPlayer(prev_, devices);
+    joinUpTo_ = keep;
+    return added ? joins_.back() : -1;
+}
+
 bool Input::addPlayer(const DeviceState& state, PlayerDevices devices) {
     if (players() >= std::min(joinUpTo_, kMaxPlayers)) return false;
     PlayerId p = 0; // the lowest free number: someone who left leaves a gap the next player fills

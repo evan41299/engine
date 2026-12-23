@@ -45,39 +45,75 @@ void EditorLayer::simulate() { play({.players = 0}); }
 
 void EditorLayer::restart() {
     const RunMode again = runMode_;
+    std::vector<int> pads; // co-op: whoever was playing starts again, fresh
+    for (const auto& m : coopMembers_)
+        if (m->player >= 0) pads.push_back(m->pad);
     if (playing()) stop();
-    if (again == RunMode::Simulate) simulate();
-    else if (again == RunMode::CoopPlay && coop_ && !coopMembers_.empty()) playCoop();
-    else play();
+    if (coop_ && !pads.empty()) {
+        for (const int pad : pads)
+            for (auto& m : coopMembers_)
+                if (m->pad == pad) coopPlay(*m);
+    } else if (again == RunMode::Simulate) {
+        simulate();
+    } else {
+        play();
+    }
 }
 
-void EditorLayer::playCoop() {
-    PlayStart how;
-    how.players = std::clamp(static_cast<int>(coopMembers_.size()), 1, kMaxPlayers);
-    for (size_t i = 0; i < coopMembers_.size() && i < kMaxPlayers; ++i) { // where each was looking from, facing that way
-        const Camera3D& cam = coopMembers_[i]->camera.camera();
-        const Vector3 fwd = Vector3Subtract(cam.target, cam.position);
-        const float yaw = std::atan2(-fwd.x, -fwd.z);
-        how.at[i] = std::pair{Vector3Subtract(cam.position, {0, 0.6f, 0}), QuaternionFromAxisAngle({0, 1, 0}, yaw)};
+void EditorLayer::coopPlay(CoopMember& m) {
+    if (m.player >= 0) return;
+    const Camera3D& cam = m.camera.camera(); // they appear where they were looking from, facing that way
+    const Vector3 fwd = Vector3Subtract(cam.target, cam.position);
+    const std::pair at{Vector3Subtract(cam.position, {0, 0.6f, 0}), QuaternionFromAxisAngle({0, 1, 0}, std::atan2(-fwd.x, -fwd.z))};
+    const PlayerDevices pad{false, static_cast<uint8_t>(1u << m.pad)};
+    coopFinish(m), m.radial.close();
+    if (!playing()) { // nobody in yet: a fresh start, with just them
+        PlayStart how;
+        how.players = 1, how.at[0] = at;
+        play(how);
+        app_->input().setDevices(0, pad);
+        m.player = 0;
+    } else if (const int p = session_->addPlayer(pad, at); p >= 0) { // the world's running: they join it as it is
+        m.player = p;
+    } else {
+        return m.say("No room for another player");
     }
-    play(how);
+    m.say("Playing: Share (Back + Start) to come back");
+}
+
+void EditorLayer::coopLeave(CoopMember& m) {
+    if (m.player < 0) return;
+    const PlayerId p = static_cast<PlayerId>(std::exchange(m.player, -1));
+    const bool others = std::ranges::any_of(coopMembers_, [](const auto& x) { return x->player >= 0; });
+    if (!others && runMode_ != RunMode::Simulate) runRequest_ = RunRequest::Stop; // the last one out: next Play starts fresh
+    else if (playing()) session_->dropPlayer(p);
+    m.say("Editing");
 }
 
 void EditorLayer::applyRunRequest() {
     const RunRequest r = std::exchange(runRequest_, RunRequest::None);
     if (r == RunRequest::None) return;
-    for (auto& m : coopMembers_) coopFinish(*m), m->radial.close(); // nothing half-placed across a reload
+    if (r != RunRequest::Play) // (a join keeps the others' work in hand)
+        for (auto& m : coopMembers_) coopFinish(*m), m->radial.close(); // nothing half-placed across a reload
     switch (r) {
     case RunRequest::Simulate:
         if (playing()) stop();
         simulate();
         break;
     case RunRequest::Play:
+        if (coop_ && !coopMembers_.empty()) { // whoever asked joins (fresh if nobody's in, else into the running world)
+            bool asked = false;
+            for (auto& m : coopMembers_)
+                if (m->pad == runPad_) coopPlay(*m), asked = true;
+            if (!asked)
+                for (auto& m : coopMembers_) coopPlay(*m);
+            break;
+        }
         if (playing()) stop();
-        if (coop_ && !coopMembers_.empty()) playCoop();
-        else play();
+        play();
         break;
     case RunRequest::Stop:
+        for (auto& m : coopMembers_) m->player = -1;
         if (playing()) stop();
         break;
     case RunRequest::Restart: restart(); break;
@@ -227,19 +263,23 @@ void EditorLayer::coopUpdate(float dt) {
             coopMembers_.push_back(std::move(m));
             std::ranges::sort(coopMembers_, {}, [](const auto& x) { return x->pad; });
         } else if (!there && it != coopMembers_.end()) {
+            coopLeave(**it);
             coopFinish(**it);
             coopMembers_.erase(it); // their history stays: plugged back in, they can still undo
         }
     }
     for (auto& m : coopMembers_) m->input.update(m->pad);
     std::erase_if(coopPings_, [now = GetTime()](const CoopPing& p) { return p.until < now; });
-    if (playing() && runMode_ == RunMode::CoopPlay) { // the game has the pads; Share (Back + Start): back to editing
-        if (std::ranges::any_of(coopMembers_, [](const auto& m) { return m->input.sharePressed(); })) runRequest_ = RunRequest::Stop;
-        return;
-    }
     for (auto& m : coopMembers_) {
         EditorGamepad& in = m->input;
-        if (in.pressed(GAMEPAD_BUTTON_LEFT_THUMB)) runRequest_ = RunRequest::Play; // L3: play, all of us
+        if (m->player >= 0) { // in the game: it has their pad; Share (Back + Start) brings them back to editing
+            if (in.sharePressed() || !playing() || !app_->input().playing(static_cast<PlayerId>(m->player))) coopLeave(*m); // (or the game let them go)
+            continue;
+        }
+        if (in.pressed(GAMEPAD_BUTTON_LEFT_THUMB)) { // L3: play (fresh if nobody's in, else join them)
+            coopPlay(*m);
+            continue;
+        }
         if (m->radial.isOpen() || (m->card.isOpen() && !m->card.picking())) continue; // they have the sticks
         const bool placing = m->placement.active(); // LB / RB turn it
         const float rise = placing ? 0.0f : (in.down(GAMEPAD_BUTTON_RIGHT_TRIGGER_1) ? 1.0f : 0.0f) - (in.down(GAMEPAD_BUTTON_LEFT_TRIGGER_1) ? 1.0f : 0.0f);
@@ -249,13 +289,21 @@ void EditorLayer::coopUpdate(float dt) {
 }
 
 bool EditorLayer::coopRender(float blend) {
-    if (playing() && runMode_ == RunMode::CoopPlay) return false; // the game's own split screen
     std::vector<Camera3D> cams;
     std::vector<ViewOptions> options;
+    std::vector<PlayerId> players;
     const ViewOptions base = viewOptions();
+    bool anyPlaying = false;
     for (const auto& m : coopMembers_) {
-        cams.push_back(m->camera.camera());
+        const bool inGame = m->player >= 0 && playing(); // through their character's camera, with their HUD
+        anyPlaying |= inGame;
+        cams.push_back(inGame ? eng::playerCamera(*scene_, static_cast<PlayerId>(m->player), blend).value_or(m->camera.camera()) : m->camera.camera());
+        players.push_back(inGame ? static_cast<PlayerId>(m->player) : kAnyPlayer);
         ViewOptions o = base;
+        if (inGame) {
+            options.push_back(std::move(o));
+            continue;
+        }
         const CoopView& v = kCoopViews[static_cast<size_t>(m->view) % std::size(kCoopViews)];
         o.mode = v.mode, o.collision = o.collision || v.collision;
         options.push_back(std::move(o));
@@ -264,6 +312,7 @@ bool EditorLayer::coopRender(float blend) {
     const viewport::OverlayFlags flags = overlayFlags();
     viewportImage_ = gameView_->renderCameras(*scene_, blend, std::max(viewportW_, 1), std::max(viewportH_, 1), cams, [this, flags](size_t i) {
         const CoopMember* me = i < coopMembers_.size() ? coopMembers_[i].get() : nullptr;
+        if (me && me->player >= 0 && playing()) return; // playing: the game as it looks
         const bool clean = me && me->clean;
         if (!clean) {
             if (!playing()) DrawGrid(40, 1.0f);
@@ -276,7 +325,7 @@ bool EditorLayer::coopRender(float blend) {
                 for (const entt::entity x : hierarchy::subtree(scene_->registry(), e)) viewport::drawSelectionBox(*scene_, x, m->color);
         }
         for (const auto& m : coopMembers_) { // where the others are: a box and the way they're looking
-            if (m.get() == me || clean) continue;
+            if (m.get() == me || clean || (m->player >= 0 && playing())) continue; // (players are their characters)
             const Camera3D& cam = m->camera.camera();
             const Vector3 ahead = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
             DrawCubeWires(cam.position, 0.35f, 0.35f, 0.35f, m->color);
@@ -288,7 +337,8 @@ bool EditorLayer::coopRender(float blend) {
             DrawCircle3D(Vector3Add(p.at, {0, 0.03f, 0}), 0.3f + t * 0.9f, {1, 0, 0}, 90.0f, Fade(p.color, 1.0f - t));
             DrawSphereWires(p.at, 0.12f, 6, 6, p.color);
         }
-    }, options);
+    }, options, players, anyPlaying ? GameView::HudFn([this](std::optional<PlayerId> only, int, int) { drawHud(scripts_->hud(), only); }) : GameView::HudFn{});
+    if (anyPlaying) session_->viewsDrawn(*gameView_, std::max(viewportW_, 1), std::max(viewportH_, 1), &app_->audio()); // HUD sizes, listeners
     renderCam_ = cams.front();
     gameCamActive_ = false;
     return true;
@@ -406,7 +456,7 @@ void EditorLayer::coopImGui() {
     ImGui::PopStyleVar(2);
     const ImVec2 size = ImGui::GetContentRegionAvail();
     viewportW_ = static_cast<int>(size.x), viewportH_ = static_cast<int>(size.y);
-    const bool gameRunning = playing() && runMode_ == RunMode::CoopPlay;
+    const bool gameRunning = false; // (members play one by one now: each view is the game or the editor)
     if (viewportImage_.id) renderImage(viewportImage_, size);
     else ImGui::Dummy(size);
     const ImVec2 min = ImGui::GetItemRectMin();
@@ -424,6 +474,13 @@ void EditorLayer::coopImGui() {
         const Rectangle r = views[i].rect;
         const ImVec2 o{min.x + r.x, min.y + r.y}, sz{r.width, r.height}, c{o.x + sz.x / 2.0f, o.y + sz.y / 2.0f};
         const ImU32 col = im(m.color);
+        if (m.player >= 0 && playing()) { // in the game: just their frame and a note how to come back
+            dl.AddRect(o, {o.x + sz.x, o.y + sz.y}, col, 0.0f, 0, 3.0f);
+            const std::string tag = "P" + std::to_string(m.pad + 1) + " playing   Share / Back + Start: edit";
+            dl.AddRectFilled({o.x + 6, o.y + 6}, {o.x + 16 + ImGui::CalcTextSize(tag.c_str()).x, o.y + 10 + ImGui::GetFontSize()}, im(m.color, 150), 4.0f);
+            dl.AddText({o.x + 11, o.y + 8}, IM_COL32(15, 15, 20, 255), tag.c_str());
+            continue;
+        }
         dl.PushClipRect(o, {o.x + sz.x, o.y + sz.y}, true);
         // Their frame, name, note and cursor.
         dl.AddRect(o, {o.x + sz.x, o.y + sz.y}, col, 0.0f, 0, 3.0f);
@@ -493,8 +550,33 @@ void EditorLayer::coopImGui() {
                     dl.AddText({x + w - 12 - ImGui::CalcTextSize(v.c_str()).x, y}, text, v.c_str());
                 }
             }
-            const char* hint = m.card.adding() ? "Up/Down pick   A add" : "Up/Down pick   stick change   A flip";
+            const char* hint = m.card.menuOpen() ? "Up/Down pick   A choose   B back" : m.card.adding() ? "Up/Down pick   A add" : "Up/Down pick   stick change   A flip / list";
             dl.AddText({x + 10, bottom - line + 2}, IM_COL32(130, 130, 140, 255), hint);
+            if (m.card.menuOpen() && m.card.cursor() >= first && m.card.cursor() < first + shown) { // the dropdown, beside its row
+                const auto& choices = rows[static_cast<size_t>(m.card.cursor())].choices;
+                const auto pretty = [](const std::string& s) { // "materials/Gold.mat.json": "Gold"
+                    if (s.empty()) return std::string("(none)");
+                    if (s.find_first_of("/:") == std::string::npos) return s;
+                    std::string out = s.substr(s.find_last_of("/:") + 1);
+                    return out.substr(0, out.find('.'));
+                };
+                float wide = 120.0f;
+                for (const auto& choice : choices) wide = std::max(wide, ImGui::CalcTextSize(pretty(choice).c_str()).x + 30.0f);
+                const int fitMenu = std::max(3, static_cast<int>((sz.y - 60.0f) / line)), count = static_cast<int>(choices.size());
+                const int top0 = std::clamp(m.card.menuCursor() - fitMenu / 2, 0, std::max(0, count - fitMenu)), visible = std::min(fitMenu, count);
+                const float rowY = top + line * static_cast<float>(m.card.cursor() - first + 1) + 4.0f;
+                const float mx = std::max(o.x + 8.0f, x - wide - 6.0f);
+                const float my = std::clamp(rowY - line * static_cast<float>(m.card.menuCursor() - top0), o.y + 8.0f, o.y + sz.y - 8.0f - line * static_cast<float>(visible) - 8.0f);
+                dl.AddRectFilled({mx, my}, {mx + wide, my + line * static_cast<float>(visible) + 8.0f}, IM_COL32(22, 24, 32, 245), 6.0f);
+                dl.AddRect({mx, my}, {mx + wide, my + line * static_cast<float>(visible) + 8.0f}, col, 6.0f, 0, 2.0f);
+                for (int k = 0; k < visible; ++k) {
+                    const int idx = top0 + k;
+                    const float y = my + 4.0f + line * static_cast<float>(k);
+                    if (idx == m.card.menuCursor()) dl.AddRectFilled({mx + 3, y - 1}, {mx + wide - 3, y + line - 3}, im(m.color, 110), 4.0f);
+                    const bool now = idx == rows[static_cast<size_t>(m.card.cursor())].chosen;
+                    dl.AddText({mx + 10, y + 1}, now ? im(m.color) : IM_COL32(225, 225, 230, 255), (now ? "> " + pretty(choices[static_cast<size_t>(idx)]) : pretty(choices[static_cast<size_t>(idx)])).c_str());
+                }
+            }
             continue;
         }
         // LT: their wheel, in the middle of their view, with the Co-op section.
@@ -523,6 +605,7 @@ void EditorLayer::coopImGui() {
                 m.lastChoice = *choice;
                 const QuickItem& item = m.items[static_cast<size_t>(choice->section)][static_cast<size_t>(choice->item)];
                 if (choice->section != 0) m.lastCommand = item.command, m.lastLabel = item.label; // RT repeats placing, not running
+                runPad_ = m.pad; // editor.play() and the like: who asked
                 runEditorCommand(item.command, item.label, &m.placement);
             }
             m.radial.draw(*ImGui::GetForegroundDrawList());
@@ -557,9 +640,7 @@ void EditorLayer::coopImGui() {
     }
 
     // The bar along the bottom: what's going on and the controls.
-    const char* state = gameRunning ? "Playing  (Share or Back + Start: back to editing)"
-                      : playing()   ? "Simulating (edits stick)"
-                                    : "Editing";
+    const char* state = !playing() ? "Editing" : runMode_ == RunMode::Simulate ? "Simulating (edits stick)" : "Running (edits stick; L3 joins, the last one out ends it)";
     const std::string bar = std::string("CO-OP  ") + state +
                             (gameRunning ? "" : "    LT menu   A grab   Y edit   RT again   Left/Right undo/redo   Up view   Down clean   R3 ping   L3 play") +
                             "    F8 leave   ` console";

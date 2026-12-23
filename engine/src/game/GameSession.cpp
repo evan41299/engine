@@ -45,6 +45,7 @@ void GameSession::start(const ProjectSettings& project, const StartOptions& how)
     tickDt_ = 1.0f / static_cast<float>(std::max(1, settings.scriptRate));
     clock_ = 0.0f;
     characters_ = {};
+    joined_ = {};
     usedStarts_.clear();
     startOf_ = {};
     input_.setPlayers(std::max(settings.localPlayers, 1));
@@ -112,8 +113,33 @@ void GameSession::frame(float dt) {
     particles::update(scene_.registry(), dt); // visual only: per frame, after systems moved things
 }
 
+int GameSession::addPlayer(PlayerDevices devices, std::optional<std::pair<Vector3, Quaternion>> at) {
+    if (!running_) return -1;
+    for (int q = 0; q < input_.slots(); ++q) { // a player slot with nobody on it (simulating: player one has no devices)
+        const auto p = static_cast<PlayerId>(q);
+        if (input_.playing(p) && !joined_[p] && !std::ranges::contains(pending_, p)) {
+            input_.setDevices(p, devices);
+            how_.at[p] = at;
+            pending_.push_back(p);
+            return q;
+        }
+    }
+    const int p = input_.addPlayerNow(devices); // its join comes through takeJoins next tick
+    if (p >= 0) how_.at[static_cast<size_t>(p)] = at;
+    return p;
+}
+
+void GameSession::dropPlayer(PlayerId p) {
+    if (!running_ || p >= kMaxPlayers) return;
+    std::erase(pending_, p);
+    if (input_.removePlayer(p)) return; // the next tick takes them out
+    input_.setDevices(p, {}); // the last one: the slot stays, empty
+    leave(p);
+}
+
 void GameSession::join(PlayerId p) {
     ENG_PROFILE("Player Joined");
+    if (p < kMaxPlayers) joined_[p] = true;
     if (const std::string& prefab = scene_.world().playerPrefab; !prefab.empty()) {
         const entt::entity e = scene_io::spawn(scene_, prefab);
         if (e != entt::null) {
@@ -144,6 +170,7 @@ void GameSession::leave(PlayerId p) {
     for (const entt::entity e : theirs)
         if (reg.valid(e)) scene_.destroy(e);
     characters_[p] = {};
+    if (p < kMaxPlayers) joined_[p] = false;
     std::erase(usedStarts_, startOf_[p]), startOf_[p] = {};
 }
 

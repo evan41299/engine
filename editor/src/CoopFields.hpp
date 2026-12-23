@@ -20,6 +20,7 @@ struct Edit {
     bool press = false;
     float* carry = nullptr; // integers: the stick's fraction so far
     eng::EntityRef ref{};   // Set
+    int choose = -1;        // a choice row: set it to choice `choose`
 };
 /// Applies `edit` to the field `row` is about. True if something changed.
 bool edit(eng::Scene& scene, entt::entity e, const eng::game::ComponentType& type, const CoopCard::Row& row, const CoopCard::Calls& calls, const Edit& edit);

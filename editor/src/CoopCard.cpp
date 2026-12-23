@@ -71,6 +71,7 @@ void flatten(Scene& scene, entt::entity e, const std::string& comp, const json& 
         CoopCard::Row r = row(K::Text, label, v.get<std::string>());
         r.choices = CoopCard::choicesFor(scene, e, comp, key);
         if (!r.choices.empty()) r.kind = K::Choice;
+        if (const auto it = std::ranges::find(r.choices, v.get<std::string>()); it != r.choices.end()) r.chosen = static_cast<int>(it - r.choices.begin());
         if (comp == "MeshRenderer" && key == "material") { // "materials/Gold.mat.json": "Gold"
             const std::string& k = v.get_ref<const std::string&>();
             r.value = k.empty() ? "(default)" : k.substr(k.find_last_of("/:") + 1);
@@ -244,7 +245,7 @@ void CoopCard::materialRows(Scene& scene, entt::entity e, std::vector<Row>& out)
         switch (d.type) {
         case material::ParamType::Bool: r.kind = Row::Kind::Toggle, r.value = v.v[0] != 0.0f ? "on" : "off"; break;
         case material::ParamType::Int:
-            r.kind = d.options.empty() ? Row::Kind::Integer : Row::Kind::Choice, r.choices = d.options;
+            r.kind = d.options.empty() ? Row::Kind::Integer : Row::Kind::Choice, r.choices = d.options, r.chosen = static_cast<int>(v.v[0]);
             r.value = d.options.empty() ? std::to_string(static_cast<int>(v.v[0])) : d.options[static_cast<size_t>(std::clamp(static_cast<int>(v.v[0]), 0, static_cast<int>(d.options.size()) - 1))];
             break;
         case material::ParamType::Texture: r.kind = Row::Kind::Text, r.value = v.texture.empty() ? d.textureDefault : v.texture.substr(v.texture.find_last_of("/:") + 1); break;
@@ -261,7 +262,7 @@ void CoopCard::materialRows(Scene& scene, entt::entity e, std::vector<Row>& out)
     }
 }
 
-bool CoopCard::editParam(Scene& scene, entt::entity e, const Row& r, float a, int step, bool press) {
+bool CoopCard::editParam(Scene& scene, entt::entity e, const Row& r, float a, int step, bool press, int choose) {
     auto& mr = scene.registry().get<MeshRenderer>(e);
     MaterialInstance* inst = materials_->instance(mr.material);
     if (!inst) return false;
@@ -276,7 +277,8 @@ bool CoopCard::editParam(Scene& scene, entt::entity e, const Row& r, float a, in
         break;
     case material::ParamType::Int: {
         const int n = static_cast<int>(d->options.size());
-        if (n && (press || step)) v.v[0] = static_cast<float>((static_cast<int>(v.v[0]) + (step < 0 ? -1 : 1) + n) % n), changed = true;
+        if (n && choose >= 0) v.v[0] = static_cast<float>(std::min(choose, n - 1)), changed = true;
+        else if (n && (press || step)) v.v[0] = static_cast<float>((static_cast<int>(v.v[0]) + (step < 0 ? -1 : 1) + n) % n), changed = true;
         else if (!n) {
             carry_ += a * 6.0f;
             const int whole = static_cast<int>(carry_);
@@ -335,7 +337,7 @@ bool CoopCard::pick(Scene& scene, entt::entity target, std::string* why) {
         scripts_->applyArgs(e);
     } else if (!r.field.empty()) {
         if (const game::ComponentType* type = game::registry().component(r.component))
-            coopfields::edit(scene, e, *type, r, calls_, {coopfields::Edit::Op::Set, 0.0f, 0, false, nullptr, ref});
+            coopfields::edit(scene, e, *type, r, calls_, {coopfields::Edit::Op::Set, 0.0f, 0, false, nullptr, ref, -1});
     }
     picking_.reset();
     return true;
@@ -421,6 +423,18 @@ CoopCard::Outcome CoopCard::update(Scene& scene, const Input& in) {
     const entt::entity e = scene.find(id_);
     if (!open_ || e == entt::null) return open_ = false, Outcome::None;
     using K = Row::Kind;
+    if (menu_) { // the dropdown has the controller
+        const std::vector<Row> now = rows(scene);
+        const int at = std::clamp(cursor_, 0, std::max(0, static_cast<int>(now.size()) - 1));
+        const int n = now.empty() ? 0 : static_cast<int>(now[static_cast<size_t>(at)].choices.size());
+        if (in.back || n == 0) return menu_.reset(), Outcome::None;
+        if (in.move) menu_ = ((*menu_ + in.move) % n + n) % n;
+        if (!in.press) return Outcome::None;
+        Input pick;
+        pick.choose = std::exchange(menu_, std::nullopt).value_or(0);
+        pick.dt = in.dt;
+        return update(scene, pick);
+    }
     if (in.back) {
         if (!adding_) return Outcome::Close;
         adding_ = false;
@@ -449,12 +463,16 @@ CoopCard::Outcome CoopCard::update(Scene& scene, const Input& in) {
             cursor_ = static_cast<int>(it - now.begin());
         return Outcome::Changed;
     }
+    if (r.kind == K::Choice && in.press && in.choose < 0) { // A: a dropdown (D-pad left / right still steps through)
+        menu_ = std::clamp(r.chosen, 0, std::max(0, static_cast<int>(r.choices.size()) - 1));
+        return Outcome::None;
+    }
     // The stick: finer near the middle, and faster the longer it's held (x2 after 1 s, x10 after 3 s).
     held_ = std::abs(in.adjust) > 0.2f ? held_ + in.dt : 0.0f;
     const float boost = 1.0f + std::min(held_ * held_, 19.0f);
     const float a = std::abs(in.adjust) > 0.2f ? in.adjust * std::abs(in.adjust) * boost : 0.0f;
     if (!r.arg.empty()) return scripts_ && editArg(scene, e, r, a * in.dt, in.step, in.press) ? Outcome::Changed : Outcome::None;
-    if (!r.param.empty()) return materials_ && editParam(scene, e, r, a * in.dt, in.step, in.press) ? Outcome::Changed : Outcome::None;
+    if (!r.param.empty()) return materials_ && editParam(scene, e, r, a * in.dt, in.step, in.press, in.choose) ? Outcome::Changed : Outcome::None;
     if (r.kind == K::Entity) { // A: point at one (pick())
         if (in.press) picking_ = r;
         return in.press ? Outcome::Pick : Outcome::None;
@@ -462,7 +480,7 @@ CoopCard::Outcome CoopCard::update(Scene& scene, const Input& in) {
     if (!r.field.empty()) { // a game component's field, list element added / removed
         const game::ComponentType* type = game::registry().component(r.component);
         if (!type || r.kind == K::Item) return Outcome::None;
-        coopfields::Edit ed{coopfields::Edit::Op::Value, a * in.dt, in.step, in.press, &carry_, {}};
+        coopfields::Edit ed{coopfields::Edit::Op::Value, a * in.dt, in.step, in.press, &carry_, {}, in.choose};
         if (r.kind == K::AddItem || r.kind == K::RemoveItem) {
             if (!in.press) return Outcome::None;
             ed.op = r.kind == K::AddItem ? coopfields::Edit::Op::Add : coopfields::Edit::Op::Remove;
@@ -499,7 +517,9 @@ CoopCard::Outcome CoopCard::update(Scene& scene, const Input& in) {
         if (in.press || in.step) v = !v.get<bool>(), changed = true;
         break;
     case K::Choice:
-        if (in.press || in.step) {
+        if (in.choose >= 0 && static_cast<size_t>(in.choose) < r.choices.size()) {
+            v = r.choices[static_cast<size_t>(in.choose)], changed = true;
+        } else if (in.press || in.step) {
             const auto it = std::ranges::find(r.choices, v.get<std::string>());
             const int i = it == r.choices.end() ? 0 : static_cast<int>(it - r.choices.begin());
             const int c = static_cast<int>(r.choices.size());

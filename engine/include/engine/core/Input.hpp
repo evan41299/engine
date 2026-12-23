@@ -97,6 +97,8 @@ public:
     [[nodiscard]] bool leavingAllowed() const noexcept { return leaving_; }
     /// Takes a player out (false: not playing, or the last one). Their number is free for the next join.
     bool removePlayer(PlayerId player);
+    /// Adds a player with these devices now, whatever setJoining allows (tools). Their number, or -1 (full).
+    int addPlayerNow(PlayerDevices devices);
     /// Players who left since the last call (the game tick removes their characters).
     [[nodiscard]] std::vector<PlayerId> takeLeaves() { return std::exchange(leaves_, {}); }
 

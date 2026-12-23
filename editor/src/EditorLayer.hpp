@@ -180,6 +180,7 @@ private:
         quickmenu::PlacementTool placement;
         ImVec2 menuCursor{};
         float sprint = 0.0f;           // how long the left stick has been pushed all the way (flies fast)
+        int player = -1;               // their player in the running game (-1: editing)
         float aHeld = -1.0f;           // A held on nothing in hand: seconds (tap: the part, hold: the whole thing)
         editor::CoopCard card;         // Y: the tweak card
         std::string grabBefore;        // what they adopted, as it was (their undo step)
@@ -207,7 +208,10 @@ private:
     static constexpr float kCoopHoldWhole = 0.35f; // A held this long: grab the whole thing
     float padAHeld_ = -1.0f; // solo pad: A held (tap: the part, hold: the whole thing)                     // the card has their controller this frame (false once it closes)
     void coopCloseCard(CoopMember& m, bool remove = false);
-    void coopFinish(CoopMember& m);                   // card closed (step recorded), placement cancelled
+    void coopFinish(CoopMember& m);
+    void coopPlay(CoopMember& m);  // into the game: a fresh start if nobody's playing, else they join the running world
+    void coopLeave(CoopMember& m); // back to editing; the last one out ends the run (the next Play starts fresh)
+    int runPad_ = -1;              // the member whose quick menu asked for a run request                   // card closed (step recorded), placement cancelled
     void coopBackup();
     /// The selection's MeshRenderer pivot: "center", "bottom", "top", "reset" or "set x y z" (model
     /// space). Meshes and children stay where they are. Returns how many changed (0: `why` says).
@@ -216,7 +220,6 @@ private:
     void coopUpdate(float dt);   // instead of gamepad(): members come and go, fly
     bool coopRender(float blend); // instead of the editor's view: one per member (false: draw as usual)
     void coopImGui();             // instead of the panels: the views full window, cursors, wheels, placing
-    void playCoop();              // Play with a player per member, where each is looking from
     std::vector<std::vector<QuickItem>> quickItems_; // per wheel section, what each item runs
     std::optional<quickmenu::Choice> lastChoice_;
     std::string lastCommand_, lastLabel_;           // tap Space: again

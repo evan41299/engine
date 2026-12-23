@@ -1475,8 +1475,11 @@ void coopEditing() {
     card.update(s, {.press = true}); // open it
     go("type");
     const auto was = reg.get<RigidBody>(c).type;
-    card.update(s, {.press = true});
-    const bool cycled = reg.get<RigidBody>(c).type != was && card.rows(s).back().kind == editor::CoopCard::Row::Kind::Delete;
+    card.update(s, {.press = true}); // a dropdown of the enum's names
+    const bool listed2 = card.menuOpen() && reg.get<RigidBody>(c).type == was;
+    card.update(s, {.move = 1});
+    card.update(s, {.press = true}); // the next one down
+    const bool cycled = listed2 && !card.menuOpen() && reg.get<RigidBody>(c).type != was && card.rows(s).back().kind == editor::CoopCard::Row::Kind::Delete;
     check(std::abs(y - 1.0375f) < 0.01f && std::abs(yaw - 30.0f) < 0.5f && cycled && card.before().find("Crate") != std::string::npos,
           "Co-op card: numbers (faster held), degrees, enum names, a Delete row");
 
@@ -1533,7 +1536,9 @@ void coopEditing() {
     const bool asks = fc.update(s, {.press = true}) == editor::CoopCard::Outcome::Pick && fc.picking();
     fc.pick(s, door);
     fgo("options/1/call", RK::Choice);
-    fc.update(s, {.press = true}); // "" -> open
+    fc.update(s, {.press = true}); // the dropdown: (just the event), open, close
+    fc.update(s, {.move = 1});
+    fc.update(s, {.press = true}); // open
     fgo("options/0", RK::RemoveItem);
     fc.update(s, {.press = true});
     const auto& opts = s.registry().get<Interactable>(lever).options;
@@ -1683,6 +1688,26 @@ void consoleAndStarts() {
     const entt::entity second = session.character(1);
     const bool placed = second != entt::null && Vector3Distance(level.registry().get<TransformComponent>(second).position, {3, 2, -4}) < 0.5f;
     check(nobody && session.character(0) != entt::null && placed, "PlayStart: nobody (simulate), or N players with chosen spots");
+    session.stop();
+
+    // Co-op editing: one plays (fresh), another joins the running world, they drop out; the last one too.
+    scene_io::fromJson(level, doc);
+    session.start(ProjectSettings{}, {.players = 0}); // simulating: player one's slot has no one in it
+    const auto tick = [&](int n) { for (int i = 0; i < n; ++i) input.process(DeviceState{}), session.fixedUpdate(1.0f / 60.0f); };
+    tick(2);
+    const int a = session.addPlayer({false, 0b01}, std::pair{Vector3{1, 0, 1}, QuaternionIdentity()});
+    tick(2);
+    const int b = session.addPlayer({false, 0b10}, std::pair{Vector3{5, 0, 5}, QuaternionIdentity()});
+    tick(3);
+    const entt::entity bc = b >= 0 ? session.character(static_cast<PlayerId>(b)) : entt::null;
+    const bool both = a == 0 && b == 1 && session.character(0) != entt::null && bc != entt::null &&
+                      Vector3Distance(level.registry().get<TransformComponent>(bc).position, {5, 0, 5}) < 0.5f && input.devices(1).gamepads == 0b10;
+    session.dropPlayer(1);
+    tick(2);
+    const bool oneLeft = session.character(1) == entt::null && session.character(0) != entt::null;
+    session.dropPlayer(0);
+    tick(1);
+    check(both && oneLeft && session.character(0) == entt::null && session.running(), "addPlayer / dropPlayer: join the running world, leave it, the last one too");
     session.stop();
     std::filesystem::remove_all(dir);
 }

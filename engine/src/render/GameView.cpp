@@ -142,18 +142,19 @@ const Texture2D& GameView::render(const Scene& scene, float alpha, int w, int h,
 }
 
 const Texture2D& GameView::renderCameras(const Scene& scene, float alpha, int w, int h, std::span<const Camera3D> cameras,
-                                         const std::function<void(size_t)>& world, std::span<const ViewOptions> options) {
+                                         const std::function<void(size_t)>& world, std::span<const ViewOptions> options,
+                                         std::span<const PlayerId> players, const HudFn& hud) {
     ENG_PROFILE("Game View (cameras)");
     count_ = std::clamp<size_t>(cameras.size(), 1, kMaxPlayers);
     const auto rects = splitViews(static_cast<int>(count_), w, h, settings_.splitLayout);
     for (size_t i = 0; i < count_; ++i) {
         GameViewport& v = views_[i];
-        v.player = kAnyPlayer, v.rect = rects[i], v.dof = std::nullopt;
+        v.player = i < players.size() ? players[i] : kAnyPlayer, v.rect = rects[i], v.dof = std::nullopt; // a player's view: their HUD, what only they see
         v.camera = i < cameras.size() ? cameras[i] : cameras.empty() ? Camera3D{{0, 8, 14}, {0, 0, 0}, {0, 1, 0}, 60.0f, CAMERA_PERSPECTIVE} : cameras[0];
     }
-    viewFor_ = options;
-    const Texture2D& out = draw(scene, alpha, w, h, count_ > 1, {}, world);
-    viewFor_ = {};
+    viewFor_ = options, cameraViews_ = true;
+    const Texture2D& out = draw(scene, alpha, w, h, count_ > 1, hud, world);
+    viewFor_ = {}, cameraViews_ = false;
     return out;
 }
 
@@ -226,7 +227,7 @@ const Texture2D& GameView::draw(const Scene& scene, float alpha, int w, int h, b
         const Texture2D& img = *images[i];
         const Rectangle r = views_[i].rect;
         DrawTexturePro(img, {0, 0, static_cast<float>(img.width), -static_cast<float>(img.height)}, r, {0, 0}, 0.0f, WHITE);
-        if (!hud) continue;
+        if (!hud || (cameraViews_ && views_[i].player == kAnyPlayer)) continue;
         BeginScissorMode(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.width), static_cast<int>(r.height));
         rlPushMatrix();
         rlTranslatef(r.x, r.y, 0.0f); // HUD pixels count from the view's own top-left
@@ -239,7 +240,7 @@ const Texture2D& GameView::draw(const Scene& scene, float alpha, int w, int h, b
             const Rectangle r = views_[i].rect;
             DrawRectangleLinesEx(r, 1.0f, Color{0, 0, 0, 255});
         }
-        if (hud) hud(kAnyPlayer, w, h); // shared HUD: score, timers, "press Start to join"
+        if (hud && !cameraViews_) hud(kAnyPlayer, w, h); // shared HUD: score, timers, "press Start to join"
     }
     EndTextureMode();
     return composite_.texture;

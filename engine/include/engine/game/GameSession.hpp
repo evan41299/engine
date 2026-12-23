@@ -8,6 +8,7 @@
 
 #include <entt/entity/entity.hpp>
 
+#include "engine/core/Input.hpp"
 #include "engine/core/Players.hpp"
 #include "engine/game/Interaction.hpp"
 #include "engine/game/Registry.hpp"
@@ -75,6 +76,12 @@ public:
     [[nodiscard]] const WorldPartition& partition() const noexcept { return partition_; }
     /// Interactors and interactables (game/Interaction.hpp): ticked after scripts each game tick.
     [[nodiscard]] Interactions& interactions() noexcept { return interactions_; }
+    /// Tools (co-op editing): a player joins now with these devices, appearing at `at` (else at a
+    /// PlayerStart). Returns their number, or -1 (not running, full).
+    int addPlayer(PlayerDevices devices, std::optional<std::pair<Vector3, Quaternion>> at = {});
+    /// Takes a player out now: their character and what they own go. The last one too (the world goes on).
+    void dropPlayer(PlayerId p);
+
     /// Where streaming loads around: every player's character, else every camera.
     [[nodiscard]] std::vector<Vector3> streamingSources() const;
 
@@ -91,6 +98,7 @@ private:
     float clock_ = 0.0f;
     std::deque<PlayerId> pending_;
     std::array<EntityId, kMaxPlayers> characters_{};
+    std::array<bool, kMaxPlayers> joined_{}; // in the game (joined, not left yet)
     std::vector<EntityId> usedStarts_;
     std::array<EntityId, kMaxPlayers> startOf_{}; // the PlayerStart each player took (freed when they leave)
     StartOptions how_;

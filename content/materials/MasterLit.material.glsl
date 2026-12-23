@@ -18,6 +18,7 @@ uniform bool useVertexColor = false;
 uniform bool useAlbedoMap = false;
 uniform sampler2D albedoMap;                         // @default(white)
 uniform float mapTiling = 1.0;                       // @range(0.01,32)
+uniform bool mapByUV = false;                        // @label(Map By UV) the albedo map by the mesh's own UVs (imported models), not projected
 
 // @group(Pattern)
 uniform int pattern = 0;                             // @enum(Noise, Cells, Cracks, Stripes, Checker)
@@ -34,6 +35,7 @@ uniform float roughnessVariation = 0.0;              // @range(-1,1)
 uniform float metallic = 0.0;                        // @range(0,1)
 uniform float bumpStrength = 0.0;                    // @range(0,3)
 uniform float occlusionFromPattern = 0.0;            // @range(0,1) @label(Cavity Darkening)
+uniform bool twoSided = false;                       // @label(Two Sided) back faces drawn and lit too (leaves, cloth, paper, single planes)
 
 // @group(Glow)
 uniform vec3 emissiveColor = vec3(1.0, 0.45, 0.1);   // @color
@@ -59,7 +61,7 @@ void surface(SurfaceInput i, inout Surface s) {
     if (invertPattern) h = 1.0 - h;
 
     vec3 albedo = mix(baseColor, secondColor, h * colorVariation);
-    if (useAlbedoMap) albedo *= toLinear(triplanar(albedoMap, p / patternScale * mapTiling, n, 4.0).rgb);
+    if (useAlbedoMap) albedo *= toLinear(mapByUV ? texture(albedoMap, i.uv * mapTiling).rgb : triplanar(albedoMap, p / patternScale * mapTiling, n, 4.0).rgb);
     if (useVertexColor) albedo *= i.vertexColor.rgb;
     if (multiplyTint) albedo *= i.tint.rgb;
 

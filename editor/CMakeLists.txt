@@ -4,7 +4,7 @@ add_executable(editor
     src/EditActions.cpp
     src/EditorExtensions.cpp
     src/EditorQuickMenu.cpp
-    src/EditorCoop.cpp src/CoopHistory.cpp src/CoopCard.cpp src/CoopFields.cpp src/Pivot.cpp
+    src/EditorCoop.cpp src/CoopHistory.cpp src/CoopCard.cpp src/CoopFields.cpp src/Pivot.cpp src/ModelMaterial.cpp
     src/EditorGamepad.cpp
     src/quickmenu/RadialMenu.cpp
     src/quickmenu/PlacementTool.cpp

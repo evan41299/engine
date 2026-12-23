@@ -161,6 +161,8 @@ public:
 
     /// Its pixels are all solid (it never discards), so the depth prepass may draw it.
     [[nodiscard]] bool opaque(std::string_view instanceKey);
+    /// Its back faces are drawn too: a bool parameter twoSided (MasterLit's Two Sided) that's on.
+    [[nodiscard]] bool twoSided(std::string_view instanceKey);
     /// How it blends (`#pragma blend`); a broken one draws with MasterLit (opaque).
     [[nodiscard]] shader::Blend blend(std::string_view instanceKey);
     /// Ready to pass to DrawMesh: the instance's shader, uniforms and textures, tinted.

@@ -37,6 +37,7 @@
 #include <engine/scene/Hierarchy.hpp>
 #include "CoopCard.hpp"
 #include "CoopHistory.hpp"
+#include "ModelMaterial.hpp"
 #include "Pivot.hpp"
 #include <engine/scene/Particles.hpp>
 #include <engine/scene/Scene.hpp>
@@ -1611,6 +1612,30 @@ void coopEditing() {
     check(ext.size() == 2 && ext[0].path == "car parts.bin" && ext[0].buffer && !ext[1].buffer && missing.find("car parts.bin") != std::string::npos &&
               eng::gltf::problem(mdir / "car.gltf").empty(),
           "glTF: the files it points at, a missing buffer caught");
+
+    // Importing a glTF: its main material becomes a MasterLit instance beside it, the packed image written out.
+    {
+        std::string js = R"({"asset":{"version":"2.0"},"materials":[{"name":"Paint","doubleSided":true,"pbrMetallicRoughness":{"baseColorFactor":[0.5,0.25,0.1,1],)"
+                         R"("metallicFactor":0.2,"roughnessFactor":0.7,"baseColorTexture":{"index":0}}}],"textures":[{"source":0}],)"
+                         R"("images":[{"bufferView":0,"mimeType":"image/png"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":8}],"buffers":[{"byteLength":8}]})";
+        while (js.size() % 4) js += ' ';
+        const std::string bin = "\x89PNGfake";
+        std::string glb = "glTF";
+        const auto u32 = [&](uint32_t v) { glb.append(reinterpret_cast<const char*>(&v), 4); };
+        u32(2), u32(static_cast<uint32_t>(12 + 8 + js.size() + 8 + bin.size()));
+        u32(static_cast<uint32_t>(js.size())), u32(0x4E4F534A), glb += js;
+        u32(static_cast<uint32_t>(bin.size())), u32(0x004E4942), glb += bin;
+        std::filesystem::create_directories(mdir / "models");
+        std::ofstream(mdir / "models" / "car.glb", std::ios::binary) << glb;
+        const std::string key = editor::modelMaterial(mdir, "models/car.glb");
+        std::ifstream in(mdir / "models" / "car.mat.json");
+        const auto j = nlohmann::json::parse(in, nullptr, false);
+        const auto& p = j["params"];
+        check(key == "models/car.mat.json" && std::filesystem::file_size(mdir / "models" / "car_albedo.png") == 8 && p.value("albedoMap", "") == "models/car_albedo.png" &&
+                  p.value("mapByUV", false) && p.value("twoSided", false) && std::abs(p.value("roughness", 0.0f) - 0.7f) < 1e-4f &&
+                  std::abs(p["baseColor"][0].get<float>() - std::pow(0.5f, 1.0f / 2.2f)) < 1e-3f && editor::modelMaterial(mdir, "builtin:cube").empty(),
+              "glTF import: a MasterLit instance from its material (color, image by UV, two-sided)");
+    }
 }
 
 void consoleAndStarts() {

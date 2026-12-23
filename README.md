@@ -152,7 +152,14 @@ Unreal's material → material instance split, in GLSL:
   and second color mixed by a pattern (fbm noise, cells, cracks, stripes, checker; world or object
   space, scrolling), optional triplanar albedo map, roughness/metallic with pattern variation,
   tangent-free bump from the pattern, cavity darkening, emissive with pattern mask and pulse, rim
-  light. The Demo's Stone, Wood, Gold, Lava and Player instances are all MasterLit.
+  light, **Two Sided** (back faces drawn and lit: leaves, cloth, single planes; any material with a
+  bool `twoSided` parameter gets it) and **Map By UV** (the albedo map by the mesh's UVs instead of
+  projected). The Demo's Stone, Wood, Gold, Lava and Player instances are all MasterLit.
+- **Imported glTF / GLB models** get a MasterLit instance beside them, `<model>.mat.json`, made from
+  their main material (base color factor and image by UV, an image packed in a .glb written out as
+  `<model>_albedo.png`, metallic, roughness, glow, double-sided): placing the model uses it, and
+  editing it changes every placed copy. Importing a .gltf brings its .bin and textures along; one
+  whose .bin is missing places as a cube with an error instead of crashing.
   `materials/Energy.material.glsl` is a custom material (scrolling glow bands + fresnel).
 - **Assign** by dropping a material or instance on the MeshRenderer's Material slot, or straight onto
   an object in the viewport. Empty = MasterLit defaults.
@@ -592,6 +599,12 @@ as a line of Swag: `editor.setGrid(0.25)`, `editor.place("builtin:cube")`, `prin
 Up / Down for history, Tab completes. C++ adds commands and settings with `eng::console().add(...)` /
 `.var(...)`; the editor also has `editor.simulate()`, `editor.play()`, `editor.stop()`,
 `editor.restart()`, `editor.coop(on)` for quick menu items.
+
+**Pivots:** `pivot.center`, `pivot.bottom`, `pivot.top`, `pivot.reset` and `pivot.set x y z` (the
+model's own space) put the selected meshes' origin there without moving them (children stay too);
+`editor.pivot("bottom")` from a quick menu item. Saved as the MeshRenderer's `pivot`, so it works for
+built-in shapes and imported models alike; colliders are centred on the origin, so `pivot.center`
+lines a box collider up with an off-centre mesh.
 
 **Controllers that don't respond.** The engine loads SDL's community controller layouts
 (`content/input/gamecontrollerdb.txt`) at startup, so pads newer than GLFW's own list read their

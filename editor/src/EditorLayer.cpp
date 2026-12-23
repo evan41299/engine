@@ -3,6 +3,7 @@
 #include "Hiding.hpp"
 #include "sequencer/Sequencer.hpp"
 #include "EditorLayer.hpp"
+#include "ModelMaterial.hpp"
 #include "engine/scene/CameraLens.hpp"
 #include "EditorExtensions.hpp"
 #include "modeling/ModelingMode.hpp"
@@ -534,7 +535,7 @@ void EditorLayer::placeAsset(const std::string& asset, Vector3 at) {
     }
     case AssetKind::Model3D:
         e = scene_->create(file.stem().string());
-        scene_->registry().emplace<MeshRenderer>(e, app_->assets().model(asset));
+        scene_->registry().emplace<MeshRenderer>(e, app_->assets().model(asset)).material = editor::modelMaterial(project_.assets(), asset); // a glTF's own look
         break;
     default: return;
     }

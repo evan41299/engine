@@ -1,5 +1,6 @@
 #include "../ui/NumberFields.hpp"
 #include "panels/ContentBrowser.hpp"
+#include "../ModelMaterial.hpp"
 #include "../NameCheck.hpp"
 #include <engine/assets/Gltf.hpp>
 #include <engine/core/Platform.hpp>
@@ -443,6 +444,7 @@ void ContentBrowser::importFiles(const std::vector<std::string>& paths) {
             fs::create_directories(there.parent_path(), ec);
             fs::copy(need, there, ec);
         }
+        if (const std::string key = relative(to); !key.empty()) (void)editor::modelMaterial(root_, key); // a glTF's look: <model>.mat.json
         if (const std::string why = eng::gltf::problem(to); !why.empty() && missing.empty()) missing = "'" + eng::utf8(to.filename()) + "' is " + why;
         if (!badName.empty()) continue;
         const std::string name = eng::utf8(to.filename());

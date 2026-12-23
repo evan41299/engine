@@ -207,6 +207,18 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
         else rlDisableDepthMask();
         blend = want;
     };
+    // Two-sided materials (MasterLit's Two Sided): back faces too, in both passes.
+    const std::string* sidedFor = nullptr;
+    bool culling = true;
+    const auto setSides = [&](const std::string& material) {
+        if (sidedFor && *sidedFor == material) return;
+        sidedFor = &material;
+        if (const bool want = !materials_.twoSided(material); want != culling) {
+            rlDrawRenderBatchActive();
+            want ? rlEnableBackfaceCulling() : rlDisableBackfaceCulling();
+            culling = want;
+        }
+    };
     int fadeLoc = -1;
     float fade = 0.0f;
     if (depthOnly && (fadeLoc = GetShaderLocation(depthShader_, "lodFade")) >= 0) SetShaderValue(depthShader_, fadeLoc, &fade, SHADER_UNIFORM_FLOAT);
@@ -226,6 +238,7 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
                 }
             }
             if (!opaque) continue;
+            setSides(d.renderer->material);
             if (b.instanced && depthInstancedShader_.id) {
                 for (int i = 0; i < m.meshCount; ++i) instances_.draw(m.meshes[i], depthInstancedMaterial_, b.first, b.count);
                 continue;
@@ -247,6 +260,7 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
                                             ? &reflections_[static_cast<size_t>(d.reflector)].frame
                                             : nullptr;
         setBlend(b.blend);
+        setSides(d.renderer->material);
         materials_.setReflection(mirror);
         materials_.setLodFade(b.instanced ? 0.0f : d.lodFade); // instances carry their own
         if (view_.mode == ViewMode::LodColoration) materials_.setLodLevel(static_cast<float>(d.lod));
@@ -259,6 +273,7 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
         if (b.instanced) stats->instancedDrawCalls += static_cast<uint32_t>(m.meshCount), stats->instances += b.count * static_cast<uint32_t>(m.meshCount);
     }
     if (!depthOnly) materials_.setLodFade(0.0f), setBlend(shader::Blend::Opaque);
+    if (!culling) rlDrawRenderBatchActive(), rlEnableBackfaceCulling();
 }
 
 void SceneRenderer::depthOnlyPrepass() { // depth only, into the target draw() is drawing to

@@ -20,6 +20,7 @@
 #include <engine/scene/SceneSerializer.hpp>
 
 #include "Assets.hpp"
+#include "ModelMaterial.hpp"
 #include "Pivot.hpp"
 
 using namespace eng;
@@ -217,7 +218,7 @@ entt::entity EditorLayer::spawnForPlacement(Scene& scene, const quickmenu::Place
     }
     case AssetKind::Model3D: {
         const entt::entity e = scene.create(file.stem().string());
-        reg.emplace<MeshRenderer>(e, scene.assets().model(r.asset));
+        reg.emplace<MeshRenderer>(e, scene.assets().model(r.asset)).material = editor::modelMaterial(project_.assets(), r.asset); // a glTF's own look
         return e;
     }
     default: return entt::null;

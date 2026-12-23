@@ -484,6 +484,14 @@ void MaterialLibrary::upload(MaterialProgram& p, MaterialInstance& inst) {
     }
 }
 
+bool MaterialLibrary::twoSided(std::string_view instanceKey) {
+    MaterialInstance* inst = instance(instanceKey);
+    if (!inst) inst = instance("");
+    for (const material::ParamDesc& d : program(inst->material).params)
+        if (d.type == material::ParamType::Bool && d.name == "twoSided") return inst->value(d).v[0] != 0.0f;
+    return false;
+}
+
 bool MaterialLibrary::opaque(std::string_view instanceKey) {
     MaterialInstance* inst = instance(instanceKey);
     if (!inst) inst = instance("");

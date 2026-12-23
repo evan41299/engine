@@ -1627,11 +1627,11 @@ void coopEditing() {
         u32(static_cast<uint32_t>(bin.size())), u32(0x004E4942), glb += bin;
         std::filesystem::create_directories(mdir / "models");
         std::ofstream(mdir / "models" / "car.glb", std::ios::binary) << glb;
-        const std::string key = editor::modelMaterial(mdir, "models/car.glb");
+        const std::string glbKey = editor::modelMaterial(mdir, "models/car.glb");
         std::ifstream in(mdir / "models" / "car.mat.json");
         const auto j = nlohmann::json::parse(in, nullptr, false);
         const auto& p = j["params"];
-        check(key == "models/car.mat.json" && std::filesystem::file_size(mdir / "models" / "car_albedo.png") == 8 && p.value("albedoMap", "") == "models/car_albedo.png" &&
+        check(glbKey == "models/car.mat.json" && std::filesystem::file_size(mdir / "models" / "car_albedo.png") == 8 && p.value("albedoMap", "") == "models/car_albedo.png" &&
                   p.value("mapByUV", false) && p.value("twoSided", false) && std::abs(p.value("roughness", 0.0f) - 0.7f) < 1e-4f &&
                   std::abs(p["baseColor"][0].get<float>() - std::pow(0.5f, 1.0f / 2.2f)) < 1e-3f && editor::modelMaterial(mdir, "builtin:cube").empty(),
               "glTF import: a MasterLit instance from its material (color, image by UV, two-sided)");

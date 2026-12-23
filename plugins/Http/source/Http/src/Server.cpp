@@ -200,9 +200,27 @@ void Server::dispatch(const Request& req, Response& res) {
     best->handle(inner, res);
 }
 
+void Server::setLimits(const Limits& l) {
+    std::scoped_lock lock(mutex_);
+    limits_ = l;
+    limits_.threads = std::clamp(l.threads, 1, 256);
+    limits_.maxThreads = std::clamp(l.maxThreads, limits_.threads, 1024);
+    limits_.keepAliveSeconds = std::clamp(l.keepAliveSeconds, 0, 120);
+    limits_.maxBodyMB = std::clamp(l.maxBodyMB, 1, 4096);
+}
+
+Limits Server::limits() const {
+    std::scoped_lock lock(mutex_);
+    return limits_;
+}
+
 bool Server::start(int port, bool lan, std::string* error) {
     stop();
     impl_ = std::make_unique<Impl>();
+    const Limits l = limits();
+    impl_->http.new_task_queue = [l] { return new httplib::ThreadPool(size_t(l.threads), size_t(l.maxThreads)); };
+    impl_->http.set_keep_alive_timeout(time_t(l.keepAliveSeconds)).set_keep_alive_max_count(l.keepAliveSeconds ? 100 : 1);
+    impl_->http.set_payload_max_length(size_t(l.maxBodyMB) << 20);
     const auto handler = [this](const httplib::Request& hr, httplib::Response& hres) {
         Request req;
         req.method = hr.method, req.path = hr.path, req.body = hr.body, req.remote = hr.remote_addr;

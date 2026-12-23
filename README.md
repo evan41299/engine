@@ -1184,6 +1184,11 @@ Handlers run on the server's threads; `onMain()` hands work to the main thread (
 waits for the answer. The token is checked before any mount sees a request. `seen(name, address,
 where)` shows people in the window, `note(text)` logs something.
 
+**Limits** (Web Server window, or `server().setLimits()` from a plugin; at the next start): 2 threads
+always running, growing to 16 under load and shrinking again when idle; idle connections closed after
+3 s; requests over 32 MB refused. Plenty for a couple of people on phones; a party game with a room full
+of phones raises the thread cap.
+
 ### Web IDE (plugin)
 
 While some people build with controllers (F8), others can work on the code from a browser on any
@@ -1191,8 +1196,8 @@ device on the network, at `/ide/` on the Http plugin's server (Window > Web Serv
 open it directly). The page lists the project's Swag scripts and shaders (the engine's own content and
 the generated API headers read-only; *Allow editing the engine's content*, under Web IDE in the Web
 Server window, unlocks the engine's), opens them in tabs in Monaco (VS Code's editor, from a CDN;
-offline it falls back to a plain text box) and saves with Ctrl+S, which the editor hot-reloads as if
-you'd saved it yourself.
+offline it falls back to a plain text box) and saves with Ctrl+S or the header's **Save** button (every
+changed tab), which the editor hot-reloads as if you'd saved it yourself. Word wrap is on (Alt+Z toggles it).
 
 - **Errors as you type**: the editor checks the page's text (Swag diagnose; shaders compile for real,
   and a material that compiles hot-swaps in the viewport), listed under the editor and marked in it.

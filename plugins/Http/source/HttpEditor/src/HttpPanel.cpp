@@ -89,6 +89,22 @@ void panel(EditorContext&, bool* open) {
     if (!token && st.lan) ImGui::TextColored({1, 0.75f, 0.3f, 1}, "Anyone on your network can use what's on it");
     if (!st.error.empty()) ImGui::TextColored({1, 0.45f, 0.4f, 1}, "%s", st.error.c_str());
 
+    if (ImGui::CollapsingHeader("Limits")) {
+        eng::http::Limits l = s.limits();
+        bool changed = false;
+        const auto row = [&](const char* label, int& v, int lo, int hi, const char* fmt, const char* tip) {
+            ImGui::SetNextItemWidth(160);
+            changed |= ImGui::SliderInt(label, &v, lo, hi, fmt, ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SetItemTooltip("%s", tip);
+        };
+        row("Threads", l.threads, 1, 32, "%d", "Always running. Each request, and each phone keeping its connection open, holds one: 2 is plenty for a couple of people");
+        row("Up to", l.maxThreads, l.threads, 256, "%d threads", "Under load more start, and stop again after a while idle (a party game with many phones: raise this)");
+        row("Keep connections", l.keepAliveSeconds, 0, 30, "%d s", "How long an idle connection stays open for its next request (0: a new one each time)");
+        row("Largest request", l.maxBodyMB, 1, 1024, "%d MB", "Bigger requests (uploads) are refused");
+        if (changed) s.setLimits(l);
+        if (on) ImGui::TextDisabled("Takes effect when the server restarts");
+    }
+
     const auto mounts = s.mounts();
     if (on) {
         ImGui::SeparatorText("Link");

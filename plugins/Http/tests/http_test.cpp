@@ -1,6 +1,7 @@
 // The Http plugin's server, over real HTTP on localhost.
 #include <cstdio>
 #include <future>
+#include <vector>
 
 #include <httplib.h>
 
@@ -72,6 +73,24 @@ int main() {
     check(cli.Get("/pad/?t=" + s.token())->status == 404, "unmounted: gone");
     s.stop();
     check(!s.running() && !httplib::Client("127.0.0.1", port).Get("/"), "stops");
+
+    { // limits: one thread, no keep-alive, a 1 MB cap; four clients at once still all get answers
+        s.setLimits({.threads = 0, .maxThreads = 4, .keepAliveSeconds = 0, .maxBodyMB = 1});
+        const http::Limits l = s.limits();
+        s.setRequireToken(false);
+        s.mount({"/echo", "Echo", "", [](const http::Request& req, http::Response& res) { res.text(std::to_string(req.body.size())); }});
+        const bool started = s.start(port, false, &error);
+        std::vector<std::future<int>> all;
+        for (int i = 0; i < 4; ++i)
+            all.push_back(std::async(std::launch::async, [port] { auto r = httplib::Client("127.0.0.1", port).Post("/echo/", std::string(1000, 'x'), "text/plain"); return r ? r->status : 0; }));
+        bool allOk = true;
+        for (auto& f : all) allOk &= f.get() == 200;
+        auto big = httplib::Client("127.0.0.1", port).Post("/echo/", std::string(2 << 20, 'x'), "text/plain");
+        s.stop();
+        s.setLimits({});
+        s.setRequireToken(true);
+        check(started && l.threads == 1 && l.maxThreads == 4 && allOk && (!big || big->status == 413), "limits: clamped, a small pool grows to answer everyone, big bodies refused");
+    }
     std::printf(failures ? "FAILED (%d failed)\n" : "OK (0 failed)\n", failures);
     return failures ? 1 : 0;
 }

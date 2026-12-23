@@ -64,6 +64,15 @@ struct Person {
     double seen = 0.0; ///< seconds since the server was made
 };
 
+/// How much the server holds on to. The defaults suit a few people on phones; a heavier use (many
+/// players on a party game, uploads) raises them. Applied at the next start().
+struct Limits {
+    int threads = 2;           ///< always running (a request, or a kept-alive connection, holds one)
+    int maxThreads = 16;       ///< more start under load and stop again after a while idle
+    int keepAliveSeconds = 3;  ///< a connection with nothing to say is closed after this
+    int maxBodyMB = 32;        ///< bigger requests are refused
+};
+
 class Server {
 public:
     Server();
@@ -77,6 +86,8 @@ public:
 
     /// Listens on `port`: on every network interface (`lan`), else this computer only.
     bool start(int port, bool lan, std::string* error = nullptr);
+    void setLimits(const Limits& limits);   ///< takes effect at the next start()
+    [[nodiscard]] Limits limits() const;
     void stop();
     [[nodiscard]] bool running() const noexcept { return running_; }
     [[nodiscard]] int port() const noexcept { return port_; }
@@ -109,6 +120,7 @@ private:
     std::thread thread_;
     std::atomic<bool> running_{false}, listening_{false}, requireToken_{true}, pending_{false};
     int port_ = 0;
+    Limits limits_;
     bool lan_ = false;
 
     mutable std::mutex mutex_;

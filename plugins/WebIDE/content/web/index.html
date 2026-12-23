@@ -18,6 +18,8 @@
   button { white-space:nowrap; background:#2a2f3a; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 10px; cursor:pointer; font:inherit; }
   button:hover { border-color:var(--accent); }
   button.on { background:#3a3322; border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:default; border-color:var(--line); }
+  #saveBtn:not(:disabled) { background:#5a4318; border-color:var(--accent); color:#fff; }
   .icon { min-width:36px; height:32px; padding:0 8px; }
   .badge { display:inline-block; min-width:18px; padding:0 5px; margin-left:4px; border-radius:9px; font-size:11px; line-height:18px; background:#333a46; color:var(--dim); }
   .badge.e { background:var(--err); color:#200; } .badge.w { background:var(--warn); color:#221; }
@@ -71,6 +73,7 @@
     <b>WEB IDE</b><span id="status">connecting…</span>
     <span class="grow"></span>
     <span id="people"></span>
+    <button id="saveBtn" title="Save every changed file (Ctrl+S saves this one); the editor reloads them" disabled>Save</button>
     <button id="nameBtn" title="Your name (others see it)"></button>
     <button id="probsBtn" class="icon" title="Problems">⚠<span id="pcount" class="badge">0</span></button>
   </header>
@@ -246,6 +249,9 @@ function drawTabs() {
     e.onclick = () => show(t);
     bar.appendChild(e);
   }
+  const unsaved = state.tabs.filter(t => !t.readOnly && dirty(t)).length;
+  $("saveBtn").disabled = !unsaved;
+  $("saveBtn").textContent = unsaved > 1 ? "Save " + unsaved : "Save";
 }
 function close(t) {
   if (dirty(t) && !confirm(t.name + " has unsaved changes. Close anyway?")) return;
@@ -284,6 +290,16 @@ function banner(text, actions) {
   b.style.display = "block";
 }
 function hideBanner() { $("banner").style.display = "none"; }
+$("saveBtn").onclick = async () => { for (const t of state.tabs.filter(t => !t.readOnly && dirty(t))) await save(t); };
+// Word wrap: on unless turned off (Alt+Z, as in VS Code); remembered.
+let wrap = localStorage.getItem("webide.wrap") !== "0";
+function setWrap(on) {
+  wrap = on; localStorage.setItem("webide.wrap", on ? "1" : "0");
+  if (editor) editor.updateOptions({ wordWrap: on ? "on" : "off" });
+  $("fallback").wrap = on ? "soft" : "off";
+}
+$("fallback").wrap = wrap ? "soft" : "off";
+window.addEventListener("keydown", e => { if (e.altKey && e.code === "KeyZ") { e.preventDefault(); setWrap(!wrap); } });
 window.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(state.active); } });
 window.addEventListener("beforeunload", e => { if (state.tabs.some(dirty)) { e.preventDefault(); e.returnValue = ""; } });
 
@@ -436,7 +452,7 @@ loader.onload = () => {
     clearTimeout(fallbackTimer);
     monaco = window.monaco;
     setupLanguages();
-    editor = monaco.editor.create($("editor"), { theme: "vs-dark", automaticLayout: true, minimap: { enabled: false }, fontSize: 13, tabSize: 4, model: null });
+    editor = monaco.editor.create($("editor"), { theme: "vs-dark", automaticLayout: true, minimap: { enabled: false }, wordWrap: wrap ? "on" : "off", wrappingIndent: "indent", fontSize: 13, tabSize: 4, model: null });
     for (const t of state.tabs) if (!t.model) {
       t.model = monaco.editor.createModel(textOf(t), langOf(t.id), monaco.Uri.parse("file:///" + t.id.replace(":", "/")));
       t.model.onDidChangeContent(() => { drawTabs(); scheduleCheck(t); });

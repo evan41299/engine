@@ -14,6 +14,7 @@
 // the mounts. No TLS: plain HTTP, for a LAN; don't expose the port to the internet.
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -56,6 +57,7 @@ struct Mount {
     std::string description; ///< one line under it
     Handler handle;
     std::function<void()> panel = {}; ///< optional: its own settings in the editor's Web Server window (ImGui)
+    bool needsHttps = false;          ///< its page uses what browsers only allow over HTTPS (phone sensors): the window offers to switch
 };
 
 /// Someone using a mount (it says so: seen()).
@@ -87,6 +89,15 @@ public:
     /// Listens on `port`: on every network interface (`lan`), else this computer only.
     bool start(int port, bool lan, std::string* error = nullptr);
     void setLimits(const Limits& limits);   ///< takes effect at the next start()
+    /// HTTPS (Mbed TLS) with a self-signed certificate made for this machine (kept in certDir(), remade
+    /// when its network address changes). Phones warn once ("not private": continue). Next start().
+    void setHttps(bool on) noexcept { https_ = on; }
+    [[nodiscard]] bool https() const noexcept { return https_; }             ///< asked for
+    [[nodiscard]] bool serving_https() const noexcept { return running_ && servingHttps_; }
+    [[nodiscard]] static bool httpsAvailable() noexcept;                     ///< built with it (ENGINE_HTTP_TLS)
+    void setCertDir(std::filesystem::path dir);
+    [[nodiscard]] std::filesystem::path certDir() const;
+    [[nodiscard]] bool anyNeedsHttps() const;                               ///< a mount wants it
     [[nodiscard]] Limits limits() const;
     void stop();
     [[nodiscard]] bool running() const noexcept { return running_; }
@@ -118,7 +129,8 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_; // httplib (its headers stay in Server.cpp)
     std::thread thread_;
-    std::atomic<bool> running_{false}, listening_{false}, requireToken_{true}, pending_{false};
+    std::atomic<bool> running_{false}, listening_{false}, requireToken_{true}, pending_{false}, https_{false}, servingHttps_{false};
+    std::filesystem::path certDir_;
     int port_ = 0;
     Limits limits_;
     bool lan_ = false;

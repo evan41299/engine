@@ -17,6 +17,7 @@
 namespace {
 
 using eng::http::server;
+using eng::http::Server;
 
 struct State {
     int port = 8079;
@@ -82,7 +83,25 @@ void panel(EditorContext&, bool* open) {
     st.port = std::clamp(st.port, 1024, 65535);
     ImGui::Checkbox("Other devices on the network can connect", &st.lan);
     ImGui::SetItemTooltip("Off: only this computer (localhost). On: anyone on your network with the link");
+    ImGui::BeginDisabled(!Server::httpsAvailable());
+    bool https = s.https();
+    if (ImGui::Checkbox("HTTPS", &https)) s.setHttps(https);
     ImGui::EndDisabled();
+    ImGui::SetItemTooltip(Server::httpsAvailable() ? "Encrypted, with a certificate made for this computer. Phones need it for their sensors (the VCam's gyroscope); "
+                                                     "they warn once that it isn't private: open the details and continue"
+                                                   : "This build has no HTTPS (ENGINE_HTTP_TLS off)");
+    ImGui::EndDisabled();
+    if (s.anyNeedsHttps() && !s.https() && Server::httpsAvailable()) {
+        ImGui::TextColored({1, 0.75f, 0.3f, 1}, "A page here needs HTTPS (phone sensors)");
+        ImGui::SameLine();
+        if (ImGui::SmallButton(on ? "Restart with HTTPS" : "Turn on HTTPS")) {
+            s.setHttps(true);
+            if (on) {
+                st.error.clear();
+                if (s.start(st.port, st.lan, &st.error)) eng::console().print("Web server: " + s.url());
+            }
+        }
+    }
     bool token = s.requireToken();
     if (ImGui::Checkbox("Require the link's token", &token)) s.setRequireToken(token);
     ImGui::SetItemTooltip("On: only people with the link (it carries a secret) get in. Off: anyone who can reach this port, by just the address");

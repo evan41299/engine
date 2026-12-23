@@ -21,10 +21,12 @@ public:
     void startup() override {
         game::registry().addSystem({"Http.Pump", game::Phase::Frame, pumpServer, -100});
         Console& c = console();
-        c.add({"http.start", "[port] [lan 0/1]", "Start the web server (default 8079, on the network)", [](Console::Args a) {
-                   int port = 8079, lan = 1;
+        c.add({"http.start", "[port] [lan 0/1] [https 0/1]", "Start the web server (default 8079, on the network)", [](Console::Args a) {
+                   int port = 8079, lan = 1, https = http::server().https() ? 1 : 0;
                    if (!a.empty()) std::from_chars(a[0].data(), a[0].data() + a[0].size(), port);
                    if (a.size() > 1) std::from_chars(a[1].data(), a[1].data() + a[1].size(), lan);
+                   if (a.size() > 2) std::from_chars(a[2].data(), a[2].data() + a[2].size(), https);
+                   http::server().setHttps(https != 0);
                    std::string error;
                    if (http::server().start(port, lan != 0, &error)) console().print("Web server: " + http::server().url());
                    else console().error(error);

@@ -1,5 +1,6 @@
 // The Http plugin's server, over real HTTP on localhost.
 #include <cstdio>
+#include <filesystem>
 #include <future>
 #include <vector>
 
@@ -91,6 +92,31 @@ int main() {
         s.setRequireToken(true);
         check(started && l.threads == 1 && l.maxThreads == 4 && allOk && (!big || big->status == 413), "limits: clamped, a small pool grows to answer everyone, big bodies refused");
     }
+#ifdef CPPHTTPLIB_MBEDTLS_SUPPORT
+    { // HTTPS: a certificate made and kept, the link says https, a client gets through (it doesn't trust it: no check)
+        const auto dir = std::filesystem::temp_directory_path() / "eng_http_tls";
+        std::filesystem::remove_all(dir);
+        s.setCertDir(dir);
+        s.setHttps(true);
+        s.mount({"/s", "Secure", "", [](const http::Request&, http::Response& res) { res.text("secret"); }, {}, true});
+        const bool started = s.start(port, false, &error);
+        httplib::SSLClient sc("127.0.0.1", port);
+        sc.enable_server_certificate_verification(false);
+        const auto r = sc.Get("/s/?t=" + s.token());
+        const bool plainRefused = !httplib::Client("127.0.0.1", port).Get("/s/?t=" + s.token());
+        const std::string cert = std::filesystem::exists(dir / "cert.pem") ? "made" : "";
+        s.stop();
+        const auto again = std::filesystem::last_write_time(dir / "cert.pem");
+        (void)s.start(port, false, &error); // the same certificate, not a new one
+        const bool kept = std::filesystem::last_write_time(dir / "cert.pem") == again;
+        s.stop();
+        s.setHttps(false);
+        s.unmount("/s");
+        check(started && r && r->status == 200 && r->body == "secret" && plainRefused && !cert.empty() && kept && s.anyNeedsHttps() == false,
+              ("HTTPS: self-signed certificate made once, served, plain HTTP refused (" + error + ")").c_str());
+        std::filesystem::remove_all(dir);
+    }
+#endif
     std::printf(failures ? "FAILED (%d failed)\n" : "OK (0 failed)\n", failures);
     return failures ? 1 : 0;
 }

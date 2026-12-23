@@ -1187,6 +1187,12 @@ Handlers run on the server's threads; `onMain()` hands work to the main thread (
 waits for the answer. The token is checked before any mount sees a request. `seen(name, address,
 where)` shows people in the window, `note(text)` logs something.
 
+**HTTPS** (the window's *HTTPS* box, `server().setHttps(true)`, or `http.start 8079 1 1`): Mbed TLS with
+a certificate the server makes for this computer (kept in the config folder's `engine-http/`, remade when
+its network address changes). Phones warn once that the connection isn't private; open the details and
+continue. Pages that need it (the VCam: iPhones only give a page the gyroscope over HTTPS) say so
+(`Mount::needsHttps`), and the window offers to restart with it. Builds without it: `-DENGINE_HTTP_TLS=OFF`.
+
 **Limits** (Web Server window, or `server().setLimits()` from a plugin; at the next start): 2 threads
 always running, growing to 16 under load and shrinking again when idle; idle connections closed after
 3 s; requests over 32 MB refused. Plenty for a couple of people on phones; a party game with a room full

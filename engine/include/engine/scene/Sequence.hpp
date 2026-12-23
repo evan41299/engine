@@ -50,6 +50,7 @@ struct Binding {
     std::string path;
     std::string name;
     [[nodiscard]] bool relative() const noexcept { return !id; }
+    [[nodiscard]] bool same(const Binding& o) const noexcept { return id == o.id && path == o.path; }
 };
 
 struct Track {
@@ -80,10 +81,14 @@ struct ClipSection {
 struct Sequence {
     float length = 5.0f; // seconds
     float fps = 30.0f;   // the editor's frame grid (keys snap to it); playback is continuous
+    std::vector<Binding> bindings; // the entities in it, in the Sequencer's order (each track's target is one)
     std::vector<Track> tracks;
     std::vector<CameraCut> cuts; // sorted by time
     std::vector<ClipSection> clips;
 };
+
+/// The index of `b` in s.bindings, adding it at the end if it isn't there.
+size_t bind(Sequence& s, const Binding& b);
 
 // ---- values ----
 [[nodiscard]] Value sample(const Track& track, float time);

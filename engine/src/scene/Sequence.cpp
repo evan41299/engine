@@ -268,7 +268,16 @@ entt::entity cutCamera(const Context& ctx, const Sequence& s, float time) {
 
 void setClipEvaluator(ClipEvaluator evaluator) { gClips = evaluator; }
 
+size_t bind(Sequence& s, const Binding& b) {
+    const auto it = std::ranges::find_if(s.bindings, [&](const Binding& x) { return x.same(b); });
+    if (it != s.bindings.end()) return static_cast<size_t>(it - s.bindings.begin());
+    s.bindings.push_back(b);
+    return s.bindings.size() - 1;
+}
+
 json toJson(const Sequence& s) {
+    json bindings = json::array();
+    for (const Binding& b : s.bindings) bindings.push_back(bindingJson(b));
     json tracks = json::array();
     for (const Track& t : s.tracks) {
         json keys = json::array();
@@ -286,13 +295,15 @@ json toJson(const Sequence& s) {
     json clips = json::array();
     for (const ClipSection& c : s.clips)
         clips.push_back({{"target", bindingJson(c.target)}, {"clip", c.clip}, {"start", c.start}, {"end", c.end}, {"offset", c.offset}, {"rate", c.rate}, {"loop", c.loop}});
-    return {{"version", 1}, {"length", s.length}, {"fps", s.fps}, {"tracks", tracks}, {"cuts", cuts}, {"clips", clips}};
+    return {{"version", 1}, {"length", s.length}, {"fps", s.fps}, {"bindings", bindings}, {"tracks", tracks}, {"cuts", cuts}, {"clips", clips}};
 }
 
 Sequence fromJson(const json& j) {
     Sequence s;
     s.length = std::clamp(j.value("length", s.length), 0.01f, 36000.0f);
     s.fps = std::clamp(j.value("fps", s.fps), 1.0f, 240.0f);
+    for (const json& b : j.value("bindings", json::array()))
+        if (b.is_object()) bind(s, bindingFrom(b));
     for (const json& jt : j.value("tracks", json::array())) {
         if (!jt.is_object()) continue;
         Track t;
@@ -307,7 +318,7 @@ Sequence fromJson(const json& j) {
                               static_cast<Interp>(indexOf(kInterps, k.value("i", std::string("smooth")), 2))});
         }
         std::ranges::stable_sort(t.keys, {}, &Key::time);
-        if (!t.component.empty() && !t.property.empty()) s.tracks.push_back(std::move(t));
+        if (!t.component.empty() && !t.property.empty()) bind(s, t.target), s.tracks.push_back(std::move(t)); // older files: no bindings list
     }
     for (const json& c : j.value("cuts", json::array()))
         if (c.is_object()) s.cuts.push_back({c.value("t", 0.0f), bindingFrom(c.value("camera", json::object()))});

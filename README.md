@@ -520,7 +520,10 @@ settings, a script's args... Track kinds follow the property (numbers, whole num
 vectors, colors, rotations, which slerp). Keys are **smooth** (auto tangents that never overshoot),
 **linear** or **constant** (held); right-click a key, or edit it exactly in the strip above the
 timeline. A **Camera Cuts** row switches cameras.
-- **Editing:** select something and **+ Track** (or **Auto-key**: with it on, changing the selection
+- **Rows** go entity > component > property, each entity and component folding open and shut (as in
+  Unreal); folded rows sum up their keys (click one to jump there).
+- **Editing:** select something and **+ Track > Add** it (its row, with Transform's position, rotation
+  and scale keyed at the playhead; the **+** on an entity or component row animates more of it), or **Auto-key** (with it on, changing the selection
   or anything animated, in the Inspector or with the gizmo, keys it at the playhead; a new track
   also gets a key at 0 with what it was). Double-click a row to add a key, drag keys (they snap to
   the frame grid; Shift doesn't), Delete removes one, the row's *Key* button keys what it is now.

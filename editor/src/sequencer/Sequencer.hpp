@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -60,6 +61,13 @@ private:
         int track = -1; // -1: the camera cut row
         int key = -1;
     };
+    /// A row of the timeline: the cut row, an entity (binding), one of its components, or a track.
+    struct Row {
+        enum class Type : uint8_t { Cut, Entity, Component, Track } type = Type::Cut;
+        int binding = -1;
+        std::string component = {};
+        int track = -1;
+    };
 
     void captureRestore(EditorContext& ctx);
     void detectEdits(EditorContext& ctx);
@@ -68,6 +76,13 @@ private:
     void keyChange(EditorContext& ctx, eng::EntityId id, const std::string& component, const std::string& property, const nlohmann::json& before,
                    const nlohmann::json& after);
     int addTrack(EditorContext& ctx, entt::entity e, const std::string& component, const std::string& property);
+    /// Adds the entity (its row) with Transform's tracks keyed at the playhead, as Unreal does. Returns its binding.
+    int addEntity(EditorContext& ctx, entt::entity e);
+    void removeEntity(int binding);
+    /// `e`'s properties of `component` (or every component's when empty) as menu items that add a track.
+    void propertyMenu(EditorContext& ctx, entt::entity e, const std::string& component);
+    [[nodiscard]] std::vector<Row> rows() const;
+    [[nodiscard]] std::string groupKey(int binding, const std::string& component = {}) const;
     [[nodiscard]] std::string label(EditorContext& ctx, const eng::seq::Binding& b) const;
     [[nodiscard]] float snap(float t) const;
 
@@ -88,6 +103,7 @@ private:
     int selectedTrack_ = -1;
     bool draggingKey_ = false;
     entt::entity pilotedByUs_ = entt::null;
+    std::vector<std::string> collapsed_; // groupKey()s of folded entity / component rows
     std::string status_;
 };
 

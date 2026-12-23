@@ -1784,6 +1784,18 @@ void sequences() {
               back.tracks[0].keys[1].value.v[0] == 10.0f && back.tracks[0].keys[0].interp == Interp::Linear && back.cuts.size() == 2 &&
               back.cuts[1].camera.id == scene.idOf(camB) && back.tracks[0].target.name == "Lamp" && back.length == 2.0f,
           "a sequence round-trips through its file");
+    {
+        Sequence older = back;
+        older.bindings.clear(); // a file from before the bindings list: its tracks' targets become the rows
+        Sequence fresh = fromJson(json::parse(toJson(older).dump()));
+        const size_t n = fresh.bindings.size();
+        Sequence empty;
+        bind(empty, {EntityId{7}, {}, "Kept"}); // an entity row with no tracks yet stays
+        const Sequence kept = fromJson(toJson(empty));
+        check(n >= 1 && n <= 4 && fresh.bindings[0].same(back.tracks[0].target) && bind(fresh, back.tracks[0].target) == 0 && kept.bindings.size() == 1 &&
+                  kept.bindings[0].name == "Kept",
+              "bindings: the Sequencer's entity rows, rebuilt from tracks for older files, kept with no tracks");
+    }
 
     // ---- relative bindings (what a baked, reusable animation uses) ----
     const entt::entity rig = scene.create("Rig"), arm = scene.create("Arm"), hand = scene.create("Hand");

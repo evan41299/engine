@@ -161,6 +161,7 @@ int Sequencer::addTrack(EditorContext& ctx, entt::entity e, const std::string& c
     seq::Track t;
     t.target = {ctx.scene.idOf(e), {}, tag ? tag->name : std::string{}};
     t.component = component, t.property = property, t.kind = *kind;
+    seq::bind(seq_, t.target);
     seq_.tracks.push_back(std::move(t));
     dirty_ = true;
     captureRestore(ctx);
@@ -320,9 +321,10 @@ void Sequencer::toolbar(EditorContext& ctx) {
     if (ui::DragFloat("FPS", &seq_.fps, 0.5f, 1.0f, 240.0f, "%.0f")) seq_.fps = std::clamp(seq_.fps, 1.0f, 240.0f), dirty_ = true;
     ImGui::SetItemTooltip("The frame grid keys snap to (hold Shift to place them between frames)");
     ImGui::SameLine(0, 18);
-    if (autoKey) ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(190, 50, 50, 255));
+    const bool recording = autoKey; // the click flips autoKey: pop what was pushed, not what it is now
+    if (recording) ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(190, 50, 50, 255));
     if (ImGui::Button("Auto-key")) autoKey = !autoKey;
-    if (autoKey) ImGui::PopStyleColor();
+    if (recording) ImGui::PopStyleColor();
     ImGui::SetItemTooltip("On: changing the selected things (Inspector, gizmo) or anything animated keys it at the playhead");
     ImGui::SameLine();
     ImGui::Checkbox("Camera cuts", &lockCamera);
@@ -336,6 +338,59 @@ void Sequencer::toolbar(EditorContext& ctx) {
     }
 }
 
+int Sequencer::addEntity(EditorContext& ctx, entt::entity e) {
+    const auto* tag = ctx.scene.registry().try_get<Tag>(e);
+    const seq::Binding b{ctx.scene.idOf(e), {}, tag ? tag->name : std::string{}};
+    const bool had = std::ranges::any_of(seq_.bindings, [&](const seq::Binding& x) { return x.same(b); });
+    const int binding = static_cast<int>(seq::bind(seq_, b));
+    if (!had)
+        for (const char* prop : {"position", "rotation", "scale"})
+            if (const int i = addTrack(ctx, e, "Transform", prop); i >= 0)
+                if (const auto v = seq::read({ctx.scene}, seq_.tracks[static_cast<size_t>(i)])) seq::setKey(seq_.tracks[static_cast<size_t>(i)], time_, *v, 1.0f / seq_.fps);
+    dirty_ = true;
+    return binding;
+}
+
+void Sequencer::removeEntity(int binding) {
+    if (binding < 0 || binding >= static_cast<int>(seq_.bindings.size())) return;
+    const seq::Binding b = seq_.bindings[static_cast<size_t>(binding)];
+    std::erase_if(seq_.tracks, [&](const seq::Track& t) { return t.target.same(b); });
+    seq_.bindings.erase(seq_.bindings.begin() + binding);
+    selected_.reset(), selectedTrack_ = -1, dirty_ = needApply_ = true;
+}
+
+void Sequencer::propertyMenu(EditorContext& ctx, entt::entity e, const std::string& component) {
+    if (e == entt::null || !ctx.scene.registry().valid(e)) return (void)ImGui::TextDisabled("It isn't in the level");
+    const json all = scene_io::componentsJson(ctx.scene, e);
+    const EntityId id = ctx.scene.idOf(e);
+    const auto items = [&](const std::string& comp, const json& j) {
+        std::vector<std::pair<std::string, const json*>> props;
+        leaves(comp, j, "", props);
+        for (const auto& [prop, value] : props) {
+            const bool has = std::ranges::any_of(seq_.tracks, [&](const seq::Track& t) { return t.target.id == id && t.component == comp && t.property == prop; });
+            if (!ImGui::MenuItem(prop.c_str(), value->dump().substr(0, 32).c_str(), false, !has)) continue;
+            if (const int i = addTrack(ctx, e, comp, prop); i >= 0) {
+                seq::Track& t = seq_.tracks[static_cast<size_t>(i)];
+                if (const auto v = seq::read({ctx.scene}, t)) seq::setKey(t, time_, *v, 1.0f / seq_.fps);
+                selectedTrack_ = i;
+            }
+        }
+        return !props.empty();
+    };
+    if (!component.empty()) {
+        if (const auto it = all.find(component); it == all.end() || !items(component, *it)) ImGui::TextDisabled("Nothing here to animate");
+        return;
+    }
+    for (auto it = all.begin(); it != all.end(); ++it) {
+        if (skipped(it.key())) continue;
+        std::vector<std::pair<std::string, const json*>> props;
+        leaves(it.key(), *it, "", props);
+        if (props.empty() || !ImGui::BeginMenu(it.key().c_str())) continue;
+        items(it.key(), *it);
+        ImGui::EndMenu();
+    }
+}
+
 void Sequencer::addTrackMenu(EditorContext& ctx) {
     if (!ImGui::BeginPopup("##addTrack")) return;
     const entt::entity e = ctx.selection.primary();
@@ -344,29 +399,17 @@ void Sequencer::addTrackMenu(EditorContext& ctx) {
         ImGui::EndPopup();
         return;
     }
-    const json all = scene_io::componentsJson(ctx.scene, e);
-    for (auto it = all.begin(); it != all.end(); ++it) {
-        if (skipped(it.key())) continue;
-        std::vector<std::pair<std::string, const json*>> props;
-        leaves(it.key(), *it, "", props);
-        if (props.empty() || !ImGui::BeginMenu(it.key().c_str())) continue;
-        for (const auto& [prop, value] : props) {
-            const bool has = std::ranges::any_of(seq_.tracks, [&](const seq::Track& t) { return t.target.id == ctx.scene.idOf(e) && t.component == it.key() && t.property == prop; });
-            if (ImGui::MenuItem(prop.c_str(), value->dump().substr(0, 32).c_str(), false, !has)) {
-                const int i = addTrack(ctx, e, it.key(), prop);
-                if (i >= 0) {
-                    seq::Track& t = seq_.tracks[static_cast<size_t>(i)];
-                    if (const auto v = seq::read({ctx.scene}, t)) seq::setKey(t, time_, *v, 1.0f / seq_.fps);
-                    selectedTrack_ = i;
-                }
-            }
-        }
-        ImGui::EndMenu();
+    const auto* tag = ctx.scene.registry().try_get<Tag>(e);
+    const std::string name = tag ? tag->name : std::string("it");
+    const bool in = std::ranges::any_of(seq_.bindings, [&](const seq::Binding& b) { return b.id == ctx.scene.idOf(e); });
+    if (ImGui::MenuItem(("Add " + name).c_str(), nullptr, false, !in)) {
+        const int b = addEntity(ctx, e);
+        std::erase(collapsed_, groupKey(b));
     }
+    ImGui::SetItemTooltip("Its row, with Transform's tracks keyed here; its row's + adds more");
     ImGui::Separator();
     const bool camera = ctx.scene.registry().all_of<CameraComponent>(e);
     if (ImGui::MenuItem("Camera Cut to it here", nullptr, false, camera)) {
-        const auto* tag = ctx.scene.registry().try_get<Tag>(e);
         seq::CameraCut cut{time_, {ctx.scene.idOf(e), {}, tag ? tag->name : std::string{}}};
         std::erase_if(seq_.cuts, [&](const seq::CameraCut& c) { return std::fabs(c.time - time_) < 0.5f / seq_.fps; });
         seq_.cuts.insert(std::ranges::upper_bound(seq_.cuts, time_, {}, &seq::CameraCut::time), cut);
@@ -374,6 +417,30 @@ void Sequencer::addTrackMenu(EditorContext& ctx) {
     }
     if (!camera) ImGui::SetItemTooltip("Select a camera (an entity with a Camera)");
     ImGui::EndPopup();
+}
+
+std::string Sequencer::groupKey(int binding, const std::string& component) const {
+    const seq::Binding& b = seq_.bindings[static_cast<size_t>(binding)];
+    return b.id.str() + "/" + b.path + "|" + component;
+}
+
+std::vector<Sequencer::Row> Sequencer::rows() const {
+    std::vector<Row> out{{Row::Type::Cut}};
+    for (int bi = 0; bi < static_cast<int>(seq_.bindings.size()); ++bi) {
+        out.push_back({Row::Type::Entity, bi});
+        if (std::ranges::contains(collapsed_, groupKey(bi))) continue;
+        std::vector<std::string> comps; // in the order their first track was added
+        for (const seq::Track& t : seq_.tracks)
+            if (t.target.same(seq_.bindings[static_cast<size_t>(bi)]) && !std::ranges::contains(comps, t.component)) comps.push_back(t.component);
+        for (const std::string& comp : comps) {
+            out.push_back({Row::Type::Component, bi, comp});
+            if (std::ranges::contains(collapsed_, groupKey(bi, comp))) continue;
+            for (int ti = 0; ti < static_cast<int>(seq_.tracks.size()); ++ti)
+                if (const seq::Track& t = seq_.tracks[static_cast<size_t>(ti)]; t.target.same(seq_.bindings[static_cast<size_t>(bi)]) && t.component == comp)
+                    out.push_back({Row::Type::Track, bi, comp, ti});
+        }
+    }
+    return out;
 }
 
 void Sequencer::keyStrip(EditorContext& ctx) {
@@ -439,7 +506,7 @@ void Sequencer::keyStrip(EditorContext& ctx) {
 void Sequencer::timeline(EditorContext& ctx) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImGuiStyle& style = ImGui::GetStyle();
-    const float left = 300.0f, rulerH = 22.0f, rowH = ImGui::GetFrameHeight() + 4.0f;
+    const float left = 300.0f, rulerH = 22.0f, rowH = ImGui::GetFrameHeight() + 4.0f, indent = 16.0f;
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const float width = std::max(ImGui::GetContentRegionAvail().x, left + 200.0f);
     const float x0 = origin.x + left + 18.0f, x1 = origin.x + width - 12.0f;
@@ -447,8 +514,8 @@ void Sequencer::timeline(EditorContext& ctx) {
     const auto tx = [&](float t) { return x0 + t * pps; };
     const auto xt = [&](float x) { return (x - x0) / pps; };
     const ImVec2 mouse = ImGui::GetIO().MousePos;
-    const int rows = 1 + static_cast<int>(seq_.tracks.size()); // the camera cut row, then the tracks
-    const float bottom = origin.y + rulerH + rows * rowH;
+    const std::vector<Row> list = rows();
+    const float bottom = origin.y + rulerH + static_cast<float>(list.size()) * rowH;
 
     // Ruler: seconds labelled, frames ticked when there's room; drag to scrub.
     dl->AddRectFilled({x0 - 10, origin.y}, {x1 + 10, origin.y + rulerH}, ImGui::GetColorU32(ImGuiCol_FrameBg));
@@ -465,34 +532,89 @@ void Sequencer::timeline(EditorContext& ctx) {
     ImGui::InvisibleButton("##ruler", {x1 - x0 + 20, rulerH});
     if (ImGui::IsItemActive()) setTime(snap(xt(mouse.x))), playing_ = false;
 
-    const auto rowY = [&](int row) { return origin.y + rulerH + row * rowH; };
-    // Left column: what each row animates; right: its keys.
-    for (int row = 0; row < rows; ++row) {
-        const float y = rowY(row);
-        const bool cutRow = row == 0;
-        const int ti = row - 1;
-        if (row % 2) dl->AddRectFilled({origin.x, y}, {x1 + 10, y + rowH}, ImGui::GetColorU32(ImGuiCol_TableRowBgAlt));
-        if (!cutRow && ti == selectedTrack_) dl->AddRectFilled({origin.x, y}, {x1 + 10, y + rowH}, ImGui::GetColorU32(ImGuiCol_Header, 0.5f));
-        ImGui::PushID(row);
+    // A fold arrow for entity / component rows; returns true when it was clicked.
+    const auto fold = [&](const std::string& key) {
+        const bool closed = std::ranges::contains(collapsed_, key);
+        ImGui::PushStyleColor(ImGuiCol_Button, 0);
+        const bool clicked = ImGui::ArrowButton("##fold", closed ? ImGuiDir_Right : ImGuiDir_Down);
+        ImGui::PopStyleColor();
+        if (clicked) closed ? (void)std::erase(collapsed_, key) : collapsed_.push_back(key);
+        return clicked;
+    };
+    bool changedRows = false; // a row went away: stop drawing this frame's (stale) list
+    for (size_t row = 0; row < list.size() && !changedRows; ++row) {
+        const Row& rw = list[row];
+        const float y = origin.y + rulerH + static_cast<float>(row) * rowH;
+        const bool cutRow = rw.type == Row::Type::Cut, trackRow = rw.type == Row::Type::Track;
+        const int ti = rw.track;
+        const seq::Binding* b = rw.binding >= 0 ? &seq_.bindings[static_cast<size_t>(rw.binding)] : nullptr;
+        if (rw.type == Row::Type::Entity) dl->AddRectFilled({origin.x, y}, {x1 + 10, y + rowH}, ImGui::GetColorU32(ImGuiCol_FrameBg, 0.8f));
+        else if (row % 2) dl->AddRectFilled({origin.x, y}, {x1 + 10, y + rowH}, ImGui::GetColorU32(ImGuiCol_TableRowBgAlt));
+        if (trackRow && ti == selectedTrack_) dl->AddRectFilled({origin.x, y}, {x1 + 10, y + rowH}, ImGui::GetColorU32(ImGuiCol_Header, 0.5f));
+        ImGui::PushID(static_cast<int>(row));
         ImGui::SetCursorScreenPos({origin.x + style.FramePadding.x, y + 2});
-        if (cutRow) {
+        switch (rw.type) {
+        case Row::Type::Cut:
             ImGui::AlignTextToFramePadding();
             ImGui::TextColored(ImColor(kCutColor), "Camera Cuts");
             ImGui::SetItemTooltip("Select a camera, + Track > Camera Cut to it here");
-        } else {
+            break;
+        case Row::Type::Entity: {
+            fold(groupKey(rw.binding));
+            ImGui::SameLine(0, 2);
+            ImGui::AlignTextToFramePadding();
+            const std::string name = label(ctx, *b);
+            ImGui::TextUnformatted(name.c_str());
+            if (ImGui::IsItemClicked())
+                if (const entt::entity e = seq::resolve({ctx.scene}, *b); e != entt::null) ctx.selection.set(e);
+            ImGui::SetItemTooltip("%s (click: select it in the level)", name.c_str());
+            ImGui::SetCursorScreenPos({origin.x + left - 48, y + 2});
+            if (ImGui::SmallButton("+")) ImGui::OpenPopup("##addProp");
+            ImGui::SetItemTooltip("Animate another of its properties");
+            if (ImGui::BeginPopup("##addProp")) {
+                propertyMenu(ctx, seq::resolve({ctx.scene}, *b), {});
+                ImGui::EndPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("x")) removeEntity(rw.binding), changedRows = true;
+            ImGui::SetItemTooltip("Take it (and all its tracks) out of the sequence");
+            break;
+        }
+        case Row::Type::Component: {
+            ImGui::SetCursorScreenPos({origin.x + style.FramePadding.x + indent, y + 2});
+            fold(groupKey(rw.binding, rw.component));
+            ImGui::SameLine(0, 2);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(rw.component.c_str());
+            ImGui::SetCursorScreenPos({origin.x + left - 48, y + 2});
+            if (ImGui::SmallButton("+")) ImGui::OpenPopup("##addProp");
+            ImGui::SetItemTooltip("Animate another %s property", rw.component.c_str());
+            if (ImGui::BeginPopup("##addProp")) {
+                propertyMenu(ctx, seq::resolve({ctx.scene}, *b), rw.component);
+                ImGui::EndPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("x")) {
+                std::erase_if(seq_.tracks, [&](const seq::Track& t) { return t.target.same(*b) && t.component == rw.component; });
+                selected_.reset(), selectedTrack_ = -1, dirty_ = needApply_ = changedRows = true;
+            }
+            ImGui::SetItemTooltip("Remove its %s tracks", rw.component.c_str());
+            break;
+        }
+        case Row::Type::Track: {
             seq::Track& t = seq_.tracks[static_cast<size_t>(ti)];
+            ImGui::SetCursorScreenPos({origin.x + style.FramePadding.x + indent * 2.5f, y + 2});
             bool on = !t.muted;
             if (ImGui::Checkbox("##on", &on)) t.muted = !on, dirty_ = needApply_ = true;
             ImGui::SetItemTooltip("Off: mute this track");
             ImGui::SameLine();
             ImGui::AlignTextToFramePadding();
-            const std::string name = label(ctx, t.target) + "  " + t.component + "." + t.property;
-            ImGui::TextUnformatted(name.c_str());
+            ImGui::TextUnformatted(t.property.c_str());
             if (ImGui::IsItemClicked()) {
                 selectedTrack_ = ti;
                 if (const entt::entity e = seq::resolve({ctx.scene}, t.target); e != entt::null) ctx.selection.set(e);
             }
-            ImGui::SetItemTooltip("%s (click: select it in the level)", name.c_str());
+            ImGui::SetItemTooltip("%s  %s.%s", label(ctx, t.target).c_str(), t.component.c_str(), t.property.c_str());
             ImGui::SetCursorScreenPos({origin.x + left - 62, y + 2});
             if (ImGui::SmallButton("Key")) {
                 if (const auto v = seq::read({ctx.scene}, t)) seq::setKey(t, time_, *v, 1.0f / seq_.fps), dirty_ = true;
@@ -502,18 +624,39 @@ void Sequencer::timeline(EditorContext& ctx) {
             if (ImGui::SmallButton("x")) {
                 seq_.tracks.erase(seq_.tracks.begin() + ti);
                 if (selectedTrack_ == ti) selectedTrack_ = -1;
-                selected_.reset(), dirty_ = true;
-                ImGui::PopID();
-                break;
+                selected_.reset(), dirty_ = needApply_ = changedRows = true;
             }
             ImGui::SetItemTooltip("Remove the track");
+            break;
+        }
+        }
+        if (changedRows) {
+            ImGui::PopID();
+            break;
+        }
+
+        const float cy = y + rowH * 0.5f, r = rowH * 0.3f;
+        if (!cutRow && !trackRow) { // a group: its tracks' keys, summed up (click one: the playhead goes there)
+            std::vector<float> times;
+            for (const seq::Track& t : seq_.tracks)
+                if (t.target.same(*b) && (rw.component.empty() || t.component == rw.component))
+                    for (const seq::Key& k : t.keys) times.push_back(k.time);
+            std::ranges::sort(times);
+            times.erase(std::unique(times.begin(), times.end(), [&](float a, float c2) { return std::fabs(a - c2) < 0.5f / seq_.fps; }), times.end());
+            ImGui::SetCursorScreenPos({x0 - 8, y});
+            ImGui::InvisibleButton("##sum", {x1 - x0 + 16, rowH});
+            if (ImGui::IsItemClicked())
+                for (const float t : times)
+                    if (std::fabs(mouse.x - tx(t)) <= r + 2) setTime(t), playing_ = false;
+            for (const float t : times) diamond(dl, {tx(t), cy}, r * 0.8f, IM_COL32(170, 170, 180, 255), seq::Interp::Smooth);
+            ImGui::PopID();
+            continue;
         }
 
         // Keys: click to select, drag to move (on the frame grid), double-click to add, right-click for options.
         ImGui::SetCursorScreenPos({x0 - 8, y});
         ImGui::InvisibleButton("##keys", {x1 - x0 + 16, rowH});
         const bool hovered = ImGui::IsItemHovered();
-        const float cy = y + rowH * 0.5f, r = rowH * 0.3f;
         const auto count = cutRow ? seq_.cuts.size() : seq_.tracks[static_cast<size_t>(ti)].keys.size();
         const auto timeOf = [&](size_t k) { return cutRow ? seq_.cuts[k].time : seq_.tracks[static_cast<size_t>(ti)].keys[k].time; };
         int under = -1;
@@ -552,8 +695,8 @@ void Sequencer::timeline(EditorContext& ctx) {
         if (ImGui::BeginPopup("##keyMenu")) {
             if (!cutRow && selected_ && selected_->key < static_cast<int>(seq_.tracks[static_cast<size_t>(ti)].keys.size())) {
                 seq::Key& k = seq_.tracks[static_cast<size_t>(ti)].keys[static_cast<size_t>(selected_->key)];
-                for (const auto& [label, mode] : {std::pair{"Smooth", seq::Interp::Smooth}, std::pair{"Linear", seq::Interp::Linear}, std::pair{"Constant", seq::Interp::Constant}})
-                    if (ImGui::MenuItem(label, nullptr, k.interp == mode)) k.interp = mode, dirty_ = needApply_ = true;
+                for (const auto& [name, mode] : {std::pair{"Smooth", seq::Interp::Smooth}, std::pair{"Linear", seq::Interp::Linear}, std::pair{"Constant", seq::Interp::Constant}})
+                    if (ImGui::MenuItem(name, nullptr, k.interp == mode)) k.interp = mode, dirty_ = needApply_ = true;
                 ImGui::Separator();
             }
             if (ImGui::MenuItem("Delete", "Del") && selected_) {
@@ -566,12 +709,13 @@ void Sequencer::timeline(EditorContext& ctx) {
             }
             ImGui::EndPopup();
         }
-        // Draw them (cuts: a marker and the camera's name until the next cut).
-        for (size_t k = 0; k < count; ++k) {
+        // Draw them (cuts: a marker and the camera's name until the next cut). The count may have changed in the menu.
+        const auto drawn = cutRow ? seq_.cuts.size() : seq_.tracks[static_cast<size_t>(ti)].keys.size();
+        for (size_t k = 0; k < drawn; ++k) {
             const bool sel = selected_ && selected_->track == (cutRow ? -1 : ti) && selected_->key == static_cast<int>(k);
             const ImVec2 c{tx(timeOf(k)), cy};
             if (cutRow) {
-                const float end = k + 1 < count ? tx(seq_.cuts[k + 1].time) : x1;
+                const float end = k + 1 < drawn ? tx(seq_.cuts[k + 1].time) : x1;
                 dl->AddRectFilled({c.x, y + 3}, {end, y + rowH - 3}, IM_COL32(60, 90, 140, 160), 3.0f);
                 dl->AddLine({c.x, y + 2}, {c.x, y + rowH - 2}, sel ? kKeySelected : kCutColor, 2.0f);
                 dl->PushClipRect({c.x, y}, {end, y + rowH}, true);
@@ -588,8 +732,8 @@ void Sequencer::timeline(EditorContext& ctx) {
     dl->AddTriangleFilled({tx(time_) - 6, origin.y}, {tx(time_) + 6, origin.y}, {tx(time_), origin.y + 8}, IM_COL32(230, 70, 70, 255));
     ImGui::SetCursorScreenPos({origin.x, bottom + 4});
     ImGui::Dummy({width, 1});
-    if (seq_.tracks.empty())
-        ImGui::TextDisabled("Select something, then + Track (or turn on Auto-key and just change it). Double-click a row to add a key; drag keys to move them.");
+    if (seq_.bindings.empty())
+        ImGui::TextDisabled("Select something, then + Track > Add it (or turn on Auto-key and just change it). Double-click a row to add a key; drag keys to move them.");
 }
 
 } // namespace editor

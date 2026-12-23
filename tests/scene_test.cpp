@@ -1490,6 +1490,40 @@ void coopEditing() {
     const bool argsSet = args.contains("speed") && std::get<double>(args.at("speed")) == 2.5 && args.contains("lit") && !std::get<bool>(args.at("lit"));
     check(listed && added && argsSet && card.update(s, {.back = true}) == editor::CoopCard::Outcome::Close, "Co-op card: add component, script args");
 
+    // A game component from its fields(): lists (add / remove), entity refs (picked), "call:" choices.
+    const entt::entity lever = s.create("Lever");
+    const entt::entity door = s.create("Door");
+    s.registry().emplace<Interactable>(lever);
+    editor::CoopCard fc;
+    fc.open(s, lever, nullptr, nullptr, [](const Scene&, entt::entity) { return std::vector<std::string>{"open", "close"}; });
+    const auto fgo = [&](const std::string& field, editor::CoopCard::Row::Kind kind) {
+        const auto at = [&] {
+            const auto rows = fc.rows(s);
+            const auto it = std::ranges::find_if(rows, [&](const auto& r) { return r.field == field && r.kind == kind; });
+            return it == rows.end() ? -1 : static_cast<int>(it - rows.begin());
+        };
+        for (int i = 0; i < 300 && fc.cursor() != at(); ++i) fc.update(s, {.move = 1});
+        return fc.cursor() == at();
+    };
+    using RK = editor::CoopCard::Row::Kind;
+    fgo("Interactable", RK::Component);
+    for (int i = 0; i < 300 && fc.rows(s)[static_cast<size_t>(fc.cursor())].label != "Interactable"; ++i) fc.update(s, {.move = 1});
+    fc.update(s, {.press = true}); // open it
+    const bool addRow = fgo("options", RK::AddItem);
+    fc.update(s, {.press = true});
+    fc.update(s, {.press = true}); // two options
+    const bool two = s.registry().get<Interactable>(lever).options.size() == 2;
+    fgo("options/1/target", RK::Entity);
+    const bool asks = fc.update(s, {.press = true}) == editor::CoopCard::Outcome::Pick && fc.picking();
+    fc.pick(s, door);
+    fgo("options/1/call", RK::Choice);
+    fc.update(s, {.press = true}); // "" -> open
+    fgo("options/0", RK::RemoveItem);
+    fc.update(s, {.press = true});
+    const auto& opts = s.registry().get<Interactable>(lever).options;
+    check(addRow && two && asks && opts.size() == 1 && opts[0].target.id == s.idOf(door) && opts[0].call == "open",
+          "Co-op card: game component lists, entity refs picked, call choices");
+
     // A material's parameters: a bare material gets an instance of the entity's own on the first change, saved on close.
     const auto mdir = std::filesystem::temp_directory_path() / "eng_coopmat";
     std::filesystem::remove_all(mdir);

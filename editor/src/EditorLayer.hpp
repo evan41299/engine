@@ -200,7 +200,8 @@ private:
     std::vector<CoopPing> coopPings_;
     [[nodiscard]] int coopHolder(eng::EntityId id, const CoopMember* except = nullptr) const; // the pad holding it (grabbed / card), or -1
     void coopIdle(CoopMember& m, ImVec2 viewSize);    // flying about: A grab, Y card, RT again, D-pad undo / redo / view / clean, R3 ping
-    bool coopCard(CoopMember& m);                     // the card has their controller this frame (false once it closes)
+    bool coopCard(CoopMember& m, ImVec2 viewSize);
+    [[nodiscard]] entt::entity coopPointedAt(const CoopMember& m, ImVec2 viewSize) const; // under their cursor (its topmost parent)                     // the card has their controller this frame (false once it closes)
     void coopCloseCard(CoopMember& m, bool remove = false);
     void coopFinish(CoopMember& m);                   // card closed (step recorded), placement cancelled
     void coopBackup();                                // the level into <project>/Backups/<Level>_<date>_<time>.scene.json

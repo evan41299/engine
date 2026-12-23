@@ -21,6 +21,7 @@
 #include <engine/scene/Scene.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
+#include "CoopFields.hpp"
 #include "CoopHistory.hpp"
 
 using namespace eng;
@@ -150,7 +151,7 @@ void CoopCard::scriptRows(Scene& scene, entt::entity e, std::vector<Row>& out) c
         else if (const auto* c = std::get_if<EntityRef>(&v)) {
             const entt::entity t = c->id ? scene.find(c->id) : entt::null;
             const auto* tag = t != entt::null ? scene.registry().try_get<Tag>(t) : nullptr;
-            r.kind = Row::Kind::Text, r.value = tag ? tag->name : "(none)";
+            r.kind = Row::Kind::Entity, r.value = tag ? tag->name : "(none)";
         } else if (const auto* col = std::get_if<Color>(&v)) {
             const unsigned char ch[]{col->r, col->g, col->b, col->a};
             for (int k = 0; k < 4; ++k) {
@@ -310,7 +311,38 @@ bool CoopCard::editParam(Scene& scene, entt::entity e, const Row& r, float a, in
     return true;
 }
 
+bool CoopCard::pick(Scene& scene, entt::entity target, std::string* why) {
+    const entt::entity e = scene.find(id_);
+    if (!picking_ || e == entt::null) return picking_.reset(), false;
+    const Row r = *picking_;
+    const EntityRef ref{target != entt::null ? scene.idOf(target) : EntityId{}};
+    if (!r.arg.empty() && scripts_) { // a script's `arg Door door`: only entities running door.swag
+        Script& s = scene.registry().get<Script>(e);
+        const auto& infos = scripts_->args(s.path);
+        const auto info = std::ranges::find(infos, r.arg, &ScriptArgInfo::name);
+        if (info == infos.end()) return picking_.reset(), false;
+        if (target != entt::null && !info->entityType.empty() && info->entityType != "Entity") {
+            const auto* ts = scene.registry().try_get<Script>(target);
+            std::string want = info->entityType, has = ts ? std::filesystem::path(ts->path).stem().string() : "";
+            for (char& c : want) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            for (char& c : has) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (want != has) {
+                if (why) *why = "Needs a " + info->entityType;
+                return false; // still picking
+            }
+        }
+        s.args[r.arg] = ref;
+        scripts_->applyArgs(e);
+    } else if (!r.field.empty()) {
+        if (const game::ComponentType* type = game::registry().component(r.component))
+            coopfields::edit(scene, e, *type, r, calls_, {coopfields::Edit::Op::Set, 0.0f, 0, false, nullptr, ref});
+    }
+    picking_.reset();
+    return true;
+}
+
 void CoopCard::close() {
+    picking_.reset();
     open_ = false;
     if (materials_)
         for (const std::string& key : std::exchange(editedMaterials_, {}))
@@ -337,9 +369,10 @@ std::vector<std::string> CoopCard::choicesFor(Scene& scene, entt::entity e, cons
     return {};
 }
 
-void CoopCard::open(Scene& scene, entt::entity e, ScriptSystem* scripts, MaterialLibrary* materials) {
+void CoopCard::open(Scene& scene, entt::entity e, ScriptSystem* scripts, MaterialLibrary* materials, Calls calls) {
     if (open_) close();
-    scripts_ = scripts, materials_ = materials, adding_ = false, held_ = 0.0f;
+    scripts_ = scripts, materials_ = materials, calls_ = std::move(calls), adding_ = false, held_ = 0.0f;
+    picking_.reset();
     open_ = scene.registry().valid(e);
     if (!open_) return;
     id_ = scene.idOf(e);
@@ -370,7 +403,8 @@ std::vector<CoopCard::Row> CoopCard::rows(Scene& scene) const {
         Row head;
         head.kind = Row::Kind::Component, head.label = comp, head.component = comp, head.path = json::json_pointer("/" + comp), head.value = open ? "-" : "+";
         out.push_back(std::move(head));
-        if (open && comp == "Script" && scripts_) scriptRows(scene, e, out);
+        if (const game::ComponentType* type = open ? game::registry().component(comp) : nullptr) coopfields::rows(scene, e, *type, calls_, out);
+        else if (open && comp == "Script" && scripts_) scriptRows(scene, e, out);
         else if (open) flatten(scene, e, comp, v, json::json_pointer("/" + comp), "", 1, out);
         if (open && comp == "MeshRenderer" && materials_) materialRows(scene, e, out);
     }
@@ -421,6 +455,20 @@ CoopCard::Outcome CoopCard::update(Scene& scene, const Input& in) {
     const float a = std::abs(in.adjust) > 0.2f ? in.adjust * std::abs(in.adjust) * boost : 0.0f;
     if (!r.arg.empty()) return scripts_ && editArg(scene, e, r, a * in.dt, in.step, in.press) ? Outcome::Changed : Outcome::None;
     if (!r.param.empty()) return materials_ && editParam(scene, e, r, a * in.dt, in.step, in.press) ? Outcome::Changed : Outcome::None;
+    if (r.kind == K::Entity) { // A: point at one (pick())
+        if (in.press) picking_ = r;
+        return in.press ? Outcome::Pick : Outcome::None;
+    }
+    if (!r.field.empty()) { // a game component's field, list element added / removed
+        const game::ComponentType* type = game::registry().component(r.component);
+        if (!type || r.kind == K::Item) return Outcome::None;
+        coopfields::Edit ed{coopfields::Edit::Op::Value, a * in.dt, in.step, in.press, &carry_, {}};
+        if (r.kind == K::AddItem || r.kind == K::RemoveItem) {
+            if (!in.press) return Outcome::None;
+            ed.op = r.kind == K::AddItem ? coopfields::Edit::Op::Add : coopfields::Edit::Op::Remove;
+        }
+        return coopfields::edit(scene, e, *type, r, calls_, ed) ? Outcome::Changed : Outcome::None;
+    }
     if (r.kind == K::Component) {
         if (in.press && !expanded_.erase(r.component)) expanded_.insert(r.component);
         return Outcome::None;

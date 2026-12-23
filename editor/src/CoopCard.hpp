@@ -1,4 +1,6 @@
 #pragma once
+#include <functional>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -27,7 +29,7 @@ namespace editor {
 class CoopCard {
 public:
     struct Row {
-        enum class Kind { Component, Number, Integer, Toggle, Choice, Text, Angle, AddMenu, Add, Delete };
+        enum class Kind { Component, Number, Integer, Toggle, Choice, Text, Angle, Entity, Item, AddItem, RemoveItem, AddMenu, Add, Delete };
         Kind kind = Kind::Text;
         std::string label;     // "position y", "Light"
         std::string component; // its component
@@ -39,7 +41,11 @@ public:
         std::string arg;       // a script arg's name (Script rows)
         int channel = -1;      // a color arg's r, g, b, a; a vector parameter's x, y, z, w
         std::string param;     // a material parameter's name (MeshRenderer rows)
+        std::string field;     // a game component field's path from its fields(): "options/1/target" (lists by index)
+        float min = 0, max = 0; // its range, when max > min
     };
+    /// What a "call:<ref>" text field offers for an entity (its script's functions, component actions).
+    using Calls = std::function<std::vector<std::string>(const eng::Scene&, entt::entity)>;
     struct Input {
         int move = 0;        // D-pad up / down: -1 / +1
         int step = 0;        // D-pad left / right: a step down / up
@@ -48,10 +54,16 @@ public:
         bool back = false;   // B: out of the add list, else close
         float dt = 0.0f;
     };
-    enum class Outcome { None, Changed, Delete, Close };
+    enum class Outcome { None, Changed, Delete, Close, Pick }; // Pick: an entity field wants one pointed at (pick())
 
     /// scripts: Script args; materials: material parameters (either may be null: not shown).
-    void open(eng::Scene& scene, entt::entity e, eng::ScriptSystem* scripts = nullptr, eng::MaterialLibrary* materials = nullptr);
+    void open(eng::Scene& scene, entt::entity e, eng::ScriptSystem* scripts = nullptr, eng::MaterialLibrary* materials = nullptr, Calls calls = {});
+    /// After Outcome::Pick: the entity for that field (null: none). False (and nothing set) if the field
+    /// can't take it ("Needs a Door"); `why` says.
+    bool pick(eng::Scene& scene, entt::entity target, std::string* why = nullptr);
+    void cancelPick() noexcept { picking_.reset(); }
+    [[nodiscard]] bool picking() const noexcept { return picking_.has_value(); }
+    [[nodiscard]] const std::string& pickingLabel() const noexcept { static const std::string none; return picking_ ? picking_->label : none; }
     void close(); // saves material instances it changed
     [[nodiscard]] bool isOpen() const noexcept { return open_; }
     [[nodiscard]] eng::EntityId id() const noexcept { return id_; }
@@ -89,6 +101,8 @@ private:
     float held_ = 0.0f;  // how long the stick has been held on this row: the faster it changes
     eng::ScriptSystem* scripts_ = nullptr;
     eng::MaterialLibrary* materials_ = nullptr;
+    Calls calls_;
+    std::optional<Row> picking_;
     std::set<std::string> editedMaterials_;
     void materialRows(eng::Scene& scene, entt::entity e, std::vector<Row>& out) const;
     bool editParam(eng::Scene& scene, entt::entity e, const Row& r, float a, int step, bool press);

@@ -100,6 +100,8 @@ struct InteractorState {
     float dragDistance = 0.0f;
     float pressing = -1.0f;       ///< seconds interact has been down on something grabbable (-1: not)
     float dropping[2]{-1.0f, -1.0f};
+    float charge[2]{};            ///< 0..1: how far a throw is wound up (the item pulls back and shakes)
+    int pressHand = -1;           ///< the empty hand whose trigger started this interact press (-1: interact itself)
     bool wasUse[2]{}, wasDrop[2]{};
 };
 
@@ -131,7 +133,7 @@ public:
 
     // ---- Hands (game/Hands.hpp) ----
     /// Into a free hand (right first; both for a two-handed one). False: not a Pickup, held, or no hand free.
-    bool pickUp(Scene& scene, ScriptSystem& scripts, entt::entity by, entt::entity item);
+    bool pickUp(Scene& scene, ScriptSystem& scripts, entt::entity by, entt::entity item, int preferHand = -1); // 0 left, 1 right
     /// Lets go of what's in that hand: speed 0 drops it, more throws it along the aim.
     bool release(Scene& scene, ScriptSystem& scripts, entt::entity by, Hand hand, float speed);
     /// Starts pulling a physics body (it must be light enough). False if it can't.

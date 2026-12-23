@@ -1341,6 +1341,19 @@ when me.pickedUp(by, hand)
     run(1);
     check(st()->hand[1] == entt::null && !reg.any_of<HeldBy, PhysicsOff>(mug) && reg.all_of<PhysicsBody>(mug) && hierarchy::parentOf(reg, mug) == entt::null,
           "a tap of drop lets go: physics again, in the world");
+    reg.get<TransformComponent>(mug).position = {0, 1.56f, -1.5f};
+    reg.get<TransformComponent>(mug).rotation = QuaternionIdentity();
+    scene.invalidateBody(mug);
+    run(3);
+    hold(InputFrame::kKeys + MOUSE_BUTTON_RIGHT, 2); // the left hand's use button, empty: interacts, into that hand
+    run(1);
+    const bool leftHand = st()->hand[0] == mug;
+    dev.keysMouse.set(KEY_Z);
+    run(40);
+    const float pulled = reg.get<TransformComponent>(mug).position.z - reg.get<Hands>(player).leftHold.z;
+    dev.keysMouse.reset(KEY_Z);
+    run(2);
+    check(leftHand && pulled > 0.15f && st()->hand[0] == entt::null, "an empty hand's trigger picks up into that hand; winding up a throw pulls it back");
     in.pickUp(scene, scripts, player, mug);
     dev.keysMouse.set(KEY_C);
     run(66);

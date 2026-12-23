@@ -11,9 +11,12 @@ namespace eng {
 /// physics objects Skyrim-style. All C++ (game/Interaction.cpp drives it); what a held item *does*
 /// is its own Interactable options with button Held, i.e. its script.
 ///
-///     interact (E, pad X)        tap: pick up a Pickup (right hand first)   hold: drag it, or any physics body
-///     useLeft / useRight         LT / RT, RMB / LMB: the held item's Held options (its script)
-///     dropLeft / dropRight       LB / RB, Z / C: tap drops, hold and let go throws (the longer, the farther)
+///     useLeft / useRight         LT / RT, RMB / LMB: with something in that hand, its Held options (its
+///                                script); empty, it interacts: tap picks up into that hand, hold drags,
+///                                else the focus's Use option. Both hands full: no interacting
+///     interact (E)               the same with either hand (right first); pad X isn't used with Hands
+///     dropLeft / dropRight       LB / RB, Z / C: tap drops, hold and let go throws (the longer, the farther:
+///                                the item winds back and shakes as it charges)
 ///
 /// Dragging: up to strength x carryFraction kg floats to the middle of the view; up to strength (x 1.5
 /// with both hands free) drags along the ground, slower the heavier, and is let go past dragBreak.

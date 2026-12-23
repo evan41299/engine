@@ -24,6 +24,12 @@ Vector3 velocityOf(Scene& scene, entt::entity e) {
 }
 
 Vec3f phys(Vector3 v) { return {v.x, v.y, v.z}; }
+
+/// Where a held item sits, under the eye.
+Vector3 holdPoint(const Hands& hands, const Pickup& pick, Hand hand) {
+    const Vector3 at = pick.twoHanded ? Vector3Lerp(hands.leftHold, hands.rightHold, 0.5f) : hand == Hand::Left ? hands.leftHold : hands.rightHold;
+    return Vector3Add(at, pick.holdOffset);
+}
 } // namespace
 
 void Pickup::fields(Fields& f) {
@@ -51,7 +57,7 @@ float Interactions::pullStrength(const Scene& scene, entt::entity by) const {
     return free == 0 ? 0.0f : hands->strength * (free == 2 ? kBothHands : 1.0f);
 }
 
-bool Interactions::pickUp(Scene& scene, ScriptSystem& scripts, entt::entity by, entt::entity item) {
+bool Interactions::pickUp(Scene& scene, ScriptSystem& scripts, entt::entity by, entt::entity item, int preferHand) {
     auto& reg = scene.registry();
     const auto* hands = reg.try_get<Hands>(by);
     const auto* pick = reg.valid(item) ? reg.try_get<Pickup>(item) : nullptr;
@@ -60,6 +66,8 @@ bool Interactions::pickUp(Scene& scene, ScriptSystem& scripts, entt::entity by, 
     Hand hand = Hand::Right;
     if (pick->twoHanded) {
         if (st.hand[0] != entt::null || st.hand[1] != entt::null) return false;
+    } else if (preferHand == 0 && st.hand[0] == entt::null) {
+        hand = Hand::Left; // the hand whose trigger picked it up
     } else if (st.hand[1] != entt::null) {
         if (st.hand[0] != entt::null) return false;
         hand = Hand::Left;
@@ -71,9 +79,8 @@ bool Interactions::pickUp(Scene& scene, ScriptSystem& scripts, entt::entity by, 
     reg.emplace_or_replace<HeldBy>(item, by, hand);
     const entt::entity eye = eyeOf(reg, by);
     hierarchy::attach(reg, item, eye);
-    const Vector3 at = pick->twoHanded ? Vector3Lerp(hands->leftHold, hands->rightHold, 0.5f) : hand == Hand::Left ? hands->leftHold : hands->rightHold;
     auto& t = reg.get<TransformComponent>(item);
-    t.position = Vector3Add(at, pick->holdOffset);
+    t.position = holdPoint(*hands, *pick, hand);
     t.rotation = QuaternionFromEuler(pick->holdRotation.x * DEG2RAD, pick->holdRotation.y * DEG2RAD, pick->holdRotation.z * DEG2RAD);
     reg.emplace_or_replace<PreviousPose>(item, t.position, t.rotation); // no smear from where it was
     if (pick->twoHanded) st.hand[0] = st.hand[1] = item;
@@ -182,8 +189,10 @@ void Interactions::handsTick(Scene& scene, Input& input, ScriptSystem& scripts, 
     }
     const PlayerId p = hierarchy::ownerOf(reg, by);
 
-    // interact: tap picks up, hold drags (on something grabbable); letting go ends a drag.
-    const bool down = controlDown(input, "interact", {"e", "pad_x"}, p);
+    // interact (E, or an empty hand's trigger): tap picks up (into that hand), hold drags; letting go ends a drag.
+    int trigger = -1;
+    const bool down = handsInteractDown(input, st, p, &trigger);
+    if (down && !st.wasDown[0] && st.pressing < 0.0f) st.pressHand = trigger;
     if (st.dragged != entt::null) {
         if (!down) st.dragged = entt::null, st.pressing = -1.0f;
     } else if (down && st.pressing < 0.0f && !st.wasDown[0] && st.grabbable) {
@@ -195,7 +204,7 @@ void Interactions::handsTick(Scene& scene, Input& input, ScriptSystem& scripts, 
                 if (!startDrag(scene, by, st.focus)) st.pressing = -1.0f; // too heavy: nothing
             }
         } else {
-            if (st.pressing < kHoldToDrag && st.focus != entt::null) pickUp(scene, scripts, by, st.focus);
+            if (st.pressing < kHoldToDrag && st.focus != entt::null) pickUp(scene, scripts, by, st.focus, st.pressHand);
             st.pressing = -1.0f;
         }
         if (st.dragged != entt::null) st.pressing = -1.0f;
@@ -211,7 +220,19 @@ void Interactions::handsTick(Scene& scene, Input& input, ScriptSystem& scripts, 
         const bool drop = hand == Hand::Left ? controlDown(input, "dropLeft", {"z", "pad_lb"}, p) : controlDown(input, "dropRight", {"c", "pad_rb"}, p);
         if (drop && st.dropping[i] < 0.0f && !st.wasDrop[i]) st.dropping[i] = 0.0f;
         else if (drop && st.dropping[i] >= 0.0f) st.dropping[i] += dt;
-        else if (!drop && st.dropping[i] >= 0.0f) {
+        // Winding up a throw: the item pulls back (and up, out to its side) the longer it's held, shaking more near full.
+        const float charge = st.dropping[i] >= 0.0f ? std::clamp((st.dropping[i] - kHoldToThrow) / (kFullThrow - kHoldToThrow), 0.0f, 1.0f) : 0.0f;
+        if (const entt::entity item = st.hand[i]; item != entt::null && (charge > 0.0f || st.charge[i] > 0.0f)) {
+            const auto* hands = reg.try_get<Hands>(by);
+            const auto* pick = reg.try_get<Pickup>(item);
+            if (hands && pick) {
+                const float side = hand == Hand::Left ? -1.0f : 1.0f, shake = 0.014f * charge * charge, t = static_cast<float>(time_);
+                const Vector3 back{0.06f * side * charge + shake * std::sin(t * 53.0f), 0.07f * charge + shake * std::sin(t * 61.0f + 1.3f), 0.32f * charge};
+                reg.get<TransformComponent>(item).position = Vector3Add(holdPoint(*hands, *pick, pick->twoHanded ? Hand::Right : hand), back);
+            }
+        }
+        st.charge[i] = charge;
+        if (!drop && st.dropping[i] >= 0.0f) {
             const float t = st.dropping[i];
             st.dropping[i] = -1.0f;
             const auto* hands = reg.try_get<Hands>(by);

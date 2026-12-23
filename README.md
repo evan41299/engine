@@ -1253,7 +1253,7 @@ players / non-players) and a list of **options**. Each option:
 | Field | What it does |
 |---|---|
 | Label | what the prompt says: Open, Pick up, Talk |
-| Button | Use (the `interact` action: E, pad X), Alt (`interact2`: F, pad Y), or Held: while it's in a hand, that hand's use button (see Hands), and the function also gets the hand: `use(by, label, hand)` |
+| Button | Use (the `interact` action: E, pad X; with Hands: E or an empty hand's trigger), Alt (`interact2`: F, pad Y), or Held: while it's in a hand, that hand's use button (see Hands), and the function also gets the hand: `use(by, label, hand)` |
 | Mode | Press, or Hold for Hold Time seconds (a bar fills) |
 | Target | whose function runs: none = this entity, or another (a lever's door) |
 | Call | a function of the target's script, or a **component action**; the picker lists both. Empty: only the events |
@@ -1292,9 +1292,9 @@ options with button **Held**, so a pickup's script stays about the item.
 
 | Control (action, unbound default) | Does |
 |---|---|
-| `interact` (E, pad X) | tap: pick up a Pickup into a free hand (right first). Hold: drag it, or any dynamic physics body; let go to drop it |
-| `useLeft` / `useRight` (RMB / LMB, LT / RT) | the item in that hand: its Held options (`drink(by, label, hand)`) |
-| `dropLeft` / `dropRight` (Z / C, LB / RB) | tap: drop it. Hold and let go: throw it along the aim, farther the longer (a second is full Throw Speed) |
+| `useLeft` / `useRight` (RMB / LMB, LT / RT) | something in that hand: its Held options (`drink(by, label, hand)`). Empty hand: interact with it: tap picks a Pickup up into that hand, hold drags it or any dynamic physics body, else the focus's Use option. With both hands full the triggers only use |
+| `interact` (E) | the same, either hand (right first). With Hands, pad X isn't interact: the triggers are |
+| `dropLeft` / `dropRight` (Z / C, LB / RB) | tap: drop it. Hold and let go: throw it along the aim, farther the longer (a second is full Throw Speed); winding up pulls it back and shakes it more as it charges |
 
 **Hands**: Strength (kg, the heaviest thing it can pull; x 1.5 with both hands free, none with both
 full), Carry Fraction (up to Strength x this floats to the middle of the view at the distance you grabbed

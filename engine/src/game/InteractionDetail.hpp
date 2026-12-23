@@ -43,4 +43,21 @@ inline bool controlDown(const Input& input, const char* action, std::initializer
 
 inline const char* handName(Hand h) { return h == Hand::Left ? "left" : "right"; }
 
+/// A hand's use button: LT / RMB (left), RT / LMB (right).
+inline bool useDown(const Input& input, Hand h, PlayerId p) {
+    return h == Hand::Left ? controlDown(input, "useLeft", {"mouse2", "pad_lt"}, p) : controlDown(input, "useRight", {"mouse1", "pad_rt"}, p);
+}
+
+/// With Hands, interact is E, or an *empty* hand's use button (on a pad: its trigger, not X), so with
+/// both hands full the triggers only use what's in them. `hand`: which trigger (-1: E).
+inline bool handsInteractDown(const Input& input, const InteractorState& st, PlayerId p, int* hand = nullptr) {
+    for (const Hand h : {Hand::Right, Hand::Left})
+        if (st.hand[static_cast<size_t>(h)] == entt::null && useDown(input, h, p)) {
+            if (hand) *hand = static_cast<int>(h);
+            return true;
+        }
+    if (hand) *hand = -1;
+    return controlDown(input, "interact", {"e"}, p);
+}
+
 } // namespace eng::interaction_detail

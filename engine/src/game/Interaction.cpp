@@ -81,7 +81,7 @@ std::vector<Interactions::Action>& actionList() {
 
 void InteractOption::fields(Fields& f) {
     f("label", label, {.tip = "What the prompt says: Open, Pick up, Talk"});
-    f("button", button, {.tip = "Which button: Use (interact: E, pad X), Alt (interact2: F, pad Y), or Held: while it's in a hand, that hand's use "
+    f("button", button, {.tip = "Which button: Use (interact: E, pad X; with Hands an empty hand's trigger), Alt (interact2: F, pad Y), or Held: while it's in a hand, that hand's use "
                                 "button (LT / RT), and the function also gets the hand (use(by, label, hand))",
                          .names = kButtons});
     f("mode", mode, {.tip = "Press, or Hold for Hold Time seconds", .names = kModes});
@@ -354,7 +354,8 @@ void Interactions::tick(Scene& scene, Input& input, ScriptSystem& scripts, float
         const PlayerId p = hierarchy::ownerOf(reg, e);
         for (const InteractButton b : {InteractButton::Use, InteractButton::Alt}) {
             const auto bi = static_cast<size_t>(b);
-            const bool down = buttonDown(input, b, p), pressed = down && !st.wasDown[bi];
+            const bool down = b == InteractButton::Use && reg.all_of<Hands>(e) ? handsInteractDown(input, st, p) : buttonDown(input, b, p);
+            const bool pressed = down && !st.wasDown[bi];
             st.wasDown[bi] = down;
             if (b == InteractButton::Use && (st.grabbable || st.dragged != entt::null)) continue; // Hands has the button
             const auto offer = std::ranges::find_if(st.offers, [&](const InteractOffer& o) { return o.button == b && o.allowed; });

@@ -75,9 +75,10 @@ public:
     const Texture2D& render(const Scene& scene, float alpha, int w, int h, PlayingMask playing, const HudFn& hud = {},
                             const std::function<void()>& world = {});
     /// The given cameras' views split the same way (one each), into one image: the editor's co-op mode.
-    /// `world(i)` draws overlays in view i's 3D pass. views() has their rectangles after.
+    /// `world(i)` draws overlays in view i's 3D pass; `options[i]`, when given, is view i's view mode and
+    /// show flags (else setView's). views() has their rectangles after.
     const Texture2D& renderCameras(const Scene& scene, float alpha, int w, int h, std::span<const Camera3D> cameras,
-                                   const std::function<void(size_t view)>& world = {});
+                                   const std::function<void(size_t view)>& world = {}, std::span<const ViewOptions> options = {});
 
     [[nodiscard]] std::span<const GameViewport> views() const noexcept { return {views_.data(), count_}; }
     /// The GI view `i` drew with in the last split render (stats, tests); nullptr with one view or GI off.
@@ -93,6 +94,7 @@ private:
     RenderPipeline* single_;
     ProjectSettings settings_;
     ViewOptions view_;
+    std::span<const ViewOptions> viewFor_; // per view, during renderCameras
     std::vector<std::unique_ptr<RenderPipeline>> owned_;
     std::vector<int> ownedMode_; // how each owned pipeline is configured: 0 not yet, 1 full, 2 split (no GI)
     std::array<GameViewport, kMaxPlayers> views_{};

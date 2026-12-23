@@ -54,6 +54,7 @@ public:
     void cancel(eng::Scene& scene);
     [[nodiscard]] bool adopted() const noexcept { return restore_.has_value(); }
     [[nodiscard]] bool active() const noexcept { return ghost_ != entt::null; }
+    [[nodiscard]] entt::entity target() const noexcept { return ghost_; } // what's being placed or moved
     [[nodiscard]] const PlacementRequest& request() const noexcept { return request_; }
 
     /// A frame: moves it under the mouse; confirms or cancels on the input. Placed: it stays in the
@@ -66,7 +67,7 @@ public:
     [[nodiscard]] std::optional<Vector3> surface() const noexcept { return surface_; }
 
     /// Its outline (in the 3D overlay pass) and the hint line (ImGui, over the viewport).
-    void drawWorld(const eng::Scene& scene) const;
+    void drawWorld(const eng::Scene& scene, Color color = {255, 200, 70, 255}) const;
     void drawHint(ImDrawList& dl, ImVec2 viewportMin, ImVec2 viewportSize, bool gamepad = false) const; // gamepad: its buttons in the hint
 
 private:

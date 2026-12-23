@@ -121,9 +121,9 @@ PlacementTool::Result PlacementTool::update(Scene& scene, const PlacementInput& 
     return Result::Active;
 }
 
-void PlacementTool::drawWorld(const Scene& scene) const {
+void PlacementTool::drawWorld(const Scene& scene, Color color) const {
     if (!active() || !scene.registry().valid(ghost_)) return;
-    for (const entt::entity e : hierarchy::subtree(scene.registry(), ghost_)) viewport::drawSelectionBox(scene, e, Color{255, 200, 70, 255});
+    for (const entt::entity e : hierarchy::subtree(scene.registry(), ghost_)) viewport::drawSelectionBox(scene, e, color);
     if (surface_) {
         const Vector3 p = *surface_;
         const Vector3 a = Vector3Normalize(Vector3CrossProduct(normal_, std::abs(normal_.y) < 0.9f ? Vector3{0, 1, 0} : Vector3{1, 0, 0}));

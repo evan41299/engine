@@ -32,6 +32,8 @@
 #include <engine/debug/DebugDraw.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
+#include "CoopCard.hpp"
+#include "CoopHistory.hpp"
 #include <engine/scene/Particles.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
@@ -1390,6 +1392,74 @@ when me.pickedUp(by, hand)
     std::filesystem::remove_all(dir);
 }
 
+void coopEditing() {
+    using editor::CoopHistory;
+    AssetManager assets{std::filesystem::temp_directory_path()};
+    Scene s(assets);
+    auto& reg = s.registry();
+    const entt::entity crate = s.create("Crate");
+    const EntityId crateId = s.idOf(crate);
+    const auto x = [&](EntityId id) { const entt::entity e = s.find(id); return e == entt::null ? -99.0f : reg.get<TransformComponent>(e).position.x; };
+    CoopHistory h;
+    // P1 moves the crate, P2 puts down a box: each one's undo only takes back their own.
+    std::string before = CoopHistory::capture(s, crate);
+    reg.get<TransformComponent>(crate).position.x = 3;
+    h.record(0, {"Crate", {CoopHistory::change(s, crate, before)}});
+    const entt::entity box = s.create("Box");
+    const EntityId boxId = s.idOf(box);
+    h.record(1, {"Box", {CoopHistory::change(s, box, {})}});
+    const bool own = h.undo(0, s) == "Crate" && x(crateId) == 0.0f && s.find(boxId) != entt::null;
+    const bool blocked = h.undo(1, s, [&](EntityId id) { return id == boxId; }).empty() && s.find(boxId) != entt::null;
+    const bool gone = h.undo(1, s) == "Box" && s.find(boxId) == entt::null && h.redo(1, s) == "Box" && s.find(boxId) != entt::null;
+    check(own && blocked && gone && h.redo(0, s) == "Crate" && x(crateId) == 3.0f, "Co-op undo: per member, by id, held things wait");
+
+    // Simulate: the level goes back as it was, then what people did during it goes back on, and undo
+    // puts things where they were in the level (not where the simulation had rolled them).
+    const std::string level = scene_io::toJson(s);
+    h.beginSimulation();
+    reg.get<TransformComponent>(s.find(crateId)).position.x = 7; // physics rolled it
+    before = CoopHistory::capture(s, s.find(crateId));
+    reg.get<TransformComponent>(s.find(crateId)).position.x = 5; // P1 put it here
+    h.record(0, {"Crate", {CoopHistory::change(s, s.find(crateId), before)}});
+    reg.get<TransformComponent>(s.find(crateId)).position.x = 6; // and it rolled on
+    const entt::entity made = s.create("Ramp");
+    const EntityId rampId = s.idOf(made);
+    h.record(1, {"Ramp", {CoopHistory::change(s, made, {})}});
+    scene_io::fromJson(s, level);
+    const int replayed = h.endSimulation(s);
+    const bool stuck = replayed == 2 && x(crateId) == 5.0f && s.find(rampId) != entt::null;
+    check(stuck && h.undo(0, s) == "Crate" && x(crateId) == 3.0f && h.undo(1, s) == "Ramp" && s.find(rampId) == entt::null,
+          "Co-op Simulate: edits stick, undo goes back to the level's state");
+
+    // The tweak card: rows from the components' JSON, the stick and D-pad change values, A flips and cycles.
+    const entt::entity c = s.find(crateId);
+    reg.emplace<RigidBody>(c);
+    reg.emplace<Collider>(c);
+    editor::CoopCard card;
+    card.open(s, c);
+    const auto find = [&](const std::string& label) {
+        const auto rows = card.rows(s);
+        const auto it = std::ranges::find_if(rows, [&](const auto& r) { return r.label == label; });
+        return it == rows.end() ? -1 : static_cast<int>(it - rows.begin());
+    };
+    const auto go = [&](const std::string& label) { while (card.cursor() != find(label)) card.update(s, {.move = 1}); };
+    go("position y");
+    card.update(s, {.step = 1});
+    card.update(s, {.adjust = 1.0f, .dt = 0.5f}); // +1.5 m/s at full tilt from |y| < 1
+    const float y = reg.get<TransformComponent>(c).position.y;
+    go("rotation yaw");
+    card.update(s, {.step = 2}); // two 15 degree steps
+    const float yaw = QuaternionToEuler(reg.get<TransformComponent>(c).rotation).y * RAD2DEG;
+    go("RigidBody");
+    card.update(s, {.press = true}); // open it
+    go("type");
+    const auto was = reg.get<RigidBody>(c).type;
+    card.update(s, {.press = true});
+    const bool cycled = reg.get<RigidBody>(c).type != was && card.rows(s).back().kind == editor::CoopCard::Row::Kind::Delete;
+    check(std::abs(y - 0.85f) < 0.01f && std::abs(yaw - 30.0f) < 0.5f && cycled && card.before().find("Crate") != std::string::npos,
+          "Co-op card: numbers, degrees, enum names, a Delete row");
+}
+
 void consoleAndStarts() {
     Console c;
     float speed = 1.0f;
@@ -1855,6 +1925,7 @@ int main() {
     interaction();
     hands();
     consoleAndStarts();
+    coopEditing();
 #ifdef ENGINE_DEMO_ASSETS
     arenaDemo();
 #endif

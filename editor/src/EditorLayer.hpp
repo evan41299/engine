@@ -22,6 +22,8 @@
 #include "paint/PixelEditor.hpp"
 #include "sequencer/Sequencer.hpp"
 #include "EditorCamera.hpp"
+#include "CoopCard.hpp"
+#include "CoopHistory.hpp"
 #include "EditorGamepad.hpp"
 #include <engine/ui/ConsoleWindow.hpp>
 #include "ViewportTools.hpp"
@@ -177,10 +179,31 @@ private:
         std::string lastCommand, lastLabel;
         quickmenu::PlacementTool placement;
         ImVec2 menuCursor{};
-        bool fast = false;
+        float sprint = 0.0f;           // how long the left stick has been pushed all the way (flies fast)
+        editor::CoopCard card;         // Y: the tweak card
+        std::string grabBefore;        // what they adopted, as it was (their undo step)
+        int view = 0;                  // Up: render mode (kCoopViews)
+        bool clean = false;            // Down: no grid, helpers or boxes in their view
+        std::string toast;             // a short note in their view ("Undo: Crate", "P2 has it")
+        double toastUntil = 0.0;
+        void say(std::string text) { toast = std::move(text), toastUntil = GetTime() + 1.8; }
+    };
+    struct CoopPing {
+        Vector3 at{};
+        Color color{};
+        int pad = 0;
+        double until = 0.0;
     };
     bool coop_ = false, coopBorderless_ = false;
     std::vector<std::unique_ptr<CoopMember>> coopMembers_;
+    editor::CoopHistory coopHistory_; // undo per member; Simulate edits stick
+    std::vector<CoopPing> coopPings_;
+    [[nodiscard]] int coopHolder(eng::EntityId id, const CoopMember* except = nullptr) const; // the pad holding it (grabbed / card), or -1
+    void coopIdle(CoopMember& m, ImVec2 viewSize);    // flying about: A grab, Y card, RT again, D-pad undo / redo / view / clean, R3 ping
+    bool coopCard(CoopMember& m);                     // the card has their controller this frame (false once it closes)
+    void coopCloseCard(CoopMember& m, bool remove = false);
+    void coopFinish(CoopMember& m);                   // card closed (step recorded), placement cancelled
+    void coopBackup();                                // the level into <project>/Backups/<Level>_<date>_<time>.scene.json
     void setCoop(bool on);
     void coopUpdate(float dt);   // instead of gamepad(): members come and go, fly
     bool coopRender(float blend); // instead of the editor's view: one per member (false: draw as usual)

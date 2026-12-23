@@ -4,6 +4,9 @@
 
 #include <algorithm>
 #include <charconv>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
 
 #include <imgui.h>
 #include <raymath.h>
@@ -11,7 +14,9 @@
 #include <engine/core/Application.hpp>
 #include <engine/core/Console.hpp>
 #include <engine/render/GameView.hpp>
+#include <engine/core/Platform.hpp>
 #include <engine/scene/Hierarchy.hpp>
+#include <engine/scene/SceneSerializer.hpp>
 #include <engine/script/ScriptSystem.hpp>
 
 #include "EditActions.hpp"
@@ -22,6 +27,13 @@
 using namespace eng;
 
 namespace {
+struct CoopView {
+    const char* name;
+    ViewMode mode;
+    bool collision = false;
+};
+constexpr CoopView kCoopViews[]{{"Lit", ViewMode::Lit},       {"Unlit", ViewMode::Unlit},     {"Wireframe", ViewMode::Wireframe},
+                                {"Lighting only", ViewMode::LightingOnly}, {"Collision", ViewMode::Lit, true}, {"Normals", ViewMode::Normals}};
 constexpr Color kMemberColors[]{{70, 150, 255, 255}, {255, 90, 80, 255}, {90, 220, 110, 255}, {255, 205, 60, 255}};
 ImU32 im(Color c, unsigned char a = 255) { return IM_COL32(c.r, c.g, c.b, a); }
 } // namespace
@@ -53,7 +65,7 @@ void EditorLayer::playCoop() {
 void EditorLayer::applyRunRequest() {
     const RunRequest r = std::exchange(runRequest_, RunRequest::None);
     if (r == RunRequest::None) return;
-    for (auto& m : coopMembers_) m->placement.cancel(*scene_), m->radial.close(); // nothing half-placed across a reload
+    for (auto& m : coopMembers_) coopFinish(*m), m->radial.close(); // nothing half-placed across a reload
     switch (r) {
     case RunRequest::Simulate:
         if (playing()) stop();
@@ -95,6 +107,8 @@ void EditorLayer::registerConsole() {
                console().print("timescale = " + std::to_string(playing() ? scene_->timeScale() : 1.0f) + (playing() ? "" : " (only in Play)"));
            }});
     c.add({"save", "", "Save the level", [this](Console::Args) { save(); }});
+    c.add({"backup", "", "A copy of the level in <project>/Backups, named with the date and time (co-op makes one on the way in)",
+           [this](Console::Args) { coopBackup(); }});
     c.add({"open", "<scenes/Level.scene.json>", "Open a level", [this](Console::Args a) {
                if (a.empty()) return console().error("open which? (a path under assets)");
                openScene(project_.assets() / a[0]);
@@ -110,20 +124,80 @@ void EditorLayer::registerConsole() {
 
 // ---- co-op editing --------------------------------------------------------------------------------
 
+void EditorLayer::coopBackup() {
+    namespace fs = std::filesystem;
+    const fs::path dir = project_.root / "Backups";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    std::string level = scenePath_.empty() ? "Untitled" : eng::utf8(scenePath_.filename());
+    if (const auto dot = level.find('.'); dot != std::string::npos) level.resize(dot); // Arena.scene.json: Arena
+    const std::time_t now = std::time(nullptr);
+    std::tm tm{};
+#ifdef _WIN32
+    localtime_s(&tm, &now);
+#else
+    localtime_r(&now, &tm);
+#endif
+    char stamp[32];
+    std::strftime(stamp, sizeof stamp, "%Y-%m-%d_%H-%M-%S", &tm);
+    const fs::path file = dir / eng::fromUtf8(level + "_" + stamp + ".scene.json");
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    if (!(out << (playing() ? snapshot_ : scene_io::toJson(*scene_)))) return console().error("couldn't write " + eng::utf8(file));
+    out.close();
+    // Keep the newest 30 of this level's.
+    std::vector<fs::path> mine;
+    for (const auto& f : fs::directory_iterator(dir, ec))
+        if (const std::string n = eng::utf8(f.path().filename()); n.starts_with(level + "_") && n.ends_with(".scene.json")) mine.push_back(f.path());
+    std::ranges::sort(mine);
+    for (size_t i = 0; i + 30 < mine.size(); ++i) fs::remove(mine[i], ec);
+    console().print("Backed up the level: Backups/" + eng::utf8(file.filename()));
+}
+
 void EditorLayer::setCoop(bool on) {
     if (coop_ == on) return;
     if (on) {
         if (modeName_ != "Selection") setMode("Selection");
         placement_.cancel(*scene_), radial_.close();
+        coopBackup(); // whatever happens next, the level as it was is in Backups
         coop_ = true;
         if (!IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) && !IsWindowFullscreen()) ToggleBorderlessWindowed(), coopBorderless_ = true;
-        console().print("Co-op editing: each controller gets a view. LT quick menu, A grab, RT repeat, L3 play. F8 leaves.");
+        console().print("Co-op editing: each controller gets a view. LT quick menu, A grab, Y edit, Left / Right undo / redo, R3 ping, L3 play. F8 leaves.");
     } else {
-        for (auto& m : coopMembers_) m->placement.cancel(*scene_);
+        for (auto& m : coopMembers_) coopFinish(*m);
         coopMembers_.clear();
+        coopHistory_.clear();
+        coopPings_.clear();
         coop_ = false;
         if (coopBorderless_) ToggleBorderlessWindowed(), coopBorderless_ = false;
     }
+}
+
+int EditorLayer::coopHolder(EntityId id, const CoopMember* except) const {
+    if (!id) return -1;
+    for (const auto& m : coopMembers_) {
+        if (m.get() == except) continue;
+        if (m->card.isOpen() && m->card.id() == id) return m->pad;
+        if (const entt::entity t = m->placement.target(); t != entt::null && scene_->registry().valid(t) && scene_->idOf(t) == id) return m->pad;
+    }
+    return -1;
+}
+
+void EditorLayer::coopCloseCard(CoopMember& m, bool remove) {
+    if (!m.card.isOpen()) return;
+    const entt::entity e = scene_->find(m.card.id());
+    if (remove && e != entt::null) scene_->destroy(e), ctx_->selection.prune(scene_->registry());
+    editor::EditStep step{remove ? "Delete " + m.card.title() : m.card.title(), {}};
+    step.edits.push_back({m.card.id(), {}, m.card.before(), editor::CoopHistory::capture(*scene_, scene_->find(m.card.id()))});
+    if (e != entt::null && !remove)
+        if (const entt::entity up = hierarchy::parentOf(scene_->registry(), e); up != entt::null) step.edits.back().parent = scene_->idOf(up);
+    coopHistory_.record(m.pad, std::move(step));
+    m.card.close();
+    if (!playing()) actions_->commit();
+}
+
+void EditorLayer::coopFinish(CoopMember& m) {
+    coopCloseCard(m);
+    m.placement.cancel(*scene_);
 }
 
 void EditorLayer::coopUpdate(float dt) {
@@ -137,11 +211,12 @@ void EditorLayer::coopUpdate(float dt) {
             coopMembers_.push_back(std::move(m));
             std::ranges::sort(coopMembers_, {}, [](const auto& x) { return x->pad; });
         } else if (!there && it != coopMembers_.end()) {
-            (*it)->placement.cancel(*scene_);
-            coopMembers_.erase(it);
+            coopFinish(**it);
+            coopMembers_.erase(it); // their history stays: plugged back in, they can still undo
         }
     }
     for (auto& m : coopMembers_) m->input.update(m->pad);
+    std::erase_if(coopPings_, [now = GetTime()](const CoopPing& p) { return p.until < now; });
     if (playing() && runMode_ == RunMode::CoopPlay) { // the game has the pads; Share (Back + Start): back to editing
         if (std::ranges::any_of(coopMembers_, [](const auto& m) { return m->input.sharePressed(); })) runRequest_ = RunRequest::Stop;
         return;
@@ -149,32 +224,118 @@ void EditorLayer::coopUpdate(float dt) {
     for (auto& m : coopMembers_) {
         EditorGamepad& in = m->input;
         if (in.pressed(GAMEPAD_BUTTON_LEFT_THUMB)) runRequest_ = RunRequest::Play; // L3: play, all of us
-        if (in.pressed(GAMEPAD_BUTTON_RIGHT_THUMB)) m->fast = !m->fast;
-        if (m->radial.isOpen()) continue; // the wheel has the stick
-        const bool placing = m->placement.active(); // LB / RB and the D-pad turn and size it
+        if (m->radial.isOpen() || m->card.isOpen()) continue; // they have the sticks
+        const bool placing = m->placement.active(); // LB / RB turn it
         const float rise = placing ? 0.0f : (in.down(GAMEPAD_BUTTON_RIGHT_TRIGGER_1) ? 1.0f : 0.0f) - (in.down(GAMEPAD_BUTTON_LEFT_TRIGGER_1) ? 1.0f : 0.0f);
-        m->camera.padFly(in.leftStick(), in.rightStick(), rise, m->fast, dt);
-        if (!placing) {
-            if (in.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP)) m->camera.scaleFlySpeed(1.25f);
-            if (in.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) m->camera.scaleFlySpeed(0.8f);
-        }
+        m->sprint = EditorGamepad::len(in.leftStick()) > 0.92f ? m->sprint + dt : 0.0f; // held all the way: speeds up, like sprinting
+        m->camera.padFly(in.leftStick(), in.rightStick(), rise, m->sprint > 0.6f, dt);
     }
 }
 
 bool EditorLayer::coopRender(float blend) {
     if (playing() && runMode_ == RunMode::CoopPlay) return false; // the game's own split screen
     std::vector<Camera3D> cams;
-    for (const auto& m : coopMembers_) cams.push_back(m->camera.camera());
+    std::vector<ViewOptions> options;
+    const ViewOptions base = viewOptions();
+    for (const auto& m : coopMembers_) {
+        cams.push_back(m->camera.camera());
+        ViewOptions o = base;
+        const CoopView& v = kCoopViews[static_cast<size_t>(m->view) % std::size(kCoopViews)];
+        o.mode = v.mode, o.collision = o.collision || v.collision;
+        options.push_back(std::move(o));
+    }
     if (cams.empty()) cams.push_back(camera_.camera());
     const viewport::OverlayFlags flags = overlayFlags();
-    viewportImage_ = gameView_->renderCameras(*scene_, blend, std::max(viewportW_, 1), std::max(viewportH_, 1), cams, [this, flags](size_t) {
-        if (!playing()) DrawGrid(40, 1.0f);
-        for (const auto& m : coopMembers_) m->placement.drawWorld(*scene_);
-        viewport::drawHelpers(*scene_, ctx_->selection, flags);
-    });
+    viewportImage_ = gameView_->renderCameras(*scene_, blend, std::max(viewportW_, 1), std::max(viewportH_, 1), cams, [this, flags](size_t i) {
+        const CoopMember* me = i < coopMembers_.size() ? coopMembers_[i].get() : nullptr;
+        const bool clean = me && me->clean;
+        if (!clean) {
+            if (!playing()) DrawGrid(40, 1.0f);
+            viewport::drawHelpers(*scene_, ctx_->selection, flags);
+        }
+        for (const auto& m : coopMembers_) { // what everyone is holding, in their colour
+            if (clean && m.get() != me) continue;
+            m->placement.drawWorld(*scene_, m->color);
+            if (const entt::entity e = m->card.isOpen() ? scene_->find(m->card.id()) : entt::null; e != entt::null)
+                for (const entt::entity x : hierarchy::subtree(scene_->registry(), e)) viewport::drawSelectionBox(*scene_, x, m->color);
+        }
+        for (const CoopPing& p : coopPings_) { // a beam and a ring where someone pinged
+            const float t = static_cast<float>(std::fmod(GetTime() * 1.5, 1.0));
+            DrawLine3D(p.at, Vector3Add(p.at, {0, 4, 0}), p.color);
+            DrawCircle3D(Vector3Add(p.at, {0, 0.03f, 0}), 0.3f + t * 0.9f, {1, 0, 0}, 90.0f, Fade(p.color, 1.0f - t));
+            DrawSphereWires(p.at, 0.12f, 6, 6, p.color);
+        }
+    }, options);
     renderCam_ = cams.front();
     gameCamActive_ = false;
     return true;
+}
+
+bool EditorLayer::coopCard(CoopMember& m) {
+    EditorGamepad& in = m.input;
+    if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT) || in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP)) return coopCloseCard(m), false; // B / Y: done
+    editor::CoopCard::Input ci;
+    ci.move = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN) - in.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP);
+    ci.step = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) - in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT);
+    ci.adjust = in.leftStick().x + in.rightStick().x * 0.15f; // right stick: fine
+    ci.press = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+    ci.dt = ImGui::GetIO().DeltaTime;
+    if (const auto stick = in.leftStick().y; std::abs(stick) > 0.7f) { // held up / down: scrolls
+        m.sprint += ci.dt;
+        if (m.sprint > 0.18f) ci.move = stick > 0 ? 1 : -1, m.sprint = 0.0f, ci.adjust = 0.0f;
+    }
+    if (m.card.update(*scene_, ci) == editor::CoopCard::Outcome::Delete) return coopCloseCard(m, true), m.say("Deleted"), false;
+    return m.card.isOpen();
+}
+
+void EditorLayer::coopIdle(CoopMember& m, ImVec2 sz) {
+    EditorGamepad& in = m.input;
+    const auto pointedAt = [&] {
+        entt::entity e = viewport::pick(*scene_, m.camera.camera(), {sz.x / 2.0f, sz.y / 2.0f}, static_cast<int>(sz.x), static_cast<int>(sz.y));
+        for (entt::entity up = e; up != entt::null; up = hierarchy::parentOf(scene_->registry(), up)) e = up;
+        return e;
+    };
+    const auto free = [&](entt::entity e) {
+        const int who = coopHolder(scene_->idOf(e), &m);
+        if (who >= 0) m.say("P" + std::to_string(who + 1) + " has it");
+        return who < 0;
+    };
+    const auto blocked = [this, &m](EntityId id) { return coopHolder(id, &m) >= 0; };
+    if (in.pressed(EditorGamepad::RT) && !m.lastCommand.empty()) {
+        runEditorCommand(m.lastCommand, m.lastLabel, &m.placement);
+    } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) { // A: grab what's under their cursor
+        if (const entt::entity e = pointedAt(); e != entt::null && free(e)) {
+            const auto* tag = scene_->registry().try_get<Tag>(e);
+            m.grabBefore = editor::CoopHistory::capture(*scene_, e);
+            ctx_->selection.set(e);
+            m.placement.adopt(*scene_, e, tag ? tag->name : "it");
+        }
+    } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP)) { // Y: its card
+        if (const entt::entity e = pointedAt(); e != entt::null && free(e)) m.card.open(*scene_, e);
+    } else if (in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) || in.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) { // undo / redo, theirs only
+        const bool undo = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT);
+        const std::string what = undo ? coopHistory_.undo(m.pad, *scene_, blocked) : coopHistory_.redo(m.pad, *scene_, blocked);
+        const size_t left = undo ? coopHistory_.undoCount(m.pad) : coopHistory_.redoCount(m.pad);
+        if (!what.empty()) {
+            ctx_->selection.prune(scene_->registry());
+            if (!playing()) actions_->commit();
+            m.say(std::string(undo ? "Undo: " : "Redo: ") + what);
+        } else {
+            m.say(left ? "Someone's holding that" : undo ? "Nothing to undo" : "Nothing to redo");
+        }
+    } else if (in.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP)) { // the next render mode, in their view
+        m.view = (m.view + 1) % static_cast<int>(std::size(kCoopViews));
+        m.say(kCoopViews[static_cast<size_t>(m.view)].name);
+    } else if (in.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) { // grid, helpers, boxes off: see it like the game
+        m.clean = !m.clean;
+        m.say(m.clean ? "Clean view" : "Editor view");
+    } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_THUMB)) { // R3: ping where they're looking, for everyone
+        const Ray ray = GetScreenToWorldRayEx({sz.x / 2.0f, sz.y / 2.0f}, m.camera.camera(), static_cast<int>(sz.x), static_cast<int>(sz.y));
+        if (const auto hit = viewport::raycastSurface(*scene_, ray)) {
+            std::erase_if(coopPings_, [&](const CoopPing& p) { return p.pad == m.pad; }); // one each
+            coopPings_.push_back({hit->point, m.color, m.pad, GetTime() + 6.0});
+        }
+    }
 }
 
 void EditorLayer::coopImGui() {
@@ -199,6 +360,7 @@ void EditorLayer::coopImGui() {
     ImGuiIO& io = ImGui::GetIO();
     const Workspace::Prefs& prefs = workspace_->prefs();
     const auto views = gameView_->views();
+    const float line = ImGui::GetFontSize() + 6.0f;
 
     for (size_t i = 0; i < coopMembers_.size() && !gameRunning; ++i) {
         CoopMember& m = *coopMembers_[i];
@@ -206,19 +368,66 @@ void EditorLayer::coopImGui() {
         const Rectangle r = views[i].rect;
         const ImVec2 o{min.x + r.x, min.y + r.y}, sz{r.width, r.height}, c{o.x + sz.x / 2.0f, o.y + sz.y / 2.0f};
         const ImU32 col = im(m.color);
-        // Their frame, name and cursor.
+        dl.PushClipRect(o, {o.x + sz.x, o.y + sz.y}, true);
+        // Their frame, name, note and cursor.
         dl.AddRect(o, {o.x + sz.x, o.y + sz.y}, col, 0.0f, 0, 3.0f);
-        const std::string tag = "P" + std::to_string(m.pad + 1) + (m.fast ? "  fast" : "");
+        const std::string tag = "P" + std::to_string(m.pad + 1) + (m.view ? std::string("  ") + kCoopViews[static_cast<size_t>(m.view)].name : "");
         dl.AddRectFilled({o.x + 6, o.y + 6}, {o.x + 16 + ImGui::CalcTextSize(tag.c_str()).x, o.y + 10 + ImGui::GetFontSize()}, im(m.color, 200), 4.0f);
         dl.AddText({o.x + 11, o.y + 8}, IM_COL32(15, 15, 20, 255), tag.c_str());
-        if (!m.radial.isOpen())
+        if (const double left = m.toastUntil - GetTime(); left > 0.0) {
+            const auto a = static_cast<unsigned char>(std::min(left / 0.4, 1.0) * 255.0);
+            const ImVec2 ts = ImGui::CalcTextSize(m.toast.c_str()), tp{c.x - ts.x / 2.0f, o.y + sz.y * 0.68f};
+            dl.AddRectFilled({tp.x - 8, tp.y - 4}, {tp.x + ts.x + 8, tp.y + ts.y + 4}, IM_COL32(10, 12, 16, a * 200 / 255), 5.0f);
+            dl.AddText(tp, IM_COL32(255, 255, 255, a), m.toast.c_str());
+        }
+        for (const CoopPing& p : coopPings_) { // everyone's pings, also off screen (at the edge)
+            const Camera3D& cam = m.camera.camera();
+            const bool ahead = Vector3DotProduct(Vector3Subtract(p.at, cam.position), Vector3Subtract(cam.target, cam.position)) > 0.0f;
+            Vector2 s = GetWorldToScreenEx(Vector3Add(p.at, {0, 0.5f, 0}), cam, static_cast<int>(sz.x), static_cast<int>(sz.y));
+            if (!ahead) s = {sz.x - s.x, sz.y + 1000.0f}; // behind: along the bottom
+            const ImVec2 at{o.x + std::clamp(s.x, 18.0f, sz.x - 18.0f), o.y + std::clamp(s.y, 18.0f, sz.y - 30.0f)};
+            dl.AddQuadFilled({at.x, at.y - 9}, {at.x + 7, at.y}, {at.x, at.y + 9}, {at.x - 7, at.y}, im(p.color));
+            const std::string who = "P" + std::to_string(p.pad + 1);
+            dl.AddText({at.x - ImGui::CalcTextSize(who.c_str()).x / 2.0f, at.y + 10}, im(p.color), who.c_str());
+        }
+        if (!m.radial.isOpen() && !m.card.isOpen())
             for (const ImU32 cc : {IM_COL32(0, 0, 0, 170), col}) {
                 const float w = cc == col ? 2.0f : 4.0f;
                 dl.AddLine({c.x - 11, c.y}, {c.x - 4, c.y}, cc, w), dl.AddLine({c.x + 4, c.y}, {c.x + 11, c.y}, cc, w);
                 dl.AddLine({c.x, c.y - 11}, {c.x, c.y - 4}, cc, w), dl.AddLine({c.x, c.y + 4}, {c.x, c.y + 11}, cc, w);
             }
+        dl.PopClipRect();
 
         EditorGamepad& in = m.input;
+        if (m.card.isOpen() && coopCard(m)) { // Y: the tweak card, on the right of their view
+            const auto rows = m.card.rows(*scene_);
+            const float w = std::min(340.0f, sz.x * 0.45f), x = o.x + sz.x - w - 12.0f, top = o.y + 40.0f;
+            const int fit = std::max(3, static_cast<int>((sz.y - 140.0f) / line));
+            const int first = std::clamp(m.card.cursor() - fit / 2, 0, std::max(0, static_cast<int>(rows.size()) - fit));
+            const int shown = std::min(fit, static_cast<int>(rows.size()) - first);
+            const float bottom = top + line * static_cast<float>(shown + 2) + 8.0f;
+            dl.AddRectFilled({x, top}, {x + w, bottom}, IM_COL32(16, 18, 24, 235), 8.0f);
+            dl.AddRect({x, top}, {x + w, bottom}, col, 8.0f, 0, 2.0f);
+            dl.AddText({x + 10, top + 5}, col, m.card.title().c_str());
+            dl.AddText({x + w - 10 - ImGui::CalcTextSize("B done").x, top + 5}, IM_COL32(150, 150, 160, 255), "B done");
+            for (int k = 0; k < shown; ++k) {
+                const auto& row = rows[static_cast<size_t>(first + k)];
+                const float y = top + line * static_cast<float>(k + 1) + 4.0f;
+                using K = editor::CoopCard::Row::Kind;
+                if (first + k == m.card.cursor()) dl.AddRectFilled({x + 4, y - 2}, {x + w - 4, y + line - 4}, im(m.color, 80), 4.0f);
+                const ImU32 text = row.kind == K::Delete ? IM_COL32(255, 110, 100, 255) : row.kind == K::Component ? IM_COL32(255, 255, 255, 255)
+                                 : row.kind == K::Text ? IM_COL32(140, 140, 150, 255) : IM_COL32(210, 210, 215, 255);
+                const std::string label = (row.kind == K::Component ? row.value + " " : "") + row.label;
+                dl.AddText({x + 12 + static_cast<float>(row.depth) * 10.0f, y}, text, label.c_str());
+                if (row.kind != K::Component && row.kind != K::Delete) {
+                    const std::string v = row.kind == K::Choice ? "< " + row.value + " >" : row.value;
+                    dl.AddText({x + w - 12 - ImGui::CalcTextSize(v.c_str()).x, y}, text, v.c_str());
+                }
+            }
+            const char* hint = "Up/Down pick   stick / Left/Right change   A flip";
+            dl.AddText({x + 10, bottom - line + 2}, IM_COL32(130, 130, 140, 255), hint);
+            continue;
+        }
         // LT: their wheel, in the middle of their view, with the Co-op section.
         if (in.pressed(EditorGamepad::LT)) {
             if (m.radial.isOpen()) {
@@ -254,44 +463,38 @@ void EditorLayer::coopImGui() {
             quickmenu::PlacementInput pi;
             pi.ray = GetScreenToWorldRayEx({sz.x / 2.0f, sz.y / 2.0f}, m.camera.camera(), static_cast<int>(sz.x), static_cast<int>(sz.y));
             pi.hovered = true;
-            const bool keepOn = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
-            pi.click = in.pressed(EditorGamepad::RT) || in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN) || keepOn;
+            const bool keepOn = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_LEFT), edit = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP);
+            pi.click = in.pressed(EditorGamepad::RT) || in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN) || keepOn || edit; // Y: put it down and edit it
             pi.shift = keepOn;
             pi.cancel = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
-            pi.toggleAlign = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP);
+            pi.toggleAlign = in.pressed(GAMEPAD_BUTTON_RIGHT_THUMB);
             const int turn = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) + in.pressed(GAMEPAD_BUTTON_RIGHT_TRIGGER_1) -
                              in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) - in.pressed(GAMEPAD_BUTTON_LEFT_TRIGGER_1);
             if (turn) pi.wheel = static_cast<float>(turn);
             if (const int grow = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP) - in.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) pi.wheel = static_cast<float>(grow), pi.shift = true;
             pi.snap = prefs.snap, pi.snapMove = prefs.snapMove, pi.snapRotate = prefs.snapRotate, pi.snapScale = prefs.snapScale;
+            const bool adopted = m.placement.adopted();
             if (m.placement.update(*scene_, pi) == quickmenu::PlacementTool::Result::Placed) {
-                ctx_->selection.set(m.placement.placed());
+                const entt::entity put = m.placement.placed();
+                coopHistory_.record(m.pad, {m.placement.request().label, {editor::CoopHistory::change(*scene_, put, adopted ? std::exchange(m.grabBefore, {}) : std::string{})}});
+                ctx_->selection.set(put);
                 if (!playing()) actions_->commit();
-                if (m.placement.again()) m.placement.begin(*scene_, m.placement.request());
+                if (edit) m.card.open(*scene_, put);
+                else if (m.placement.again()) m.placement.begin(*scene_, m.placement.request());
             }
             m.placement.drawHint(dl, o, sz, true);
             continue;
         }
-        if (in.pressed(EditorGamepad::RT) && !m.lastCommand.empty()) {
-            runEditorCommand(m.lastCommand, m.lastLabel, &m.placement);
-        } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) { // A: grab what's under their cursor
-            entt::entity e = viewport::pick(*scene_, m.camera.camera(), {sz.x / 2.0f, sz.y / 2.0f}, static_cast<int>(sz.x), static_cast<int>(sz.y));
-            auto& reg = scene_->registry();
-            for (entt::entity up = e; up != entt::null; up = hierarchy::parentOf(reg, up)) e = up;
-            if (e != entt::null) {
-                const auto* tagc = reg.try_get<Tag>(e);
-                ctx_->selection.set(e);
-                m.placement.adopt(*scene_, e, tagc ? tagc->name : "it");
-            }
-        }
+        coopIdle(m, sz);
     }
 
     // The bar along the bottom: what's going on and the controls.
     const char* state = gameRunning ? "Playing  (Share or Back + Start: back to editing)"
-                      : playing()   ? "Simulating"
+                      : playing()   ? "Simulating (edits stick)"
                                     : "Editing";
     const std::string bar = std::string("CO-OP  ") + state +
-                            (gameRunning ? "" : "    LT quick menu   A grab   RT again   L3 play   R3 fast   LB/RB down/up") + "    F8 leave   ` console";
+                            (gameRunning ? "" : "    LT menu   A grab   Y edit   RT again   Left/Right undo/redo   Up view   Down clean   R3 ping   L3 play") +
+                            "    F8 leave   ` console";
     const ImVec2 bs = ImGui::CalcTextSize(bar.c_str());
     const ImVec2 bp{min.x + (size.x - bs.x) / 2.0f, min.y + size.y - bs.y - 10.0f};
     dl.AddRectFilled({bp.x - 10, bp.y - 4}, {bp.x + bs.x + 10, bp.y + bs.y + 4}, IM_COL32(10, 12, 16, 200), 6.0f);

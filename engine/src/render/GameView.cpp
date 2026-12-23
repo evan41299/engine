@@ -142,7 +142,7 @@ const Texture2D& GameView::render(const Scene& scene, float alpha, int w, int h,
 }
 
 const Texture2D& GameView::renderCameras(const Scene& scene, float alpha, int w, int h, std::span<const Camera3D> cameras,
-                                         const std::function<void(size_t)>& world) {
+                                         const std::function<void(size_t)>& world, std::span<const ViewOptions> options) {
     ENG_PROFILE("Game View (cameras)");
     count_ = std::clamp<size_t>(cameras.size(), 1, kMaxPlayers);
     const auto rects = splitViews(static_cast<int>(count_), w, h, settings_.splitLayout);
@@ -151,7 +151,10 @@ const Texture2D& GameView::renderCameras(const Scene& scene, float alpha, int w,
         v.player = kAnyPlayer, v.rect = rects[i], v.dof = std::nullopt;
         v.camera = i < cameras.size() ? cameras[i] : cameras.empty() ? Camera3D{{0, 8, 14}, {0, 0, 0}, {0, 1, 0}, 60.0f, CAMERA_PERSPECTIVE} : cameras[0];
     }
-    return draw(scene, alpha, w, h, count_ > 1, {}, world);
+    viewFor_ = options;
+    const Texture2D& out = draw(scene, alpha, w, h, count_ > 1, {}, world);
+    viewFor_ = {};
+    return out;
 }
 
 const Texture2D& GameView::draw(const Scene& scene, float alpha, int w, int h, bool split, const HudFn& hud,
@@ -200,7 +203,10 @@ const Texture2D& GameView::draw(const Scene& scene, float alpha, int w, int h, b
         RenderPipeline::Overlays overlays;
         if (world) overlays.world = [&world, i] { world(i); };
         p.setDepthOfField(v.dof);
+        const ViewOptions was = p.view(); // the editor's own pipeline (view 0) goes back to its options after
+        if (i < viewFor_.size()) p.setView(viewFor_[i]);
         images[i] = &p.render(scene, alpha, v.camera, static_cast<int>(v.rect.width), static_cast<int>(v.rect.height), overlays);
+        if (i < viewFor_.size()) p.setView(was);
     }
     // The editor's own view uses view 0's pipeline too: back to following its camera, with the full
     // GI budget, showing everything.

@@ -560,13 +560,29 @@ to the game. Pads whose Share can't be read (XInput has none) use **Back + Start
 
 **Co-op editing (F8, or `coop` in the console).** The editor goes full window and every connected
 controller gets its own split-screen view, colored frame, cursor (the middle of their view), quick menu
-and placement, so a group can build a level together like playing a game. Each flies their own camera
-(sticks, LB / RB, R3 fast), opens their wheel with LT (its first section, **Co-op**, has Simulate /
-Stop, Play, Restart and Leave co-op), grabs with A, repeats their last placement with RT. **Simulate**
-runs the level with nobody in it (scripts, physics, AI) while you keep building; **Play** (or L3)
-spawns a player for each controller where they were looking from; Share (Back + Start) or `stop` comes
-back to editing the level as it was; **Restart** starts the same way again. Controllers plugged in or
-out join and leave on the fly. F8 leaves co-op.
+and placement, so a group can build a level together like playing a game. Going in saves a copy of the
+level to `<project>/Backups/<Level>_<date>_<time>.scene.json` (the newest 30 are kept; `backup` in the
+console makes one any time).
+
+| Button | Does |
+|---|---|
+| Left stick / right stick | fly / look (stick held all the way: faster) |
+| LB / RB | down / up (turn what you're placing) |
+| LT | your quick menu (its first section, **Co-op**: Simulate / Stop, Play, Restart, Leave) |
+| A | grab what's under your cursor and move it (A / RT put it down, X puts a copy down and keeps going, B puts it back) |
+| Y | the **tweak card** of what you're pointing at or holding: its components and settings (D-pad up / down pick, stick or D-pad left / right change, A flips toggles and cycles choices, opens a component, Delete); B or Y closes it |
+| RT | again: your last placement |
+| D-pad left / right | **undo / redo, yours only** |
+| D-pad up / down | render mode in your view (lit, unlit, wireframe, lighting, collision, normals) / clean view (no grid, helpers, boxes) |
+| R3 | ping where you're looking: everyone sees a marker in your color (at the screen edge if it's off screen) |
+| L3 | Play: a player for each controller, where they were looking from. Share (Back + Start) comes back |
+
+Everyone has their own undo: each step holds only the entities it touched, so undoing yours never takes
+back a friend's work. What someone is holding (grabbed or open in their card) is theirs until they let
+go: it's outlined in their color and nobody else can grab it, edit it or undo over it. **Simulate** runs
+the level with nobody in it (scripts, physics, AI) while you keep building, and what you change while it
+runs stays when it stops (as you left it, not where physics rolled it afterwards) and can still be
+undone. **Restart** starts the same way again. Controllers plugged in or out join and leave on the fly.
 
 **The console** (the ` key, in the editor and the shipped game's dev builds): `help` lists commands.
 Editor: `play`, `simulate`, `stop`, `restart`, `pause`, `step`, `coop [0/1]`, `timescale <x>`, `save`,

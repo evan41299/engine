@@ -384,7 +384,8 @@ void EditorLayer::play(const eng::PlayStart& how) {
     if (workspace_->prefs().captureMouse && how.players != 0) setMouseCaptured(true); // simulating: nobody to steer
     skyClockAtPlay_ = scene_->skyClock();
     snapshot_ = scene_io::toJson(*scene_);
-    playChanges_.start(*scene_); // edits made by hand from here on: Stop offers to keep them
+    playChanges_.start(*scene_); // edits made by hand from here on: Stop offers to keep them (Simulate: keeps them)
+    if (runMode_ == RunMode::Simulate) coopHistory_.beginSimulation(); // co-op edits made while it runs stick
     scene_->debug().clear();
     editor::PlayChanges::active() = &playChanges_;
     app_->input().setMap(project_.input); // each run starts from the project's bindings, not the last run's input.bind()s
@@ -397,7 +398,7 @@ void EditorLayer::play(const eng::PlayStart& how) {
 
 void EditorLayer::stop() {
     setPadEditing(false);
-    for (auto& m : coopMembers_) m->placement.cancel(*scene_), m->radial.close();
+    for (auto& m : coopMembers_) coopFinish(*m), m->radial.close();
     session_->stop();
     setMouseCaptured(false); // also frees a mouse a script locked
     scene_->setSkyClock(skyClockAtPlay_); // the sky goes back with the rest of the level
@@ -410,9 +411,14 @@ void EditorLayer::stop() {
     for (const entt::entity e : ctx_->selection.all()) selected.push_back(scene_->idOf(e));
     scene_io::fromJson(*scene_, snapshot_); // always back to the level as it was before Play...
     ctx_->selection.clear();
+    const bool replayed = coopHistory_.simulating() && coopHistory_.endSimulation(*scene_) > 0; // ...then co-op edits made while simulating
     for (const EntityId id : selected) ctx_->selection.add(scene_->find(id));
+    ctx_->selection.prune(scene_->registry());
     scripts_->validate(*scene_);
-    if (!playChanges_.empty()) openPopup_ = Popup::KeepPlayChanges; // ...then the edits made during it, if wanted
+    if (runMode_ == RunMode::Simulate) {
+        if (!playChanges_.empty()) keepPlayChanges(true); // simulating is editing: what you changed stays
+    } else if (!playChanges_.empty()) openPopup_ = Popup::KeepPlayChanges; // ...then the edits made during it, if wanted
+    if (replayed) actions_->commit();
     if (!modeBeforePlay_.empty()) setMode(std::exchange(modeBeforePlay_, {}));
 }
 

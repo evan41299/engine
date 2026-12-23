@@ -1,0 +1,17 @@
+{
+  "name": "VCam",
+  "version": "1.0",
+  "description": "A phone as a virtual camera: its gyroscope aims a Camera in the level, on-screen sticks move it, sliders zoom and focus, a low-res preview of the shot (optional) and a Record button that counts down and records the move into a new sequence. On the Http plugin's server (needs HTTPS for the gyroscope); Edit and Simulate.",
+  "category": "Tools",
+  "author": "Engine",
+  "enabledByDefault": true,
+  "dependencies": [
+    "Http"
+  ],
+  "modules": [
+    {
+      "name": "VCamEditor",
+      "type": "editor"
+    }
+  ]
+}

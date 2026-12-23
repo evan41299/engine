@@ -120,6 +120,8 @@ void EditorLayer::onAttach(Application& app) {
                                  [] { return std::make_unique<editor::SelectionMode>(); }});
     editor::extensions::addPanel({"Pixel Editor", [this](EditorContext& c, bool* open) { pixel_.draw(c, open); }});
     editor::extensions::addPanel({"Sequencer", [this](EditorContext& c, bool* open) { sequencer_.draw(c, open); }});
+    ctx_->runState = [this] { return !playing() ? 0 : runMode_ == RunMode::Simulate ? 1 : 2; };
+    ctx_->viewportImage = [this] { return viewportImage_; };
     ctx_->remote.holder = [this](EntityId id) { return coopHolder(id); };
     ctx_->remote.record = [this](int member, const std::string& label, EntityId id, const std::string& before) {
         const entt::entity e = scene_->find(id);
@@ -912,8 +914,16 @@ void EditorLayer::onRender(float alpha) {
             scripts_->setScreenSize(rw, rh);
             drawHud(scripts_->hud()); // what scripts drew with `hud`
         };
-    // Piloting a camera: its lens's depth of field (in Play without the game camera: none).
-    const auto* piloted = ctx_->piloting != entt::null && !playing() ? scene_->registry().try_get<eng::CameraComponent>(ctx_->piloting) : nullptr;
+    // Piloting a camera, or looking through one (a VCam): its lens's depth of field (in Play without the game camera: none).
+    const eng::CameraComponent* piloted = ctx_->piloting != entt::null && !playing() ? scene_->registry().try_get<eng::CameraComponent>(ctx_->piloting) : nullptr;
+    if (const entt::entity through = ctx_->lookThrough; !piloted && through != entt::null && (!playing() || runMode_ == RunMode::Simulate) && scene_->registry().valid(through))
+        if ((piloted = scene_->registry().try_get<eng::CameraComponent>(through))) {
+            const auto pose = eng::hierarchy::worldPose(scene_->registry(), through);
+            renderCam_.position = pose.position;
+            renderCam_.target = Vector3Add(pose.position, eng::forwardOf(pose.rotation));
+            renderCam_.up = Vector3RotateByQuaternion({0, 1, 0}, pose.rotation);
+            renderCam_.fovy = eng::lens::verticalFov(*piloted, viewportAspect());
+        }
     pipeline_->setDepthOfField(piloted ? eng::lens::depthOfField(*piloted, viewportAspect()) : std::nullopt);
     viewportImage_ = pipeline_->render(*scene_, blend, renderCam_, viewportW_, viewportH_, overlays);
 }

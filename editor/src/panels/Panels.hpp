@@ -60,13 +60,6 @@ struct EditorContext {
     /// Someone editing the level from outside the editor's window (the Web Edit plugin), as a co-op
     /// player would: their own undo and redo (members from 100 up; pads are 0-3), and hands off what
     /// a controller is holding.
-    struct RemoteEditing {
-        std::function<int(eng::EntityId)> holder; ///< the pad holding it (grabbed, its card open), or -1
-        /// They changed the entity (already in the level) from `before` (CoopHistory::capture, "" if it was made).
-        std::function<void(int member, const std::string& label, eng::EntityId id, const std::string& before)> record;
-        std::function<std::string(int member, bool undo)> step;        ///< their last step back (undo) or again: its label, "" for none
-        std::function<std::pair<size_t, size_t>(int member)> counts; ///< their undo and redo steps
-    } remote = {};
 
     /// The Console between frames: a tab to bring forward (the menu bar's error counts ask for one),
     /// and how many log errors had been logged when its Log tab was last on screen.
@@ -74,6 +67,21 @@ struct EditorContext {
         enum Tab { None, Scripts, Log } show = None;
         uint64_t logErrorsSeen = 0;
     } console = {};
+
+    /// 0 editing, 1 simulating, 2 playing (the game's cameras are the view).
+    std::function<int()> runState = {};
+    /// The viewport shows this camera entity's view (its lens and depth of field) without flying it,
+    /// in Edit and Simulate (a VCam); entt::null: the editor's own. Piloting wins while it's on.
+    entt::entity lookThrough = entt::null;
+    /// What the viewport drew last frame (owned by the editor; valid until the next frame), and its size.
+    std::function<Texture2D()> viewportImage = {};
+    struct RemoteEditing {
+        std::function<int(eng::EntityId)> holder; ///< the pad holding it (grabbed, its card open), or -1
+        /// They changed the entity (already in the level) from `before` (CoopHistory::capture, "" if it was made).
+        std::function<void(int member, const std::string& label, eng::EntityId id, const std::string& before)> record;
+        std::function<std::string(int member, bool undo)> step;        ///< their last step back (undo) or again: its label, "" for none
+        std::function<std::pair<size_t, size_t>(int member)> counts; ///< their undo and redo steps
+    } remote = {};
 };
 
 namespace panels {

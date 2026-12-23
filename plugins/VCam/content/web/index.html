@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>VCam</title>
+<style>
+  :root { --bg:#0d0e11; --panel:rgba(22,24,29,.82); --line:#2b2f38; --text:#e3e5ea; --dim:#8a909c; --accent:#ffb347; --rec:#ff3b3b; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; -webkit-user-select:none; user-select:none; }
+  html, body { margin:0; height:100%; height:100dvh; overflow:hidden; background:var(--bg); color:var(--text); font:14px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif; touch-action:none; }
+  #stage { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#000; }
+  #shot { width:100%; height:100%; object-fit:contain; display:none; }
+  #noshot { color:var(--dim); text-align:center; padding:30px; pointer-events:none; }
+  .bar { position:fixed; left:0; right:0; display:flex; gap:6px; align-items:center; padding:8px max(8px, env(safe-area-inset-left)); background:var(--panel); backdrop-filter:blur(6px); }
+  #top { top:0; padding-top:max(8px, env(safe-area-inset-top)); }
+  #top .grow { flex:1; min-width:0; }
+  #status { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  button, select { background:#262a33; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font:inherit; white-space:nowrap; }
+  button.on { background:#3a3322; border-color:var(--accent); color:#fff; }
+  select { max-width:34vw; }
+  #banner { position:fixed; top:60px; left:50%; transform:translateX(-50%); max-width:92vw; background:#3a2f18; color:#e5c07b; border-radius:8px; padding:8px 12px; display:none; text-align:center; }
+  #banner button { margin-left:6px; }
+  /* the controls over the picture */
+  .pad { position:fixed; bottom:max(16px, env(safe-area-inset-bottom)); width:132px; height:132px; border-radius:50%; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.18); }
+  #move { left:max(16px, env(safe-area-inset-left)); }
+  .knob { position:absolute; left:50%; top:50%; width:54px; height:54px; margin:-27px 0 0 -27px; border-radius:50%; background:rgba(255,255,255,.28); }
+  .lbl { position:absolute; left:0; right:0; bottom:-18px; text-align:center; font-size:11px; color:var(--dim); }
+  #rise { position:fixed; right:max(16px, env(safe-area-inset-right)); bottom:max(16px, env(safe-area-inset-bottom)); width:56px; height:150px; border-radius:28px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.18); }
+  #rise .knob { width:44px; height:44px; margin:-22px 0 0 -22px; }
+  #lens { position:fixed; left:50%; transform:translateX(-50%); bottom:max(14px, env(safe-area-inset-bottom)); display:flex; gap:12px; align-items:center; background:var(--panel); border-radius:14px; padding:8px 12px; }
+  #lens label { display:flex; flex-direction:column; font-size:11px; color:var(--dim); gap:2px; }
+  #lens input[type=range] { width:min(22vw, 160px); accent-color:var(--accent); }
+  #rec { width:64px; height:64px; border-radius:50%; border:4px solid #fff; background:var(--rec); color:#fff; font-weight:700; font-size:18px; padding:0; }
+  #rec.going { border-radius:14px; animation:pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity:.6; } }
+  #recinfo { position:fixed; top:64px; right:12px; font:600 15px ui-monospace,monospace; color:var(--rec); display:none; }
+  #big { position:fixed; inset:0; display:none; align-items:center; justify-content:center; font:800 30vmin system-ui; color:rgba(255,255,255,.85); pointer-events:none; text-shadow:0 0 30px #000; }
+  #lock { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.6); flex-direction:column; gap:12px; font-size:16px; }
+  @media (orientation: portrait) {
+    #lens { bottom:calc(max(16px, env(safe-area-inset-bottom)) + 160px); flex-wrap:wrap; justify-content:center; width:92vw; }
+    #lens input[type=range] { width:30vw; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"><img id="shot" alt=""><div id="noshot">Drag here to look around.<br>Turn on the gyroscope to aim with the phone.</div></div>
+<div id="top" class="bar">
+  <select id="cam" title="The camera it drives"></select>
+  <button id="gyro" title="Aim by moving the phone">Gyro</button>
+  <button id="center" title="Point the camera where the phone points now (keeps its heading)">Recenter</button>
+  <button id="prev" title="See the shot (low resolution); the editor's viewport shows it too">Preview</button>
+  <span class="grow"></span>
+  <span id="status">connecting…</span>
+</div>
+<div id="banner"></div>
+<div id="move" class="pad"><div class="knob"></div><div class="lbl">move</div></div>
+<div id="rise"><div class="knob"></div><div class="lbl">up / down</div></div>
+<div id="lens">
+  <label>Zoom <span id="zoomv">35 mm</span><input id="zoom" type="range" min="0" max="1000" value="400"></label>
+  <label>Focus <span id="focusv">5 m</span><input id="focus" type="range" min="0" max="1000" value="500"></label>
+  <button id="dof" title="Depth of field (focus blur)">DoF</button>
+  <button id="rec" title="Record a take: counts down, then records until you press it again">●</button>
+</div>
+<div id="recinfo"></div>
+<div id="big"></div>
+<div id="lock"><div id="lockText"></div><button id="take">Take over</button></div>
+<script>
+"use strict";
+const P = new URLSearchParams(location.search), token = P.get("t") || "";
+const $ = id => document.getElementById(id);
+let myName = P.get("name") || localStorage.getItem("webedit.name") || "";
+if (!myName) { myName = prompt("Your name (others see it):", "") || "Camera"; }
+localStorage.setItem("webedit.name", myName);
+const q = o => Object.entries(o).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+async function api(path, body) {
+  const r = await fetch(path + "?" + q({ name: myName }), body ? { method: "POST", headers: { "X-Token": token }, body: JSON.stringify(body) } : { headers: { "X-Token": token } });
+  let j = {}; try { j = await r.json(); } catch (_) {}
+  return { ok: r.ok, status: r.status, body: j };
+}
+const banner = (text, buttons = []) => {
+  const b = $("banner"); b.textContent = text; b.style.display = text ? "block" : "none";
+  for (const [label, fn] of buttons) { const x = document.createElement("button"); x.textContent = label; x.onclick = fn; b.appendChild(x); }
+};
+
+// ---- what we send ----
+const input = { orient: [0, 0, 0, 1], gyro: false, dragYaw: 0, dragPitch: 0, moveX: 0, moveY: 0, rise: 0, focal: 35, focus: 5, dof: false };
+// Zoom and focus sliders are logarithmic: 14..200 mm, 0.3..200 m.
+const logMap = (v, lo, hi) => lo * Math.pow(hi / lo, v / 1000), logInv = (x, lo, hi) => 1000 * Math.log(x / lo) / Math.log(hi / lo);
+function lensUi() {
+  $("zoomv").textContent = Math.round(input.focal) + " mm";
+  $("focusv").textContent = (input.focus < 10 ? input.focus.toFixed(1) : Math.round(input.focus)) + " m";
+  $("dof").classList.toggle("on", input.dof);
+}
+$("zoom").oninput = () => { input.focal = logMap(+$("zoom").value, 14, 200); lensUi(); };
+$("focus").oninput = () => { input.focus = logMap(+$("focus").value, 0.3, 200); lensUi(); };
+$("dof").onclick = () => { input.dof = !input.dof; lensUi(); };
+lensUi();
+
+// ---- the gyroscope: the phone's attitude as a camera (three.js's DeviceOrientationControls) ----
+function attitude(alpha, beta, gamma, screen) {
+  const d = Math.PI / 180, x = beta * d / 2, y = alpha * d / 2, z = -gamma * d / 2;
+  const c1 = Math.cos(x), c2 = Math.cos(y), c3 = Math.cos(z), s1 = Math.sin(x), s2 = Math.sin(y), s3 = Math.sin(z);
+  let qa = [s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 - s1 * s2 * c3, c1 * c2 * c3 + s1 * s2 * s3]; // Euler YXZ
+  const mul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+                         a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+  qa = mul(qa, [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]);             // the camera looks out of the back of the phone
+  const h = -screen * d / 2;
+  return mul(qa, [0, 0, Math.sin(h), Math.cos(h)]);              // and turns with the screen
+}
+function onOrient(e) {
+  if (e.alpha == null) return;
+  const angle = (window.screen && screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  input.orient = attitude(e.alpha, e.beta, e.gamma, angle);
+  input.gyro = true;
+}
+async function gyroOn() {
+  if (!window.isSecureContext) return banner("The gyroscope needs HTTPS: tick HTTPS in the editor's Web Server window, then open the new link. Drag the picture to aim meanwhile.");
+  try {
+    if (typeof DeviceOrientationEvent !== "undefined" && DeviceOrientationEvent.requestPermission) {
+      const ok = await DeviceOrientationEvent.requestPermission();
+      if (ok !== "granted") return banner("The gyroscope wasn't allowed (Safari settings). Drag the picture to aim.");
+    }
+    window.addEventListener("deviceorientation", onOrient);
+    $("gyro").classList.add("on");
+    input.dragYaw = input.dragPitch = 0;
+    api("api/cmd", { do: "recenter" });
+    setTimeout(() => { if (!input.gyro) banner("No gyroscope readings: this device may not have one. Drag the picture to aim."); }, 1500);
+  } catch (err) { banner("The gyroscope didn't start: " + err); }
+}
+$("gyro").onclick = () => {
+  if (input.gyro || $("gyro").classList.contains("on")) { window.removeEventListener("deviceorientation", onOrient); input.gyro = false; $("gyro").classList.remove("on"); api("api/cmd", { do: "recenter" }); }
+  else gyroOn();
+};
+$("center").onclick = () => { input.dragYaw = input.dragPitch = 0; api("api/cmd", { do: "recenter" }); };
+
+// ---- drag the picture to look (adds to the gyro's aim) ----
+let drag = null;
+$("stage").addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, yaw: input.dragYaw, pitch: input.dragPitch }; $("stage").setPointerCapture(e.pointerId); });
+$("stage").addEventListener("pointermove", e => {
+  if (!drag) return;
+  const k = 0.25 * (35 / input.focal); // slower when zoomed in
+  input.dragYaw = drag.yaw - (e.clientX - drag.x) * k;
+  input.dragPitch = Math.max(-89, Math.min(89, drag.pitch - (e.clientY - drag.y) * k));
+});
+for (const ev of ["pointerup", "pointercancel"]) $("stage").addEventListener(ev, () => drag = null);
+
+// ---- the stick and the up / down slider ----
+function stick(el, onMove, vertical) {
+  const knob = el.querySelector(".knob");
+  let id = null;
+  const set = (x, y) => { knob.style.transform = `translate(${x}px, ${y}px)`; };
+  el.addEventListener("pointerdown", e => { id = e.pointerId; el.setPointerCapture(id); move(e); e.stopPropagation(); });
+  el.addEventListener("pointermove", e => { if (e.pointerId === id) move(e); });
+  const end = e => { if (e.pointerId !== id) return; id = null; set(0, 0); onMove(0, 0); };
+  el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+  function move(e) {
+    const r = el.getBoundingClientRect(), rx = vertical ? 0 : r.width / 2 - 27, ry = r.height / 2 - (vertical ? 22 : 27);
+    let x = vertical ? 0 : e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+    const len = Math.hypot(x / (rx || 1), y / ry);
+    if (len > 1) { x /= len; y /= len; }
+    set(x, y);
+    const curve = v => Math.sign(v) * v * v; // fine near the middle
+    onMove(vertical ? 0 : curve(x / rx), curve(-y / ry));
+  }
+}
+stick($("move"), (x, y) => { input.moveX = x; input.moveY = y; });
+stick($("rise"), (_, y) => { input.rise = y; }, true);
+
+// ---- recording ----
+$("rec").onclick = async () => { const r = await api("api/cmd", { do: "record" }); if (!r.ok) banner(r.body.error || "Couldn't"); };
+
+// ---- talking to the editor ----
+let piloting = false, inFlight = false, lensSet = false, cams = [];
+async function sendInput() {
+  if (inFlight || document.hidden) return;
+  inFlight = true;
+  try {
+    const r = await api("api/input", input);
+    if (r.ok) show(r.body);
+    else if (r.status === 403) $("status").textContent = "this link's token is no longer valid";
+  } catch (_) { $("status").textContent = "editor not reachable"; }
+  inFlight = false;
+}
+function show(s) {
+  piloting = s.you;
+  const someoneElse = !s.you && s.pilot;
+  $("lock").style.display = someoneElse ? "flex" : "none";
+  $("lockText").textContent = someoneElse ? s.pilot + " is piloting" : "";
+  $("status").textContent = s.message || (s.you ? "piloting" : "connected");
+  const rec = $("rec"), info = $("recinfo"), big = $("big");
+  rec.classList.toggle("going", s.rec !== "idle");
+  rec.textContent = s.rec === "idle" ? "●" : s.rec === "countdown" ? "✕" : "■";
+  big.style.display = s.rec === "countdown" ? "flex" : "none";
+  big.textContent = Math.ceil(s.countdown);
+  info.style.display = s.rec === "recording" ? "block" : "none";
+  const t = Math.floor(s.seconds);
+  info.textContent = "● REC " + String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+  $("prev").disabled = !s.preview;
+  if (!s.secure && !window.isSecureContext && !banner.shown) { banner.shown = true; banner("Over plain HTTP the phone won't share its gyroscope: drag to aim, or turn on HTTPS in the editor's Web Server window."); setTimeout(() => banner(""), 6000); }
+}
+async function poll() {
+  try {
+    const r = await api("api/state");
+    if (r.ok) {
+      show(r.body);
+      if (JSON.stringify(r.body.cameras) !== JSON.stringify(cams)) {
+        cams = r.body.cameras;
+        const sel = $("cam"); sel.innerHTML = "";
+        for (const c of cams) sel.add(new Option(c.name, c.id));
+        sel.add(new Option("+ New VCam", "new"));
+      }
+      if (r.body.camera) $("cam").value = r.body.camera;
+      if (!lensSet && r.body.lens && r.body.lens.focal) { // start from the camera's lens
+        lensSet = true;
+        input.focal = r.body.lens.focal; input.focus = r.body.lens.focus; input.dof = r.body.lens.dof;
+        $("zoom").value = logInv(Math.max(14, Math.min(200, input.focal)), 14, 200); $("focus").value = logInv(Math.max(0.3, Math.min(200, input.focus)), 0.3, 200); lensUi();
+      }
+    }
+  } catch (_) {}
+  setTimeout(poll, 1000);
+}
+$("cam").onchange = async () => {
+  const v = $("cam").value;
+  await api("api/cmd", v === "new" ? { do: "new" } : { do: "pick", id: v });
+  lensSet = false;
+};
+$("take").onclick = async () => { await api("api/cmd", { do: "takeover" }); };
+
+// ---- the shot: a small JPEG as often as the editor makes them ----
+let previewOn = localStorage.getItem("vcam.preview") !== "0", shotN = 0;
+function previewUi() {
+  $("prev").classList.toggle("on", previewOn);
+  $("shot").style.display = previewOn ? "block" : "none";
+  $("noshot").style.display = previewOn ? "none" : "block";
+}
+$("prev").onclick = () => { previewOn = !previewOn; localStorage.setItem("vcam.preview", previewOn ? "1" : "0"); previewUi(); if (previewOn) nextShot(); };
+const img = $("shot");
+function nextShot() {
+  if (!previewOn || document.hidden) return setTimeout(nextShot, 500);
+  img.src = "shot.jpg?" + q({ t: token, n: ++shotN });
+}
+img.onload = () => setTimeout(nextShot, 60);
+img.onerror = () => setTimeout(nextShot, 600); // none yet (nobody piloting, or the preview's off in the editor)
+previewUi(); nextShot();
+
+setInterval(sendInput, 33);
+poll();
+document.addEventListener("visibilitychange", () => { if (document.hidden) { input.moveX = input.moveY = input.rise = 0; } });
+</script>
+</body>
+</html>

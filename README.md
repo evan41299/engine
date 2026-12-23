@@ -1239,6 +1239,30 @@ Under the hood: the `/edit` mount (`WebEditFiles.hpp`) serves `plugins/WebEdit/c
 and a small JSON API; files are read and written on the server's threads (written whole, through a
 temporary file), and errors, code assist and level edits (`LevelEdit.hpp`, through the editor's `EditorContext::remote` hooks) run on the main thread through `onMain()`.
 
+### VCam (plugin)
+
+A phone as a virtual camera, at `/vcam/` on the Http plugin's server (Window > Web Server; turn on
+**HTTPS** there: phones only give a page the gyroscope over HTTPS, and warn once that the certificate
+isn't trusted). Pick a camera at the top (or *+ New VCam*), tap **Gyro**, and the phone aims it: its
+heading is matched to the camera's when it starts (**Recenter** does it again). Dragging the picture
+adds to the aim (or is the aim, without a gyroscope); the left stick moves along the ground the way it
+looks, the right slider up and down; **Zoom** is the lens (14-200 mm), **Focus** and **DoF** the depth
+of field. Edit and Simulate (Play keeps the game's cameras); one pilot at a time (others can watch, or
+*Take over*).
+- **Preview** (toggle): a small JPEG of the shot, as often as the editor makes them (Web Server >
+  VCam: size, rate, quality; off there, phones can't ask). The editor's viewport looks through the VCam
+  while someone pilots it (*The viewport looks through it*).
+- **Record** counts down (3 s by default), records position, rotation, zoom and focus 30 times a
+  second, and on the second press saves `sequences/VCam_Take_001.sequence.json` (the next free number)
+  with a camera cut to it, and opens it in the Sequencer. Keys a straight line already gives are dropped.
+- Settings (Web Server > VCam): move speed, smoothing (steadies a shaky hand and the network's
+  hiccups), countdown.
+
+Under the hood: the phone posts its input ~30 times a second (answered on the server's thread, no wait
+for a frame); the editor applies the latest each frame (`VCam.hpp`: Rig, Controller, toSequence) and
+looks through the camera with `EditorContext::lookThrough`; the preview is scaled on the GPU, read back
+small and encoded with stb_image_write.
+
 ## Local multiplayer (split screen)
 
 Up to four players on one machine, each with their own controls, camera, HUD and (with audio on)

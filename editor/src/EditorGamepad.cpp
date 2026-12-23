@@ -1,5 +1,6 @@
 #include "EditorGamepad.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -90,4 +91,10 @@ void EditorGamepad::update(int only) {
     if (down_.any() || len(ls_) > 0 || len(rs_) > 0) active_ = true;
     const Vector2 m = GetMouseDelta();
     if (std::abs(m.x) + std::abs(m.y) > 2.0f || IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) active_ = false;
+}
+
+float EditorGamepad::shoulderTurn(float dt) {
+    const int dir = down(GAMEPAD_BUTTON_RIGHT_TRIGGER_1) - down(GAMEPAD_BUTTON_LEFT_TRIGGER_1);
+    turnHeld_ = dir ? turnHeld_ + dt : 0.0f;
+    return static_cast<float>(dir) * (90.0f + 180.0f * std::min(turnHeld_, 1.0f)) * dt;
 }

@@ -259,6 +259,13 @@ bool EditorLayer::coopRender(float blend) {
             if (const entt::entity e = m->card.isOpen() ? scene_->find(m->card.id()) : entt::null; e != entt::null)
                 for (const entt::entity x : hierarchy::subtree(scene_->registry(), e)) viewport::drawSelectionBox(*scene_, x, m->color);
         }
+        for (const auto& m : coopMembers_) { // where the others are: a box and the way they're looking
+            if (m.get() == me || clean) continue;
+            const Camera3D& cam = m->camera.camera();
+            const Vector3 ahead = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
+            DrawCubeWires(cam.position, 0.35f, 0.35f, 0.35f, m->color);
+            DrawLine3D(cam.position, Vector3Add(cam.position, Vector3Scale(ahead, 1.5f)), m->color);
+        }
         for (const CoopPing& p : coopPings_) { // a beam and a ring where someone pinged
             const float t = static_cast<float>(std::fmod(GetTime() * 1.5, 1.0));
             DrawLine3D(p.at, Vector3Add(p.at, {0, 4, 0}), p.color);
@@ -273,18 +280,23 @@ bool EditorLayer::coopRender(float blend) {
 
 bool EditorLayer::coopCard(CoopMember& m) {
     EditorGamepad& in = m.input;
-    if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT) || in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP)) return coopCloseCard(m), false; // B / Y: done
+    if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP)) return coopCloseCard(m), false; // Y: done
     editor::CoopCard::Input ci;
     ci.move = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN) - in.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP);
     ci.step = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) - in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT);
     ci.adjust = in.leftStick().x + in.rightStick().x * 0.15f; // right stick: fine
     ci.press = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+    ci.back = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT); // B: out of the add list, else done
     ci.dt = ImGui::GetIO().DeltaTime;
     if (const auto stick = in.leftStick().y; std::abs(stick) > 0.7f) { // held up / down: scrolls
         m.sprint += ci.dt;
         if (m.sprint > 0.18f) ci.move = stick > 0 ? 1 : -1, m.sprint = 0.0f, ci.adjust = 0.0f;
     }
-    if (m.card.update(*scene_, ci) == editor::CoopCard::Outcome::Delete) return coopCloseCard(m, true), m.say("Deleted"), false;
+    switch (m.card.update(*scene_, ci)) {
+    case editor::CoopCard::Outcome::Delete: return coopCloseCard(m, true), m.say("Deleted"), false;
+    case editor::CoopCard::Outcome::Close: return coopCloseCard(m), false;
+    default: break;
+    }
     return m.card.isOpen();
 }
 
@@ -311,7 +323,7 @@ void EditorLayer::coopIdle(CoopMember& m, ImVec2 sz) {
             m.placement.adopt(*scene_, e, tag ? tag->name : "it");
         }
     } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP)) { // Y: its card
-        if (const entt::entity e = pointedAt(); e != entt::null && free(e)) m.card.open(*scene_, e);
+        if (const entt::entity e = pointedAt(); e != entt::null && free(e)) m.card.open(*scene_, e, scripts_.get());
     } else if (in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) || in.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) { // undo / redo, theirs only
         const bool undo = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT);
         const std::string what = undo ? coopHistory_.undo(m.pad, *scene_, blocked) : coopHistory_.redo(m.pad, *scene_, blocked);
@@ -408,23 +420,26 @@ void EditorLayer::coopImGui() {
             const float bottom = top + line * static_cast<float>(shown + 2) + 8.0f;
             dl.AddRectFilled({x, top}, {x + w, bottom}, IM_COL32(16, 18, 24, 235), 8.0f);
             dl.AddRect({x, top}, {x + w, bottom}, col, 8.0f, 0, 2.0f);
-            dl.AddText({x + 10, top + 5}, col, m.card.title().c_str());
-            dl.AddText({x + w - 10 - ImGui::CalcTextSize("B done").x, top + 5}, IM_COL32(150, 150, 160, 255), "B done");
+            const std::string title = m.card.adding() ? "Add to " + m.card.title() : m.card.title();
+            const char* close = m.card.adding() ? "B back" : "B done";
+            dl.AddText({x + 10, top + 5}, col, title.c_str());
+            dl.AddText({x + w - 10 - ImGui::CalcTextSize(close).x, top + 5}, IM_COL32(150, 150, 160, 255), close);
             for (int k = 0; k < shown; ++k) {
                 const auto& row = rows[static_cast<size_t>(first + k)];
                 const float y = top + line * static_cast<float>(k + 1) + 4.0f;
                 using K = editor::CoopCard::Row::Kind;
                 if (first + k == m.card.cursor()) dl.AddRectFilled({x + 4, y - 2}, {x + w - 4, y + line - 4}, im(m.color, 80), 4.0f);
-                const ImU32 text = row.kind == K::Delete ? IM_COL32(255, 110, 100, 255) : row.kind == K::Component ? IM_COL32(255, 255, 255, 255)
+                const ImU32 text = row.kind == K::Delete ? IM_COL32(255, 110, 100, 255) : row.kind == K::AddMenu ? IM_COL32(120, 220, 140, 255)
+                                 : row.kind == K::Component || row.kind == K::Add ? IM_COL32(255, 255, 255, 255)
                                  : row.kind == K::Text ? IM_COL32(140, 140, 150, 255) : IM_COL32(210, 210, 215, 255);
                 const std::string label = (row.kind == K::Component ? row.value + " " : "") + row.label;
                 dl.AddText({x + 12 + static_cast<float>(row.depth) * 10.0f, y}, text, label.c_str());
-                if (row.kind != K::Component && row.kind != K::Delete) {
+                if (row.kind != K::Component && row.kind != K::Delete && row.kind != K::AddMenu && row.kind != K::Add) {
                     const std::string v = row.kind == K::Choice ? "< " + row.value + " >" : row.value;
                     dl.AddText({x + w - 12 - ImGui::CalcTextSize(v.c_str()).x, y}, text, v.c_str());
                 }
             }
-            const char* hint = "Up/Down pick   stick / Left/Right change   A flip";
+            const char* hint = m.card.adding() ? "Up/Down pick   A add" : "Up/Down pick   stick change   A flip";
             dl.AddText({x + 10, bottom - line + 2}, IM_COL32(130, 130, 140, 255), hint);
             continue;
         }
@@ -468,9 +483,8 @@ void EditorLayer::coopImGui() {
             pi.shift = keepOn;
             pi.cancel = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
             pi.toggleAlign = in.pressed(GAMEPAD_BUTTON_RIGHT_THUMB);
-            const int turn = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) + in.pressed(GAMEPAD_BUTTON_RIGHT_TRIGGER_1) -
-                             in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) - in.pressed(GAMEPAD_BUTTON_LEFT_TRIGGER_1);
-            if (turn) pi.wheel = static_cast<float>(turn);
+            if (const int turn = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) - in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT)) pi.wheel = static_cast<float>(turn); // a snap step
+            pi.turn = in.shoulderTurn(io.DeltaTime); // LB / RB: smooth while held
             if (const int grow = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP) - in.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) pi.wheel = static_cast<float>(grow), pi.shift = true;
             pi.snap = prefs.snap, pi.snapMove = prefs.snapMove, pi.snapRotate = prefs.snapRotate, pi.snapScale = prefs.snapScale;
             const bool adopted = m.placement.adopted();
@@ -479,7 +493,7 @@ void EditorLayer::coopImGui() {
                 coopHistory_.record(m.pad, {m.placement.request().label, {editor::CoopHistory::change(*scene_, put, adopted ? std::exchange(m.grabBefore, {}) : std::string{})}});
                 ctx_->selection.set(put);
                 if (!playing()) actions_->commit();
-                if (edit) m.card.open(*scene_, put);
+                if (edit) m.card.open(*scene_, put, scripts_.get());
                 else if (m.placement.again()) m.placement.begin(*scene_, m.placement.request());
             }
             m.placement.drawHint(dl, o, sz, true);

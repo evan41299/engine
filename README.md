@@ -567,10 +567,10 @@ console makes one any time).
 | Button | Does |
 |---|---|
 | Left stick / right stick | fly / look (stick held all the way: faster) |
-| LB / RB | down / up (turn what you're placing) |
+| LB / RB | down / up (turn what you're placing, smoothly while held) |
 | LT | your quick menu (its first section, **Co-op**: Simulate / Stop, Play, Restart, Leave) |
 | A | grab what's under your cursor and move it (A / RT put it down, X puts a copy down and keeps going, B puts it back) |
-| Y | the **tweak card** of what you're pointing at or holding: its components and settings (D-pad up / down pick, stick or D-pad left / right change, A flips toggles and cycles choices, opens a component, Delete); B or Y closes it |
+| Y | the **tweak card** of what you're pointing at or holding: its components and settings, a Script's `arg`s (with their `@range`), **Add component** and Delete. D-pad up / down pick, stick (faster the longer it's held) or D-pad left / right change, A flips toggles, cycles choices, opens a component; B or Y closes it |
 | RT | again: your last placement |
 | D-pad left / right | **undo / redo, yours only** |
 | D-pad up / down | render mode in your view (lit, unlit, wireframe, lighting, collision, normals) / clean view (no grid, helpers, boxes) |
@@ -579,7 +579,7 @@ console makes one any time).
 
 Everyone has their own undo: each step holds only the entities it touched, so undoing yours never takes
 back a friend's work. What someone is holding (grabbed or open in their card) is theirs until they let
-go: it's outlined in their color and nobody else can grab it, edit it or undo over it. **Simulate** runs
+go: it's outlined in their color and nobody else can grab it, edit it or undo over it. Each player shows in the others' views as a box in their color with a line the way they're looking. **Simulate** runs
 the level with nobody in it (scripts, physics, AI) while you keep building, and what you change while it
 runs stays when it stops (as you left it, not where physics rolled it afterwards) and can still be
 undone. **Restart** starts the same way again. Controllers plugged in or out join and leave on the fly.

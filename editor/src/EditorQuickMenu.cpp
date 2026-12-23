@@ -353,9 +353,8 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         in.click |= pad_.pressed(EditorGamepad::RT) || pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN) || keepOn;
         in.shift |= keepOn;
         in.cancel |= pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
-        const int turn = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) + pad_.pressed(GAMEPAD_BUTTON_RIGHT_TRIGGER_1) -
-                         pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) - pad_.pressed(GAMEPAD_BUTTON_LEFT_TRIGGER_1);
-        if (turn) in.wheel = static_cast<float>(turn);
+        if (const int turn = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) - pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT)) in.wheel = static_cast<float>(turn); // a snap step
+        in.turn = pad_.shoulderTurn(io.DeltaTime); // LB / RB: smooth while held
         if (const int grow = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP) - pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) in.wheel = static_cast<float>(grow), in.shift = true;
         in.snap = prefs.snap != io.KeyCtrl; // Ctrl inverts, as for the gizmo
         in.snapMove = prefs.snapMove, in.snapRotate = prefs.snapRotate, in.snapScale = prefs.snapScale;

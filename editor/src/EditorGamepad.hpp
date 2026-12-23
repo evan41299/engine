@@ -34,6 +34,8 @@ public:
     [[nodiscard]] Vector2 leftStick() const noexcept { return ls_; }  ///< after a radial dead zone, rescaled 0..1
     [[nodiscard]] Vector2 rightStick() const noexcept { return rs_; } ///< y down = positive (raylib's)
     [[nodiscard]] bool active() const noexcept { return active_; }
+    /// LB / RB held: degrees to turn this frame, speeding up the longer they're held (90 to 270 deg/s).
+    [[nodiscard]] float shoulderTurn(float dt);
     /// Share pressed, or Back + Start where a pad's Share can't be read.
     [[nodiscard]] bool sharePressed() const {
         return pressed(SHARE) || (down(GAMEPAD_BUTTON_MIDDLE_LEFT) && down(GAMEPAD_BUTTON_MIDDLE_RIGHT) &&
@@ -44,6 +46,7 @@ public:
 
 private:
     std::bitset<32> down_, pressed_;
+    float turnHeld_ = 0.0f;
     Vector2 ls_{}, rs_{};
     bool active_ = false;
     int shareButton_[4] = {-2, -2, -2, -2}; // per pad: its raw Share button (-1 none, -2 not looked up yet)

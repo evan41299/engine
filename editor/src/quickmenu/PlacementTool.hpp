@@ -33,6 +33,7 @@ struct PlacementInput {
     bool click = false, enter = false, cancel = false; // left click, Enter, right click or Esc (this frame)
     bool shift = false, alt = false;
     float wheel = 0.0f;
+    float turn = 0.0f; // degrees to turn by now (held shoulder buttons: smooth, not by the snap angle)
     bool toggleAlign = false;     // N pressed
     bool snap = false;
     float snapMove = 0.5f, snapRotate = 15.0f, snapScale = 0.1f;

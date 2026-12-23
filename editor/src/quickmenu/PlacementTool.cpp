@@ -75,6 +75,7 @@ PlacementTool::Result PlacementTool::update(Scene& scene, const PlacementInput& 
         else if (in.alt) raise_ += notches * (in.snap ? in.snapMove : 0.25f);
         else yaw_ += notches * (in.snapRotate > 0.0f ? in.snapRotate : 15.0f);
     }
+    yaw_ += in.turn;
     if (in.toggleAlign) align_ = !align_;
 
     // Where it goes: the surface under the mouse, else the y = 0 plane, else in front of the camera.

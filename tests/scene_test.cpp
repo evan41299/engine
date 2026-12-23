@@ -1442,10 +1442,13 @@ void coopEditing() {
         const auto it = std::ranges::find_if(rows, [&](const auto& r) { return r.label == label; });
         return it == rows.end() ? -1 : static_cast<int>(it - rows.begin());
     };
-    const auto go = [&](const std::string& label) { while (card.cursor() != find(label)) card.update(s, {.move = 1}); };
+    const auto go = [&](const std::string& label) {
+        for (int i = 0; i < 200 && card.cursor() != find(label); ++i) card.update(s, {.move = 1});
+        if (card.cursor() != find(label)) std::printf("  no row '%s'\n", label.c_str());
+    };
     go("position y");
     card.update(s, {.step = 1});
-    card.update(s, {.adjust = 1.0f, .dt = 0.5f}); // +1.5 m/s at full tilt from |y| < 1
+    card.update(s, {.adjust = 1.0f, .dt = 0.5f}); // +1.5 m/s at full tilt from |y| < 1, x1.25 held for 0.5 s
     const float y = reg.get<TransformComponent>(c).position.y;
     go("rotation yaw");
     card.update(s, {.step = 2}); // two 15 degree steps
@@ -1456,8 +1459,34 @@ void coopEditing() {
     const auto was = reg.get<RigidBody>(c).type;
     card.update(s, {.press = true});
     const bool cycled = reg.get<RigidBody>(c).type != was && card.rows(s).back().kind == editor::CoopCard::Row::Kind::Delete;
-    check(std::abs(y - 0.85f) < 0.01f && std::abs(yaw - 30.0f) < 0.5f && cycled && card.before().find("Crate") != std::string::npos,
-          "Co-op card: numbers, degrees, enum names, a Delete row");
+    check(std::abs(y - 1.0375f) < 0.01f && std::abs(yaw - 30.0f) < 0.5f && cycled && card.before().find("Crate") != std::string::npos,
+          "Co-op card: numbers (faster held), degrees, enum names, a Delete row");
+
+    // Add component, and a Script's args (from the script, with its @range).
+    const auto dir = std::filesystem::temp_directory_path() / "eng_coopcard";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "scripts");
+    std::ofstream(dir / "scripts" / "spin.swag") << "arg speed = 2.0   // @range(0,10) How fast\narg lit = true\n";
+    AudioEngine audio;
+    Input input;
+    ScriptSystem scripts(dir, input, audio);
+    reg.emplace<Script>(c, Script{"spin.swag", {}});
+    card.open(s, c, &scripts);
+    go("Add component");
+    card.update(s, {.press = true});
+    const bool listed = card.adding() && std::ranges::none_of(card.rows(s), [](const auto& r) { return r.label == "Script"; });
+    go("Light");
+    card.update(s, {.press = true});
+    const bool added = reg.all_of<Light>(c) && !card.adding();
+    go("Script");
+    card.update(s, {.press = true});
+    go("speed");
+    card.update(s, {.step = 1}); // a tenth of half its range
+    go("lit");
+    card.update(s, {.press = true});
+    const auto& args = reg.get<Script>(c).args;
+    const bool argsSet = args.contains("speed") && std::get<double>(args.at("speed")) == 2.5 && args.contains("lit") && !std::get<bool>(args.at("lit"));
+    check(listed && added && argsSet && card.update(s, {.back = true}) == editor::CoopCard::Outcome::Close, "Co-op card: add component, script args");
 }
 
 void consoleAndStarts() {

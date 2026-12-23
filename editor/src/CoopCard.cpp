@@ -11,7 +11,9 @@
 #include <engine/game/Registry.hpp>
 #include <engine/scene/ComponentJson.hpp>
 #include <engine/scene/Components.hpp>
+#include <engine/scene/Particles.hpp>
 #include <engine/scene/Scene.hpp>
+#include <engine/script/ScriptSystem.hpp>
 
 #include "CoopHistory.hpp"
 
@@ -87,7 +89,102 @@ struct EnumNames : Fields { // a game component field's enum names
     }
 };
 
+template <class C>
+CoopCard::Addable builtIn() {
+    return {C::kName, [](Scene& s, entt::entity e, const std::string&) { return s.registry().all_of<C>(e); },
+            [](Scene& s, entt::entity e, const std::string&) {
+                if constexpr (std::is_same_v<C, MeshRenderer>) s.registry().emplace<C>(e, MeshRenderer{s.assets().model("builtin:cube"), WHITE, {}, false});
+                else s.registry().emplace<C>(e);
+            }};
+}
+
+// A script arg's value as the entity has it (an override, else the script's default; numbers follow
+// the script when it changed an arg's type), as the inspector does.
+ScriptValue argValue(const Script& s, const ScriptArgInfo& a) {
+    const auto it = s.args.find(a.name);
+    ScriptValue v = it != s.args.end() ? it->second : a.value;
+    if (v.index() == a.value.index()) return v;
+    if (const auto* d = std::get_if<double>(&v); d && std::holds_alternative<int64_t>(a.value)) return static_cast<int64_t>(std::llround(*d));
+    if (const auto* i = std::get_if<int64_t>(&v); i && std::holds_alternative<double>(a.value)) return static_cast<double>(*i);
+    return a.value;
+}
+
 } // namespace
+
+std::vector<CoopCard::Addable> CoopCard::addables() {
+    std::vector<Addable> out{builtIn<MeshRenderer>(),     builtIn<RigidBody>(),    builtIn<Collider>(),       builtIn<Script>(),
+                             builtIn<Light>(),            builtIn<ParticleEmitter>(), builtIn<CameraComponent>(), builtIn<CameraArm>(),
+                             builtIn<Owner>(),            builtIn<PlayerStart>(),  builtIn<PlanarReflection>(), builtIn<Streaming>(),
+                             builtIn<PostProcess>(),      builtIn<SequencePlayer>()};
+    for (const game::ComponentType& t : game::registry().components()) // the game's C++ components
+        out.push_back({t.name, [](Scene& s, entt::entity e, const std::string& n) { const auto* c = game::registry().component(n); return c && c->get(s.registry(), e); },
+                       [](Scene& s, entt::entity e, const std::string& n) { if (const auto* c = game::registry().component(n)) c->emplace(s.registry(), e); }});
+    return out;
+}
+
+void CoopCard::scriptRows(Scene& scene, entt::entity e, std::vector<Row>& out) const {
+    const Script& s = scene.registry().get<Script>(e);
+    Row path;
+    path.kind = Row::Kind::Text, path.label = "script", path.component = "Script", path.value = s.path.empty() ? "(none)" : s.path, path.depth = 1;
+    out.push_back(path);
+    if (s.path.empty()) return;
+    for (const ScriptArgInfo& a : scripts_->args(s.path)) {
+        Row r;
+        r.component = "Script", r.arg = a.name, r.label = a.label.empty() ? a.name : a.label, r.depth = 1;
+        const ScriptValue v = argValue(s, a);
+        if (const auto* b = std::get_if<bool>(&v)) r.kind = Row::Kind::Toggle, r.value = *b ? "on" : "off";
+        else if (const auto* i = std::get_if<int64_t>(&v)) r.kind = Row::Kind::Integer, r.value = std::to_string(*i);
+        else if (const auto* d = std::get_if<double>(&v)) r.kind = Row::Kind::Number, r.value = fmt("%.2f", *d);
+        else if (const auto* str = std::get_if<std::string>(&v)) r.kind = Row::Kind::Text, r.value = *str;
+        else if (const auto* c = std::get_if<EntityRef>(&v)) {
+            const entt::entity t = c->id ? scene.find(c->id) : entt::null;
+            const auto* tag = t != entt::null ? scene.registry().try_get<Tag>(t) : nullptr;
+            r.kind = Row::Kind::Text, r.value = tag ? tag->name : "(none)";
+        } else if (const auto* col = std::get_if<Color>(&v)) {
+            const unsigned char ch[]{col->r, col->g, col->b, col->a};
+            for (int k = 0; k < 4; ++k) {
+                Row cr = r;
+                cr.kind = Row::Kind::Integer, cr.channel = k, cr.label = r.label + " " + kChannels[k], cr.value = std::to_string(ch[k]);
+                out.push_back(std::move(cr));
+            }
+            continue;
+        }
+        out.push_back(std::move(r));
+    }
+}
+
+bool CoopCard::editArg(Scene& scene, entt::entity e, const Row& r, float a, int step, bool press) {
+    Script& s = scene.registry().get<Script>(e);
+    const auto& infos = scripts_->args(s.path);
+    const auto info = std::ranges::find(infos, r.arg, &ScriptArgInfo::name);
+    if (info == infos.end()) return false;
+    ScriptValue v = argValue(s, *info);
+    const auto clampTo = [&](double x) { return info->hasRange() ? std::clamp(x, static_cast<double>(info->min), static_cast<double>(info->max)) : x; };
+    const auto wholes = [&](float rate) {
+        carry_ += a * rate;
+        const auto w = static_cast<long long>(carry_);
+        carry_ -= static_cast<float>(w);
+        return w;
+    };
+    bool changed = false;
+    if (auto* b = std::get_if<bool>(&v); b && (press || step)) *b = !*b, changed = true;
+    else if (auto* d = std::get_if<double>(&v)) {
+        const double span = info->hasRange() ? static_cast<double>(info->max - info->min) * 0.5 : std::max(std::abs(*d), 1.0) * 1.5;
+        const double now = clampTo(*d + static_cast<double>(a) * span + step * (info->hasRange() ? span * 0.1 : 0.1));
+        if (now != *d) *d = std::round(now * 1000.0) / 1000.0, changed = true;
+    } else if (auto* i = std::get_if<int64_t>(&v)) {
+        const auto now = static_cast<int64_t>(clampTo(static_cast<double>(*i + wholes(6.0f) + step)));
+        if (now != *i) *i = now, changed = true;
+    } else if (auto* c = std::get_if<Color>(&v); c && r.channel >= 0) {
+        unsigned char* ch[]{&c->r, &c->g, &c->b, &c->a};
+        const auto now = static_cast<unsigned char>(std::clamp<long long>(*ch[r.channel] + wholes(160.0f) + step * 8, 0, 255));
+        if (now != *ch[r.channel]) *ch[r.channel] = now, changed = true;
+    }
+    if (!changed) return false;
+    s.args[r.arg] = v;
+    scripts_->applyArgs(e); // live while simulating; otherwise used at the next Play
+    return true;
+}
 
 std::vector<std::string> CoopCard::choicesFor(Scene& scene, entt::entity e, const std::string& component, const std::string& key) {
     static const std::map<std::pair<std::string, std::string>, std::vector<std::string>> builtIn{
@@ -108,7 +205,8 @@ std::vector<std::string> CoopCard::choicesFor(Scene& scene, entt::entity e, cons
     return {};
 }
 
-void CoopCard::open(Scene& scene, entt::entity e) {
+void CoopCard::open(Scene& scene, entt::entity e, ScriptSystem* scripts) {
+    scripts_ = scripts, adding_ = false, held_ = 0.0f;
     open_ = scene.registry().valid(e);
     if (!open_) return;
     id_ = scene.idOf(e);
@@ -123,6 +221,15 @@ std::vector<CoopCard::Row> CoopCard::rows(Scene& scene) const {
     std::vector<Row> out;
     const entt::entity e = scene.find(id_);
     if (!open_ || e == entt::null) return out;
+    if (adding_) { // what it doesn't have yet
+        for (const Addable& a : addables())
+            if (!a.has(scene, e, a.name)) {
+                Row r;
+                r.kind = Row::Kind::Add, r.label = a.name, r.component = a.name;
+                out.push_back(std::move(r));
+            }
+        return out;
+    }
     const json all = scene_io::componentsJson(scene, e);
     for (const auto& [comp, v] : all.items()) {
         if (comp == "Id" || comp == "Tag") continue;
@@ -130,8 +237,12 @@ std::vector<CoopCard::Row> CoopCard::rows(Scene& scene) const {
         Row head;
         head.kind = Row::Kind::Component, head.label = comp, head.component = comp, head.path = json::json_pointer("/" + comp), head.value = open ? "-" : "+";
         out.push_back(std::move(head));
-        if (open) flatten(scene, e, comp, v, json::json_pointer("/" + comp), "", 1, out);
+        if (open && comp == "Script" && scripts_) scriptRows(scene, e, out);
+        else if (open) flatten(scene, e, comp, v, json::json_pointer("/" + comp), "", 1, out);
     }
+    Row add;
+    add.kind = Row::Kind::AddMenu, add.label = "Add component";
+    out.push_back(std::move(add));
     Row del;
     del.kind = Row::Kind::Delete, del.label = "Delete";
     out.push_back(std::move(del));
@@ -141,13 +252,40 @@ std::vector<CoopCard::Row> CoopCard::rows(Scene& scene) const {
 CoopCard::Outcome CoopCard::update(Scene& scene, const Input& in) {
     const entt::entity e = scene.find(id_);
     if (!open_ || e == entt::null) return open_ = false, Outcome::None;
+    using K = Row::Kind;
+    if (in.back) {
+        if (!adding_) return Outcome::Close;
+        adding_ = false;
+        return Outcome::None;
+    }
     const std::vector<Row> list = rows(scene);
     const int n = static_cast<int>(list.size());
-    if (in.move) cursor_ = (cursor_ + in.move + n) % n, carry_ = 0.0f;
-    cursor_ = std::clamp(cursor_, 0, n - 1);
-    const Row& r = list[static_cast<size_t>(cursor_)];
-    using K = Row::Kind;
+    int& at = adding_ ? addCursor_ : cursor_;
+    if (n == 0) return adding_ = false, Outcome::None; // nothing left to add
+    if (in.move) at = (at + in.move + n) % n, carry_ = 0.0f, held_ = 0.0f;
+    at = std::clamp(at, 0, n - 1);
+    const Row& r = list[static_cast<size_t>(at)];
     if (r.kind == K::Delete) return in.press ? Outcome::Delete : Outcome::None;
+    if (r.kind == K::AddMenu) {
+        if (in.press) adding_ = true, addCursor_ = 0;
+        return Outcome::None;
+    }
+    if (r.kind == K::Add) {
+        if (!in.press) return Outcome::None;
+        for (const Addable& a : addables())
+            if (a.name == r.label) a.add(scene, e, a.name);
+        if (scene.simulating()) scene.invalidateBody(e);
+        adding_ = false, expanded_.insert(r.label);
+        const auto now = rows(scene); // the cursor on what was added
+        if (const auto it = std::ranges::find_if(now, [&](const Row& x) { return x.kind == K::Component && x.label == r.label; }); it != now.end())
+            cursor_ = static_cast<int>(it - now.begin());
+        return Outcome::Changed;
+    }
+    // The stick: finer near the middle, and faster the longer it's held (x2 after 1 s, x10 after 3 s).
+    held_ = std::abs(in.adjust) > 0.2f ? held_ + in.dt : 0.0f;
+    const float boost = 1.0f + std::min(held_ * held_, 19.0f);
+    const float a = std::abs(in.adjust) > 0.2f ? in.adjust * std::abs(in.adjust) * boost : 0.0f;
+    if (!r.arg.empty()) return scripts_ && editArg(scene, e, r, a * in.dt, in.step, in.press) ? Outcome::Changed : Outcome::None;
     if (r.kind == K::Component) {
         if (in.press && !expanded_.erase(r.component)) expanded_.insert(r.component);
         return Outcome::None;
@@ -155,7 +293,6 @@ CoopCard::Outcome CoopCard::update(Scene& scene, const Input& in) {
     json all = scene_io::componentsJson(scene, e);
     if (!all.contains(r.path)) return Outcome::None;
     json& v = all[r.path];
-    const float a = std::abs(in.adjust) > 0.2f ? in.adjust * std::abs(in.adjust) : 0.0f; // finer near the middle
     bool changed = false;
     switch (r.kind) {
     case K::Number: {

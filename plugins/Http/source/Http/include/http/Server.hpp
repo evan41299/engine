@@ -107,7 +107,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_; // httplib (its headers stay in Server.cpp)
     std::thread thread_;
-    std::atomic<bool> running_{false}, listening_{false}, requireToken_{true};
+    std::atomic<bool> running_{false}, listening_{false}, requireToken_{true}, pending_{false};
     int port_ = 0;
     bool lan_ = false;
 

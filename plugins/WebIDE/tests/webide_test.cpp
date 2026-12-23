@@ -104,12 +104,23 @@ int main() {
     const json a = json::parse(answer->body);
     check(a["action"] == "hover" && a["file"] == "door.swag" && a["line"] == 3, "assist calls run on the main thread");
 
-    const json versions = json::parse(cli.Get("/ide/api/versions?name=Ana&file=project:scripts/door.swag", auth)->body);
+    const json versions = json::parse(cli.Get("/ide/api/versions?name=Ana&file=project:scripts/door.swag&ids=project:scripts/door.swag%0Aproject:nope.swag", auth)->body);
     const auto people = server.people();
     server.pump(collect);
-    check(versions["versions"]["project:scripts/door.swag"] == v2 && people.size() == 1 && people[0].name == "Ana" && people[0].where == "Web IDE: project:scripts/door.swag" &&
+    check(versions["versions"]["project:scripts/door.swag"] == v2 && versions["versions"].size() == 2 && versions["versions"]["project:nope.swag"] == "" && versions["poll"] == 3000 && people.size() == 1 && people[0].name == "Ana" && people[0].where == "Web IDE: project:scripts/door.swag" &&
               notes.size() >= 3,
-          "versions for polling; who's here; saves noted for the console");
+          "versions of the open tabs only, the poll rate; who's here; saves noted for the console");
+
+    { // the list is cached: a file that appears behind its back shows after invalidate() (or rescanS)
+        webide::Files f({{"project", dir / "project", false}});
+        unsigned s1 = 0, s2 = 0, s3 = 0;
+        const auto before = f.files(&s1)->size();
+        std::ofstream(dir / "project/scripts/late.swag") << "on begin\n";
+        const auto cached = f.files(&s2)->size();
+        f.invalidate();
+        const auto after = f.files(&s3)->size();
+        check(cached == before && s2 == s1 && after == before + 1 && s3 != s1, "the file list is cached; invalidate() walks it again and bumps its stamp");
+    }
 
     server.setRequireToken(false);
     const bool open = cli.Get("/ide/api/files")->status == 200 && cli.Get("/ide/")->status == 200;

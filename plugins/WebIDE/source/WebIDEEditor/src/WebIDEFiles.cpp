@@ -1,3 +1,4 @@
+#include <chrono>
 #include "WebIDEFiles.hpp"
 
 #include <algorithm>
@@ -38,6 +39,7 @@ void Files::setReadOnly(const std::string& root, bool readOnly) {
     std::scoped_lock lock(mutex_);
     for (Root& r : roots_)
         if (r.name == root) r.readOnly = readOnly;
+    stale_ = true;
 }
 
 bool Files::readOnly(const std::string& root) const {
@@ -59,7 +61,25 @@ std::string Files::version(const fs::path& file) {
     return std::to_string(time.time_since_epoch().count()) + "-" + std::to_string(ec ? 0 : size);
 }
 
-std::vector<File> Files::files() const {
+Files::List Files::files(unsigned* stamp) const {
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    {
+        std::scoped_lock lock(mutex_);
+        if (list_ && !stale_ && now - scanned_ < tuning.rescanS.load()) {
+            if (stamp) *stamp = stamp_;
+            return list_;
+        }
+        stale_ = false, scanned_ = now; // others asking meanwhile get the old list instead of walking too
+    }
+    auto fresh = std::make_shared<const std::vector<File>>(scan());
+    std::scoped_lock lock(mutex_);
+    const auto same = [](const File& a, const File& b) { return a.id == b.id && a.readOnly == b.readOnly; };
+    if (!list_ || !std::ranges::equal(*list_, *fresh, same)) list_ = std::move(fresh), ++stamp_;
+    if (stamp) *stamp = stamp_;
+    return list_;
+}
+
+std::vector<File> Files::scan() const {
     std::vector<Root> roots;
     {
         std::scoped_lock lock(mutex_);
@@ -116,8 +136,9 @@ eng::http::Mount mount(std::shared_ptr<Files> files, fs::path webDir, Assist ass
         }
         if (req.path == "/api/files" && req.method == "GET") {
             json list = json::array();
-            for (const File& f : files->files()) list.push_back({{"id", f.id}, {"name", f.name}, {"folder", f.folder}, {"kind", f.kind}, {"readOnly", f.readOnly}});
-            return res.json({{"files", list}});
+            unsigned stamp = 0;
+            for (const File& f : *files->files(&stamp)) list.push_back({{"id", f.id}, {"name", f.name}, {"folder", f.folder}, {"kind", f.kind}, {"readOnly", f.readOnly}});
+            return res.json({{"files", list}, {"list", stamp}});
         }
         if (req.path == "/api/file" && req.method == "GET") {
             bool readOnly = false;
@@ -145,21 +166,29 @@ eng::http::Mount mount(std::shared_ptr<Files> files, fs::path webDir, Assist ass
             }
             fs::rename(temp, *file, ec); // whole or not at all: the editor's hot reload never sees half a file
             if (ec) return fs::remove(temp, ec), res.error(500, "Can't write it: " + ec.message());
+            if (base == "new") files->invalidate();
             server.note((req.param("name").empty() ? req.remote : req.param("name")) + (base == "new" ? " made " : " saved ") + id);
             return res.json({{"version", Files::version(*file)}});
         }
         if (req.path == "/api/versions" && req.method == "GET") {
             const std::string name = req.param("name").empty() ? "someone" : req.param("name"), file = req.param("file");
             server.seen(name, req.remote, "Web IDE" + (file.empty() ? std::string{} : ": " + file));
-            json versions = json::object();
-            for (const File& f : files->files())
-                if (const auto p = files->resolve(f.id)) versions[f.id] = Files::version(*p);
+            json versions = json::object(); // only the open tabs': a stat each, never a walk of the project
+            const std::string idList = req.param("ids");
+            for (std::string_view ids = idList; !ids.empty();) {
+                const size_t comma = std::min(ids.find('\n'), ids.size());
+                if (const auto p = files->resolve(ids.substr(0, comma))) versions[std::string(ids.substr(0, comma))] = Files::version(*p);
+                ids.remove_prefix(std::min(comma + 1, ids.size()));
+            }
+            unsigned stamp = 0;
+            (void)files->files(&stamp);
             json people = json::array();
             for (const auto& p : server.people()) {
                 const std::string prefix = "Web IDE: ";
                 people.push_back({{"name", p.name}, {"file", p.where.starts_with(prefix) ? p.where.substr(prefix.size()) : std::string{}}});
             }
-            return res.json({{"versions", versions}, {"people", people}});
+            const Tuning& t = files->tuning;
+            return res.json({{"versions", versions}, {"list", stamp}, {"poll", t.pollMs.load()}, {"check", t.checkMs.load()}, {"people", people}});
         }
         if (req.path == "/api/assist" && req.method == "POST") {
             const auto file = files->resolve(req.param("id"));

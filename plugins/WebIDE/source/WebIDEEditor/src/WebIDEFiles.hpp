@@ -5,10 +5,12 @@
 //   GET  /ide/api/files                 [{id, name, folder, kind, readOnly}]
 //   GET  /ide/api/file?id=              {text, version, readOnly}
 //   PUT  /ide/api/file?id=&version=     body: the text. 409 {version} if it changed since (version "new": create)
-//   GET  /ide/api/versions?name=&file=  {versions: {id: version}, people: [...]}: polled; says who's here
+//   GET  /ide/api/versions?name=&file=&ids=  {versions: {id: version} of ids (the open tabs), list, poll, check, people}:
+//                                       polled every `poll` ms; `list` changes when files come or go; says who's here
 //   POST /ide/api/assist?id=&action=    body: {text, line, column, prefix}: check | complete | hover | signature (main thread)
 //
 // Lines and columns are 0-based.
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -38,22 +40,38 @@ struct File {
     bool readOnly = false;
 };
 
+/// How hard the page works the editor: a phone polling a big project shouldn't cost frames.
+struct Tuning {
+    std::atomic<int> pollMs{3000};  ///< the page asks for changes and who's here this often (hidden tabs: 4x less)
+    std::atomic<int> checkMs{1200}; ///< problems are checked this long after typing stops; 0: only on save
+    std::atomic<int> rescanS{15};   ///< the file list is walked at most this often (saves through the page rescan at once)
+};
+
 /// The scripts and shaders under the roots. Safe from any thread.
 class Files {
 public:
+    using List = std::shared_ptr<const std::vector<File>>;
     explicit Files(std::vector<Root> roots) : roots_(std::move(roots)) {}
     void setReadOnly(const std::string& root, bool readOnly);
     [[nodiscard]] bool readOnly(const std::string& root) const;
 
-    [[nodiscard]] std::vector<File> files() const;
+    /// The list, walked again only when older than tuning.rescanS (or after invalidate()). `stamp`: changes with it.
+    [[nodiscard]] List files(unsigned* stamp = nullptr) const;
+    void invalidate() noexcept { stale_ = true; }
+    Tuning tuning;
     /// The file an id names: inside its root, a script or shader. `readOnly`: may it not be saved.
     [[nodiscard]] std::optional<std::filesystem::path> resolve(std::string_view id, bool* readOnly = nullptr) const;
     [[nodiscard]] static std::string version(const std::filesystem::path& file); ///< "" if it doesn't exist
     [[nodiscard]] static bool editable(const std::filesystem::path& file);       ///< a script or shader, by its extension
 
 private:
+    [[nodiscard]] std::vector<File> scan() const;
     mutable std::mutex mutex_;
     std::vector<Root> roots_;
+    mutable List list_;
+    mutable unsigned stamp_ = 0;
+    mutable double scanned_ = 0;
+    mutable std::atomic<bool> stale_{true};
 };
 
 /// On the main thread: an assist action for `file` (check, complete, hover, signature).

@@ -2,80 +2,154 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <title>Web IDE</title>
 <style>
-  :root { --bg:#16181d; --panel:#1d2027; --line:#2b2f38; --text:#d7dae0; --dim:#8a909c; --accent:#ffb347; --err:#ff6b6b; --warn:#e5c07b; --ok:#7ec699; }
-  * { box-sizing:border-box; }
-  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; }
-  #app { display:grid; grid-template-columns:260px 1fr; grid-template-rows:40px 1fr; height:100%; }
-  header { grid-column:1/3; display:flex; align-items:center; gap:12px; padding:0 12px; background:var(--panel); border-bottom:1px solid var(--line); }
-  header b { color:var(--accent); letter-spacing:.5px; }
-  header .grow { flex:1; }
-  header input { background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:4px; padding:3px 6px; width:120px; }
-  #people { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:45vw; }
-  #side { background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
-  #side .tools { display:flex; gap:6px; padding:8px; }
-  #filter { flex:1; background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:4px; padding:4px 6px; }
-  button { white-space:nowrap; background:#2a2f3a; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:3px 9px; cursor:pointer; }
+  :root { --bg:#16181d; --panel:#1d2027; --line:#2b2f38; --text:#d7dae0; --dim:#8a909c; --accent:#ffb347; --err:#ff6b6b; --warn:#e5c07b; --ok:#7ec699; --side:270px; --probs:320px; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; height:100dvh; overflow:hidden; background:var(--bg); color:var(--text); font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  #app { display:grid; grid-template-columns:auto 1fr auto; grid-template-rows:44px 1fr; height:100%; }
+  header { grid-column:1/4; display:flex; align-items:center; gap:8px; padding:0 8px; background:var(--panel); border-bottom:1px solid var(--line); min-width:0; }
+  header b { color:var(--accent); letter-spacing:.5px; white-space:nowrap; }
+  header .grow { flex:1; min-width:0; }
+  #people, #status { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #people { max-width:35vw; }
+  button { white-space:nowrap; background:#2a2f3a; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 10px; cursor:pointer; font:inherit; }
   button:hover { border-color:var(--accent); }
-  #tree { overflow:auto; flex:1; padding-bottom:12px; }
-  .folder { padding:4px 8px; color:var(--dim); cursor:pointer; user-select:none; white-space:nowrap; }
+  button.on { background:#3a3322; border-color:var(--accent); }
+  .icon { min-width:36px; height:32px; padding:0 8px; }
+  .badge { display:inline-block; min-width:18px; padding:0 5px; margin-left:4px; border-radius:9px; font-size:11px; line-height:18px; background:#333a46; color:var(--dim); }
+  .badge.e { background:var(--err); color:#200; } .badge.w { background:var(--warn); color:#221; }
+  /* The two drawers: files on the left, problems on the right. Wide screens: columns; narrow: they slide over the editor. */
+  .drawer { background:var(--panel); display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  #side { width:var(--side); border-right:1px solid var(--line); }
+  #probs { width:var(--probs); border-left:1px solid var(--line); }
+  .drawer.closed { display:none; }
+  .drawer .tools { display:flex; gap:6px; padding:8px; align-items:center; }
+  .drawer .title { color:var(--dim); flex:1; }
+  #filter { flex:1; min-width:0; background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:6px; padding:6px 8px; font-size:16px; }
+  #tree, #plist { overflow:auto; flex:1; padding-bottom:12px; -webkit-overflow-scrolling:touch; }
+  .folder { padding:6px 8px; color:var(--dim); cursor:pointer; user-select:none; white-space:nowrap; }
   .folder::before { content:"▾ "; }
   .folder.closed::before { content:"▸ "; }
-  .file { padding:3px 8px 3px 22px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .file { padding:5px 8px 5px 22px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .file:hover { background:#252a33; }
   .file.open { background:#2d3340; color:#fff; }
   .file .k { display:inline-block; width:18px; color:var(--dim); font-size:11px; }
   .file .ro { color:var(--dim); font-size:11px; margin-left:4px; }
-  #main { display:flex; flex-direction:column; min-height:0; min-width:0; }
-  #tabs { flex:0 0 32px; display:flex; background:var(--panel); border-bottom:1px solid var(--line); overflow-x:auto; }
-  .tab { padding:6px 12px; border-right:1px solid var(--line); cursor:pointer; white-space:nowrap; color:var(--dim); }
-  .tab.on { color:#fff; background:var(--bg); box-shadow:inset 0 2px 0 var(--accent); }
-  .tab .x { margin-left:8px; opacity:.6; }
-  .tab .dot { color:var(--accent); margin-left:4px; }
-  #banner { display:none; padding:6px 12px; background:#3a2f18; color:var(--warn); border-bottom:1px solid var(--line); }
-  #banner button { margin-left:8px; }
-  #editor { flex:1; min-height:0; min-width:0; position:relative; }
-  #fallback { display:none; width:100%; height:100%; background:var(--bg); color:var(--text); border:0; padding:10px; font:13px/1.45 ui-monospace,Consolas,monospace; resize:none; outline:none; }
-  #empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); }
-  #problems { flex:0 0 140px; border-top:1px solid var(--line); background:var(--panel); overflow:auto; font-family:ui-monospace,Consolas,monospace; font-size:12px; }
-  #problems .head { padding:4px 10px; color:var(--dim); position:sticky; top:0; background:var(--panel); border-bottom:1px solid var(--line); }
-  .p { padding:2px 10px; cursor:pointer; }
+  .p { padding:6px 10px; cursor:pointer; font-family:ui-monospace,Consolas,monospace; font-size:12px; border-bottom:1px solid #22262e; }
   .p:hover { background:#252a33; }
-  .p.e { color:var(--err); } .p.w { color:var(--warn); }
-  #status { color:var(--dim); }
+  .p.e { color:var(--err); } .p.w { color:var(--warn); } .p.ok { color:var(--ok); cursor:default; }
+  #main { grid-column:2; grid-row:2; display:flex; flex-direction:column; min-height:0; min-width:0; }
+  #side { grid-column:1; grid-row:2; } #probs { grid-column:3; grid-row:2; }
+  #tabs { flex:0 0 36px; display:flex; background:var(--panel); border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:none; }
+  .tab { padding:8px 12px; border-right:1px solid var(--line); cursor:pointer; white-space:nowrap; color:var(--dim); }
+  .tab.on { color:#fff; background:var(--bg); box-shadow:inset 0 2px 0 var(--accent); }
+  .tab .x { margin-left:10px; opacity:.6; padding:0 2px; }
+  .tab .dot { color:var(--accent); margin-left:4px; }
+  #banner { display:none; padding:8px 12px; background:#3a2f18; color:var(--warn); border-bottom:1px solid var(--line); }
+  #banner button { margin:4px 0 0 8px; }
+  #editor { flex:1; min-height:0; min-width:0; position:relative; }
+  #fallback { display:none; width:100%; height:100%; background:var(--bg); color:var(--text); border:0; padding:10px; font:14px/1.45 ui-monospace,Consolas,monospace; resize:none; outline:none; }
+  #empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); padding:20px; text-align:center; }
+  #scrim { display:none; }
+  @media (max-width: 900px) {
+    header b { display:none; }
+    #status { display:none; }
+    .drawer { position:fixed; top:44px; bottom:0; z-index:20; width:min(85vw, 340px); box-shadow:0 0 30px rgba(0,0,0,.5); }
+    #side { left:0; } #probs { right:0; }
+    #scrim { position:fixed; inset:44px 0 0 0; z-index:10; background:rgba(0,0,0,.45); }
+    #scrim.on { display:block; }
+  }
 </style>
 </head>
 <body>
 <div id="app">
   <header>
-    <b>WEB IDE</b><span id="status">connecting…</span><span class="grow"></span>
+    <button id="filesBtn" class="icon" title="Files">☰</button>
+    <b>WEB IDE</b><span id="status">connecting…</span>
+    <span class="grow"></span>
     <span id="people"></span>
-    <label>Name <input id="name" maxlength="24"></label>
+    <button id="nameBtn" title="Your name (others see it)"></button>
+    <button id="probsBtn" class="icon" title="Problems">⚠<span id="pcount" class="badge">0</span></button>
   </header>
-  <aside id="side">
-    <div class="tools"><input id="filter" placeholder="Find a file…"><button id="new" title="A new Swag script in scripts/">+ New</button></div>
+  <aside id="side" class="drawer">
+    <div class="tools"><input id="filter" placeholder="Find a file…" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="new" title="A new Swag script in scripts/">+ New</button></div>
     <div id="tree"></div>
   </aside>
   <section id="main">
     <div id="tabs"></div>
     <div id="banner"></div>
-    <div id="editor"><div id="empty">Pick a script or shader on the left. Ctrl+S saves; the editor reloads it.</div><textarea id="fallback" spellcheck="false"></textarea></div>
-    <div id="problems"><div class="head">Problems</div><div id="plist"></div></div>
+    <div id="editor"><div id="empty">Open a script or shader from Files (☰). Ctrl+S saves; the editor reloads it.</div><textarea id="fallback" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
   </section>
+  <aside id="probs" class="drawer">
+    <div class="tools"><span class="title">Problems</span></div>
+    <div id="plist"></div>
+  </aside>
+  <div id="scrim"></div>
 </div>
 <script>
 "use strict";
 const token = new URLSearchParams(location.search).get("t") || "";
 const $ = id => document.getElementById(id);
+const cfg = { poll: 3000, check: 1200 }; // the editor's Web Server window sets these (each poll brings them)
+let listStamp = -1;
 const state = { files: [], tabs: [], active: null, closed: JSON.parse(localStorage.getItem("webide.closed") || "{}") };
 let monaco = null, editor = null;
 
-$("name").value = new URLSearchParams(location.search).get("name") || localStorage.getItem("webide.name") || "";
-if (!$("name").value) $("name").value = prompt("Your name (others see it):", "") || "Someone";
-$("name").onchange = () => localStorage.setItem("webide.name", $("name").value);
-localStorage.setItem("webide.name", $("name").value);
+// Your name: a button, not a text field (a field on the page would give the phone keyboard Previous / Next arrows).
+let myName = new URLSearchParams(location.search).get("name") || localStorage.getItem("webide.name") || "";
+if (!myName) myName = prompt("Your name (others see it):", "") || "Someone";
+const setName = n => { myName = n.trim().slice(0, 24) || myName; localStorage.setItem("webide.name", myName); $("nameBtn").textContent = myName; };
+setName(myName);
+$("nameBtn").onclick = () => { const n = prompt("Your name (others see it):", myName); if (n) setName(n); };
+
+// ---- The drawers: Files (left) and Problems (right), each opened and closed from the header ----
+const narrow = () => matchMedia("(max-width: 900px)").matches;
+const drawers = { side: localStorage.getItem("webide.side") !== "0", probs: localStorage.getItem("webide.probs") === "1" };
+function layout() {
+  if (narrow() && drawers.side && drawers.probs) drawers.probs = false; // one over the editor at a time
+  $("side").classList.toggle("closed", !drawers.side);
+  $("probs").classList.toggle("closed", !drawers.probs);
+  $("filesBtn").classList.toggle("on", drawers.side);
+  $("probsBtn").classList.toggle("on", drawers.probs);
+  $("scrim").classList.toggle("on", narrow() && (drawers.side || drawers.probs));
+  if (!narrow()) { localStorage.setItem("webide.side", drawers.side ? "1" : "0"); localStorage.setItem("webide.probs", drawers.probs ? "1" : "0"); }
+}
+function toggle(which, on = !drawers[which]) {
+  drawers[which] = on;
+  if (on && narrow()) drawers[which === "side" ? "probs" : "side"] = false;
+  if (on) hideKeyboard();
+  layout();
+}
+$("filesBtn").onclick = () => toggle("side");
+$("probsBtn").onclick = () => toggle("probs");
+$("scrim").onclick = () => { drawers.side = drawers.probs = false; layout(); };
+matchMedia("(max-width: 900px)").addEventListener("change", () => { if (narrow()) drawers.side = drawers.probs = false; layout(); });
+if (narrow()) drawers.side = drawers.probs = false;
+layout();
+
+// ---- The phone keyboard: a tap in the code puts the caret there; a tap anywhere else puts the keyboard away ----
+function hideKeyboard() { const a = document.activeElement; if (a && a !== document.body) a.blur(); }
+let tapStart = null;
+document.addEventListener("pointerdown", e => {
+  tapStart = e.pointerType === "touch" ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+  const inCode = $("editor").contains(e.target) && state.active;
+  const inField = e.target.closest && e.target.closest("input, textarea");
+  if (!inCode && !inField) hideKeyboard();
+}, true);
+$("editor").addEventListener("pointerup", e => {
+  if (e.pointerType !== "touch" || !tapStart || !state.active) return;
+  const moved = Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y), long = performance.now() - tapStart.t > 500;
+  if (moved > 10 || long) return; // a scroll or a long press (selection) isn't a tap
+  if (editor) {
+    const at = editor.getTargetAtClientPoint(e.clientX, e.clientY);
+    setTimeout(() => { if (at && at.position) editor.setPosition(at.position); editor.focus(); }, 0); // after Monaco's own handling
+  } else {
+    $("fallback").focus();
+  }
+});
 
 async function api(path, opts = {}) {
   opts.headers = Object.assign({ "X-Token": token }, opts.headers || {});
@@ -90,7 +164,7 @@ const q = o => Object.entries(o).map(([k, v]) => k + "=" + encodeURIComponent(v)
 async function loadFiles() {
   const r = await api("api/files");
   if (!r.ok) { $("status").textContent = r.body.error || "can't reach the editor"; return; }
-  state.files = r.body.files;
+  state.files = r.body.files; listStamp = r.body.list;
   drawTree();
 }
 // The engine's folders start closed: the project's own files come first.
@@ -117,7 +191,7 @@ function drawTree() {
     e.appendChild(document.createTextNode(file.name));
     if (file.readOnly) e.insertAdjacentHTML("beforeend", '<span class="ro">read-only</span>');
     e.title = file.id;
-    e.onclick = () => open(file.id);
+    e.onclick = () => { open(file.id); if (narrow()) toggle("side", false); };
     tree.appendChild(e);
   }
 }
@@ -184,13 +258,14 @@ function close(t) {
 async function save(tab, force) {
   if (!tab || tab.readOnly) return;
   const text = textOf(tab);
-  const r = await api("api/file?" + q({ id: tab.id, version: force ? force : tab.version, name: $("name").value }), { method: "PUT", body: text });
+  const r = await api("api/file?" + q({ id: tab.id, version: force ? force : tab.version, name: myName }), { method: "PUT", body: text });
   if (r.status === 409) {
     banner(`${tab.name} changed since you opened it (someone saved it).`, [["Reload theirs", () => reload(tab)], ["Overwrite with mine", () => save(tab, r.body.version || "new")]]);
     return;
   }
   if (!r.ok) return alert(r.body.error || "Not saved");
   tab.version = r.body.version; tab.saved = text;
+  scheduleCheck(tab, 0); // the editor reloaded it: its problems now
   hideBanner(); drawTabs();
   $("status").textContent = "saved " + tab.name;
 }
@@ -213,10 +288,11 @@ window.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key 
 window.addEventListener("beforeunload", e => { if (state.tabs.some(dirty)) { e.preventDefault(); e.returnValue = ""; } });
 
 async function poll() {
-  const r = await api("api/versions?" + q({ name: $("name").value, file: state.active ? state.active.id : "" }));
+  const r = await api("api/versions?" + q({ name: myName, file: state.active ? state.active.id : "", ids: state.tabs.map(t => t.id).join("\n") }));
   if (r.ok) {
+    cfg.poll = r.body.poll || cfg.poll; cfg.check = r.body.check ?? cfg.check;
     $("status").textContent = $("status").textContent.startsWith("saved") ? $("status").textContent : "connected";
-    const others = r.body.people.filter(p => p.name !== $("name").value);
+    const others = r.body.people.filter(p => p.name !== myName);
     $("people").textContent = others.length ? others.map(p => p.name + (p.file ? " · " + p.file.split("/").pop() : "")).join("   ") : "";
     for (const t of state.tabs) {
       const v = r.body.versions[t.id];
@@ -224,18 +300,19 @@ async function poll() {
       if (!dirty(t)) reload(t);
       else if (t === state.active) banner(`${t.name} was saved by someone else while you edited it.`, [["Reload theirs", () => reload(t)], ["Keep mine (overwrite on save)", () => { t.version = v; hideBanner(); }]]);
     }
-    if (Object.keys(r.body.versions).length !== state.files.length) loadFiles();
+    if (r.body.list !== listStamp) loadFiles();
   } else {
     $("status").textContent = r.status === 403 ? "the link's token is no longer valid" : "editor not reachable";
   }
-  setTimeout(poll, 2500);
+  setTimeout(poll, document.hidden ? cfg.poll * 4 : cfg.poll); // a phone in a pocket barely asks
+
 }
 
 $("new").onclick = async () => {
   const name = prompt("New script (in scripts/):", "my_script.swag");
   if (!name) return;
   const id = "project:scripts/" + name.replace(/^\/+/, "") + (name.endsWith(".swag") ? "" : ".swag");
-  const r = await api("api/file?" + q({ id, version: "new", name: $("name").value }), { method: "PUT", body: "// " + name + "\n\non begin\n    print(\"hello\")\n" });
+  const r = await api("api/file?" + q({ id, version: "new", name: myName }), { method: "PUT", body: "// " + name + "\n\non begin\n    print(\"hello\")\n" });
   if (!r.ok) return alert(r.body.error || "Not made");
   await loadFiles(); open(id);
 };
@@ -245,8 +322,9 @@ async function assist(tab, action, extra) {
   const r = await api("api/assist?" + q({ id: tab.id, action }), { method: "POST", body: JSON.stringify(Object.assign({ text: textOf(tab) }, extra || {})) });
   return r.ok ? r.body : {};
 }
-function scheduleCheck(tab, delay = 700) {
+function scheduleCheck(tab, delay = cfg.check) {
   clearTimeout(tab.check);
+  if (cfg.check === 0 && delay !== 0) return; // only on save
   tab.check = setTimeout(async () => {
     const r = await assist(tab, "check");
     tab.problems = r.problems || [];
@@ -257,15 +335,22 @@ function scheduleCheck(tab, delay = 700) {
   }, delay);
 }
 function drawProblems() {
-  const list = $("plist"), tab = state.active;
+  const list = $("plist"), tab = state.active, badge = $("pcount");
   list.innerHTML = "";
+  const probs = tab ? tab.problems : [];
+  const errors = probs.filter(p => p.error).length;
+  badge.textContent = probs.length;
+  badge.className = "badge" + (errors ? " e" : probs.length ? " w" : "");
   if (!tab) return;
-  if (!tab.problems.length) { list.innerHTML = '<div class="p" style="color:var(--ok)">No problems</div>'; return; }
-  for (const p of tab.problems) {
+  if (!probs.length) { list.innerHTML = '<div class="p ok">No problems in ' + tab.name.replace(/[<&]/g, "") + '</div>'; return; }
+  for (const p of probs) {
     const e = document.createElement("div");
     e.className = "p " + (p.error ? "e" : "w");
     e.textContent = (p.line > 0 ? "line " + p.line + ": " : "") + p.text;
-    e.onclick = () => { if (editor && p.line > 0) { editor.revealLineInCenter(p.line); editor.setPosition({ lineNumber: p.line, column: 1 }); editor.focus(); } };
+    e.onclick = () => {
+      if (narrow()) toggle("probs", false);
+      if (editor && p.line > 0) { editor.revealLineInCenter(p.line); editor.setPosition({ lineNumber: p.line, column: 1 }); if (!narrow()) editor.focus(); }
+    };
     list.appendChild(e);
   }
 }

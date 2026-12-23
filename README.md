@@ -1202,6 +1202,15 @@ you'd saved it yourself.
   (reload theirs or overwrite with yours); an open file someone else saves reloads by itself if you
   haven't changed it. The header shows who's in and which file they're on.
 - **+ New** makes a Swag script in `scripts/`.
+- **On a phone**: Files (☰, left) and Problems (⚠, right) are drawers over the code that close when
+  you pick something or tap the code; on a wide screen they're columns, shown or hidden. A tap in the
+  code puts the caret there; a tap anywhere else puts the keyboard away. (iOS Safari's
+  Previous/Next/Done bar above the keyboard can't be removed by a web page; the page has no other
+  text fields while you type, so its arrows have nowhere to go.)
+- **Light on the editor**: polls ask only about the open tabs (a stat each), the file list is cached
+  and walked again at most every *Look for new files every* seconds, hidden pages poll 4x less, and
+  the Web Server window's *Check for saves every* and *Check problems after typing* (0: only on save)
+  set how often pages ask. Frames with nothing queued from the server cost one atomic read.
 
 Under the hood: the `/ide` mount (`WebIDEFiles.hpp`) serves `plugins/WebIDE/content/web/index.html`
 and a small JSON API; files are read and written on the server's threads (written whole, through a

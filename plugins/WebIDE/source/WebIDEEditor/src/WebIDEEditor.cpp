@@ -100,6 +100,18 @@ void settings() {
     bool engine = !st.files->readOnly("engine");
     if (ImGui::Checkbox("Allow editing the engine's content", &engine)) st.files->setReadOnly("engine", !engine);
     ImGui::SetItemTooltip("The engine's own shaders and Swag libraries (content/): read-only unless this is on");
+
+    // How often the pages ask for things: slower is lighter on the editor (polls stat the open tabs; checks run on the main thread).
+    webide::Tuning& t = st.files->tuning;
+    const auto slider = [](const char* label, std::atomic<int>& v, int lo, int hi, const char* fmt, const char* tip) {
+        int x = v.load();
+        ImGui::SetNextItemWidth(160);
+        if (ImGui::SliderInt(label, &x, lo, hi, fmt, ImGuiSliderFlags_AlwaysClamp)) v = x;
+        ImGui::SetItemTooltip("%s", tip);
+    };
+    slider("Check for saves every", t.pollMs, 500, 15000, "%d ms", "Each page asks whether open files were saved by someone else, and says it's still here (hidden pages: 4x less)");
+    slider("Check problems after typing", t.checkMs, 0, 5000, "%d ms", "How long after typing stops the editor checks the file for errors (on the main thread). 0: only when saved");
+    slider("Look for new files every", t.rescanS, 2, 120, "%d s", "Walking the project's folders for scripts and shaders; files made from the page show at once");
 }
 
 void mountOnce(EditorContext& ctx) {

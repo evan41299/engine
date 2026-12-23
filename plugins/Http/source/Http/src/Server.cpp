@@ -110,6 +110,7 @@ nlohmann::json Server::onMain(std::function<nlohmann::json()> f, std::chrono::mi
         std::scoped_lock lock(mutex_);
         jobs_.emplace_back([task] { (*task)(); });
     }
+    pending_ = true;
     if (done.wait_for(timeout) != std::future_status::ready) return {{"error", "The editor or game is busy (a long frame, a loading screen or a dialog): try again"}};
     return done.get();
 }
@@ -117,11 +118,13 @@ nlohmann::json Server::onMain(std::function<nlohmann::json()> f, std::chrono::mi
 void Server::note(std::string text) {
     std::scoped_lock lock(mutex_);
     notes_.push_back(text);
+    pending_ = true;
     recent_.push_back(std::move(text));
     if (recent_.size() > 50) recent_.erase(recent_.begin());
 }
 
 void Server::pump(const std::function<void(const std::string&)>& note) {
+    if (!pending_.exchange(false, std::memory_order_acquire)) return; // most frames: nothing queued, no lock
     std::vector<std::function<void()>> jobs;
     std::vector<std::string> notes;
     {
@@ -140,6 +143,7 @@ void Server::seen(const std::string& name, const std::string& address, const std
     if (it == people_.end()) {
         people_.push_back({name, address, where, now()});
         notes_.push_back(name + " connected (" + address + ")");
+        pending_ = true;
         return;
     }
     it->where = where, it->seen = now();

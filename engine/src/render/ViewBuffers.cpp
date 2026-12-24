@@ -59,7 +59,9 @@ void ViewBuffers::release() {
 bool ViewBuffers::ensure(int w, int h, unsigned depth) {
     if (gbuffer_.id && gbuffer_.texture.width == w && gbuffer_.texture.height == h && depth_ == depth) return true;
     release();
-    gbuffer_ = makeTarget(w, h, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, true, depth); // normal + view depth
+    // normal + view depth. 32-bit floats: a half float's 11 bits of depth step every few mm at 10 m, which
+    // contact shadows and GI rebuild positions from, so a flat floor grew view-dependent blotches.
+    gbuffer_ = makeTarget(w, h, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, true, depth);
     half_ = makeTarget(std::max(1, (w + 1) / 2), std::max(1, (h + 1) / 2), PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, false);
     if (half_.id) // irradiance as a + b . n takes three RGBA16F targets (written together: MRT)
         for (size_t i = 0; i < extra_.size(); ++i) {

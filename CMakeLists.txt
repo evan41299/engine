@@ -1,4 +1,9 @@
 cmake_minimum_required(VERSION 3.28)
+# CMake 3.30+: FetchContent checks libraries already downloaded in-process instead of a sub-build per
+# library (each reconfigure, e.g. after a git pull, "populated" all of them again, slowly and noisily).
+if(POLICY CMP0168)
+    cmake_policy(SET CMP0168 NEW)
+endif()
 project(Engine VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)

@@ -1,7 +1,7 @@
 # Third-party code is fetched into build/<preset>/_deps and compiled as SYSTEM (no warnings).
 # Everything is pinned to a tag or commit so a fresh clone builds the same thing.
 include(FetchContent)
-set(FETCHCONTENT_QUIET OFF)
+set(FETCHCONTENT_QUIET ON) # a library's download output shows only if it fails
 set(FETCHCONTENT_UPDATES_DISCONNECTED ON) # don't hit the network on every reconfigure
 
 # Every downloaded library, the engine's and plugins' (a plugin's module.cmake calls engine_fetched()

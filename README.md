@@ -375,9 +375,17 @@ Unreal's material → material instance split, in GLSL:
   instances go to the GPU in one buffer upload per view (and one for all shadow maps), reused every
   frame. Stats shows the instanced calls. Code: `engine/render/Instancing.*`,
   `SceneRenderer::buildBatches`, `ShadowRenderer::gather`.
-- **WebGL2-ready:** authored as `#version 330`; on the web the template is rewritten to GLSL ES 3.00
-  (`#version 300 es` + precision, uniform initializers stripped). Things desktop GL accepts but
-  WebGL2 doesn't (like `float x = 1;`) are flagged as warnings while you type.
+- **One source, every backend:** engine shaders are GLSL 4.50 (`#version 450`; materials have no
+  version line and are written the same way). `engine/render/ShaderBuild` turns them into GLSL 3.30
+  for desktop GL, GLSL ES 3.00 for WebGL2 (`#version 300 es` + precision, uniform initializers
+  stripped), or Vulkan GLSL for SPIR-V: the GL dialects take `binding =` out of layouts and the
+  backend binds blocks and samplers after linking. Every engine shader and material is compiled to
+  SPIR-V by glslang in the tests (`tests/spirv_test.cpp`, relaxed Vulkan rules: a material's loose
+  uniforms become one uniform block), the path the Vulkan / WebGPU backend will use. Per-view data
+  every lit shader shares (camera, sun, ambient, fog, shadows, point lights, blobs) is one std140
+  uniform block, `content/shaders/include/frame.glsl` (mirrored by `engine/render/FrameBlock.hpp`),
+  uploaded once per view instead of to each program. Things desktop GL accepts but WebGL2 doesn't
+  (like `float x = 1;`) are flagged as warnings while you type.
 
 ## Editor
 

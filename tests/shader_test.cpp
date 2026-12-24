@@ -166,7 +166,38 @@ uniform float emissiveMask = 1.0;
 
 } // namespace
 
+// GLSL 4.50 sources: what each dialect gets.
+void dialectsFrom450() {
+    const std::map<std::string, std::string> files{
+        {"s.vs", "#version 450\nlayout(location = 0) in vec3 vertexPosition;\nlayout(location = 3) out vec2 uv;\n"
+                 "layout(std140, binding = 0) uniform Frame { mat4 viewProj; };\nvoid main() { int i = gl_VertexIndex; int gl_VertexIndexed = 1; }\n"},
+        {"s.fs", "#version 450\nlayout(location = 3) flat in vec2 uv;\nlayout(location = 0) out vec4 color;\n"
+                 "layout(binding = 5) uniform sampler2D tex;\nlayout(set = 0, binding = 0, std140) uniform Frame { mat4 viewProj; };\nvoid main() {}\n"},
+        {"old.vs", "#version 330\nvoid main() { int i = gl_VertexID + gl_InstanceID; }\n"}};
+    const shader::Reader read = [&](const std::string& k) -> std::optional<std::string> {
+        const auto it = files.find(k);
+        return it == files.end() ? std::nullopt : std::optional{it->second};
+    };
+    const auto vs = shader::preprocess("s.vs", read, shader::Dialect::Glsl330);
+    const auto fs = shader::preprocess("s.fs", read, shader::Dialect::Es300);
+    check(has(vs.code, "#version 330\n") && has(vs.code, "layout(location = 0) in vec3 vertexPosition;"), "GL: vertex inputs keep their locations");
+    check(has(vs.code, "\nout vec2 uv;") && has(fs.code, "\nflat in vec2 uv;"), "GL: varyings lose theirs (GL 3.3 can't take them)");
+    check(has(fs.code, "layout(location = 0) out vec4 color;"), "GL: fragment outputs keep theirs");
+    check(has(vs.code, "layout(std140) uniform Frame {") && has(fs.code, "layout(std140) uniform Frame {"), "GL: block bindings (and sets) leave the layout");
+    check(has(fs.code, "\nuniform sampler2D tex;"), "GL: sampler bindings leave theirs");
+    check(has(vs.code, "int i = gl_VertexID;") && has(vs.code, "int gl_VertexIndexed"), "GL: gl_VertexIndex -> gl_VertexID, whole words only");
+    const auto all = shader::bindings(vs, fs);
+    check(all.size() == 2 && all[0].name == "Frame" && all[0].block && all[0].slot == 0 && all[1].name == "tex" && !all[1].block && all[1].slot == 5,
+          "GL: the bindings come back for the backend (each name once)");
+    const auto vk = shader::preprocess("s.vs", read, shader::Dialect::Vulkan450);
+    check(vk.code.starts_with("#version 450\n") && has(vk.code, "layout(location = 3) out vec2 uv;") && has(vk.code, "binding = 0") && vk.bindings.empty(),
+          "Vulkan: the source as written");
+    const auto old = shader::preprocess("old.vs", read, shader::Dialect::Vulkan450);
+    check(has(old.code, "gl_VertexIndex + gl_InstanceIndex"), "Vulkan: 330 files get the Vulkan built-ins");
+}
+
 int main() {
+    dialectsFrom450();
     vertexSectionsSplit();
     giSurfaceFromParameters();
     preprocessExpandsIncludesOnceWithLineMarkers();

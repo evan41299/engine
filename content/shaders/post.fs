@@ -1,4 +1,4 @@
-#version 330
+#version 450
 // Post-effect template. An effect file (*.post.glsl) defines
 //
 //     vec3 post(vec2 uv)   // uv: 0..1 across the image; return this pixel's color

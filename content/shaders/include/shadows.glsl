@@ -1,14 +1,7 @@
 // Cascaded shadow maps for the directional light. The renderer fills these each frame;
 // shadowCount == 0 means unshadowed (Illumination "None", light under the horizon, ...).
+#include "frame.glsl"            // shadowCount, shadowMatrix, shadowAtlas, shadowSplits/Texels/Params/Far, viewForward
 uniform sampler2D shadowMap;     // depth atlas: one square tile per cascade
-uniform int shadowCount;
-uniform mat4 shadowMatrix[5];    // world -> cascade clip space (depth bias baked in); [shadowCount] = far map
-uniform vec4 shadowAtlas[5];     // tile offset.xy, size.zw within the atlas (0..1)
-uniform vec4 shadowSplits;       // view depth where each cascade ends
-uniform vec4 shadowTexels;       // world size of one texel, per cascade
-uniform vec4 shadowParams;       // x cascade blend, y normal bias (texels), z filter radius (texels), w strength
-uniform vec3 viewForward;        // camera forward, for view depth
-uniform vec4 shadowFar;          // far map: x on, y fade-out start, z texel size, w fade-out end (view depth)
 
 // No dynamic indexing into the vec4s and no data-dependent loop: NVIDIA's compiler got the cascade
 // search wrong (every pixel read past the last cascade, as if the splits were 0) where Intel's didn't.

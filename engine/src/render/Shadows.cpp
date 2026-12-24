@@ -33,12 +33,12 @@ void ShadowRenderer::compile(const shader::Reader& read) {
         TraceLog(LOG_WARNING, "SHADOWS: content/shaders/shadow.vs/.fs missing: no shadows");
         return;
     }
-    shader_ = gfx::loadProgram(vs.code.c_str(), fs.code.c_str());
+    shader_ = gfx::loadProgram(vs.code.c_str(), fs.code.c_str(), shader::bindings(vs, fs));
     valid_ = shader_.id != 0 && !gfx::isDefault(shader_);
     if (!valid_) return TraceLog(LOG_WARNING, "SHADOWS: depth shader failed to compile: no shadows");
     material_ = LoadMaterialDefault();
     material_.shader = shader_;
-    instancedShader_ = gfx::loadProgram(withDefine(vs.code, "INSTANCED").c_str(), fs.code.c_str());
+    instancedShader_ = gfx::loadProgram(withDefine(vs.code, "INSTANCED").c_str(), fs.code.c_str(), shader::bindings(vs, fs));
     if (gfx::isDefault(instancedShader_)) instancedShader_ = {}; // ordinary draws only
     instancedMaterial_ = LoadMaterialDefault();
     instancedMaterial_.shader = instancedShader_;

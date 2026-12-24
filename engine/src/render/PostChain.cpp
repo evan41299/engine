@@ -156,7 +156,7 @@ Shader PostChain::compileInternal(const char* file) const {
     const auto vs = shader::preprocess("engine:shaders/post.vs", read, shader::native());
     const auto fs = shader::preprocess(std::string("engine:shaders/") + file, read, shader::native());
     if (!vs.problems.empty() || !fs.problems.empty()) return TraceLog(LOG_WARNING, "POST: content/shaders/%s missing", file), Shader{};
-    Shader s = gfx::loadProgram(vs.code.c_str(), fs.code.c_str());
+    Shader s = gfx::loadProgram(vs.code.c_str(), fs.code.c_str(), shader::bindings(vs, fs));
     if (!s.id || gfx::isDefault(s)) return TraceLog(LOG_WARNING, "POST: content/shaders/%s failed to compile", file), Shader{};
     return s;
 }

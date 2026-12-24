@@ -22,7 +22,7 @@
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 64;
+inline constexpr size_t kGlobalCount = 30;
 
 /// Unbinds the texture units materials keep their engine textures on (7..9, 12..15: GI, AO,
 /// reflections). Call before rendering into a target one of them may be: sampling a texture while
@@ -199,6 +199,10 @@ private:
     Material scratch_{};
     Environment env_;
     uint64_t frame_ = 1;
+    void uploadFrame(); // the Frame uniform block, when frame_ moved on since the last upload
+    unsigned frameBuffer_ = 0;
+    uint64_t uploadedFrame_ = 0;
+    static constexpr int kFrameBlockSlot = 0; // include/frame.glsl: binding = 0
     Vector3 viewPos_{}, viewForward_{0, 0, -1};
     ShadowFrame shadows_;
     GIFrame gi_;

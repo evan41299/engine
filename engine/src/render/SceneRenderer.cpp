@@ -102,8 +102,9 @@ void SceneRenderer::drawDepth() {
         const auto fs = shader::preprocess("engine:shaders/depth.fs", read, shader::native());
         const auto load = [&](bool instanced) {
             if (!vs.problems.empty() || !fs.problems.empty()) return Shader{};
-            const Shader s = instanced ? gfx::loadProgram(withDefine(vs.code, "INSTANCED").c_str(), withDefine(fs.code, "INSTANCED").c_str())
-                                       : gfx::loadProgram(vs.code.c_str(), fs.code.c_str());
+            const auto bind = shader::bindings(vs, fs);
+            const Shader s = instanced ? gfx::loadProgram(withDefine(vs.code, "INSTANCED").c_str(), withDefine(fs.code, "INSTANCED").c_str(), bind)
+                                       : gfx::loadProgram(vs.code.c_str(), fs.code.c_str(), bind);
             if (!s.id || gfx::isDefault(s)) return Shader{};
             // Drivers finish compiling at the first draw (Intel's Windows GL hung there once): do that
             // draw now, into the G-buffer it will draw to, inside a zone that names the variant.

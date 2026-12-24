@@ -1,4 +1,4 @@
-#version 330
+#version 450
 // Depth of field (PostChain): the camera's thin-lens blur (scene/CameraLens.hpp), from the prepass
 // G-buffer's view depth. Three cheap passes, the blur itself at half resolution:
 //   0  prefilter: full res -> half res, colour + signed circle of confusion (in alpha)

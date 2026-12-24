@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -10,10 +11,15 @@
 /// file:line. Pure text processing (no GPU), so it's unit-tested headless.
 namespace eng::shader {
 
-/// Desktop (GL 3.3) or WebGL2 (GLSL ES 3.00). Authors write `#version 330`; ES gets the
-/// `#version 300 es` + precision preamble. Everything else in GLSL 3.30 core that we use is
-/// valid ES 3.00, except a few rules lint() warns about (e.g. no implicit int -> float).
-enum class Dialect { Glsl330, Es300 };
+/// What the source is turned into. Authors write GLSL 4.50 (`#version 450`; older files may still say 330):
+///  - Glsl330 (desktop GL 3.3) and Es300 (WebGL2 / GLES 3, with a precision preamble): `binding =` and `set =`
+///    leave the layout qualifiers and come back as Build::bindings (the backend applies them after linking),
+///    in/out locations GL 3.3 can't take (vertex outputs, fragment inputs) go, gl_VertexIndex /
+///    gl_InstanceIndex become gl_VertexID / gl_InstanceID. lint() warns about what ES 3.00 rejects.
+///  - Vulkan450 (Vulkan, and WebGPU through SPIR-V): the source as written (330 files get the Vulkan
+///    built-ins), for glslang with relaxed Vulkan rules: loose uniforms are packed into one default
+///    uniform block, unbound samplers and varyings get bindings and locations by name (tests/spirv_test.cpp).
+enum class Dialect { Glsl330, Es300, Vulkan450 };
 
 /// The dialect for the current build (WebGL2 when compiled for the web).
 [[nodiscard]] constexpr Dialect native() {
@@ -31,11 +37,27 @@ struct Diagnostic {
     std::string message;
 };
 
+/// A `binding =` the GL dialects took out of the source: a uniform block's or a sampler's.
+struct Binding {
+    std::string name; // block name ("Frame") or sampler name
+    int slot = 0;
+    bool block = false;
+};
+
 struct Build {
     std::string code;                 // what to hand the driver
+    std::vector<Binding> bindings;    // GL dialects: what the backend binds after linking
     std::vector<std::string> files;   // source-string number -> asset key (index 0 = the root)
     std::vector<Diagnostic> problems; // missing includes etc. (found before the driver runs)
 };
+
+/// Both stages' bindings, for one program.
+[[nodiscard]] inline std::vector<Binding> bindings(const Build& vs, const Build& fs) {
+    std::vector<Binding> all = vs.bindings;
+    for (const Binding& b : fs.bindings)
+        if (std::ranges::none_of(all, [&](const Binding& a) { return a.name == b.name; })) all.push_back(b);
+    return all;
+}
 
 /// Returns a file's text by asset key, or nullopt if it doesn't exist.
 using Reader = std::function<std::optional<std::string>(const std::string& key)>;

@@ -1,4 +1,4 @@
-#version 330
+#version 450
 // Half-resolution global illumination: one GI lookup per 2x2 pixels, from the depth+normal prepass.
 // Each output texel takes full-res pixel 2x (its top-left), so the lit shader knows where it came from.
 // Out (three targets): gi.glsl's GIL1 (irradiance for the geometric normal + its L1 gradient), intensity

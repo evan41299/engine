@@ -20,6 +20,8 @@
 
 #include <raylib.h>
 
+#include "engine/render/ShaderBuild.hpp"
+
 namespace eng {
 struct GpuTimerBackend;
 }
@@ -84,6 +86,10 @@ void updateIndexBuffer(unsigned buffer, const void* data, size_t bytes, size_t o
 /// supported here; update in place instead.
 bool respecifyVertexBuffer(unsigned buffer, const void* data, size_t bytes);
 void destroyBuffer(unsigned buffer);
+/// Uniform buffers: std140 blocks shared by every program that declares them (binding = slot).
+[[nodiscard]] unsigned createUniformBuffer(size_t bytes);
+void updateUniformBuffer(unsigned buffer, const void* data, size_t bytes); // whole buffer, orphaning the old storage
+void bindUniformBuffer(int slot, unsigned buffer);
 void bindVertexBuffer(unsigned buffer); // 0: none
 void bindIndexBuffer(unsigned buffer);
 
@@ -108,7 +114,9 @@ void drawMesh(const Mesh& mesh, const Material& material, const Matrix& transfor
 
 // ---- programs and uniforms ----
 enum class Uniform { Float, Vec2, Vec3, Vec4, Int, IVec2, IVec3, IVec4, Sampler2D };
-[[nodiscard]] Shader loadProgram(const char* vs, const char* fs); // raylib Shader (default program on failure)
+/// A raylib Shader (the default program on failure). `bindings`: the uniform blocks and samplers the GL dialects
+/// took out of the source (shader::Build::bindings), bound after linking.
+[[nodiscard]] Shader loadProgram(const char* vs, const char* fs, std::span<const shader::Binding> bindings = {});
 [[nodiscard]] unsigned compileProgram(const char* vs, const char* fs); // bare program id, 0 on failure
 void unloadProgram(const Shader& shader);    // no-op for the default program
 void unloadProgram(unsigned program);

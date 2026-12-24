@@ -104,7 +104,7 @@ void SkyRenderer::compile() {
         TraceLog(LOG_WARNING, "SKY: can't build the sky shader (missing include?)");
         return;
     }
-    const Shader s = gfx::loadProgram(vs.code.c_str(), fs.code.c_str());
+    const Shader s = gfx::loadProgram(vs.code.c_str(), fs.code.c_str(), shader::bindings(vs, fs));
     if (s.id == 0 || gfx::isDefault(s)) {
         TraceLog(LOG_WARNING, "SKY: sky shader failed to compile (see above); %s", valid_ ? "keeping the last one" : "no sky");
         return;

@@ -1,7 +1,7 @@
 // Debug view modes (engine/render/ViewMode.hpp: the numbers must match its ViewMode). The editor's
 // View Mode menu sets `viewMode`; 0 (Lit) is the normal image and never comes here. These show raw
 // values: the pipeline turns post processing off for them.
-uniform int viewMode;
+#include "frame.glsl" // viewMode
 #ifdef INSTANCED
 flat in float vLodLevel; // per instance
 #define LOD_LEVEL vLodLevel

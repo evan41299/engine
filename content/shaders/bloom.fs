@@ -1,4 +1,4 @@
-#version 330
+#version 450
 // Bloom: dual-filter (Kawase) blur on a half-resolution mip chain. Few taps per pass and every
 // pass smaller than the last, so it costs little even at high resolutions.
 in vec2 fragTexCoord;

@@ -1,4 +1,4 @@
-#version 330
+#version 450
 // Full-screen pass for post effects: raylib draws the image so far as one textured quad.
 in vec3 vertexPosition;
 in vec2 vertexTexCoord;

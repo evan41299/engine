@@ -6,6 +6,25 @@ add_test(NAME engine_tests COMMAND engine_tests)
 # No rlgl or raw GL outside engine/src/gfx (the graphics backend boundary).
 add_test(NAME gfx_boundary COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/gfx_boundary.cmake)
 
+# The Vulkan / WebGPU shader path: every engine shader and material, GLSL 4.50 -> SPIR-V through glslang.
+option(ENGINE_SPIRV_TESTS "Compile every shader to SPIR-V with glslang (fetches glslang)" ON)
+if(ENGINE_SPIRV_TESTS)
+    set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
+    set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
+    set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
+    set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+    set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
+    set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+    set(BUILD_EXTERNAL OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(glslang GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git GIT_TAG 16.7.0 GIT_SHALLOW TRUE SYSTEM EXCLUDE_FROM_ALL)
+    engine_quiet_fetch(glslang)
+    add_executable(spirv_tests spirv_test.cpp)
+    target_compile_definitions(spirv_tests PRIVATE ENGINE_CONTENT_DIR="${PROJECT_SOURCE_DIR}/content" ENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+                                                   SWAGGI_SHADER_DIR="${SWAGGI_SHADER_DIR}")
+    target_link_libraries(spirv_tests PRIVATE eng::shadertools glslang::glslang glslang::glslang-default-resource-limits eng::warnings)
+    add_test(NAME spirv_tests COMMAND spirv_tests)
+endif()
+
 add_executable(shader_tests shader_test.cpp)
 target_link_libraries(shader_tests PRIVATE eng::shadertools eng::warnings)
 add_test(NAME shader_tests COMMAND shader_tests)

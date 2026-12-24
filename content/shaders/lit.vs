@@ -1,4 +1,4 @@
-#version 330
+#version 450
 // Lit vertex template. raylib fills the vertex* attributes and mvp/matModel/matNormal (per instance
 // in the INSTANCED variant: include/instancing.glsl).
 in vec3 vertexPosition;
@@ -23,10 +23,7 @@ struct Vertex {
     vec3 worldPos;    // set from the model matrix; change it to move the vertex
     vec3 worldNormal;
 };
-uniform vec3 viewPos;     // the camera (the same uniforms the fragment side has)
-uniform vec3 viewForward;
-uniform float time;
-uniform mat4 viewProj;    // world -> clip
+#include "include/frame.glsl" // viewPos, viewForward, time, viewProj: the camera the fragment side has too
 
 #pragma vertexhook
 

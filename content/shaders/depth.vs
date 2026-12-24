@@ -1,4 +1,4 @@
-#version 330
+#version 450
 // Depth (+ normal) prepass: the same position as lit.vs (the same clipPosition()), pushed a hair farther.
 // The lit pass then draws with the usual GL_LESS test and shades only the visible surface of each
 // pixel (rlgl offers no glDepthFunc(GL_LEQUAL)). The push (~16 steps of a 24-bit depth buffer) is far

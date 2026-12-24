@@ -52,6 +52,8 @@ const Caps& caps() {
         r.uniformBuffers = rlGetVersion() >= RL_OPENGL_33; // GL 3.3 and GLES 3 both have them
         r.baseInstance = v >= 42 && glProc("glDrawElementsInstancedBaseInstance") && glProc("glDrawArraysInstancedBaseInstance") && !std::getenv("ENGINE_NO_BASE_INSTANCE");
         r.compute = v >= 43 && glProc("glDispatchCompute");
+        TraceLog(LOG_INFO, "GFX: GL %d.%d: base instance %s, uniform buffers %s, compute %s", major, minor, r.baseInstance ? "yes" : "no",
+                 r.uniformBuffers ? "yes" : "no", r.compute ? "yes" : "no");
         return r;
     }();
     return c;
@@ -111,6 +113,29 @@ bool respecifyVertexBuffer(unsigned buffer, const void* data, size_t bytes) {
     return true;
 }
 void destroyBuffer(unsigned buffer) { rlUnloadVertexBuffer(buffer); }
+namespace {
+constexpr unsigned kUniformBuffer = 0x8A11, kDynamicDraw = 0x88E8;
+void uboData(unsigned buffer, const void* data, size_t bytes) {
+    static const auto bindBuffer = fn<void (*)(unsigned, unsigned)>("glBindBuffer");
+    static const auto bufferData = fn<void (*)(unsigned, std::ptrdiff_t, const void*, unsigned)>("glBufferData");
+    if (!bindBuffer || !bufferData) return;
+    bindBuffer(kUniformBuffer, buffer);
+    bufferData(kUniformBuffer, static_cast<std::ptrdiff_t>(bytes), data, kDynamicDraw);
+    bindBuffer(kUniformBuffer, 0);
+}
+} // namespace
+unsigned createUniformBuffer(size_t bytes) {
+    static const auto genBuffers = fn<void (*)(int, unsigned*)>("glGenBuffers");
+    unsigned id = 0;
+    if (genBuffers) genBuffers(1, &id);
+    if (id) uboData(id, nullptr, bytes);
+    return id;
+}
+void updateUniformBuffer(unsigned buffer, const void* data, size_t bytes) { uboData(buffer, data, bytes); }
+void bindUniformBuffer(int slot, unsigned buffer) {
+    static const auto bindBase = fn<void (*)(unsigned, unsigned, unsigned)>("glBindBufferBase");
+    if (bindBase) bindBase(kUniformBuffer, static_cast<unsigned>(slot), buffer);
+}
 void bindVertexBuffer(unsigned buffer) { buffer ? rlEnableVertexBuffer(buffer) : rlDisableVertexBuffer(); }
 void bindIndexBuffer(unsigned buffer) { buffer ? rlEnableVertexBufferElement(buffer) : rlDisableVertexBufferElement(); }
 
@@ -159,7 +184,22 @@ constexpr int kUniformType[] = {RL_SHADER_UNIFORM_FLOAT, RL_SHADER_UNIFORM_VEC2,
 int rlType(Uniform t) { return kUniformType[static_cast<int>(t)]; }
 } // namespace
 
-Shader loadProgram(const char* vs, const char* fs) { return LoadShaderFromMemory(vs, fs); }
+Shader loadProgram(const char* vs, const char* fs, std::span<const shader::Binding> bindings) {
+    const Shader s = LoadShaderFromMemory(vs, fs);
+    if (isDefault(s) || bindings.empty()) return s;
+    static const auto blockIndex = fn<unsigned (*)(unsigned, const char*)>("glGetUniformBlockIndex");
+    static const auto blockBinding = fn<void (*)(unsigned, unsigned, unsigned)>("glUniformBlockBinding");
+    rlEnableShader(s.id);
+    for (const shader::Binding& b : bindings) {
+        if (!b.block) {
+            if (const int loc = rlGetLocationUniform(s.id, b.name.c_str()); loc >= 0) rlSetUniform(loc, &b.slot, RL_SHADER_UNIFORM_INT, 1);
+        } else if (blockIndex && blockBinding) {
+            if (const unsigned i = blockIndex(s.id, b.name.c_str()); i != 0xFFFFFFFFu) blockBinding(s.id, i, static_cast<unsigned>(b.slot));
+        }
+    }
+    rlDisableShader();
+    return s;
+}
 unsigned compileProgram(const char* vs, const char* fs) {
     const unsigned id = rlLoadShaderCode(vs, fs);
     return id == rlGetShaderIdDefault() ? 0 : id;

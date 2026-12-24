@@ -56,10 +56,55 @@ bool isPragma(std::string_view line, std::string_view word) {
     return line.starts_with(word) && (line.size() == word.size() || line[word.size()] == ' ' || line[word.size()] == '\t' || line[word.size()] == '/');
 }
 
+bool isGl(Dialect d) { return d != Dialect::Vulkan450; }
+
+void replaceWord(std::string& line, std::string_view from, std::string_view to) {
+    const auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    for (size_t at = line.find(from); at != std::string::npos; at = line.find(from, at + 1)) {
+        const size_t end = at + from.size();
+        if ((at > 0 && ident(line[at - 1])) || (end < line.size() && ident(line[end]))) continue;
+        line.replace(at, from.size(), to);
+    }
+}
+
+/// GLSL 4.50 -> GL 3.3 / ES 3.00 for one line (the GL dialects), recording bindings it removes.
+std::string downlevel(std::string line, bool vertexStage, std::vector<Binding>& bindings) {
+    replaceWord(line, "gl_VertexIndex", "gl_VertexID");
+    replaceWord(line, "gl_InstanceIndex", "gl_InstanceID");
+    const std::string_view t = trimLeft(line);
+    if (!t.starts_with("layout")) return line;
+    const size_t open = line.find('('), close = open == std::string::npos ? open : line.find(')', open);
+    if (close == std::string::npos) return line;
+    const std::string rest = line.substr(close + 1);
+    // in/out after the qualifiers: a varying (vertex out, fragment in) can't have a location in GL 3.3
+    static const std::regex io(R"(^\s*(flat\s+|smooth\s+|noperspective\s+)?(in|out)\b)");
+    std::smatch m;
+    const bool varying = std::regex_search(rest, m, io) && (m[2] == "out") == vertexStage;
+    std::vector<std::string> keep;
+    int slot = -1;
+    std::istringstream parts(line.substr(open + 1, close - open - 1));
+    for (std::string q; std::getline(parts, q, ',');) {
+        const std::string_view w = trimLeft(q);
+        const std::string word{w.substr(0, w.find_first_of(" \t="))};
+        if (word == "binding") slot = std::stoi(std::string(w.substr(w.find('=') + 1)));
+        if (word == "binding" || word == "set" || (word == "location" && varying)) continue;
+        keep.emplace_back(w);
+    }
+    if (slot >= 0) {
+        static const std::regex block(R"(\buniform\s+(\w+)\s*(\{|$))"), sampler(R"(\buniform\s+\w+\s+(\w+))");
+        if (std::regex_search(rest, m, block)) bindings.push_back({m[1], slot, true});
+        else if (std::regex_search(rest, m, sampler)) bindings.push_back({m[1], slot, false});
+    }
+    std::string q;
+    for (size_t i = 0; i < keep.size(); ++i) q += (i ? ", " : "") + keep[i];
+    return line.substr(0, line.size() - t.size()) + (q.empty() ? std::string(trimLeft(rest)) : "layout(" + q + ")" + rest);
+}
+
 struct Expander {
     const Reader& read;
     Dialect dialect;
     std::string materialKey;
+    bool vertexStage = false;
     Build out;
     std::unordered_set<std::string> seen;
     // How the material file is being expanded: whole minus its vertex section (the fragment template),
@@ -126,7 +171,13 @@ struct Expander {
                 needLine = true;
                 continue;
             }
-            out.code += stripUniformInit(line);
+            if (isGl(dialect)) out.code += downlevel(stripUniformInit(line), vertexStage, out.bindings);
+            else {
+                std::string l = stripUniformInit(line);
+                replaceWord(l, "gl_VertexID", "gl_VertexIndex"); // 330 files: the Vulkan built-ins
+                replaceWord(l, "gl_InstanceID", "gl_InstanceIndex");
+                out.code += l;
+            }
             out.code += '\n';
         }
     }
@@ -147,6 +198,7 @@ struct Expander {
 
     void emitVersion() {
         if (dialect == Dialect::Es300) out.code += "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n";
+        else if (dialect == Dialect::Vulkan450) out.code += "#version 450\n";
         else out.code += "#version 330\n";
     }
 };
@@ -190,7 +242,7 @@ std::string resolveInclude(const std::string& fromKey, const std::string& includ
 }
 
 Build preprocess(const std::string& rootKey, const Reader& read, Dialect dialect, const std::string& materialKey) {
-    Expander x{read, dialect, materialKey, {}, {}};
+    Expander x{read, dialect, materialKey, rootKey.ends_with(".vs"), {}, {}};
     auto text = read(rootKey);
     if (!text) {
         x.out.problems.push_back({rootKey, 0, true, "Can't find " + rootKey});

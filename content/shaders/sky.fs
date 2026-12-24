@@ -1,4 +1,4 @@
-#version 330
+#version 450
 // Procedural sky: day/twilight/night gradient, sun disk and glow, the moon lit by the sun (so its
 // phase and the side that's lit come out right on their own), stars and drifting clouds.
 // Directions are world space: +Y up, north = -Z, east = +X. The renderer sets every uniform.

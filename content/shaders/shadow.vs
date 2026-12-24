@@ -1,4 +1,4 @@
-#version 330
+#version 450
 // Shadow-map depth pass: only positions matter. raylib fills mvp with the cascade's light view (times
 // the model matrix, which the INSTANCED variant takes per instance: include/instancing.glsl).
 in vec3 vertexPosition;

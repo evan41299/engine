@@ -2,12 +2,7 @@
 // one when the ray from it towards the (mostly overhead) light passes through it. Being per pixel,
 // blobs land on stairs, slopes and ledges, stretch a little at low sun and fade the farther below
 // their caster a surface is. Overlapping blobs don't stack (the darkest wins).
-#define BLOB_MAX 32
-uniform int blobCount;
-uniform vec4 blobCenter[BLOB_MAX]; // centre
-uniform vec4 blobSize[BLOB_MAX];   // radii, bottom y
-uniform vec4 blobParams;           // opacity (sun fade in), softness, ambient share, -
-uniform vec3 blobDir;              // towards the light the blobs use
+#include "frame.glsl" // blobCount, blobCenter, blobSize, blobParams, blobDir
 
 // How shaded `p` is by blobs, 0 (none) .. opacity.
 float blobShade(vec3 p) {

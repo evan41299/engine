@@ -1,4 +1,4 @@
-#version 330
+#version 450
 // Sky: a cube around the camera; each corner's position is the view direction.
 in vec3 vertexPosition;
 uniform mat4 mvp;

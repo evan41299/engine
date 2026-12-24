@@ -9,6 +9,7 @@
 #include <raymath.h>
 
 #include "engine/core/Log.hpp"
+#include "engine/render/FrameBlock.hpp"
 #include "engine/render/Instancing.hpp"
 #include "engine/render/ParamJson.hpp"
 
@@ -32,25 +33,19 @@ constexpr std::array<int, 3> kGIBufferUnits{7, 8, 9};
 constexpr int kGINormalUnit = 13;
 constexpr int kAOUnit = 14; // contact shadows
 constexpr int kReflectionUnit = 15; // planar reflection
+// Per-program uniforms. The per-view ones (camera, sun, shadows, point lights, blobs...) are the Frame block
+// (include/frame.glsl, FrameBlock.hpp), uploaded once per view for every program.
 constexpr std::array<const char*, kGlobalCount> kGlobals{
-    "viewPos",      "lightDir",     "lightColor",   "ambientSky",   "ambientGround", "fogColor",     "fogDensity",
-    "exposure",     "time",         "viewForward",  "shadowCount",  "shadowAtlas",   "shadowSplits", "shadowTexels",
-    "shadowParams", "shadowMap",    "shadowMatrix[0]", "shadowMatrix[1]", "shadowMatrix[2]", "shadowMatrix[3]",
-    "shadowMatrix[4]", "shadowFar", "hdrOutput",
-    "giEnabled", "giIntensity", "swaggiAtlas", "swaggiLevelCount", "swaggiProbeDim", "swaggiLevelSpacing", "swaggiLevelBase",
-    "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin", "pointLightCount", "pointLightPos", "pointLightColor", "pointLightSpot", "pointLightFn",
+    "shadowMap", "giEnabled", "giIntensity", "swaggiAtlas", "swaggiLevelCount", "swaggiProbeDim", "swaggiLevelSpacing", "swaggiLevelBase",
+    "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin",
     "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus", "sceneDepthEnabled",
     "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce",
-    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane",
-    "blobCount", "blobCenter", "blobSize", "blobParams", "blobDir", "lodFade", "viewMode", "lodLevel", "viewProj"};
+    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane", "lodFade", "lodLevel"};
 enum Global {
-    ViewPos, LightDir, LightColor, AmbientSky, AmbientGround, FogColor, FogDensity, Exposure, Time, ViewForward,
-    ShadowCount, ShadowAtlas, ShadowSplits, ShadowTexels, ShadowParams, ShadowMap, ShadowMatrix0,
-    ShadowFar = ShadowMatrix0 + 5, HdrOutput,
-    GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
-    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, PointLightCount, PointLightPos, PointLightColor, PointLightSpot, PointLightFn, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, SceneDepthEnabled, AOEnabled, AOBuffer, AOScale, AOMultiBounce,
-    ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
-    BlobCount, BlobCenter, BlobSize, BlobParams, BlobDir, LodFade, ViewModeG, LodLevel, ViewProj, GlobalEnd
+    ShadowMap, GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
+    SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, SceneDepthEnabled,
+    AOEnabled, AOBuffer, AOScale, AOMultiBounce, ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
+    LodFade, LodLevel, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -81,6 +76,7 @@ void releaseEngineTextureUnits() {
 MaterialLibrary::MaterialLibrary(AssetManager& assets) : assets_(assets), generation_(assets.generation()) {}
 
 MaterialLibrary::~MaterialLibrary() {
+    if (frameBuffer_) gfx::destroyBuffer(frameBuffer_);
     for (auto& [key, p] : programs_) unloadProgram(*p);
     for (auto& [name, t] : fallbacks_) UnloadTexture(t);
     if (scratch_.maps) MemFree(scratch_.maps); // textures/shader belong to others
@@ -172,7 +168,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     bool ok = !hasError();
     if (ok) {
         log::Capture capture;
-        sh = gfx::loadProgram(vs.code.c_str(), fsb.code.c_str());
+        sh = gfx::loadProgram(vs.code.c_str(), fsb.code.c_str(), shader::bindings(vs, fsb));
         const std::vector<std::string>* files = &fsb.files;
         for (const auto& m : capture.messages()) {
             if (m.find("Failed to compile vertex") != std::string::npos) files = &vs.files;
@@ -526,6 +522,43 @@ bool MaterialLibrary::instanceable(std::string_view instanceKey) {
     return variant(resolve(instanceKey, inst)) != nullptr;
 }
 
+void MaterialLibrary::uploadFrame() {
+    if (!frameBuffer_) frameBuffer_ = gfx::createUniformBuffer(sizeof(FrameBlock));
+    if (uploadedFrame_ != frame_) {
+        FrameBlock f;
+        const auto v3 = [](float* out, Vector3 v) { out[0] = v.x, out[1] = v.y, out[2] = v.z; };
+        const auto v4 = [](Vector4 v) { return FrameBlock::Vec4{v.x, v.y, v.z, v.w}; };
+        const auto m4 = [](const Matrix& m) { // column-major, as GLSL reads it
+            FrameBlock::Mat4 r;
+            std::ranges::copy(MatrixToFloatV(m).v, r.begin());
+            return r;
+        };
+        f.viewProj = m4(MatrixMultiply(gfx::viewMatrix(), gfx::projectionMatrix())); // the 3D pass's camera
+        v3(f.viewPos, viewPos_), f.time = time_;
+        v3(f.viewForward, viewForward_), f.exposure = env_.exposure;
+        v3(f.lightDir, Vector3Normalize(env_.lightDir)), f.fogDensity = env_.fogDensity;
+        v3(f.lightColor, linear(env_.lightColor, env_.lightIntensity)), f.hdrOutput = hdr_ ? 1 : 0;
+        v3(f.ambientSky, linear(env_.ambientSky, env_.ambientIntensity)), f.viewMode = viewMode_;
+        v3(f.ambientGround, linear(env_.ambientGround, env_.ambientIntensity)), f.shadowCount = shadows_.count;
+        v3(f.fogColor, linear(env_.fogColor, 1.0f)), f.pointLightCount = pointCount_;
+        v3(f.blobDir, blobs_.dir), f.blobCount = blobs_.count;
+        f.blobParams = v4(blobs_.params);
+        for (int c = 0; c < blobs_.count; ++c) f.blobCenter[c] = v4(blobs_.centers[c]), f.blobSize[c] = v4(blobs_.sizes[c]);
+        if (shadows_.count > 0) {
+            const int tiles = shadows_.count + shadows_.far; // the far map is the tile after the cascades
+            for (int c = 0; c < tiles; ++c) f.shadowMatrix[c] = m4(shadows_.matrices[c]), f.shadowAtlas[c] = v4(shadows_.atlas[c]);
+            std::ranges::copy(shadows_.splits, f.shadowSplits.begin());
+            std::ranges::copy(shadows_.texels, f.shadowTexels.begin());
+            f.shadowParams = v4(shadows_.params), f.shadowFar = v4(shadows_.farParams);
+        }
+        for (int i = 0; i < pointCount_; ++i)
+            f.pointLightPos[i] = v4(pointPos_[i]), f.pointLightColor[i] = v4(pointColor_[i]), f.pointLightSpot[i] = v4(pointSpot_[i]), f.pointLightFn[i] = v4(pointFn_[i]);
+        gfx::updateUniformBuffer(frameBuffer_, &f, sizeof f);
+        uploadedFrame_ = frame_;
+    }
+    gfx::bindUniformBuffer(kFrameBlockSlot, frameBuffer_);
+}
+
 const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, bool instanced) {
     if (!scratch_.maps) scratch_ = LoadMaterialDefault();
     MaterialInstance* inst = nullptr;
@@ -542,54 +575,11 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
     }
     scratch_.shader = p->shader;
 
+    uploadFrame();
     if (p->boundFrame != frame_) {
         const auto set = [&](Global g, const void* v, gfx::Uniform type) {
             if (p->globals[g] >= 0) gfx::setUniform(p->shader, p->globals[g], v, type);
         };
-        const Vector3 dir = Vector3Normalize(env_.lightDir);
-        const Vector3 light = linear(env_.lightColor, env_.lightIntensity), sky = linear(env_.ambientSky, env_.ambientIntensity),
-                      ground = linear(env_.ambientGround, env_.ambientIntensity), fog = linear(env_.fogColor, 1.0f);
-        set(ViewPos, &viewPos_, gfx::Uniform::Vec3);
-        set(LightDir, &dir, gfx::Uniform::Vec3);
-        set(LightColor, &light, gfx::Uniform::Vec3);
-        set(AmbientSky, &sky, gfx::Uniform::Vec3);
-        set(AmbientGround, &ground, gfx::Uniform::Vec3);
-        set(FogColor, &fog, gfx::Uniform::Vec3);
-        set(FogDensity, &env_.fogDensity, gfx::Uniform::Float);
-        set(Exposure, &env_.exposure, gfx::Uniform::Float);
-        set(Time, &time_, gfx::Uniform::Float);
-        set(ViewForward, &viewForward_, gfx::Uniform::Vec3);
-        if (p->globals[ViewProj] >= 0) // the 3D pass's camera (vertex sections place vertices in world space)
-            gfx::setUniform(p->shader, p->globals[ViewProj], MatrixMultiply(gfx::viewMatrix(), gfx::projectionMatrix()));
-        set(ShadowCount, &shadows_.count, gfx::Uniform::Int);
-        set(BlobCount, &blobs_.count, gfx::Uniform::Int);
-        if (blobs_.count > 0) {
-            if (p->globals[BlobCenter] >= 0) gfx::setUniform(p->shader, p->globals[BlobCenter], blobs_.centers.data(), gfx::Uniform::Vec4, blobs_.count);
-            if (p->globals[BlobSize] >= 0) gfx::setUniform(p->shader, p->globals[BlobSize], blobs_.sizes.data(), gfx::Uniform::Vec4, blobs_.count);
-            set(BlobParams, &blobs_.params, gfx::Uniform::Vec4);
-            set(BlobDir, &blobs_.dir, gfx::Uniform::Vec3);
-        }
-        const int hdr = hdr_ ? 1 : 0;
-        set(HdrOutput, &hdr, gfx::Uniform::Int);
-        set(ViewModeG, &viewMode_, gfx::Uniform::Int);
-        if (shadows_.count > 0) {
-            const int tiles = shadows_.count + shadows_.far; // the far map is the tile after the cascades
-            if (p->globals[ShadowAtlas] >= 0) gfx::setUniform(p->shader, p->globals[ShadowAtlas], shadows_.atlas.data(), gfx::Uniform::Vec4, tiles);
-            set(ShadowSplits, shadows_.splits.data(), gfx::Uniform::Vec4);
-            set(ShadowTexels, shadows_.texels.data(), gfx::Uniform::Vec4);
-            set(ShadowParams, &shadows_.params, gfx::Uniform::Vec4);
-            set(ShadowFar, &shadows_.farParams, gfx::Uniform::Vec4);
-            for (size_t c = 0; c < static_cast<size_t>(tiles); ++c) // one at a time: raylib's array upload transposes wrongly on WebGL
-                if (const int loc = p->globals[static_cast<size_t>(ShadowMatrix0) + c]; loc >= 0) gfx::setUniform(p->shader, loc, shadows_.matrices[c]);
-        }
-        set(PointLightCount, &pointCount_, gfx::Uniform::Int);
-        if (pointCount_ > 0) {
-            if (p->globals[PointLightPos] >= 0) gfx::setUniform(p->shader, p->globals[PointLightPos], pointPos_.data(), gfx::Uniform::Vec4, pointCount_);
-            if (p->globals[PointLightColor] >= 0)
-                gfx::setUniform(p->shader, p->globals[PointLightColor], pointColor_.data(), gfx::Uniform::Vec4, pointCount_);
-            if (p->globals[PointLightSpot] >= 0) gfx::setUniform(p->shader, p->globals[PointLightSpot], pointSpot_.data(), gfx::Uniform::Vec4, pointCount_);
-            if (p->globals[PointLightFn] >= 0) gfx::setUniform(p->shader, p->globals[PointLightFn], pointFn_.data(), gfx::Uniform::Vec4, pointCount_);
-        }
         const int gi = gi_.active() ? 1 : 0;
         set(GIEnabled, &gi, gfx::Uniform::Int);
         if (gi) {

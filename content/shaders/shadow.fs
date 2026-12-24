@@ -1,4 +1,4 @@
-#version 330
+#version 450
 // Depth only: the depth buffer is the output.
 out vec4 finalColor;
 

@@ -1,4 +1,4 @@
-#version 330
+#version 450
 // Screen-space reflections and light shafts (PostChain), on the HDR image before depth of field and
 // bloom, from the depth + normal prepass (include/gbuffer.glsl: roughness and metal in b).
 //   0  reflections: march each smooth pixel's reflected ray through the depth buffer (half or full res)

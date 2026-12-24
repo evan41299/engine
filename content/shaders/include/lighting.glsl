@@ -4,29 +4,14 @@
 // Add new illumination terms in shade().
 #include "color.glsl"
 #include "surface.glsl"
-
-uniform vec3 viewPos;
-uniform vec3 lightDir;      // direction light travels (normalized)
-uniform vec3 lightColor;    // linear, intensity baked in
-uniform vec3 ambientSky;    // linear
-uniform vec3 ambientGround; // linear
-uniform vec3 fogColor;      // linear
-uniform float fogDensity;   // 0 = off
-uniform float exposure;
-uniform int hdrOutput;   // 1: a post chain tonemaps, so output linear HDR
-uniform float time;
+#include "frame.glsl" // camera, sun, ambient, fog, exposure, time, shadows, point lights, blobs
 
 #include "shadows.glsl"
 #include "blobs.glsl"
 
 // Moving glowing objects (PointLights.hpp): light from their centres, no shadows. Falloff matches
 // SwaGI's point lights (so the bounce agrees): inverse square, fading to 0 at the range.
-#define MAX_POINT_LIGHTS 16
-uniform int pointLightCount;
-uniform vec4 pointLightPos[MAX_POINT_LIGHTS];   // xyz, radius of the glowing object
-uniform vec4 pointLightColor[MAX_POINT_LIGHTS]; // linear rgb x intensity, range
-uniform vec4 pointLightSpot[MAX_POINT_LIGHTS];  // spot direction, cos of the outer half-angle (-1: a point light)
-uniform vec4 pointLightFn[MAX_POINT_LIGHTS];    // cos inner, light function pattern (0 none) + intensity * 0.9, its scale, speed
+// (pointLight* in frame.glsl)
 
 float lfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float lfNoise(vec2 p) {

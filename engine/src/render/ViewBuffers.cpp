@@ -79,6 +79,7 @@ bool ViewBuffers::ensure(int w, int h, unsigned depth) {
 void ViewBuffers::compile() {
     tried_ = true;
     const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
+    const auto vs = shader::preprocess("engine:shaders/post.vs", read, shader::native()); // raylib's full-screen quad
     const auto fs = shader::preprocess("engine:shaders/gi_resolve.fs", read, shader::native());
     files_.clear();
     stamps_.clear();
@@ -86,11 +87,11 @@ void ViewBuffers::compile() {
         files_.push_back(materials_.assets().path(key));
         stamps_.push_back(stampOf(files_.back()));
     }
-    if (!fs.problems.empty()) {
+    if (!fs.problems.empty() || !vs.problems.empty()) {
         TraceLog(LOG_WARNING, "GI: can't build gi_resolve.fs (missing include?): per-pixel GI");
         return;
     }
-    const Shader s = gfx::loadProgram(nullptr, fs.code.c_str());
+    const Shader s = gfx::loadProgram(vs.code.c_str(), fs.code.c_str(), shader::bindings(vs, fs));
     if (!s.id || gfx::isDefault(s)) {
         TraceLog(LOG_WARNING, "GI: gi_resolve.fs failed to compile (see above)%s", shader_.id ? ": keeping the last one" : ": per-pixel GI");
         return;
@@ -173,13 +174,14 @@ void ViewBuffers::build(Pass& pass, const char* swaggiFile) {
         return text;
     };
     const auto built = shader::preprocess(key, read, shader::native());
+    const auto vs = shader::preprocess("engine:shaders/post.vs", read, shader::native());
     pass.files.clear();
     pass.stamps.clear();
     for (const auto& k : built.files) {
         pass.files.push_back(materials_.assets().path(k));
         pass.stamps.push_back(stampOf(pass.files.back()));
     }
-    const Shader s = built.problems.empty() ? gfx::loadProgram(nullptr, built.code.c_str()) : Shader{};
+    const Shader s = built.problems.empty() && vs.problems.empty() ? gfx::loadProgram(vs.code.c_str(), built.code.c_str(), shader::bindings(vs, built)) : Shader{};
     if (!s.id || gfx::isDefault(s)) {
         TraceLog(LOG_WARNING, "AO: %s failed to build%s", swaggiFile, pass.shader.id ? ": keeping the last one" : ": no contact shadows");
         return;

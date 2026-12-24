@@ -11,10 +11,12 @@
 namespace eng {
 
 /// Per-frame automatic instancing: draws of the same mesh with the same material become one
-/// instanced draw. Nothing to author; Project Settings can turn it off (to compare).
+/// instanced draw, and every other draw of a material with an instanced variant is packed into the
+/// same buffer (a call each, the material bound once per run). Nothing to author; Project Settings can
+/// turn it off (every mesh an ordinary draw, to compare).
 struct InstancingSettings {
     bool enabled = true;
-    int minBatch = 2; // fewer identical draws than this stay ordinary draws
+    int minBatch = 2; // fewer identical draws than this are a call each (still packed)
 };
 
 /// One instance as the INSTANCED shader variants read it (vertex attributes 10..15: see lit.vs).
@@ -60,15 +62,34 @@ public:
 
     /// Sends the instances to the GPU. Call between filling and drawing.
     void upload();
-    /// Draws `count` instances of `mesh` from `first` with `material`, whose shader must be an
-    /// INSTANCED variant: like DrawMesh (the same uniforms and textures), the model matrix per
-    /// instance. Uses the current rlgl view and projection.
-    void draw(const Mesh& mesh, const Material& material, uint32_t first, uint32_t count) const;
+
+    // Draws come in runs: one material bound once (program, its textures, the camera), then any number of
+    // ranges of any meshes, each costing one draw call and nothing else (no uniforms, no texture binds).
+    // `material`'s shader must be an INSTANCED variant. Uses the current rlgl view and projection.
+    //
+    //     buffer.beginRun(material);
+    //     for (...) buffer.drawRange(mesh, first, count);
+    //     buffer.endRun();
+    void beginRun(const Material& material);
+    void drawRange(const Mesh& mesh, uint32_t first, uint32_t count);
+    void endRun();
+    [[nodiscard]] bool inRun() const noexcept { return run_ != nullptr; }
+    /// One range in a run of its own.
+    void draw(const Mesh& mesh, const Material& material, uint32_t first, uint32_t count) {
+        beginRun(material);
+        drawRange(mesh, first, count);
+        endRun();
+    }
 
 private:
     std::vector<Instance> items_;
+    void pointAttributes(uint32_t first) const;
+    void leaveVao();
     unsigned vbo_ = 0;
     size_t capacity_ = 0; // instances the buffer holds
+    const Material* run_ = nullptr; // only while binding: callers may reuse the Material (MaterialLibrary::bind's scratch)
+    uint32_t boundMaps_ = 0;        // texture units the run bound
+    unsigned vao_ = 0;          // the run's bound mesh VAO
 };
 
 /// Draws one triangle that covers no pixels with `shader` and waits for the GPU: drivers finish compiling a

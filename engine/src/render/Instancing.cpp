@@ -50,12 +50,13 @@ void InstanceBuffer::upload() {
     if (!gfx::respecifyVertexBuffer(vbo_, items_.data(), bytes)) gfx::updateVertexBuffer(vbo_, items_.data(), bytes);
 }
 
-void InstanceBuffer::draw(const Mesh& mesh, const Material& material, uint32_t first, uint32_t count) const {
-    if (!count || !vbo_ || !mesh.vaoId) return;
+void InstanceBuffer::beginRun(const Material& material) {
+    if (run_) endRun();
+    run_ = &material;
+    boundMaps_ = 0;
     const Shader& sh = material.shader;
     gfx::useProgram(sh.id);
-
-    // What DrawMesh sets, with the model matrix moved into the instances.
+    // What DrawMesh sets, with the model matrix moved into the instances: once for the whole run.
     const Matrix view = gfx::viewMatrix(), proj = gfx::projectionMatrix();
     const Matrix viewProj = MatrixMultiply(MatrixMultiply(gfx::transformMatrix(), view), proj);
     const auto setMatrix = [&](int loc, const Matrix& m) {
@@ -69,29 +70,49 @@ void InstanceBuffer::draw(const Mesh& mesh, const Material& material, uint32_t f
     for (int i = 0; i < kMaxMaps; ++i) {
         if (!material.maps[i].texture.id) continue;
         gfx::bindTexture(i, material.maps[i].texture.id, cubemapSlot(i));
+        boundMaps_ |= 1u << i;
         if (sh.locs[SHADER_LOC_MAP_DIFFUSE + i] != -1) gfx::setUniform(sh.locs[SHADER_LOC_MAP_DIFFUSE + i], &i, gfx::Uniform::Int, 1);
     }
+}
 
-    gfx::bindVertexArray(mesh.vaoId);
+void InstanceBuffer::pointAttributes(uint32_t first) const {
     gfx::bindVertexBuffer(vbo_);
-    const auto attribute = [&](unsigned loc, size_t offset) {
-        gfx::vertexAttribute(loc, 4, sizeof(Instance), first * sizeof(Instance) + offset, 1);
-    };
-    for (unsigned c = 0; c < 4; ++c) attribute(kInstanceModelLocation + c, c * sizeof(Vector4));
-    attribute(kInstanceTintLocation, offsetof(Instance, tint));
-    attribute(kInstanceDataLocation, offsetof(Instance, data));
-    if (mesh.indices) gfx::drawIndexed16(mesh.triangleCount * 3, static_cast<int>(count));
-    else gfx::drawArrays(0, mesh.vertexCount, static_cast<int>(count));
+    const size_t base = first * sizeof(Instance);
+    for (unsigned c = 0; c < 4; ++c) gfx::vertexAttribute(kInstanceModelLocation + c, 4, sizeof(Instance), base + c * sizeof(Vector4), 1);
+    gfx::vertexAttribute(kInstanceTintLocation, 4, sizeof(Instance), base + offsetof(Instance, tint), 1);
+    gfx::vertexAttribute(kInstanceDataLocation, 4, sizeof(Instance), base + offsetof(Instance, data), 1);
+}
+
+void InstanceBuffer::leaveVao() {
+    if (!vao_) return;
     // Off again: the mesh's VAO is shared with ordinary draws, whose shaders may use these locations.
     for (unsigned loc = kInstanceModelLocation; loc <= kInstanceDataLocation; ++loc) gfx::disableVertexAttribute(loc);
+    vao_ = 0;
+}
+
+void InstanceBuffer::drawRange(const Mesh& mesh, uint32_t first, uint32_t count) {
+    if (!run_ || !count || !vbo_ || !mesh.vaoId) return;
+    const bool base = gfx::caps().baseInstance;
+    if (mesh.vaoId != vao_) {
+        leaveVao();
+        gfx::bindVertexArray(vao_ = mesh.vaoId);
+        if (base) pointAttributes(0);
+    }
+    if (!base) pointAttributes(first); // GL 3.3: the attributes move to the range instead
+    const unsigned baseInstance = base ? first : 0;
+    if (mesh.indices) gfx::drawIndexed16(mesh.triangleCount * 3, static_cast<int>(count), 0, baseInstance);
+    else gfx::drawArrays(0, mesh.vertexCount, static_cast<int>(count), baseInstance);
+}
+
+void InstanceBuffer::endRun() {
+    if (!run_) return;
+    leaveVao();
     gfx::bindVertexBuffer(0);
     gfx::bindVertexArray(0);
-
-    for (int i = 0; i < kMaxMaps; ++i) {
-        if (!material.maps[i].texture.id) continue;
-        gfx::unbindTexture(i, cubemapSlot(i));
-    }
+    for (int i = 0; i < kMaxMaps; ++i)
+        if (boundMaps_ & (1u << i)) gfx::unbindTexture(i, cubemapSlot(i));
     gfx::useProgram(0);
+    run_ = nullptr;
 }
 
 } // namespace eng

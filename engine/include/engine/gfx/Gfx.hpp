@@ -96,8 +96,9 @@ void vertexAttribute(unsigned location, int components, size_t stride, size_t of
 void disableVertexAttribute(unsigned location);
 
 // ---- draws (the bound program, vertex array, textures) ----
-void drawArrays(int first, int count, int instances = 1);
-void drawIndexed16(int count, int instances = 1, int firstIndex = 0); // the bound 16-bit index buffer (raylib meshes)
+// baseInstance (caps().baseInstance only): per-instance attributes start that many instances in.
+void drawArrays(int first, int count, int instances = 1, unsigned baseInstance = 0);
+void drawIndexed16(int count, int instances = 1, int firstIndex = 0, unsigned baseInstance = 0); // the bound 16-bit index buffer (raylib meshes)
 
 // ---- meshes (raylib Mesh: its VAO and buffers) ----
 void uploadMesh(Mesh& mesh, bool dynamic);

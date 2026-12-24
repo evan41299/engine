@@ -105,11 +105,13 @@ bool RenderSettingsUI::meshes(ProjectSettings& s) {
     done |= ImGui::Checkbox("Enabled##instancing", &s.instancing.enabled);
     ImGui::SetItemTooltip("Every frame, meshes drawn at the same LOD with the same material (and Cast Shadow casters) are\n"
                           "grouped and drawn with one call per group, in the view, the prepass and the shadow maps.\n"
-                          "Automatic: nothing to set up. Tints and LOD fades still work per mesh; planar reflectors draw alone.");
+                          "Every other mesh is packed into the same buffer: its material is bound once for all its meshes,\n"
+                          "then each is one call with no uniforms. Automatic: nothing to set up. Tints and LOD fades still\n"
+                          "work per mesh; planar reflectors draw alone. Off: every mesh is an ordinary draw (to compare).");
     if (s.instancing.enabled) {
         ui::SliderInt("Minimum Group", &s.instancing.minBatch, 2, 64);
         done |= ImGui::IsItemDeactivatedAfterEdit();
-        ImGui::SetItemTooltip("Fewer identical meshes than this draw one by one");
+        ImGui::SetItemTooltip("Fewer identical meshes than this are a call each (still packed)");
     }
     return done;
 }

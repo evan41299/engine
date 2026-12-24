@@ -1044,6 +1044,24 @@ void instancing(AssetManager& assets, MaterialLibrary& materials) {
     pipeline.configure(settings);
     (void)pipeline.render(scene, 1.0f, cam, kW, kH);
     check(pipeline.stats().scene.instancedDrawCalls == 0, "groups smaller than Minimum Group draw one by one");
+
+    // ...but still from the instance buffer: a call each, the material bound once per run. Per-draw CPU cost,
+    // at a tiny size so rasterizing doesn't hide it: packed singles vs ordinary draws (DrawMesh's uniforms per call).
+    const auto drawCost = [&](bool pack) {
+        settings.instancing.enabled = pack;
+        settings.lighting.method = Illumination::None;
+        pipeline.configure(settings);
+        (void)pipeline.render(scene, 1.0f, cam, 64, 36);
+        gfx::finish();
+        constexpr int kFrames = 20;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < kFrames; ++i) (void)pipeline.render(scene, 1.0f, cam, 64, 36);
+        gfx::finish();
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / kFrames;
+    };
+    const double ordinary = drawCost(false), packed = drawCost(true);
+    std::printf("     %u separate draws: ordinary %.2f ms, packed %.2f ms a frame\n", pipeline.stats().scene.drawCalls, ordinary, packed);
+    check(pipeline.stats().scene.drawCalls > 300 && pipeline.stats().scene.instancedDrawCalls == 0, "packed singles are separate calls");
 }
 
 /// Debug view modes and show flags: each mode shows what it says on a floor with a box casting a

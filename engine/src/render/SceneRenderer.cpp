@@ -169,13 +169,16 @@ void SceneRenderer::buildBatches() {
             run_.push_back(j);
         }
         if (!on) j = i + 1;
-        if (run_.size() >= minBatch && materials_.instanceable(draws_[i].renderer->material)) {
-            Batch b{i, instances_.size(), static_cast<uint32_t>(run_.size()), true};
+        // Every mesh whose material has an instanced variant goes in the instance buffer, so a draw costs
+        // one call and no uniforms. A group of at least Minimum Group is one call; smaller ones are a call each.
+        if (on && materials_.instanceable(draws_[i].renderer->material)) {
+            const bool group = run_.size() >= minBatch;
+            if (group) batches_.push_back({i, instances_.size(), static_cast<uint32_t>(run_.size()), true});
             for (const uint32_t k : run_) {
                 const Draw& d = draws_[k];
+                if (!group) batches_.push_back({k, instances_.size(), 1, true});
                 instances_.add(Instance::make(d.transform, d.renderer->tint, d.lodFade, d.lod));
             }
-            batches_.push_back(b);
         } else {
             for (const uint32_t k : run_) batches_.push_back({k});
         }
@@ -224,11 +227,20 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
     // The G-buffer keeps each material's roughness / metal (screen-space reflections read them).
     const std::array<std::pair<Shader, int>, 2> surfaceLocs{std::pair{depthShader_, depthOnly ? gfx::uniformLocation(depthShader_, "surface") : -1},
                                                             std::pair{depthInstancedShader_, depthOnly && depthInstancedShader_.id ? gfx::uniformLocation(depthInstancedShader_, "surface") : -1}};
+    // Packed batches (from the instance buffer) of one material are a run: the material is bound once, then
+    // each batch is a single call. Anything that changes state (blend, sides, uniforms) ends the run first.
+    const std::string* runMaterial = nullptr;
+    const ReflectionFrame* runMirror = nullptr;
+    const auto endRun = [&] {
+        if (instances_.inRun()) instances_.endRun();
+        runMaterial = nullptr;
+    };
     for (const Batch& b : batches_) {
         const Draw& d = draws_[b.draw];
         const Model& m = *d.model;
         if (depthOnly) { // opaque materials only (discarding ones would punch holes the lit pass can't fill)
             if (!last || *last != d.renderer->material) {
+                endRun();
                 last = &d.renderer->material, opaque = materials_.opaque(*last);
                 if (opaque) {
                     const Vector2 surface = materials_.reflectivity(*last);
@@ -237,11 +249,13 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
                 }
             }
             if (!opaque) continue;
-            setSides(d.renderer->material);
             if (b.instanced && depthInstancedShader_.id) {
-                for (int i = 0; i < m.meshCount; ++i) instances_.draw(m.meshes[i], depthInstancedMaterial_, b.first, b.count);
+                if (!instances_.inRun()) setSides(d.renderer->material), instances_.beginRun(depthInstancedMaterial_);
+                for (int i = 0; i < m.meshCount; ++i) instances_.drawRange(m.meshes[i], b.first, b.count);
                 continue;
             }
+            endRun();
+            setSides(d.renderer->material);
             const auto one = [&](const Matrix& transform, float f) {
                 if (fadeLoc >= 0 && f != fade) { // the same pixels the lit pass will keep
                     fade = f;
@@ -258,19 +272,32 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
         const ReflectionFrame* mirror = d.reflector >= 0 && reflections_[static_cast<size_t>(d.reflector)].frame.active()
                                             ? &reflections_[static_cast<size_t>(d.reflector)].frame
                                             : nullptr;
-        setBlend(b.blend);
-        setSides(d.renderer->material);
-        materials_.setReflection(mirror);
-        materials_.setLodFade(b.instanced ? 0.0f : d.lodFade); // instances carry their own
-        if (view_.mode == ViewMode::LodColoration) materials_.setLodLevel(static_cast<float>(d.lod));
-        const Material& material = materials_.bind(d.renderer->material, d.renderer->tint, b.instanced);
-        for (int i = 0; i < m.meshCount; ++i) {
-            if (b.instanced) instances_.draw(m.meshes[i], material, b.first, b.count);
-            else gfx::drawMesh(m.meshes[i], material, d.transform);
+        if (b.instanced) {
+            if (!runMaterial || *runMaterial != d.renderer->material || runMirror != mirror) {
+                endRun();
+                setBlend(b.blend);
+                setSides(d.renderer->material);
+                materials_.setReflection(mirror);
+                materials_.setLodFade(0.0f); // instances carry their own (and their LOD level)
+                instances_.beginRun(materials_.bind(d.renderer->material, d.renderer->tint, true));
+                runMaterial = &d.renderer->material, runMirror = mirror;
+            }
+            for (int i = 0; i < m.meshCount; ++i) instances_.drawRange(m.meshes[i], b.first, b.count);
+        } else {
+            endRun();
+            setBlend(b.blend);
+            setSides(d.renderer->material);
+            materials_.setReflection(mirror);
+            materials_.setLodFade(d.lodFade);
+            if (view_.mode == ViewMode::LodColoration) materials_.setLodLevel(static_cast<float>(d.lod));
+            const Material& material = materials_.bind(d.renderer->material, d.renderer->tint, false);
+            for (int i = 0; i < m.meshCount; ++i) gfx::drawMesh(m.meshes[i], material, d.transform);
         }
         stats->drawCalls += static_cast<uint32_t>(m.meshCount);
-        if (b.instanced) stats->instancedDrawCalls += static_cast<uint32_t>(m.meshCount), stats->instances += b.count * static_cast<uint32_t>(m.meshCount);
+        if (b.instanced && (b.count > 1 || d.particles))
+            stats->instancedDrawCalls += static_cast<uint32_t>(m.meshCount), stats->instances += b.count * static_cast<uint32_t>(m.meshCount);
     }
+    endRun();
     if (!depthOnly) materials_.setLodFade(0.0f), setBlend(shader::Blend::Opaque);
     if (!culling) gfx::flush(), gfx::setCulling(true);
 }

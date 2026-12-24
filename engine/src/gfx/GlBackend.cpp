@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstdlib>
 #include <string>
 
 #include <raymath.h>
@@ -49,7 +50,7 @@ const Caps& caps() {
         }
         const int v = major * 10 + minor;
         r.uniformBuffers = rlGetVersion() >= RL_OPENGL_33; // GL 3.3 and GLES 3 both have them
-        r.baseInstance = v >= 42 && glProc("glDrawElementsInstancedBaseInstance");
+        r.baseInstance = v >= 42 && glProc("glDrawElementsInstancedBaseInstance") && glProc("glDrawArraysInstancedBaseInstance") && !std::getenv("ENGINE_NO_BASE_INSTANCE");
         r.compute = v >= 43 && glProc("glDispatchCompute");
         return r;
     }();
@@ -128,11 +129,20 @@ void vertexAttribute(unsigned location, int components, size_t stride, size_t of
 void disableVertexAttribute(unsigned location) { rlDisableVertexAttribute(location); }
 
 // ---- draws ----
-void drawArrays(int first, int count, int instances) {
+void drawArrays(int first, int count, int instances, unsigned baseInstance) {
+    if (baseInstance) {
+        static const auto draw = fn<void (*)(unsigned, int, int, int, unsigned)>("glDrawArraysInstancedBaseInstance");
+        return draw(0x0004 /* GL_TRIANGLES */, first, count, instances, baseInstance);
+    }
     if (instances == 1) rlDrawVertexArray(first, count);
     else rlDrawVertexArrayInstanced(first, count, instances);
 }
-void drawIndexed16(int count, int instances, int firstIndex) {
+void drawIndexed16(int count, int instances, int firstIndex, unsigned baseInstance) {
+    if (baseInstance) {
+        static const auto draw = fn<void (*)(unsigned, int, unsigned, const void*, int, unsigned)>("glDrawElementsInstancedBaseInstance");
+        return draw(0x0004 /* GL_TRIANGLES */, count, 0x1403 /* GL_UNSIGNED_SHORT */,
+                    reinterpret_cast<const void*>(static_cast<uintptr_t>(firstIndex) * 2), instances, baseInstance);
+    }
     if (instances == 1) rlDrawVertexArrayElements(firstIndex, count, nullptr);
     else rlDrawVertexArrayElementsInstanced(firstIndex, count, nullptr, instances);
 }

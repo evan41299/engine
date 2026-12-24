@@ -132,6 +132,7 @@ void EditorLayer::registerConsole() {
     c.add({"simulate", "", "Run the level with nobody in it: scripts, physics and AI tick; you keep editing", request(RunRequest::Simulate)});
     c.add({"stop", "", "Back to editing, the level as it was", request(RunRequest::Stop)});
     c.add({"restart", "", "Stop and start the same way again (Play, simulate or co-op Play)", request(RunRequest::Restart)});
+    c.add({"bench.render", "", "What's slow: turn each rendering feature off in turn and time it (Profiler > What's slow?)", [this](Console::Args) { startBench(); }});
     c.add({"pause", "", "Pause or resume Play", [this](Console::Args) { paused_ = playing() && !paused_; }});
     c.add({"step", "", "One step while paused", [this](Console::Args) { paused_ = stepOnce_ = playing(); }});
     c.add({"coop", "[0/1]", "Co-op editing: every controller gets its own view, cursor and quick menu (F8)", [this](Console::Args a) {

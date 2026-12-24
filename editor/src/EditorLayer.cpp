@@ -120,6 +120,7 @@ void EditorLayer::onAttach(Application& app) {
                                  [] { return std::make_unique<editor::SelectionMode>(); }});
     editor::extensions::addPanel({"Pixel Editor", [this](EditorContext& c, bool* open) { pixel_.draw(c, open); }});
     editor::extensions::addPanel({"Sequencer", [this](EditorContext& c, bool* open) { sequencer_.draw(c, open); }});
+    profiler_.bench.start = [this] { startBench(); };
     ctx_->runState = [this] { return !playing() ? 0 : runMode_ == RunMode::Simulate ? 1 : 2; };
     ctx_->viewportImage = [this] { return viewportImage_; };
     ctx_->remote.holder = [this](EntityId id) { return coopHolder(id); };
@@ -578,6 +579,7 @@ void EditorLayer::onFixedUpdate(float dt) {
 }
 
 void EditorLayer::onUpdate(float dt) {
+    benchTick();
     // The Swag headers for the C++ API (content/swag/api): written at start, again when C++ registers more (a plugin).
     static size_t components = ~size_t{0};
     if (components != eng::game::registry().components().size()) {

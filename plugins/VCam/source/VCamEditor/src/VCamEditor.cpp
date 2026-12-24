@@ -55,6 +55,7 @@ struct State {
     double recAt = 0.0; // countdown: when it ends; recording: when it started
     double nextSample = 0.0;
     std::vector<vcam::Sample> take;
+    vcam::Sample lastFrame; // the camera last frame (samples between frames are blended)
     std::string lastTake, message;
     // the shot (the server's threads hand it out)
     std::mutex shotMutex;
@@ -154,13 +155,23 @@ void tick(EditorContext& ctx) {
             if (st.rec == Rec::Recording) finishTake(ctx, st);
             st.rec = Rec::Idle;
         }
-        if (st.rec == Rec::Countdown && t >= st.recAt) st.rec = Rec::Recording, st.recAt = t, st.nextSample = 0.0, st.take.clear();
-        if (st.rec == Rec::Recording) {
+        const auto now = [&] { // where it is this frame, as a sample at `s` seconds into the take
+            const auto pose = eng::hierarchy::worldPose(reg, e);
             const auto& cam = reg.get<eng::CameraComponent>(e);
-            for (const double s = t - st.recAt; s >= st.nextSample; st.nextSample += 1.0 / 30.0) { // 30 a second, on the sequence's frames
-                const auto pose = eng::hierarchy::worldPose(reg, e);
-                st.take.push_back({static_cast<float>(st.nextSample), {pose.position, pose.rotation}, eng::lens::focalLength(cam, 0.0f), cam.focusDistance, cam.depthOfField});
+            return vcam::Sample{static_cast<float>(t - st.recAt), {pose.position, pose.rotation}, eng::lens::focalLength(cam, 0.0f), cam.focusDistance, cam.depthOfField};
+        };
+        if (st.rec == Rec::Countdown && t >= st.recAt) st.rec = Rec::Recording, st.recAt = t, st.nextSample = 0.0, st.take.clear(), st.lastFrame = now();
+        if (st.rec == Rec::Recording) {
+            // 30 samples a second on the sequence's frames, each in between this frame and the last: the
+            // editor's frames don't line up with them (and at under 30 fps several fall in one frame).
+            const vcam::Sample cur = now();
+            for (; cur.t >= st.nextSample; st.nextSample += 1.0 / 30.0) {
+                const float span = cur.t - st.lastFrame.t;
+                vcam::Sample s = vcam::mix(st.lastFrame, cur, span > 1e-6f ? (static_cast<float>(st.nextSample) - st.lastFrame.t) / span : 1.0f);
+                s.t = static_cast<float>(st.nextSample);
+                st.take.push_back(s);
             }
+            st.lastFrame = cur;
             if (t - st.recAt > 600.0) finishTake(ctx, st); // ten minutes: enough
         }
     }

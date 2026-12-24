@@ -250,6 +250,51 @@ void ProfilerPanel::counters(Profiler& p, size_t first, size_t n) {
     ImGui::EndTable();
 }
 
+void ProfilerPanel::benchView() {
+    ImGui::BeginDisabled(!bench.status.empty());
+    if (ImGui::Button("Test")) bench.start();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", bench.status.empty() ? "Turns each rendering feature off in turn (this view only, a couple of seconds each) and times the frame. Keep the camera still."
+                                                   : bench.status.c_str());
+    if (bench.rows.empty()) return;
+    const BenchRow& base = bench.rows.front();
+    const float baseCost = std::max(base.work, base.gpu); // the slower side sets the frame
+    std::vector<const BenchRow*> sorted;
+    for (size_t i = 1; i < bench.rows.size(); ++i) sorted.push_back(&bench.rows[i]);
+    std::ranges::sort(sorted, {}, [&](const BenchRow* r) { return std::max(r->work, r->gpu) - baseCost; });
+    if (!ImGui::BeginTable("##bench", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) return;
+    ImGui::TableSetupColumn("Without");
+    ImGui::TableSetupColumn("Saves");
+    ImGui::TableSetupColumn("CPU work");
+    ImGui::TableSetupColumn("GPU");
+    ImGui::TableSetupColumn("Frame");
+    ImGui::TableHeadersRow();
+    const auto row = [&](const BenchRow& r, bool isBase) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(r.name.c_str());
+        ImGui::TableNextColumn();
+        if (isBase) ImGui::TextDisabled("-");
+        else {
+            const float saved = baseCost - std::max(r.work, r.gpu);
+            const float frac = baseCost > 0 ? std::clamp(saved / baseCost, 0.0f, 1.0f) : 0.0f;
+            const std::string text = (saved >= 0 ? "" : "+") + msText(std::fabs(saved)) + (saved >= 0.05f ? "  (" + std::to_string(static_cast<int>(frac * 100.0f + 0.5f)) + "%)" : "");
+            ImGui::ProgressBar(frac, {-FLT_MIN, 0}, text.c_str());
+        }
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(msText(r.work).c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(r.gpu >= 0 ? msText(r.gpu).c_str() : "-");
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(msText(r.frame).c_str());
+    };
+    row(base, true);
+    for (const BenchRow* r : sorted) row(*r, false);
+    ImGui::EndTable();
+    ImGui::TextDisabled("Saves: how much faster the slower of CPU and GPU got. Small differences (< 0.3 ms) are noise.");
+}
+
 void ProfilerPanel::draw(bool* open) {
     if (!*open) return;
     if (!ImGui::Begin("Profiler", open)) return ImGui::End();
@@ -270,6 +315,7 @@ void ProfilerPanel::draw(bool* open) {
             if (ImGui::BeginTabItem("CPU")) table(p, first, n, false), ImGui::EndTabItem();
             if (p.gpuSupported() && ImGui::BeginTabItem("GPU")) table(p, first, n, true), ImGui::EndTabItem();
             if (ImGui::BeginTabItem("Counters")) counters(p, first, n), ImGui::EndTabItem();
+            if (bench.start && ImGui::BeginTabItem("What's slow?")) benchView(), ImGui::EndTabItem();
             ImGui::EndTabBar();
         }
     } else {

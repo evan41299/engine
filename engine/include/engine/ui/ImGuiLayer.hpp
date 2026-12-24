@@ -1,8 +1,13 @@
 #pragma once
 
+#include <memory>
+
 namespace eng {
 
-// RAII around rlImGui (raylib backend for Dear ImGui), docking enabled.
+// RAII around rlImGui (raylib backend for Dear ImGui), docking enabled. rlImGui handles input, the
+// mouse cursor and ImGui's textures; the drawing is ours: each draw list's vertices and indices go to
+// the GPU once, then one indexed draw per command (rlImGui sends every vertex through rlgl's immediate
+// mode and flushes after every command: most of the UI's CPU time). ENGINE_IMGUI_RLGL=1: rlImGui's.
 class ImGuiLayer {
 public:
     ImGuiLayer();
@@ -12,6 +17,10 @@ public:
 
     void begin();
     void end();
+
+private:
+    struct Renderer;
+    std::unique_ptr<Renderer> renderer_; // null: rlImGui draws
 };
 
 } // namespace eng

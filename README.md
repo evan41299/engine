@@ -727,6 +727,15 @@ GL timestamp queries read a few frames later, so they never stall (not available
 zones anywhere: `ENG_PROFILE("Name")`, `ENG_PROFILE_GPU("Name")` (CPU + GPU),
 `ENG_PROFILE_COUNT("Name", value)` from `engine/core/Profiler.hpp`; each script file gets its own
 zone under Scripts. `-DENGINE_PROFILING=OFF` compiles every zone out.
+- **What's slow?** (its tab, or `bench.render` in the console): turns each rendering feature off in
+  turn for this view (post processing, shadows, contact shadows, reflections, sky, fog, editor overlays,
+  movable / static meshes, half resolution, depth prepass, GI and, at High / Ultra, GI at Medium), times
+  each for a second and a half, puts everything back, and lists what each one costs (how much faster the
+  slower of CPU and GPU got without it). Keep the camera still while it runs.
+- **UI** splits into *UI Build* (the panels' code) and *UI Draw* (sending it to the GPU). A big UI Draw
+  on the CPU with a busy GPU is the CPU waiting for the GPU, not ImGui's cost. ImGui is drawn with
+  one upload per window and one indexed draw per command (not rlImGui's vertex-by-vertex path);
+  `ENGINE_IMGUI_RLGL=1` goes back to rlImGui's.
 
 **Style palette** (Settings > Style): turn on "Use palette" and four colors (Background, Surface,
 Text, Accent) set every color in the editor. Presets: Charcoal, Midnight, Nord, Forest, Ember,
@@ -1253,7 +1262,7 @@ of field. Edit and Simulate (Play keeps the game's cameras); one pilot at a time
   VCam: size, rate, quality; off there, phones can't ask). The editor's viewport looks through the VCam
   while someone pilots it (*The viewport looks through it*).
 - **Record** counts down (3 s by default), records position, rotation, zoom and focus 30 times a
-  second, and on the second press saves `sequences/VCam_Take_001.sequence.json` (the next free number)
+  second (blended between the editor's frames, so it's smooth even when the editor runs slower), and on the second press saves `sequences/VCam_Take_001.sequence.json` (the next free number)
   with a camera cut to it, and opens it in the Sequencer. Keys a straight line already gives are dropped.
 - Settings (Web Server > VCam): move speed, smoothing (steadies a shaky hand and the network's
   hiccups), countdown.

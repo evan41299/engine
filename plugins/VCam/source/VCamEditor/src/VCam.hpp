@@ -55,6 +55,9 @@ struct Sample {
     bool dof = false;
 };
 
+/// Between two samples (u 0..1): positions, zoom and focus straight, the rotation the short way round.
+[[nodiscard]] Sample mix(const Sample& a, const Sample& b, float u);
+
 /// A recorded move as a sequence: the camera's position, rotation, zoom and (with depth of field) focus (linear keys, the
 /// ones a straight line between their neighbours would give dropped), and a camera cut to it.
 /// `physical`: the camera's zoom is its focal length (else its fov, from `sensorHeight`).

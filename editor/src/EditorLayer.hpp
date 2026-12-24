@@ -271,6 +271,22 @@ private:
     std::vector<editor::SettingsPage> settingsPages_; // Project Settings' categories (built on first open)
     std::string settingsSearch_;
     ProfilerPanel profiler_;
+    // Profiler > What's slow?: each rendering feature off in turn, timed (EditorBench.cpp).
+    struct BenchCase {
+        std::string name;
+        std::function<void(Workspace::Prefs&, eng::ProjectSettings&)> change;
+    };
+    struct BenchRun {
+        std::vector<BenchCase> cases;
+        size_t at = 0;
+        int frames = 0;
+        uint64_t from = 0;
+        Workspace::Prefs prefs;
+        bool running = false;
+    } bench_;
+    void startBench();
+    void benchTick();
+    void benchApply(const BenchCase& c);
     std::unique_ptr<PrefabEditor> prefab_; // needs the Application: made in onAttach
     WindowChrome chrome_;
 

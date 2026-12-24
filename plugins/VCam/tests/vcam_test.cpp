@@ -70,6 +70,12 @@ int main() {
     const auto fov = toSequence(take, b, false, 24.0f);
     check(fov.tracks.size() == 4 && fov.tracks[2].property == "fov" && near(fov.tracks[2].keys[0].value.v[0], 2.0f * std::atan(24.0f / 70.0f) * RAD2DEG, 0.01f),
           "a camera that isn't physical gets its fov; depth of field adds focus");
+    {
+        const Sample s0{0.0f, {{0, 0, 0}, yaw(0)}, 30, 2, false}, s1{0.1f, {{1, 0, 0}, yaw(90)}, 50, 4, true};
+        const Sample m = mix(s0, s1, 0.5f);
+        check(near(m.t, 0.05f) && near(m.pose.position.x, 0.5f) && near(Rig::yawOf(m.pose.rotation), 45.0f, 0.05f) && near(m.focal, 40) && near(m.focus, 3),
+              "samples between two frames are blended (no holds then jumps when the editor runs under 30 fps)");
+    }
     std::printf(failures ? "FAILED (%d failed)\n" : "OK (0 failed)\n", failures);
     return failures ? 1 : 0;
 }

@@ -152,8 +152,12 @@ void Application::run() {
             {
                 ENG_PROFILE_GPU("UI");
                 for (auto& l : layers_) l->onBeforeImGui();
-                imgui_.begin();
-                for (auto& l : layers_) l->onImGui();
+                {
+                    ENG_PROFILE("UI Build"); // the panels' code: ImGui's widgets, text layout
+                    imgui_.begin();
+                    for (auto& l : layers_) l->onImGui();
+                }
+                ENG_PROFILE_GPU("UI Draw"); // its vertices to the GPU (on the CPU: often a wait for the GPU to catch up)
                 imgui_.end();
             }
         }

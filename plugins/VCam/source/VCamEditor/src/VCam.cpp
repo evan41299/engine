@@ -71,6 +71,14 @@ Pose Rig::step(const Pose& cur, const Input& in, float dt, float speed, float sm
     return out;
 }
 
+Sample mix(const Sample& a, const Sample& b, float u) {
+    u = std::clamp(u, 0.0f, 1.0f);
+    Quaternion q = b.pose.rotation;
+    if (dot(a.pose.rotation, q) < 0) q = QuaternionScale(q, -1.0f);
+    return {a.t + (b.t - a.t) * u, {Vector3Lerp(a.pose.position, b.pose.position, u), QuaternionNormalize(QuaternionSlerp(a.pose.rotation, q, u))},
+            a.focal + (b.focal - a.focal) * u, a.focus + (b.focus - a.focus) * u, u < 0.5f ? a.dof : b.dof};
+}
+
 size_t reduce(seq::Track& track, float tolerance) {
     auto& k = track.keys;
     if (k.size() < 3) return k.size();

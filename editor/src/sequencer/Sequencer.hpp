@@ -82,6 +82,8 @@ private:
     /// `e`'s properties of `component` (or every component's when empty) as menu items that add a track.
     void propertyMenu(EditorContext& ctx, entt::entity e, const std::string& component);
     [[nodiscard]] std::vector<Row> rows() const;
+    size_t key(eng::seq::Track& t, float time, const eng::seq::Value& v); ///< sets a key (a new track's first: newKeys)
+    void select(EditorContext& ctx, entt::entity e);                     ///< in the level, its Inspector tab up front
     [[nodiscard]] std::string groupKey(int binding, const std::string& component = {}) const;
     [[nodiscard]] std::string label(EditorContext& ctx, const eng::seq::Binding& b) const;
     [[nodiscard]] float snap(float t) const;
@@ -103,6 +105,10 @@ private:
     int selectedTrack_ = -1;
     bool draggingKey_ = false;
     entt::entity pilotedByUs_ = entt::null;
+public:
+    eng::seq::Interp newKeys = eng::seq::Interp::Smooth; ///< a track's first key (the editor keeps the choice)
+
+private:
     std::vector<std::string> collapsed_; // groupKey()s of folded entity / component rows
     std::string status_;
 };

@@ -119,7 +119,13 @@ void EditorLayer::onAttach(Application& app) {
     editor::extensions::addMode({"Selection", 1, "Select, move, rotate and scale things (the gizmo: W/E/R, G shows it; M moves Blender-style; H hides)",
                                  [] { return std::make_unique<editor::SelectionMode>(); }});
     editor::extensions::addPanel({"Pixel Editor", [this](EditorContext& c, bool* open) { pixel_.draw(c, open); }});
-    editor::extensions::addPanel({"Sequencer", [this](EditorContext& c, bool* open) { sequencer_.draw(c, open); }});
+    editor::extensions::addPanel({"Sequencer", [this](EditorContext& c, bool* open) {
+                                      static constexpr eng::seq::Interp kModes[]{eng::seq::Interp::Smooth, eng::seq::Interp::Linear, eng::seq::Interp::Constant};
+                                      float& pref = workspace_->prefs().sequencerNewKeys; // 0 Smooth, 1 Linear, 2 Constant
+                                      sequencer_.newKeys = kModes[std::clamp(static_cast<int>(pref), 0, 2)];
+                                      sequencer_.draw(c, open);
+                                      pref = static_cast<float>(std::ranges::find(kModes, sequencer_.newKeys) - std::begin(kModes));
+                                  }});
     profiler_.bench.start = [this] { startBench(); };
     ctx_->runState = [this] { return !playing() ? 0 : runMode_ == RunMode::Simulate ? 1 : 2; };
     ctx_->viewportImage = [this] { return viewportImage_; };

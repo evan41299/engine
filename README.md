@@ -522,6 +522,12 @@ vectors, colors, rotations, which slerp). Keys are **smooth** (auto tangents tha
 timeline. A **Camera Cuts** row switches cameras.
 - **Rows** go entity > component > property, each entity and component folding open and shut (as in
   Unreal); folded rows sum up their keys (click one to jump there).
+- Clicking a row selects its entity (its Inspector tab comes to the front); the entity selected in the
+  level has its row highlighted. **Delete** removes the selected key, or with no key picked the selected
+  track (never the entity). Right-click a track: all its keys Smooth / Linear / Constant, or delete it.
+- **Interpolation**: Smooth (an auto-tangent cubic, like Unreal's auto curves: eases through keys),
+  Linear (constant speed) or Constant (hold, then jump). The toolbar's choice is a new track's first
+  key (remembered); later keys take their neighbour's; right-click a key to change one.
 - **Editing:** select something and **+ Track > Add** it (its row, with Transform's position, rotation
   and scale keyed at the playhead; the **+** on an entity or component row animates more of it), or **Auto-key** (with it on, changing the selection
   or anything animated, in the Inspector or with the gizmo, keys it at the playhead; a new track
@@ -1238,8 +1244,9 @@ changed tab), which the editor hot-reloads as if you'd saved it yourself. Word w
 **Level** (the header's *Code / Level* switch): the level's hierarchy in the left drawer, and the
 picked entity's components in the middle, every value editable: numbers typed or dragged sideways on
 their name, on/offs, colors, rotations in degrees, named choices (a collider's shape, a body's type, a
-material, a script and its args with their defaults, entity args picked by name), anything else as
-JSON. *+ Add component* and *Remove* as in the controller Y card. It edits as a co-op player would:
+material, a script and its args with their defaults, entity args picked by name), lists of settings
+(an Interactable's options) as their own fields with *Remove* and *+ Add*, tips from the component's
+fields; anything else as JSON. *+ Add component* and *Remove* as in the controller Y card. It edits as a co-op player would:
 - its own **undo / redo** (↶ ↷, Ctrl+Z / Ctrl+Shift+Z), per name: one drag is one step;
 - what a controller is holding (grabbed, or its card open) is shown as theirs and can't be changed;
 - edits made while simulating stick, like co-op ones. The editor's own undo gets a step too.

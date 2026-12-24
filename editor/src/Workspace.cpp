@@ -109,6 +109,7 @@ const PrefField kPrefFields[] = {
     {"CodeLight", &P::codeLight},
     {"PickerEngineContent", &P::pickerEngineContent},
     {"SettingsPage", nullptr, nullptr, &P::settingsPage},
+    {"SequencerNewKeys", nullptr, &P::sequencerNewKeys},
 };
 
 } // namespace

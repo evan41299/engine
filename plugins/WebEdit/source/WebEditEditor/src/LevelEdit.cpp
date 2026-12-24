@@ -5,9 +5,11 @@
 #include "panels/Panels.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <variant>
 #include <engine/core/Platform.hpp>
+#include <engine/game/Fields.hpp>
 #include <engine/game/Registry.hpp>
 #include <engine/script/ScriptSystem.hpp>
 #include <engine/scene/ComponentJson.hpp>
@@ -29,6 +31,70 @@ std::string nameOf(const eng::Scene& scene, entt::entity e) {
     const auto* tag = scene.registry().try_get<eng::Tag>(e);
     return tag && !tag->name.empty() ? tag->name : "Entity";
 }
+
+// A dotted path into a component's JSON, numbers indexing lists ("options.0.label").
+json* walk(json& j, std::string_view path) {
+    json* at = &j;
+    while (!path.empty()) {
+        const size_t dot = std::min(path.find('.'), path.size());
+        const std::string key(path.substr(0, dot));
+        if (at->is_array()) {
+            char* end = nullptr;
+            const unsigned long i = std::strtoul(key.c_str(), &end, 10);
+            if (end == key.c_str() || *end || i >= at->size()) return nullptr;
+            at = &(*at)[i];
+        } else if (at->is_object()) {
+            const auto it = at->find(key);
+            if (it == at->end()) return nullptr;
+            at = &*it;
+        } else {
+            return nullptr;
+        }
+        path.remove_prefix(std::min(dot + 1, path.size()));
+    }
+    return at;
+}
+
+// A game component's fields, for the page: named choices (enums), entities to pick (references), tips,
+// slider ranges; by path, into its lists ("options.0.button").
+struct FieldMeta : eng::Fields {
+    using Fields::field;
+    json& out;
+    const json& entities;
+    std::string prefix;
+    FieldMeta(json& o, const json& ents, std::string p) : out(o), entities(ents), prefix(std::move(p)) {}
+    json& at(const char* n) { return out[prefix + n]; }
+    void info(const char* n, const eng::FieldInfo& i) {
+        json& m = at(n);
+        if (i.tip) m["tip"] = i.tip;
+        if (i.max > i.min) m["min"] = i.min, m["max"] = i.max;
+    }
+    void field(const char* n, bool&, const eng::FieldInfo& i) override { info(n, i); }
+    void field(const char* n, float&, const eng::FieldInfo& i) override { info(n, i); }
+    void field(const char* n, std::string&, const eng::FieldInfo& i) override { info(n, i); }
+    void field(const char* n, Vector2&, const eng::FieldInfo& i) override { info(n, i); }
+    void field(const char* n, Vector3&, const eng::FieldInfo& i) override { info(n, i); }
+    void field(const char* n, Color&, const eng::FieldInfo& i) override { info(n, i); }
+    void field(const char* n, int32_t&, const eng::FieldInfo& i) override {
+        info(n, i);
+        if (!i.names.empty()) {
+            json names = json::array();
+            for (const char* s : i.names) names.push_back(s);
+            at(n)["choices"] = std::move(names);
+        }
+    }
+    void field(const char* n, eng::EntityRef&, const eng::FieldInfo& i) override {
+        info(n, i);
+        at(n)["choices"] = entities, at(n)["entity"] = true;
+    }
+    void list(const char* n, void* v, const eng::ListAccess& a, const eng::FieldInfo& i) override {
+        info(n, i);
+        for (size_t k = 0, size = a.size(v); k < size; ++k) {
+            FieldMeta inner(out, entities, prefix + n + "." + std::to_string(k) + ".");
+            a.fields(a.at(v, k), inner);
+        }
+    }
+};
 
 bool hiddenComponent(const std::string& name) {
     return name == "Id" || name == "Parent";
@@ -89,18 +155,32 @@ json LevelEdit::entity(EditorContext& ctx, EntityId id, int who) const {
     for (const editor::CoopCard::Addable& a : editor::CoopCard::addables())
         (a.has(scene, e, a.name) ? removable : addable).push_back(a.name);
     json choices = json::object();
-    for (auto& [comp, j] : components.items()) // named values (a collider's shape, a body's type, a mesh's material)
-        if (j.is_object())
-            for (const auto& [key, v] : j.items())
-                if (v.is_string())
-                    if (auto names = editor::CoopCard::choicesFor(scene, e, comp, key); !names.empty()) choices[comp + "." + key] = std::move(names);
+    json entities = json::array({json::array({"", "(none)"})}); // for entity references
+    for (const auto x : scene.registry().view<const eng::Tag>()) entities.push_back(json::array({scene.idOf(x).str(), nameOf(scene, x)}));
+    json meta = json::object(); // tips and ranges, by "Component.path"
+    for (auto& [comp, j] : components.items()) {
+        if (!j.is_object()) continue;
+        if (const eng::game::ComponentType* t = eng::game::registry().component(comp)) { // a game component: its fields say it all
+            if (void* data = t->get(scene.registry(), e)) {
+                json m = json::object();
+                FieldMeta visit(m, entities, "");
+                t->fields(data, visit);
+                for (auto& [path, info] : m.items()) {
+                    if (info.contains("choices")) choices[comp + "." + path] = info["choices"], info.erase("choices");
+                    if (!info.empty()) meta[comp + "." + path] = info;
+                }
+            }
+            continue;
+        }
+        for (const auto& [key, v] : j.items()) // named values (a collider's shape, a body's type, a mesh's material)
+            if (v.is_string())
+                if (auto names = editor::CoopCard::choicesFor(scene, e, comp, key); !names.empty()) choices[comp + "." + key] = std::move(names);
+    }
     if (const auto* script = scene.registry().try_get<eng::Script>(e)) {
         choices["Script.path"] = scripts(ctx);
         // Its args with the script's defaults filled in (the level file only keeps the ones changed).
         json& args = components["Script"]["args"];
         if (!args.is_object()) args = json::object();
-        json entities = json::array({json::array({"", "(none)"})});
-        for (const auto x : scene.registry().view<const eng::Tag>()) entities.push_back(json::array({scene.idOf(x).str(), nameOf(scene, x)}));
         for (const eng::ScriptArgInfo& a : ctx.scripts.args(script->path)) {
             if (std::holds_alternative<eng::EntityRef>(a.value)) choices["Script.args." + a.name + ".entity"] = entities;
             if (args.contains(a.name)) continue;
@@ -121,7 +201,7 @@ json LevelEdit::entity(EditorContext& ctx, EntityId id, int who) const {
             {"components", components},
             {"order", order},
             {"addable", addable}, {"removable", removable},
-            {"choices", choices},
+            {"choices", choices}, {"meta", meta},
             {"held", held >= 0 ? "P" + std::to_string(held + 1) : ""},
             {"undo", undo},
             {"redo", redo}};
@@ -181,7 +261,7 @@ json LevelEdit::handle(EditorContext& ctx, const std::string& action, const json
         if (component.empty() || hiddenComponent(component)) return fail("Which value?");
         auto j = eng::scene_io::componentJson(scene, e, component);
         const bool scriptArg = component == "Script" && path.starts_with("args."); // may only be a default so far
-        if (!j || (!path.empty() && !scriptArg && !eng::seq::at(*j, path)) || (path.empty() && j->is_object())) return fail("No " + component + "." + path, 404);
+        if (!j || (!path.empty() && !scriptArg && !walk(*j, path)) || (path.empty() && j->is_object())) return fail("No " + component + "." + path, 404);
         // One drag, one undo step: the first change keeps what it was.
         auto p = std::ranges::find_if(pending_,
                                       [&](const Pending& x) { return x.member == who && x.id == *idArg; });
@@ -193,7 +273,8 @@ json LevelEdit::handle(EditorContext& ctx, const std::string& action, const json
         }
         p->last = now_;
         if (path.empty()) *j = args.at("value");
-        else eng::seq::set(*j, path, args.at("value"));
+        else if (json* at = walk(*j, path)) *at = args.at("value");
+        else eng::seq::set(*j, path, args.at("value")); // a script arg that was only a default
         if (!eng::scene_io::setComponentJson(scene, e, component, *j))
             return fail("The editor didn't take that value");
         if (args.value("done", false)) finish(ctx, who);

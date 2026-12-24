@@ -77,6 +77,9 @@
   .f input[type=color] { flex:0 0 44px; padding:0 2px; height:32px; }
   .f textarea { font:12px ui-monospace,Consolas,monospace; min-height:60px; }
   .group { color:var(--dim); font-size:12px; padding:8px 0 2px; border-top:1px solid #262a33; margin-top:4px; }
+  .group.item { display:flex; align-items:center; justify-content:space-between; color:var(--text); font-weight:600; }
+  button.mini { padding:2px 8px; font-size:12px; font-weight:normal; }
+  .addItem { width:100%; margin:6px 0 2px; border-style:dashed; }
   #addComp { margin-top:6px; width:100%; background:var(--panel); color:var(--text); border:1px dashed var(--line); border-radius:8px; padding:10px; font:inherit; font-size:16px; }
   .ent { padding:6px 8px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .ent:hover { background:#252a33; } .ent.open { background:#2d3340; color:#fff; }
@@ -597,11 +600,15 @@ function field(box, comp, path, key, value, choices) {
   const v = document.createElement("div"); v.className = "v";
   row.append(label, v);
   const full = comp + "." + path;
+  const meta = (lvl.data && lvl.data.meta && lvl.data.meta[full]) || {};
+  if (meta.tip) label.title = meta.tip;
   if (choices[full]) {
     const sel = document.createElement("select"), opts = choices[full].map(c => Array.isArray(c) ? c : [c, c || "(default)"]);
-    for (const [val, text] of opts) sel.add(new Option(text, val, false, val === value));
-    if (!opts.some(([val]) => val === value)) sel.add(new Option(value, value, true, true));
-    sel.onchange = () => send(comp, path, sel.value, true);
+    const cur = value ?? "";
+    for (const [val, text] of opts) sel.add(new Option(text, val, false, val === cur));
+    if (!opts.some(([val]) => val === cur)) sel.add(new Option(cur, cur, true, true));
+    const ref = (lvl.data && lvl.data.meta && (lvl.data.meta[full] || {}).entity);
+    sel.onchange = () => send(comp, path, ref && sel.value === "" ? null : sel.value, true);
     v.append(sel); label.className = "plain";
   } else if (typeof value === "boolean") {
     const c = document.createElement("input"); c.type = "checkbox"; c.checked = value;
@@ -641,15 +648,32 @@ function field(box, comp, path, key, value, choices) {
   }
   box.appendChild(row);
 }
+const isObj = v => v && typeof v === "object" && !Array.isArray(v);
 function fields(box, comp, obj, prefix, choices) {
   for (const [k, val] of Object.entries(obj)) {
     const path = prefix ? prefix + "." + k : k;
-    if (val && typeof val === "object" && !Array.isArray(val)) {
+    if (isObj(val) && !(choices[comp + "." + path + ".entity"])) {
       const g = document.createElement("div"); g.className = "group"; g.textContent = path;
       box.appendChild(g);
       fields(box, comp, val, path, choices);
-    } else field(box, comp, path, k, val, choices);
+    } else if (Array.isArray(val) && val.length && val.every(isObj)) list(box, comp, path, k, val, choices); // a list of settings (an interactable's options)
+    else field(box, comp, path, k, val, choices);
   }
+}
+// A list of structs: each item's fields under its own heading, with Remove; + Add copies the last one.
+function list(box, comp, path, key, items, choices) {
+  items.forEach((item, i) => {
+    const g = document.createElement("div"); g.className = "group item";
+    const title = document.createElement("span"); title.textContent = key + " " + (i + 1) + (item.label ? ": " + item.label : item.name ? ": " + item.name : "");
+    const x = document.createElement("button"); x.textContent = "Remove"; x.className = "mini";
+    x.onclick = () => { if (confirm("Remove " + title.textContent + "?")) send(comp, path, items.filter((_, k) => k !== i), true); };
+    g.append(title, x);
+    box.appendChild(g);
+    fields(box, comp, item, path + "." + i, choices);
+  });
+  const add = document.createElement("button"); add.textContent = "+ Add " + key.replace(/s$/, ""); add.className = "addItem";
+  add.onclick = () => send(comp, path, [...items, JSON.parse(JSON.stringify(items[items.length - 1]))], true);
+  box.appendChild(add);
 }
 function drawInspector() {
   const d = lvl.data, ins = $("inspector");

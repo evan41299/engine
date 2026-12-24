@@ -117,6 +117,11 @@ std::vector<uint32_t> loopCut(EditMesh& m, Selection& sel, Edge across);
 [[nodiscard]] std::vector<Edge> edgeRing(const EditMesh& m, Edge across);
 /// Shift+N: every connected piece wound consistently and facing outward.
 void recalcNormals(EditMesh& m);
+/// The selected faces (and loose edges between selected vertices) taken out of `m` as their own mesh
+/// (Blender's P > Selection). Vertices on the border stay in both.
+[[nodiscard]] EditMesh separate(EditMesh& m, Selection& sel, Mode mode);
+/// The parts of `m` no edge joins, each its own mesh; `m` keeps the first (P > By Loose Parts).
+[[nodiscard]] std::vector<EditMesh> looseParts(EditMesh& m);
 /// Alt+N: the selected faces turned inside out.
 void flip(EditMesh& m, const Selection& sel, Mode mode);
 /// Ctrl+L: everything connected to the selection.

@@ -7,8 +7,12 @@
 //
 // Edit mode (Tab): 1/2/3 vertex/edge/face, click (Shift adds) or drag a box (Ctrl takes away), A all,
 // Alt+A none, Ctrl+I invert, Ctrl+L linked, G/R/S, E extrude, I inset, Ctrl+R loop cut, F fill, M merge,
-// X delete, Shift+D duplicate, Shift+A add a shape, Shift+N recalculate normals, Alt+N flip, Alt+Z x-ray,
+// X delete, Shift+D duplicate, P separate (the selection, or by loose parts, into new entities), Shift+A add a shape, Shift+N recalculate normals, Alt+N flip, Alt+Z x-ray,
 // Numpad . frame the selection, Ctrl+Z/Ctrl+Shift+Z its own undo, Tab done.
+//
+// Views (both modes, Blender's numpad): 1 front, 3 right, 7 top (Ctrl: back, left, bottom), 9 the other
+// side, 5 isometric (again: the next corner), 2/8 and 4/6 orbit 15 degrees. The top-row 5, 7, 9 work too,
+// and 1 and 3 outside edit mode (there they pick vertex / face select).
 //
 // Esc (when nothing is being moved or cut) leaves for Selection mode; while editing a mesh it cancels
 // the whole edit first: the mesh is as it was before Tab (a copy Tab made is dropped, the entity back on
@@ -88,6 +92,8 @@ private:
 
     // object mode
     void objectKeys(const ModeFrame& f);
+    void viewKeys(const ModeFrame& f); // numpad (and top-row) views: front, right, top, isometric corners
+    int isoCorner_ = 0;
 
     // edit mode
     bool beginEdit(EditorContext& ctx, entt::entity e);
@@ -99,6 +105,8 @@ private:
     void upload(EditorContext& ctx); // the edit shows on every entity using the mesh
     void save(EditorContext& ctx);   // ...and is written to its file
     void pushToOriginal(EditorContext& ctx);
+    /// P: the parts become entities of their own (copies of this one, each with its own mesh).
+    void separateInto(EditorContext& ctx, std::vector<mesh::EditMesh> parts);
     void setSelectMode(mesh::Mode m);
     // modal G/R/S/inset
     void beginModal(const ModeFrame& f, Modal::Kind kind, std::optional<Vector3> along = std::nullopt);

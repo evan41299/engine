@@ -230,6 +230,23 @@ int main() {
         check(m.verts.size() == 8 && m.faces.size() == 6 && quads && closed(m) && outward(m), "a triangle soup cube comes back as 8 verts and 6 quads");
     }
 
+    { // P: separate the selection, and by loose parts
+        EditMesh m = cube();
+        Selection sel;
+        sel.resize(m);
+        sel.faces[0] = 1;
+        sel.sync(m, Mode::Faces);
+        const EditMesh part = separate(m, sel, Mode::Faces);
+        check(part.faces.size() == 1 && part.verts.size() == 4 && m.faces.size() == 5 && m.verts.size() == 8, "separate: the face leaves, its border verts stay in both");
+        EditMesh two = cube();
+        append(two, cube(), {3, 0, 0});
+        const auto parts = looseParts(two);
+        check(parts.size() == 1 && two.faces.size() == 6 && parts[0].faces.size() == 6 && two.verts[0].x < 1.0f && parts[0].verts[0].x > 2.0f,
+              "loose parts: each piece its own mesh, the first stays");
+        EditMesh one = cube();
+        check(looseParts(one).empty() && one.faces.size() == 6, "one piece: nothing to separate");
+    }
+
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

@@ -444,7 +444,12 @@ an `editor::EditorMode` (`editor/src/EditorMode.hpp`).
   along their normal), **I** inset, **Ctrl+R** loop cut (point at an edge, click), **F** fill (2 vertices:
   an edge; more: a face), **M** merge at the middle, **X** delete, **Shift+D** duplicate, **Shift+A** add a
   shape into this mesh, **Shift+N** recalculate normals, **Alt+N** flip, **Alt+Z** x-ray, **Numpad .**,
+  **P** separate (*Selection*: the selected faces, or *By Loose Parts*: every piece no edge joins) into
+  new entities (copies of this one: same place, material and components, each with its own mesh),
   **Ctrl+Z / Ctrl+Shift+Z** the mesh's own undo, **Tab** done.
+- **Views** (both): numpad **1** front, **3** right, **7** top (**Ctrl**: back, left, bottom), **9** the
+  other side, **5** isometric (35.26 degrees down at a corner; again: the next corner, Ctrl: from below),
+  **2/8**, **4/6** orbit 15 degrees. The top-row **5, 7, 9** work too, and **1, 3** outside edit mode.
 - **Esc** (when nothing is being moved or cut) goes back to Selection mode; while editing a mesh it
   cancels the whole edit first (the mesh as it was before Tab; a copy Tab made is dropped and the entity
   is back on its original). Modeling shows selected meshes as an orange wireframe instead of boxes.
@@ -748,8 +753,9 @@ zone under Scripts. `-DENGINE_PROFILING=OFF` compiles every zone out.
   is touched (mouse, keys, pads) the panels are rebuilt that often and the last one drawn in between;
   the viewport stays live and any input goes back to every frame. Never in Play, co-op or Sequencer playback.
 - **GPU** (Settings > General > Performance): let the system decide, integrated or discrete, for
-  machines with two; applies at the next start (Windows: the per-app graphics preference; Linux: PRIME
-  offload variables). "Running on" shows which one it is.
+  machines with two; applies at the next start (Windows: NvOptimusEnablement / AmdPowerXpress exports
+  plus the per-app graphics preference; Linux: PRIME offload variables). "Running on" shows which.
+- **Max FPS** (same place): the editor's own frame cap; the shipped game's is Project Settings > Game Window.
 
 **Style palette** (Settings > Style): turn on "Use palette" and four colors (Background, Surface,
 Text, Accent) set every color in the editor. Presets: Charcoal, Midnight, Nord, Forest, Ember,

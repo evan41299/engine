@@ -16,6 +16,7 @@
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
+#include <engine/scene/SceneSerializer.hpp>
 
 #include "EditActions.hpp"
 #include "ViewportTools.hpp"
@@ -376,6 +377,34 @@ bool ModelingMode::redo(EditorContext& ctx) {
     return true;
 }
 
+void ModelingMode::separateInto(EditorContext& ctx, std::vector<mesh::EditMesh> parts) {
+    Scene& scene = ctx.scene;
+    auto& reg = scene.registry();
+    AssetManager& assets = scene.assets();
+    const entt::entity e = entity(ctx);
+    if (e == entt::null) return;
+    const std::string name = reg.all_of<Tag>(e) ? reg.get<Tag>(e).name : "Mesh";
+    std::vector<entt::entity> made;
+    for (mesh::EditMesh& part : parts) {
+        const std::string key = freshKey(assets, name + " part");
+        writeMesh(assets, key, part, "");
+        const entt::entity copy = scene_io::instantiate(scene, scene_io::entityToJson(scene, e)); // same place, material, components
+        std::vector<entt::entity> kids; // ...but not its children
+        for (const auto [k, parent] : reg.view<const Parent>().each())
+            if (parent.id == copy) kids.push_back(k);
+        for (const entt::entity k : kids) scene.destroy(k);
+        if (const entt::entity up = hierarchy::parentOf(reg, e); up != entt::null) reg.emplace_or_replace<Parent>(copy, up);
+        reg.get<MeshRenderer>(copy).model = assets.model(key);
+        if (auto* tag = reg.try_get<Tag>(copy)) tag->name = name + " part";
+        if (reg.all_of<Collider>(copy)) scene.invalidateBody(copy);
+        made.push_back(copy);
+    }
+    upload(ctx), save(ctx);
+    refreshBodies(scene, edit_->key);
+    ctx.actions->commit();
+    note_ = std::to_string(made.size()) + (made.size() == 1 ? " part is" : " parts are") + " its own entity now (" + name + " part)";
+}
+
 void ModelingMode::pushToOriginal(EditorContext& ctx) {
     if (!edit_) return;
     if (edit_->source.empty()) {
@@ -560,6 +589,28 @@ void ModelingMode::addShape(const ModeFrame& f, std::string_view shape, Vector2 
     note_ = "Added " + key + " (Tab edits it)";
 }
 
+void ModelingMode::viewKeys(const ModeFrame& f) {
+    const auto& view = f.ctx.viewAngles;
+    if (!view || (ctrl() && shift())) return;
+    const bool top = !alt() && !shift(); // the top-row numbers (1 and 3 are select modes while editing)
+    const auto key = [&](int pad, int row, bool rowOk = true) { return pressed(pad) || (top && rowOk && pressed(row)); };
+    const bool flip = ctrl();
+    constexpr float kIso = 35.264f; // true isometric: the cube's diagonal points at you
+    if (key(KEY_KP_1, KEY_ONE, !edit_)) view(flip ? 180.0f : 0.0f, 0.0f, false), note_ = flip ? "Back" : "Front";
+    else if (key(KEY_KP_3, KEY_THREE, !edit_)) view(flip ? -90.0f : 90.0f, 0.0f, false), note_ = flip ? "Left" : "Right";
+    else if (key(KEY_KP_7, KEY_SEVEN)) view(0.0f, flip ? -89.9f : 89.9f, false), note_ = flip ? "Bottom" : "Top";
+    else if (key(KEY_KP_9, KEY_NINE)) view(180.0f, 0.0f, true), note_ = "The other side";
+    else if (key(KEY_KP_5, KEY_FIVE)) {
+        static constexpr const char* kCorner[]{"front right", "back right", "back left", "front left"};
+        view(45.0f + 90.0f * static_cast<float>(isoCorner_), flip ? -kIso : kIso, false);
+        note_ = std::string("Isometric, ") + kCorner[isoCorner_] + " (5 again: the next corner)";
+        isoCorner_ = (isoCorner_ + 1) % 4;
+    } else if (pressed(KEY_KP_4)) view(-15.0f, 0.0f, true);
+    else if (pressed(KEY_KP_6)) view(15.0f, 0.0f, true);
+    else if (pressed(KEY_KP_8)) view(0.0f, -15.0f, true);
+    else if (pressed(KEY_KP_2)) view(0.0f, 15.0f, true);
+}
+
 void ModelingMode::editKeys(const ModeFrame& f) {
     EditorContext& ctx = f.ctx;
     Session& s = *edit_;
@@ -580,6 +631,7 @@ void ModelingMode::editKeys(const ModeFrame& f) {
     if (ctrl() && pressed(KEY_L)) mesh::selectLinked(s.mesh, s.sel, s.mode);
     if (alt() && pressed(KEY_Z)) xray_ = !xray_, viewRevision_ = 0;
     if (shift() && !ctrl() && pressed(KEY_P)) return pushToOriginal(ctx);
+    if (plain() && pressed(KEY_P)) ImGui::OpenPopup("##separate");
     if (shift() && !ctrl() && pressed(KEY_A)) ImGui::OpenPopup("##modelingAdd");
     if (pressed(KEY_KP_DECIMAL)) {
         BoundingBox box{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
@@ -745,6 +797,22 @@ void ModelingMode::frame(const ModeFrame& f) {
         ImGui::EndPopup();
     }
 
+    if (edit_ && ImGui::BeginPopup("##separate")) {
+        ImGui::TextDisabled("Separate into new entities");
+        if (ImGui::MenuItem("Selection")) {
+            push();
+            mesh::EditMesh part = mesh::separate(edit_->mesh, edit_->sel, edit_->mode);
+            if (part.empty()) edit_->undo.pop_back(), note_ = "Select the faces to separate (3 for face select)";
+            else separateInto(ctx, {std::move(part)});
+        }
+        if (ImGui::MenuItem("By Loose Parts")) {
+            push();
+            auto parts = mesh::looseParts(edit_->mesh);
+            if (parts.empty()) edit_->undo.pop_back(), note_ = "It's all one piece";
+            else separateInto(ctx, std::move(parts));
+        }
+        ImGui::EndPopup();
+    }
     if (modal_.tm.active()) updateModal(f);
     else if (cutting_ && edit_) cutFrame(f);
     else if (f.keys && !ImGui::IsPopupOpen("##modelingAdd") && plain() && pressed(KEY_ESCAPE)) {
@@ -753,6 +821,7 @@ void ModelingMode::frame(const ModeFrame& f) {
         return;
     } else if (f.keys && !ImGui::IsPopupOpen("##modelingAdd")) {
         if (shift() && pressed(KEY_A)) press_ = mouse();
+        viewKeys(f);
         edit_ ? editKeys(f) : objectKeys(f);
     }
     if (edit_ && !modal_.tm.active() && !cutting_) editMouse(f);

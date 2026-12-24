@@ -15,6 +15,16 @@
 
 extern "C" void* glfwGetProcAddress(const char* name); // raylib's GLFW: the context's functions
 
+#ifdef _WIN32
+// NVIDIA Optimus and AMD PowerXpress laptops read these from the .exe when their OpenGL driver loads
+// (at the window's creation, after main sets them): 1 = the discrete GPU. They win over Windows'
+// per-app preference for OpenGL, which those drivers often ignore.
+extern "C" {
+__declspec(dllexport) DWORD NvOptimusEnablement = 0;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 0;
+}
+#endif
+
 namespace editor::gpu {
 
 namespace {
@@ -46,6 +56,8 @@ void save(Choice choice) {
 
 void apply(Choice choice) {
 #ifdef _WIN32
+    NvOptimusEnablement = choice == Choice::Discrete ? 1 : 0;
+    AmdPowerXpressRequestHighPerformance = choice == Choice::Discrete ? 1 : 0;
     wchar_t exe[MAX_PATH]{};
     if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) return;
     constexpr const wchar_t* key = L"Software\\Microsoft\\DirectX\\UserGpuPreferences";

@@ -714,6 +714,50 @@ void flip(EditMesh& m, const Selection& sel, Mode mode) {
     for (const uint32_t f : s.selectedFaces()) std::ranges::reverse(m.faces[f]);
 }
 
+EditMesh separate(EditMesh& m, Selection& sel, Mode mode) {
+    sel.sync(m, mode);
+    EditMesh out;
+    std::vector<uint32_t> to(m.verts.size(), EditMesh::Remap::kNone);
+    const auto map = [&](uint32_t v) {
+        if (to[v] == EditMesh::Remap::kNone) to[v] = static_cast<uint32_t>(out.verts.size()), out.verts.push_back(m.verts[v]);
+        return to[v];
+    };
+    for (size_t f = 0; f < m.faces.size(); ++f) {
+        if (!sel.face(f) || m.faces[f].empty()) continue;
+        Face face;
+        for (const uint32_t v : m.faces[f]) face.push_back(map(v));
+        out.faces.push_back(std::move(face));
+        m.faces[f].clear();
+    }
+    std::erase_if(m.loose, [&](Edge e) {
+        if (!sel.edgeSelected(e)) return false;
+        out.loose.push_back(edge(map(e.a), map(e.b)));
+        return true;
+    });
+    m.compact(); // vertices only the separated faces used go
+    sel = {};
+    sel.resize(m);
+    return out;
+}
+
+std::vector<EditMesh> looseParts(EditMesh& m) {
+    std::vector<EditMesh> parts;
+    for (;;) {
+        Selection sel;
+        sel.resize(m);
+        const auto first = std::ranges::find_if(m.faces, [](const Face& f) { return !f.empty(); });
+        if (first == m.faces.end()) break;
+        sel.faces[static_cast<size_t>(first - m.faces.begin())] = 1;
+        sel.sync(m, Mode::Faces);
+        selectLinked(m, sel, Mode::Faces);
+        if (std::ranges::all_of(sel.faces, [](uint8_t x) { return x != 0; })) break; // all one piece: what's left stays
+        parts.push_back(separate(m, sel, Mode::Faces));
+    }
+    // `m` kept the last part; the first part found goes back into it instead (so it stays the original).
+    if (!parts.empty()) std::swap(m, parts.front());
+    return parts;
+}
+
 void selectLinked(const EditMesh& m, Selection& sel, Mode mode) {
     sel.sync(m, mode);
     std::vector<uint32_t> root(m.verts.size());

@@ -111,6 +111,7 @@ const PrefField kPrefFields[] = {
     {"SettingsPage", nullptr, nullptr, &P::settingsPage},
     {"SequencerNewKeys", nullptr, &P::sequencerNewKeys},
     {"UiIdleRate", nullptr, &P::uiIdleRate},
+    {"MaxFps", nullptr, &P::maxFps},
 };
 
 } // namespace

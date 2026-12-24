@@ -75,6 +75,9 @@ struct EditorContext {
     entt::entity lookThrough = entt::null;
     /// What the viewport drew last frame (owned by the editor; valid until the next frame), and its size.
     std::function<Texture2D()> viewportImage = {};
+    /// The editor camera's angles (degrees; yaw 0 = looking down -Z, pitch up from the horizon), orbiting
+    /// its pivot: Modeling's view keys. Relative: added to the current ones.
+    std::function<void(float yaw, float pitch, bool relative)> viewAngles = {};
     struct RemoteEditing {
         std::function<int(eng::EntityId)> holder; ///< the pad holding it (grabbed, its card open), or -1
         /// They changed the entity (already in the level) from `before` (CoopHistory::capture, "" if it was made).

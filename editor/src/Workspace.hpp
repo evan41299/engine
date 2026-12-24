@@ -50,6 +50,7 @@ public:
         bool codeLight = false;
         bool pickerEngineContent = false; // asset pickers also list the engine's own content
         std::string settingsPage;          // Project Settings' selected category
+        float maxFps = 0;                  // the editor's own frame cap (0 = none; the game's is in Project Settings)
         float uiIdleRate = 30;             // UI rebuilds a second while nothing's touched (0 = every frame)
         float sequencerNewKeys = 0;        // the Sequencer's interpolation for a new track's keys (seq::Interp)
         bool operator==(const Prefs&) const = default;

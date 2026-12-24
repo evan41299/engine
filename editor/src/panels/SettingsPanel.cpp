@@ -104,6 +104,11 @@ void SettingsPanel::general(Workspace& ws) {
 
     ImGui::SeparatorText("Performance");
     {
+        int fps = static_cast<int>(p.maxFps);
+        ImGui::SetNextItemWidth(220);
+        if (ImGui::SliderInt("Max FPS", &fps, 0, 240, fps == 0 ? "unlimited" : "%d")) p.maxFps = static_cast<float>(fps);
+        hint("The editor's frame cap (Ctrl+click to type). 60 keeps a laptop's GPU from running flat out.\n"
+             "The shipped game's is in Project Settings > Game Window.");
         static constexpr const char* kRates[]{"Every frame", "30 times a second", "20 times a second", "10 times a second"};
         static constexpr float kHz[]{0, 30, 20, 10};
         int r = 0;

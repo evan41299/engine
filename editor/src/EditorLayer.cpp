@@ -85,6 +85,10 @@ void EditorLayer::onAttach(Application& app) {
     ctx_->setMode = [this](const std::string& name) { pendingMode_ = name; };
     ctx_->focus = [this](Vector3 center, float radius) { camera_.focus(center, std::max(radius, 0.25f)); };
     ctx_->pilot = [this](entt::entity e) { pilot(e); };
+    ctx_->viewAngles = [this](float yaw, float pitch, bool relative) {
+        if (relative) yaw += camera_.yaw() * RAD2DEG, pitch += camera_.pitch() * RAD2DEG;
+        camera_.orbitTo(yaw * DEG2RAD, pitch * DEG2RAD);
+    };
     actions_ = std::make_unique<EditActions>(*ctx_);
     ctx_->actions = actions_.get();
     ctx_->openScene = [this](const std::filesystem::path& f) { openScene(f); };
@@ -588,6 +592,7 @@ bool EditorLayer::uiMayIdle() const { return !playing() && !coop_ && !sequencer_
 
 void EditorLayer::onUpdate(float dt) {
     app_->setUiIdleRate(workspace_->prefs().uiIdleRate);
+    if (static int cap = -1; static_cast<int>(workspace_->prefs().maxFps) != cap) SetTargetFPS(cap = static_cast<int>(workspace_->prefs().maxFps));
     benchTick();
     // The Swag headers for the C++ API (content/swag/api): written at start, again when C++ registers more (a plugin).
     static size_t components = ~size_t{0};
@@ -1564,7 +1569,7 @@ void EditorLayer::buildSettingsPages() {
         ui::SliderInt("Max FPS", &s.maxFps, 0, 360, s.maxFps == 0 ? "unlimited" : "%d");
         done |= finished();
         done |= ImGui::Checkbox("VSync", &s.vsync);
-        ImGui::TextDisabled("These apply to the shipped game (the editor keeps its own).");
+        ImGui::TextDisabled("These apply to the shipped game (the editor's own Max FPS is in Settings > General > Performance).");
         return done;
     });
 

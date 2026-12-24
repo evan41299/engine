@@ -95,6 +95,14 @@ public:
         cam_.position = eye;
     }
     void setFov(float fovy) noexcept { cam_.fovy = fovy; }
+    /// Orbit the pivot to these angles (radians; yaw 0 looks down -Z, pitch up from the horizon), keeping its distance.
+    void orbitTo(float yaw, float pitch) noexcept {
+        yaw_ = yaw, pitch_ = std::clamp(pitch, -1.55f, 1.55f), focusing_ = false;
+        cam_.target = target_;
+        cam_.position = target_ + offset() * distance_;
+    }
+    [[nodiscard]] float yaw() const noexcept { return yaw_; }
+    [[nodiscard]] float pitch() const noexcept { return pitch_; }
     static constexpr float kDefaultFov = 50.0f;
 
     [[nodiscard]] bool capturingMouse() const noexcept { return flying_ || panning_ || orbiting_; }

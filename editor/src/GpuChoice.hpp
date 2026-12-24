@@ -1,8 +1,9 @@
 #pragma once
 // Which GPU the editor runs on, for laptops and desktops with two (integrated and discrete): chosen in
 // Settings > General, applied when the editor starts (before its window), so a change needs a restart.
-//   Windows: the per-app "Graphics settings" preference (HKCU UserGpuPreferences, what Settings >
-//            Display > Graphics writes), which the GPU drivers honour for OpenGL too.
+//   Windows: NvOptimusEnablement / AmdPowerXpressRequestHighPerformance (exported by the .exe, read by
+//            the hybrid-graphics drivers when OpenGL starts) and the per-app "Graphics settings"
+//            preference (HKCU UserGpuPreferences, what Settings > Display > Graphics writes).
 //   Linux:   PRIME offload variables (DRI_PRIME; NVIDIA's __NV_PRIME_RENDER_OFFLOAD), unless already set.
 #include <string>
 

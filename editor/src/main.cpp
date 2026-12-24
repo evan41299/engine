@@ -5,6 +5,7 @@
 #include <engine/plugin/Plugins.hpp>
 
 #include "EditorLayer.hpp"
+#include "GpuChoice.hpp"
 
 // editor [project] [--safe] [--frames N --screenshot file.png]
 // --safe (or ENGINE_SAFE=1): GI, contact shadows and GPU timers off, for a GPU or driver that struggles.
@@ -14,6 +15,7 @@ int main(int argc, char** argv) {
     eng::AppConfig cfg;
     cfg.title = "Engine Editor";
     const auto args = eng::takeCaptureArgs(argc, argv, cfg);
+    editor::gpu::apply(editor::gpu::load()); // before the window: which GPU (Settings > General)
     eng::Application app(cfg);
     app.push<EditorLayer>(!args.empty() ? std::optional<std::filesystem::path>(args.front()) : std::nullopt);
     app.run();

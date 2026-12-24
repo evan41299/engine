@@ -21,6 +21,9 @@ public:
     virtual void onRender(float /*alpha*/) {}    // alpha = progress between fixed steps [0,1): interpolate, don't simulate
     virtual void onBeforeImGui() {}              // before ImGui's NewFrame: the place to load .ini layouts
     virtual void onImGui() {}
+    /// May the UI be rebuilt less often while nobody touches anything (Application::setUiIdleRate)? No
+    /// while something in it animates on its own (Play, a game's ImGui HUD).
+    [[nodiscard]] virtual bool uiMayIdle() const { return true; }
 };
 
 } // namespace eng

@@ -92,6 +92,10 @@ public:
     /// -1 = auto. Restarts the workers if the count changes (between frames, never inside a job).
     void setWorkerThreads(int workers);
     [[nodiscard]] const AppConfig& config() const noexcept { return cfg_; }
+    /// With no input (mouse, keys, pads) and nothing active in the UI, rebuild it this many times a
+    /// second instead of every frame, drawing the last one in between (live images in it stay live).
+    /// 0: every frame.
+    void setUiIdleRate(float hz) noexcept { uiIdleRate_ = hz; }
 
 private:
     void flushPending();
@@ -115,6 +119,9 @@ private:
     int frames_ = 0;
     float timeScale_ = 1.0f;
     bool passthrough_ = false;
+    float uiIdleRate_ = 0.0f;
+    double uiBuiltAt_ = -1.0;
+    [[nodiscard]] bool uiIdle() const; // nothing to react to: the last UI will do
 };
 
 } // namespace eng

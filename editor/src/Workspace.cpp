@@ -110,6 +110,7 @@ const PrefField kPrefFields[] = {
     {"PickerEngineContent", &P::pickerEngineContent},
     {"SettingsPage", nullptr, nullptr, &P::settingsPage},
     {"SequencerNewKeys", nullptr, &P::sequencerNewKeys},
+    {"UiIdleRate", nullptr, &P::uiIdleRate},
 };
 
 } // namespace

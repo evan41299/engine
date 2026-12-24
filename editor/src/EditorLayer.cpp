@@ -584,7 +584,10 @@ void EditorLayer::onFixedUpdate(float dt) {
     else scene_->fixedUpdate(dt);
 }
 
+bool EditorLayer::uiMayIdle() const { return !playing() && !coop_ && !sequencer_.isPlaying(); }
+
 void EditorLayer::onUpdate(float dt) {
+    app_->setUiIdleRate(workspace_->prefs().uiIdleRate);
     benchTick();
     // The Swag headers for the C++ API (content/swag/api): written at start, again when C++ registers more (a plugin).
     static size_t components = ~size_t{0};
@@ -1633,6 +1636,13 @@ void EditorLayer::onImGui() {
     chrome_.setCustom(workspace_->prefs().customTitleBar);
     ImGuizmo::BeginFrame();
     editor::dockTabKeys(); // Ctrl+Tab: the focused dock area's next tab
+    // Something new selected (viewport, hierarchy, Sequencer, a controller): its Inspector tab comes to the
+    // front of its dock area, without taking the keyboard from where you are.
+    if (static entt::entity shown = entt::null; ctx_->selection.primary() != shown) {
+        shown = ctx_->selection.primary();
+        if (ImGuiWindow* w = ImGui::FindWindowByName("Inspector"); shown != entt::null && w && w->DockNode && w->DockNode->TabBar)
+            w->DockNode->TabBar->NextSelectedTabId = w->TabId;
+    }
 
     if (coop_) { // co-op editing: the views full window, nothing else
         coopImGui();

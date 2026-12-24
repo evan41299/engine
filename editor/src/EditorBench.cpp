@@ -47,7 +47,8 @@ void EditorLayer::startBench() {
     const auto& gi = project_.settings.lighting.gi;
     if (gi.enabled && gi.probes.quality != SwagGI::Quality::Low && gi.probes.quality != SwagGI::Quality::Medium)
         bench_.cases.push_back({"GI at Medium quality", [](P&, S& s) { s.lighting.gi.probes = SwagGI::GISettings::preset(SwagGI::Quality::Medium); }});
-    bench_.cases.push_back({"Global illumination", off(&P::showGI)}); // last: turning it back on re-lights probes
+    bench_.cases.push_back({"Global illumination", off(&P::showGI)}); // last but one: turning it back on re-lights probes
+    bench_.cases.push_back({"Everything on (again)", {}}); // the baseline twice: what drifted meanwhile (GI settling, the OS) is the noise
     // Workspace prefs from the Show menu: the first rows are "without X"; the baseline row says what it is.
     bench_.running = true;
     profiler_.bench.rows.clear();
@@ -91,9 +92,9 @@ void EditorLayer::benchTick() {
     bench_.running = false;
     profiler_.bench.status.clear();
     const auto& rows = profiler_.bench.rows;
-    const float base = std::max(rows[0].work, rows[0].gpu);
+    const float base = (std::max(rows[0].work, rows[0].gpu) + std::max(rows.back().work, rows.back().gpu)) * 0.5f;
     std::vector<const ProfilerPanel::BenchRow*> sorted;
-    for (size_t i = 1; i < rows.size(); ++i) sorted.push_back(&rows[i]);
+    for (size_t i = 1; i + 1 < rows.size(); ++i) sorted.push_back(&rows[i]);
     std::ranges::sort(sorted, {}, [&](const auto* r) { return std::max(r->work, r->gpu); });
     const auto say = [](const std::string& line) { eng::console().print(line), TraceLog(LOG_INFO, "BENCH: %s", line.c_str()); };
     say(std::format("What's slow (everything on: CPU {:.2f} ms, GPU {:.2f} ms):", rows[0].work, rows[0].gpu));

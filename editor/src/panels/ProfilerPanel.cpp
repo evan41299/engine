@@ -259,9 +259,18 @@ void ProfilerPanel::benchView() {
                                                    : bench.status.c_str());
     if (bench.rows.empty()) return;
     const BenchRow& base = bench.rows.front();
-    const float baseCost = std::max(base.work, base.gpu); // the slower side sets the frame
+    // The baseline is timed first and again last: their average is what each feature is compared with,
+    // and how far apart they are is how much to trust a small difference.
+    const bool done = bench.status.empty() && bench.rows.size() > 2 && bench.rows.back().name.starts_with("Everything on");
+    const float first = std::max(base.work, base.gpu), last = done ? std::max(bench.rows.back().work, bench.rows.back().gpu) : first;
+    const float baseCost = (first + last) * 0.5f, noise = std::fabs(first - last);
     std::vector<const BenchRow*> sorted;
-    for (size_t i = 1; i < bench.rows.size(); ++i) sorted.push_back(&bench.rows[i]);
+    for (size_t i = 1; i < bench.rows.size() - (done ? 1 : 0); ++i) sorted.push_back(&bench.rows[i]);
+    if (done) {
+        ImGui::Text("Everything on: %.2f ms at the start, %.2f ms at the end", first, last);
+        if (noise > baseCost * 0.08f)
+            ImGui::TextColored({1, 0.75f, 0.3f, 1}, "They differ by %.1f ms: something else changed meanwhile (GI settling, the camera, another app). Savings under ~%.1f ms are noise; test again.", noise, noise);
+    }
     std::ranges::sort(sorted, {}, [&](const BenchRow* r) { return std::max(r->work, r->gpu) - baseCost; });
     if (!ImGui::BeginTable("##bench", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) return;
     ImGui::TableSetupColumn("Without");
@@ -292,7 +301,7 @@ void ProfilerPanel::benchView() {
     row(base, true);
     for (const BenchRow* r : sorted) row(*r, false);
     ImGui::EndTable();
-    ImGui::TextDisabled("Saves: how much faster the slower of CPU and GPU got. Small differences (< 0.3 ms) are noise.");
+    ImGui::TextDisabled("Saves: how much faster the slower of CPU and GPU got without it, against the average of the two baselines.");
 }
 
 void ProfilerPanel::draw(bool* open) {

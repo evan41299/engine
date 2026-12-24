@@ -1,5 +1,7 @@
 #include "../ui/NumberFields.hpp"
 #include "panels/SettingsPanel.hpp"
+
+#include "../GpuChoice.hpp"
 #include <engine/core/Platform.hpp>
 
 #include <cstring>
@@ -99,6 +101,28 @@ void SettingsPanel::general(Workspace& ws) {
     ui::DragFloat("Move step", &p.snapMove, 0.05f, 0.05f, 100.0f, "%.2f m");
     ui::DragFloat("Rotate step", &p.snapRotate, 1.0f, 1.0f, 90.0f, "%.0f deg");
     ui::DragFloat("Scale step", &p.snapScale, 0.01f, 0.01f, 10.0f, "%.2f");
+
+    ImGui::SeparatorText("Performance");
+    {
+        static constexpr const char* kRates[]{"Every frame", "30 times a second", "20 times a second", "10 times a second"};
+        static constexpr float kHz[]{0, 30, 20, 10};
+        int r = 0;
+        for (int i = 0; i < 4; ++i)
+            if (p.uiIdleRate == kHz[i]) r = i;
+        ImGui::SetNextItemWidth(220);
+        if (ImGui::Combo("Rebuild the UI when idle", &r, kRates, 4)) p.uiIdleRate = kHz[r];
+        hint("While nothing's being touched (no mouse, keys or pads) the panels are rebuilt this often and the last\n"
+             "one is drawn in between. The viewport stays live; anything you do goes back to every frame at once.\n"
+             "Never during Play, co-op or Sequencer playback.");
+        static int gpu = -1;
+        static std::string running;
+        if (gpu < 0) gpu = static_cast<int>(editor::gpu::load()), running = editor::gpu::renderer();
+        static constexpr const char* kGpus[]{"Let the system decide", "Integrated (power saving)", "Discrete (high performance)"};
+        ImGui::SetNextItemWidth(220);
+        if (ImGui::Combo("GPU", &gpu, kGpus, 3)) editor::gpu::save(static_cast<editor::gpu::Choice>(gpu));
+        hint("For machines with two GPUs. Takes effect when the editor restarts.");
+        ImGui::TextDisabled("Running on: %s", running.empty() ? "?" : running.c_str());
+    }
 
     ImGui::SeparatorText("Files");
     ImGui::TextDisabled("Settings, layouts and style live in %s", eng::utf8(ws.configDir()).c_str());

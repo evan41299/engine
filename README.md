@@ -737,11 +737,19 @@ zone under Scripts. `-DENGINE_PROFILING=OFF` compiles every zone out.
   turn for this view (post processing, shadows, contact shadows, reflections, sky, fog, editor overlays,
   movable / static meshes, half resolution, depth prepass, GI and, at High / Ultra, GI at Medium), times
   each for a second and a half, puts everything back, and lists what each one costs (how much faster the
-  slower of CPU and GPU got without it). Keep the camera still while it runs.
+  slower of CPU and GPU got without it). Keep the camera still while it runs. The baseline is timed
+  first and again last; their average is what each is compared with, and if they differ a lot it says
+  so (something else changed meanwhile: small savings are noise then).
 - **UI** splits into *UI Build* (the panels' code) and *UI Draw* (sending it to the GPU). A big UI Draw
   on the CPU with a busy GPU is the CPU waiting for the GPU, not ImGui's cost. ImGui is drawn with
   one upload per window and one indexed draw per command (not rlImGui's vertex-by-vertex path);
   `ENGINE_IMGUI_RLGL=1` goes back to rlImGui's.
+- **Rebuild the UI when idle** (Settings > General > Performance, 30 a second by default): while nothing
+  is touched (mouse, keys, pads) the panels are rebuilt that often and the last one drawn in between;
+  the viewport stays live and any input goes back to every frame. Never in Play, co-op or Sequencer playback.
+- **GPU** (Settings > General > Performance): let the system decide, integrated or discrete, for
+  machines with two; applies at the next start (Windows: the per-app graphics preference; Linux: PRIME
+  offload variables). "Running on" shows which one it is.
 
 **Style palette** (Settings > Style): turn on "Use palette" and four colors (Background, Surface,
 Text, Accent) set every color in the editor. Presets: Charcoal, Midnight, Nord, Forest, Ember,
@@ -1246,7 +1254,10 @@ picked entity's components in the middle, every value editable: numbers typed or
 their name, on/offs, colors, rotations in degrees, named choices (a collider's shape, a body's type, a
 material, a script and its args with their defaults, entity args picked by name), lists of settings
 (an Interactable's options) as their own fields with *Remove* and *+ Add*, tips from the component's
-fields; anything else as JSON. *+ Add component* and *Remove* as in the controller Y card. It edits as a co-op player would:
+fields; anything else as JSON. **Edit** next to a mesh's material opens the material instance's
+parameters (grouped as the master material groups them: sliders, colors, choices, ↺ back to the
+master's default); every mesh using it changes, and it's saved to its .mat.json (the engine's own
+materials are read-only). *+ Add component* and *Remove* as in the controller Y card. It edits as a co-op player would:
 - its own **undo / redo** (↶ ↷, Ctrl+Z / Ctrl+Shift+Z), per name: one drag is one step;
 - what a controller is holding (grabbed, or its card open) is shown as theirs and can't be changed;
 - edits made while simulating stick, like co-op ones. The editor's own undo gets a step too.

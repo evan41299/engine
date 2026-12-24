@@ -31,7 +31,7 @@
   .drawer .tools { display:flex; gap:6px; padding:8px; align-items:center; }
   .drawer .title { color:var(--dim); flex:1; }
   #filter { flex:1; min-width:0; background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:6px; padding:6px 8px; font-size:16px; }
-  #tree, #plist { overflow:auto; flex:1; padding-bottom:12px; -webkit-overflow-scrolling:touch; }
+  #tree, #plist, #htree { overflow:auto; overscroll-behavior:contain; min-height:0; flex:1; padding-bottom:12px; -webkit-overflow-scrolling:touch; }
   .folder { padding:6px 8px; color:var(--dim); cursor:pointer; user-select:none; white-space:nowrap; }
   .folder::before { content:"▾ "; }
   .folder.closed::before { content:"▸ "; }
@@ -527,7 +527,7 @@ function drawHierarchy() {
     d.style.paddingLeft = (8 + (f ? 0 : e.depth * 16)) + "px";
     d.textContent = e.name;
     if (e.held) d.insertAdjacentHTML("beforeend", `<span class="h">${e.held} has it</span>`);
-    d.onclick = () => { lvl.id = e.id; drawHierarchy(); loadEntity(); if (narrow()) toggle("side", false); };
+    d.onclick = () => { lvl.id = e.id; matView = null; drawHierarchy(); loadEntity(); if (narrow()) toggle("side", false); };
     box.appendChild(d);
   }
 }
@@ -539,7 +539,7 @@ async function loadEntity(quiet) {
   lvl.data = r.body;
   $("undoBtn").disabled = !r.body.undo; $("redoBtn").disabled = !r.body.redo;
   const busy = lvl.dragging || $("inspector").contains(document.activeElement);
-  if (!same && !busy) drawInspector();
+  if (!same && !busy && !matView) drawInspector();
 }
 const esc = t => String(t).replace(/[<&"]/g, c => ({ "<": "&lt;", "&": "&amp;", '"': "&quot;" })[c]);
 
@@ -610,6 +610,11 @@ function field(box, comp, path, key, value, choices) {
     const ref = (lvl.data && lvl.data.meta && (lvl.data.meta[full] || {}).entity);
     sel.onchange = () => send(comp, path, ref && sel.value === "" ? null : sel.value, true);
     v.append(sel); label.className = "plain";
+    if (full === "MeshRenderer.material") {
+      const b = document.createElement("button"); b.textContent = "Edit"; b.title = "Its parameters (the material instance: every mesh using it changes)";
+      b.onclick = () => openMaterial(sel.value);
+      v.append(b);
+    }
   } else if (typeof value === "boolean") {
     const c = document.createElement("input"); c.type = "checkbox"; c.checked = value;
     c.onchange = () => send(comp, path, c.checked, true);
@@ -709,6 +714,94 @@ function drawInspector() {
   }
   if (d.held) ins.querySelectorAll("input, select, textarea").forEach(x => x.disabled = true);
 }
+
+// ---- A material instance's parameters (MeshRenderer > Edit) ----
+let matView = null; // {key, data}
+async function openMaterial(key) {
+  if (!key) return;
+  const r = await L("material", { key });
+  if (!r.ok) { banner(r.body.error || "Can't open it", []); setTimeout(hideBanner, 2500); return; }
+  matView = { key, data: r.body }; drawMaterial();
+}
+let matTimer = null, matWant = null;
+function matSend(name, value, done) {
+  matWant = { name, value, done };
+  if (done) { clearTimeout(matTimer); matTimer = null; return matFlush(); }
+  if (!matTimer) matTimer = setTimeout(matFlush, 80);
+}
+async function matFlush() {
+  matTimer = null;
+  const w = matWant; matWant = null;
+  if (!w || !matView) return;
+  const r = await L("materialset", { key: matView.key }, { param: w.name, value: w.value, done: !!w.done });
+  if (!r.ok) { banner(r.body.error || "Not taken", []); setTimeout(hideBanner, 2500); return; }
+  if (w.done) { matView.data = r.body; drawMaterial(); }
+}
+const toHex = c => "#" + c.slice(0, 3).map(x => Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16).padStart(2, "0")).join("");
+function drawMaterial() {
+  const d = matView.data, ins = $("inspector");
+  lvl.dragging = false;
+  ins.innerHTML = "";
+  const h = document.createElement("h2");
+  const back = document.createElement("button"); back.textContent = "‹ Back"; back.onclick = () => { matView = null; drawInspector(); };
+  const t = document.createElement("span"); t.textContent = d.key.split("/").pop();
+  h.append(back, t); ins.appendChild(h);
+  ins.insertAdjacentHTML("beforeend", `<div class="hint" style="padding:0 0 8px;text-align:left">${esc(d.master.split("/").pop())}: every mesh using ${esc(d.key.split("/").pop())} changes.${d.editable ? "" : " The engine's materials are read-only."}</div>`);
+  const groups = {};
+  for (const p of d.params) (groups[p.group || "Parameters"] = groups[p.group || "Parameters"] || []).push(p);
+  for (const [g, list] of Object.entries(groups)) {
+    const det = document.createElement("details"); det.className = "comp"; det.open = true;
+    det.innerHTML = `<summary><span>${esc(g)}</span></summary>`;
+    const box = document.createElement("div"); box.className = "fields";
+    for (const p of list) {
+      const row = document.createElement("div"); row.className = "f";
+      const label = document.createElement("label"); label.textContent = p.label || p.name; label.className = "plain";
+      const v = document.createElement("div"); v.className = "v";
+      row.append(label, v);
+      const val = p.value;
+      if (p.options) {
+        const sel = document.createElement("select");
+        p.options.forEach((o, i) => sel.add(new Option(o, i, false, i === val)));
+        sel.onchange = () => matSend(p.name, +sel.value, true); v.append(sel);
+      } else if (typeof val === "boolean") {
+        const c = document.createElement("input"); c.type = "checkbox"; c.checked = val; c.onchange = () => matSend(p.name, c.checked, true); v.append(c);
+      } else if (typeof val === "number") {
+        let cur = val;
+        if (p.max > p.min) { // a slider
+          const r = document.createElement("input"); r.type = "range"; r.min = p.min; r.max = p.max; r.step = p.type === 1 ? 1 : (p.max - p.min) / 200; r.value = val;
+          const n = numberInput(val, (x, done) => { cur = x; r.value = x; matSend(p.name, x, done); }, p.type === 1 ? 1 : "any");
+          r.oninput = () => { cur = +r.value; n.value = +cur.toFixed(3); matSend(p.name, cur, false); };
+          r.onchange = () => matSend(p.name, +r.value, true);
+          v.append(r, n); n.style.flex = "0 0 70px";
+        } else {
+          label.className = "";
+          const n = numberInput(val, (x, done) => { cur = x; matSend(p.name, x, done); }, p.type === 1 ? 1 : "any");
+          scrub(label, () => cur, (x, done) => { cur = x; n.value = +x.toFixed(4); matSend(p.name, x, done); });
+          v.append(n);
+        }
+      } else if (Array.isArray(val) && p.color) {
+        const c = document.createElement("input"); c.type = "color"; c.value = toHex(val);
+        const rgb = () => [1, 3, 5].map(o => parseInt(c.value.substr(o, 2), 16) / 255);
+        const withA = () => val.length === 4 ? [...rgb(), val[3]] : rgb();
+        c.oninput = () => matSend(p.name, withA(), false); c.onchange = () => matSend(p.name, withA(), true);
+        v.append(c);
+      } else if (Array.isArray(val)) {
+        const cur = val.slice();
+        v.append(...cur.map((x, k) => numberInput(x, (nx, done) => { cur[k] = nx; matSend(p.name, cur.slice(), done); })));
+      } else {
+        const i = document.createElement("input"); i.value = val; i.placeholder = "texture (assets key)"; i.onchange = () => matSend(p.name, i.value, true); v.append(i);
+      }
+      if (p.set && d.editable) {
+        const x = document.createElement("button"); x.textContent = "↺"; x.title = "Back to the master's default";
+        x.onclick = async () => { const r = await L("materialreset", { key: matView.key }, { param: p.name }); if (r.ok) { matView.data = r.body; drawMaterial(); } };
+        v.append(x);
+      }
+      box.appendChild(row);
+    }
+    det.appendChild(box); ins.appendChild(det);
+  }
+  if (!d.editable) ins.querySelectorAll(".fields input, .fields select").forEach(x => x.disabled = true);
+}
 async function undoRedo(undo) {
   const r = await L(undo ? "undo" : "redo");
   if (!r.ok) return;
@@ -729,6 +822,7 @@ let lvlTick = 0;
   setTimeout(levelPoll, Math.max(800, cfg.poll / 2));
 })();
 setView((new URLSearchParams(location.search).get("view") || localStorage.getItem("webedit.view")) === "level");
+if (new URLSearchParams(location.search).get("material")) openMaterial(new URLSearchParams(location.search).get("material")); // a link straight to a material
 loadFiles().then(() => { const f = new URLSearchParams(location.search).get("file"); if (f) open(f); poll(); });
 </script>
 </body>

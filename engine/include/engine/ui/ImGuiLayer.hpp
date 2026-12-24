@@ -17,6 +17,10 @@ public:
 
     void begin();
     void end();
+    /// The last frame's UI again (no rebuild): between begin()/end() pairs, while idle.
+    void redraw();
+    /// Something in it is being used (a drag, typing, a popup): it can't idle.
+    [[nodiscard]] bool busy() const;
 
 private:
     struct Renderer;

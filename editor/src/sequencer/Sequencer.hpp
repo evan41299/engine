@@ -38,6 +38,7 @@ public:
 
     [[nodiscard]] bool previewing() const noexcept { return previewing_; }
     [[nodiscard]] bool focused() const noexcept { return focused_; }
+    [[nodiscard]] bool isPlaying() const noexcept { return playing_; }
     [[nodiscard]] bool dirty() const noexcept { return dirty_; }
     [[nodiscard]] const std::string& key() const noexcept { return key_; }
     [[nodiscard]] eng::seq::Sequence& sequence() noexcept { return seq_; }

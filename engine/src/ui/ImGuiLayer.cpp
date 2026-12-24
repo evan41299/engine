@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <imgui_impl_raylib.h>
 #include <raylib.h>
 #include <rlImGui.h>
@@ -157,6 +158,19 @@ ImGuiLayer::~ImGuiLayer() {
 }
 
 void ImGuiLayer::begin() { rlImGuiBegin(); }
+
+void ImGuiLayer::redraw() {
+    ImDrawData* dd = ImGui::GetDrawData(); // still the last Render()'s: nothing has started a new frame
+    if (!dd || !dd->Valid) return;
+    if (renderer_) renderer_->render(dd);
+    else ImGui_ImplRaylib_RenderDrawData(dd);
+}
+
+bool ImGuiLayer::busy() const {
+    const ImGuiIO& io = ImGui::GetIO();
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    return ImGui::IsAnyItemActive() || io.WantTextInput || g.MovingWindow != nullptr || g.DragDropActive || !g.OpenPopupStack.empty();
+}
 
 void ImGuiLayer::end() {
     if (!renderer_) {

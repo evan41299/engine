@@ -2,6 +2,7 @@
 #include "engine/core/Platform.hpp"
 
 #include <cstdlib>
+#include <cmath>
 #include <imgui.h>
 #include <rlgl.h>
 
@@ -67,6 +68,25 @@ Application::Application(AppConfig cfg)
     PhysicsWorld::setDefaultJobs(&jobs_);
     GlobalIllumination::setDefaultJobs(&jobs_); // GI probe updates run on the same workers
     Jobs::setShared(&jobs_);                    // and anything else that wants them (plugins)
+}
+
+bool Application::uiIdle() const {
+    if (imgui_.busy() || IsWindowResized() || IsFileDropped()) return false;
+    if (!std::ranges::all_of(layers_, [](const auto& l) { return l->uiMayIdle(); })) return false;
+    const Vector2 d = GetMouseDelta();
+    if (d.x != 0.0f || d.y != 0.0f || GetMouseWheelMove() != 0.0f) return false;
+    for (int b = MOUSE_BUTTON_LEFT; b <= MOUSE_BUTTON_BACK; ++b)
+        if (IsMouseButtonDown(b) || IsMouseButtonReleased(b)) return false;
+    for (int k = KEY_SPACE; k <= KEY_KB_MENU; ++k) // held or just let go (no queue read: ImGui gets its keys)
+        if (IsKeyDown(k) || IsKeyReleased(k)) return false;
+    for (int pad = 0; pad < 4; ++pad) {
+        if (!IsGamepadAvailable(pad)) continue;
+        for (int b = GAMEPAD_BUTTON_LEFT_FACE_UP; b <= GAMEPAD_BUTTON_RIGHT_THUMB; ++b)
+            if (IsGamepadButtonDown(pad, b)) return false;
+        for (int a = 0; a < std::min(GetGamepadAxisCount(pad), 4); ++a) // the sticks (triggers rest at -1 on some pads)
+            if (std::fabs(GetGamepadAxisMovement(pad, a)) > 0.2f) return false;
+    }
+    return true;
 }
 
 void Application::setWorkerThreads(int workers) {
@@ -152,13 +172,20 @@ void Application::run() {
             {
                 ENG_PROFILE_GPU("UI");
                 for (auto& l : layers_) l->onBeforeImGui();
-                {
-                    ENG_PROFILE("UI Build"); // the panels' code: ImGui's widgets, text layout
-                    imgui_.begin();
-                    for (auto& l : layers_) l->onImGui();
+                const double now = GetTime();
+                if (uiIdleRate_ > 0.0f && uiBuiltAt_ >= 0.0 && now - uiBuiltAt_ < 1.0 / uiIdleRate_ && uiIdle()) {
+                    ENG_PROFILE_GPU("UI Draw"); // idle: the last one again
+                    imgui_.redraw();
+                } else {
+                    {
+                        ENG_PROFILE("UI Build"); // the panels' code: ImGui's widgets, text layout
+                        imgui_.begin();
+                        for (auto& l : layers_) l->onImGui();
+                    }
+                    ENG_PROFILE_GPU("UI Draw"); // its vertices to the GPU (on the CPU: often a wait for the GPU to catch up)
+                    imgui_.end();
+                    uiBuiltAt_ = now;
                 }
-                ENG_PROFILE_GPU("UI Draw"); // its vertices to the GPU (on the CPU: often a wait for the GPU to catch up)
-                imgui_.end();
             }
         }
         if (cfg_.exitAfterFrames > 0 && ++frames_ >= cfg_.exitAfterFrames) {

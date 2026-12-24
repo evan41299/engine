@@ -6,10 +6,12 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <optional>
 #include <filesystem>
 #include <variant>
 #include <engine/core/Platform.hpp>
 #include <engine/game/Fields.hpp>
+#include <engine/render/MaterialLibrary.hpp>
 #include <engine/game/Registry.hpp>
 #include <engine/script/ScriptSystem.hpp>
 #include <engine/scene/ComponentJson.hpp>
@@ -95,6 +97,37 @@ struct FieldMeta : eng::Fields {
         }
     }
 };
+
+json paramJson(const eng::material::ParamDesc& d, const eng::material::ParamValue& v) {
+    using T = eng::material::ParamType;
+    switch (d.type) {
+    case T::Bool: return v.v[0] != 0.0f;
+    case T::Int: return static_cast<int>(v.v[0]);
+    case T::Float: return v.v[0];
+    case T::Texture: return v.texture;
+    default: return json(std::vector<float>(v.v.begin(), v.v.begin() + eng::material::components(d.type)));
+    }
+}
+
+std::optional<eng::material::ParamValue> paramFrom(const eng::material::ParamDesc& d, const json& j) {
+    using T = eng::material::ParamType;
+    auto v = eng::material::ParamValue::of(d.type);
+    if (d.type == T::Texture) {
+        if (!j.is_string()) return std::nullopt;
+        v.texture = j.get<std::string>();
+    } else if (d.type == T::Bool) {
+        if (!j.is_boolean()) return std::nullopt;
+        v.v[0] = j.get<bool>() ? 1.0f : 0.0f;
+    } else if (j.is_number()) {
+        v.v[0] = j.get<float>();
+    } else if (j.is_array() && j.size() == static_cast<size_t>(eng::material::components(d.type))) {
+        for (size_t i = 0; i < j.size(); ++i)
+            if (j[i].is_number()) v.v[i] = j[i].get<float>();
+    } else {
+        return std::nullopt;
+    }
+    return v;
+}
 
 bool hiddenComponent(const std::string& name) {
     return name == "Id" || name == "Parent";
@@ -249,6 +282,35 @@ json LevelEdit::handle(EditorContext& ctx, const std::string& action, const json
         const std::string what = ctx.remote.step ? ctx.remote.step(who, action == "undo") : std::string{};
         const auto [u, r] = ctx.remote.counts ? ctx.remote.counts(who) : std::pair<size_t, size_t>{0, 0};
         return {{"label", what}, {"undo", u}, {"redo", r}};
+    }
+    if (action.starts_with("material")) { // a material instance's parameters (MeshRenderer's Edit material)
+        if (!ctx.materials) return fail("No materials here");
+        const std::string key = args.value("key", std::string{});
+        eng::MaterialInstance* inst = key.empty() ? nullptr : ctx.materials->instance(key);
+        if (!inst) return fail("No material " + key, 404);
+        const eng::MaterialProgram& prog = ctx.materials->program(inst->material);
+        const bool editable = !key.starts_with("engine:") && key.ends_with(eng::material::kInstanceExt);
+        if (action != "material") {
+            if (!editable) return fail("The engine's materials can't be changed (pick or make one in the project)", 403);
+            const std::string name = args.value("param", std::string{});
+            const auto d = std::ranges::find(prog.params, name, &eng::material::ParamDesc::name);
+            if (d == prog.params.end()) return fail("No parameter " + name, 404);
+            if (action == "materialreset") inst->reset(name);
+            else if (const auto v = paramFrom(*d, args.value("value", json()))) inst->set(name, *v);
+            else return fail("That isn't a value for " + name);
+            if (args.value("done", true) && !ctx.materials->save(*inst)) return fail("Couldn't save " + key, 500);
+        }
+        json params = json::array();
+        for (const auto& d : prog.params) {
+            if (d.hidden) continue;
+            json p = {{"name", d.name},     {"label", d.label}, {"group", d.group},           {"value", paramJson(d, inst->value(d))},
+                      {"default", paramJson(d, d.value)}, {"set", inst->overrides.contains(d.name)}, {"color", d.color},
+                      {"type", static_cast<int>(d.type)}};
+            if (d.hasRange()) p["min"] = d.min, p["max"] = d.max;
+            if (!d.options.empty()) p["options"] = d.options;
+            params.push_back(std::move(p));
+        }
+        return {{"key", key}, {"master", inst->material}, {"editable", editable}, {"params", params}};
     }
     if (e == entt::null) return fail("It isn't in the level any more", 404);
     if (action == "entity") return entity(ctx, *idArg, who);

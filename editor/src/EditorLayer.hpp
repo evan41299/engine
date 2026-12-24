@@ -91,6 +91,7 @@ private:
     void play(const eng::PlayStart& how = {});
     void stop();
     [[nodiscard]] bool playing() const { return scene_->simulating(); }
+    [[nodiscard]] bool uiMayIdle() const override;
 
     // input
     void shortcuts();

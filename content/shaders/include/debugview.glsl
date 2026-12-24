@@ -12,7 +12,7 @@ uniform float lodLevel; // the LOD this mesh draws (set per draw only for LOD Co
 
 const int VIEW_UNLIT = 1, VIEW_WIREFRAME = 2, VIEW_LIGHTING_ONLY = 3, VIEW_GI = 4, VIEW_REFLECTIONS = 5, VIEW_SHADOWS = 6,
           VIEW_AO = 7, VIEW_BASE_COLOR = 8, VIEW_ROUGHNESS = 9, VIEW_METALLIC = 10, VIEW_EMISSIVE = 11, VIEW_NORMALS = 12,
-          VIEW_DEPTH = 13, VIEW_LOD = 14, VIEW_INSTANCING = 15;
+          VIEW_DEPTH = 13, VIEW_LOD = 14, VIEW_INSTANCING = 15, VIEW_CASCADES = 16;
 
 // Simple shape shading for the flat-colour modes: enough sun and sky to read the form.
 vec3 shapeShaded(vec3 color, vec3 n) {
@@ -49,6 +49,13 @@ vec3 debugView(Surface s, SurfaceInput i) {
         int l = int(LOD_LEVEL + 0.5);
         vec3 c = l == 0 ? vec3(1.0) : l == 1 ? vec3(1.0, 0.25, 0.2) : l == 2 ? vec3(0.3, 1.0, 0.3) : l == 3 ? vec3(0.3, 0.45, 1.0) : vec3(1.0, 0.9, 0.2);
         return toSrgb(shapeShaded(c, n));
+    }
+    if (viewMode == VIEW_CASCADES) { // which map (shadowFactor's choice) and what it says there
+        int c = shadowCascadeIndex(i.worldPos);
+        vec3 col = c == 0 ? vec3(1.0, 0.3, 0.25) : c == 1 ? vec3(0.3, 1.0, 0.35) : c == 2 ? vec3(0.3, 0.5, 1.0) : c == 3 ? vec3(1.0, 0.9, 0.25)
+                 : c == 4 ? vec3(0.8, 0.35, 1.0) : vec3(0.5);
+        float lit = c < 0 ? 1.0 : (c < shadowCount ? shadowCascade(c, i.worldPos, n) : farShadow(i.worldPos, n, dot(i.worldPos - viewPos, viewForward)));
+        return toSrgb(shapeShaded(col, n) * mix(0.35, 1.0, lit));
     }
     if (viewMode == VIEW_INSTANCING) {
 #ifdef INSTANCED

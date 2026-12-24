@@ -44,6 +44,16 @@ float farShadow(vec3 worldPos, vec3 normal, float depth) {
     return mix(shadowCascade(shadowCount, worldPos, normal), 1.0, smoothstep(shadowFar.y, shadowFar.w, depth));
 }
 
+// Which map shadowFactor reads here: 0.. the cascades, shadowCount the far map, -1 none (Shadow Cascades view).
+int shadowCascadeIndex(vec3 worldPos) {
+    if (shadowCount == 0) return -1;
+    float depth = dot(worldPos - viewPos, viewForward);
+    int c = 0;
+    while (c < shadowCount && depth >= shadowSplits[c]) ++c;
+    if (c < shadowCount) return c;
+    return shadowFar.x != 0.0 && depth < shadowFar.w ? shadowCount : -1;
+}
+
 // How much of the directional light reaches this point: 1 = fully lit.
 float shadowFactor(vec3 worldPos, vec3 normal) {
     if (shadowCount == 0) return 1.0;

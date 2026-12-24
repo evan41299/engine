@@ -28,6 +28,7 @@ enum class ViewMode : int {
     Depth,
     LodColoration,
     Instancing,
+    ShadowCascades,
     Count
 };
 
@@ -55,6 +56,9 @@ inline constexpr std::array<ViewModeInfo, static_cast<size_t>(ViewMode::Count)> 
     {ViewMode::Depth, "Depth", "Buffers", "Distance from the camera: near is dark, far is light"},
     {ViewMode::LodColoration, "LOD Coloration", "Optimization", "Which LOD each mesh draws: white 0, red 1, green 2, blue 3, yellow 4+"},
     {ViewMode::Instancing, "Instancing", "Optimization", "Green: drawn instanced with identical meshes. Grey: drawn on its own"},
+    {ViewMode::ShadowCascades, "Shadow Cascades", "Lighting",
+     "Which shadow map each pixel reads: red, green, blue, yellow cascades 1-4, purple the far map, grey none (past Shadow distance). "
+     "Darker where that map has it in shadow"},
 }};
 
 [[nodiscard]] constexpr const ViewModeInfo& viewModeInfo(ViewMode m) { return kViewModes[static_cast<size_t>(m)]; }

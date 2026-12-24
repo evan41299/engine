@@ -73,6 +73,7 @@ add_library(engine STATIC
     src/debug/DebugDraw.cpp
     src/render/Reflections.cpp
     src/render/Sky.cpp
+    src/render/Clouds.cpp
     src/render/SceneRenderer.cpp
     src/render/Cascades.cpp
     src/render/Shadows.cpp

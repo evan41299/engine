@@ -25,6 +25,25 @@ struct SkySettings {
     float moonBrightness = 1.0f;          // moonlight, the moon disk and the sky and clouds it lights
 };
 
+/// Volumetric clouds: a ray-marched layer between two altitudes (content/shaders/clouds.fs), lit by the sun
+/// and the sky. The shape is tiling noise broken up by the coverage; CloudShape entities add their own.
+struct CloudSettings {
+    bool enabled = false;
+    float bottom = 1500.0f;       // m: the layer's base altitude
+    float thickness = 2500.0f;    // m: from base to the highest tops
+    float coverage = 0.45f;       // 0 clear .. 1 overcast
+    float density = 1.0f;         // how opaque the clouds are inside
+    float type = 0.6f;            // 0 flat, layered .. 1 towering cumulus
+    float shapeSize = 4500.0f;    // m: the size the big shapes repeat at
+    float detailSize = 1100.0f;   // m: the wisps eroding their edges
+    float detail = 0.55f;         // 0 smooth blobs .. 1 ragged edges
+    Vector3 wind{10.0f, 0.0f, 4.0f}; // m/s: how they drift
+    float ambient = 1.0f;         // sky light inside them
+    float powder = 0.6f;          // darker edges towards the sun
+    float distance = 60000.0f;    // m: where they've faded into the haze
+    int quality = 1;              // 0 low, 1 medium, 2 high (ray-march steps)
+};
+
 /// World partition: the level is a grid of cells (the terrain's tiles); during Play, entities in cells
 /// far from every player (or the camera, without players) are put away and come back when someone
 /// nears. In the editor everything stays loaded.
@@ -70,6 +89,7 @@ struct WorldSettings {
     std::string playerPrefab;
     PlayerSettings players;
     PartitionSettings partition;
+    CloudSettings clouds;
     // Plugins keep their own per-level settings (SceneSubsystem), saved beside these.
 };
 

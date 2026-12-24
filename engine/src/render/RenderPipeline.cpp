@@ -1,6 +1,7 @@
 #include "engine/render/RenderPipeline.hpp"
 
 #include <cmath>
+#include <cstdlib>
 
 #include <raymath.h>
 
@@ -13,7 +14,7 @@
 
 namespace eng {
 
-RenderPipeline::RenderPipeline(MaterialLibrary& materials) : renderer_(materials), post_(materials), buffers_(materials) {}
+RenderPipeline::RenderPipeline(MaterialLibrary& materials) : renderer_(materials), post_(materials), buffers_(materials), clouds_(materials) {}
 
 RenderPipeline::~RenderPipeline() {
     buffers_.release(); // before the targets whose depth it shares
@@ -126,6 +127,13 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
         stats_.scene = renderer_.draw(scene, camera);
         EndMode3D();
         EndTextureMode();
+    }
+    if (const CloudSettings& clouds = scene.world().clouds; clouds.enabled && renderer_.view().mode == ViewMode::Lit) {
+        ENG_PROFILE_GPU("Clouds");
+        clouds_.render(clouds, renderer_.environment(), camera, static_cast<float>(w) / static_cast<float>(h), *target, post && post_.hdr(),
+                       static_cast<float>(GetTime()));
+    } else {
+        clouds_.release();
     }
 
     RenderTexture2D* image = target;

@@ -62,7 +62,13 @@ const Caps& caps() {
 // ---- frame state ----
 void flush() { rlDrawRenderBatchActive(); }
 void setBlending(bool on) { on ? rlEnableColorBlend() : rlDisableColorBlend(); }
-void setBlend(Blend mode) { rlSetBlendMode(static_cast<int>(mode)); } // same order as rlBlendMode
+void setBlend(Blend mode) {
+    if (mode == Blend::Transmit) {
+        rlSetBlendFactors(1 /* GL_ONE */, 0x0302 /* GL_SRC_ALPHA */, 0x8006 /* GL_FUNC_ADD */);
+        return rlSetBlendMode(RL_BLEND_CUSTOM);
+    }
+    rlSetBlendMode(static_cast<int>(mode)); // the others: same order as rlBlendMode
+}
 void setDepthTest(bool on) { on ? rlEnableDepthTest() : rlDisableDepthTest(); }
 void setDepthWrite(bool on) { on ? rlEnableDepthMask() : rlDisableDepthMask(); }
 void setCulling(bool backFaces) { backFaces ? rlEnableBackfaceCulling() : rlDisableBackfaceCulling(); }
@@ -248,6 +254,33 @@ void unbindTexture(int unit, bool cubemap) {
     if (unit) rlActiveTextureSlot(0);
 }
 void setMinFilterMipmapped(unsigned texture) { rlTextureParameters(texture, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_MIP_LINEAR); }
+unsigned createTexture3D(const void* rgba8, int w, int h, int d) {
+    static const auto genTextures = fn<void (*)(int, unsigned*)>("glGenTextures");
+    static const auto bindTexture = fn<void (*)(unsigned, unsigned)>("glBindTexture");
+    static const auto texImage3D = fn<void (*)(unsigned, int, int, int, int, int, int, unsigned, unsigned, const void*)>("glTexImage3D");
+    static const auto texParameteri = fn<void (*)(unsigned, unsigned, int)>("glTexParameteri");
+    static const auto generateMipmap = fn<void (*)(unsigned)>("glGenerateMipmap");
+    if (!genTextures || !bindTexture || !texImage3D || !texParameteri) return 0;
+    constexpr unsigned k3D = 0x806F;
+    unsigned id = 0;
+    genTextures(1, &id);
+    rlActiveTextureSlot(0);
+    bindTexture(k3D, id);
+    texImage3D(k3D, 0, 0x8058 /* GL_RGBA8 */, w, h, d, 0, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, rgba8);
+    for (const unsigned wrap : {0x2802u, 0x2803u, 0x8072u}) texParameteri(k3D, wrap, 0x2901 /* GL_REPEAT */);
+    texParameteri(k3D, 0x2800 /* MAG */, 0x2601 /* LINEAR */);
+    texParameteri(k3D, 0x2801 /* MIN */, generateMipmap ? 0x2703 /* LINEAR_MIPMAP_LINEAR */ : 0x2601);
+    if (generateMipmap) generateMipmap(k3D);
+    bindTexture(k3D, 0);
+    return id;
+}
+void bindTexture3D(int unit, unsigned texture) {
+    static const auto bindTexture = fn<void (*)(unsigned, unsigned)>("glBindTexture");
+    if (!bindTexture) return;
+    rlActiveTextureSlot(unit);
+    bindTexture(0x806F, texture);
+    rlActiveTextureSlot(0);
+}
 int generateMipmaps(unsigned texture, int width, int height, int format) {
     using GenerateMipmap = void (*)(unsigned target);
     static const auto generate = rlGetVersion() >= RL_OPENGL_33 ? fn<GenerateMipmap>("glGenerateMipmap") : nullptr;

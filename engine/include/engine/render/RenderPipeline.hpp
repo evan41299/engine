@@ -4,6 +4,7 @@
 
 #include <raylib.h>
 
+#include "engine/render/Clouds.hpp"
 #include "engine/render/Lighting.hpp"
 #include "engine/render/PostChain.hpp"
 #include "engine/render/PostSettings.hpp"
@@ -63,6 +64,7 @@ private:
     SceneRenderer renderer_;
     PostChain post_;
     ViewBuffers buffers_;
+    CloudRenderer clouds_;
     Resolution resolution_;
     RenderTexture2D plain_{}; // when post processing is off
     LightingSettings lighting_; // the project's, before the view's show flags

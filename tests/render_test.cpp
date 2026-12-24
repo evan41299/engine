@@ -1797,6 +1797,46 @@ void debugOverlay(AssetManager& assets, MaterialLibrary& materials) {
     check(count(shot(debug), red) == 0, "one-tick shapes are gone after the next tick");
 }
 
+/// Volumetric clouds: a sky looking up gets clouds (some of it whiter, some still blue), the ground in front
+/// of them doesn't change, and they're steady from frame to frame once the history has built up.
+void volumetricClouds(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const entt::entity floor = scene.create("Floor");
+    reg.get<TransformComponent>(floor).position = {0, -0.5f, 0};
+    reg.get<TransformComponent>(floor).scale = {40, 1, 40};
+    reg.emplace<MeshRenderer>(floor, MeshRenderer{assets.model("builtin:cube"), GRAY, "", true});
+    ProjectSettings settings;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    const int kW = std::getenv("RENDER_TEST_PNG") ? 960 : 480, kH = kW * 9 / 16; // bigger when looking at it
+    const Camera3D cam{{0, 2, 0}, {0, 9, 20}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE}; // ground at the bottom, sky above
+    const auto shot = [&](bool on, int frames) {
+        scene.world().clouds.enabled = on;
+        for (int i = 0; i < frames - 1; ++i) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        if (const char* dir = std::getenv("RENDER_TEST_PNG")) ExportImage(img, TextFormat("%s/clouds_%s.png", dir, on ? "on" : "off"));
+        const auto* p = static_cast<const unsigned char*>(img.data);
+        std::vector<unsigned char> px(p, p + kW * kH * 4);
+        UnloadImage(img);
+        return px;
+    };
+    const auto off = shot(false, 2), on = shot(true, 24), again = shot(true, 1);
+    // A render target read back is upside down: row 0 is the bottom of the view (the ground).
+    const auto region = [&](const std::vector<unsigned char>& a, const std::vector<unsigned char>& b, int y0, int y1) {
+        double diff = 0;
+        for (int y = y0; y < y1; ++y)
+            for (int x = 0; x < kW; ++x)
+                for (int c = 0; c < 3; ++c) diff += std::abs(a[(y * kW + x) * 4 + c] - b[(y * kW + x) * 4 + c]);
+        return diff / ((y1 - y0) * kW * 3);
+    };
+    const double sky = region(off, on, kH * 2 / 3, kH), ground = region(off, on, 0, kH / 6), flicker = region(on, again, kH * 2 / 3, kH);
+    std::printf("     sky changed by %.1f, ground by %.1f, frame to frame %.2f (0..255 per channel)\n", sky, ground, flicker);
+    check(sky > 4.0, "clouds show in the sky");
+    check(ground < 0.5, "...not over the ground in front of them");
+    check(flicker < 1.5, "...and hold still from frame to frame (temporal accumulation)");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -1825,6 +1865,7 @@ int main() {
         spotsAndDepthOfField(assets, materials);
         screenEffects(assets, materials);
         debugOverlay(assets, materials);
+        volumetricClouds(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

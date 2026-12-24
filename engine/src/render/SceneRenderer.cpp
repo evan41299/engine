@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <numeric>
 
 
@@ -673,7 +674,11 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     ENG_PROFILE("Draw Scene");
     RenderStats stats;
     const bool wire = view_.mode == ViewMode::Wireframe;
-    if (skyState_ && view_.sky && !wire) sky_.draw(view, scene.world().sky, *skyState_, env_.exposure, static_cast<float>(GetTime()), hdr_); // behind everything
+    if (skyState_ && view_.sky && !wire) { // behind everything; volumetric clouds replace the sky's painted ones
+        SkySettings sky = scene.world().sky;
+        if (scene.world().clouds.enabled) sky.cloudCover = 0.0f;
+        sky_.draw(view, sky, *skyState_, env_.exposure, static_cast<float>(GetTime()), hdr_);
+    }
     materials_.setEnvironment(env_);
     materials_.beginFrame(view.position, Vector3Subtract(view.target, view.position), static_cast<float>(GetTime()));
     materials_.setHdrOutput(hdr_);

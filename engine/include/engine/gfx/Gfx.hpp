@@ -41,7 +41,8 @@ struct Caps {
 [[nodiscard]] void* glProc(const char* name);
 
 // ---- frame state ----
-enum class Blend { Alpha, Additive, Multiplied, AddColors, SubtractColors, Premultiplied };
+// Transmit: src + dst * src.alpha (a volume's light over what's behind, alpha its transmittance).
+enum class Blend { Alpha, Additive, Multiplied, AddColors, SubtractColors, Premultiplied, Transmit };
 /// Draws rlgl has batched so far (immediate mode, raylib's shapes and textures): before any direct draw or state change.
 void flush();
 void setBlending(bool on);      // colour blending at all (G-buffers hold data: off)
@@ -143,7 +144,10 @@ void destroyTexture(unsigned texture);
 // Both leave unit 0 the active one (what raylib's own binds expect).
 void bindTexture(int unit, unsigned texture, bool cubemap = false);
 void unbindTexture(int unit, bool cubemap = false);
-void setMinFilterMipmapped(unsigned texture); // trilinear minification (a blur that reads higher mips)
+void setMinFilterMipmapped(unsigned texture);
+/// A tiling 3D texture (RGBA8, trilinear with mips, repeating): volume noise.
+[[nodiscard]] unsigned createTexture3D(const void* rgba8, int w, int h, int d);
+void bindTexture3D(int unit, unsigned texture); // 0 unbinds; leaves unit 0 active // trilinear minification (a blur that reads higher mips)
 /// Rebuilds all mip levels from level 0 and returns how many there are (quiet, unlike rlGenTextureMipmaps).
 int generateMipmaps(unsigned texture, int width, int height, int format);
 /// RGBA pixels of a texture, MemAlloc'd (MemFree them), or null.

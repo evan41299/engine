@@ -1,4 +1,5 @@
 #include "engine/render/MaterialLibrary.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -6,7 +7,6 @@
 
 #include <nlohmann/json.hpp>
 #include <raymath.h>
-#include <rlgl.h>
 
 #include "engine/core/Log.hpp"
 #include "engine/render/Instancing.hpp"
@@ -69,17 +69,13 @@ Vector3 linear(Color c, float k) {
 } // namespace
 
 void unloadProgram(MaterialProgram& p) {
-    if (p.valid) UnloadShader(p.shader);
+    if (p.valid) gfx::unloadProgram(p.shader);
     p.valid = false;
     if (p.instanced) unloadProgram(*p.instanced);
 }
 
 void releaseEngineTextureUnits() {
-    for (const int unit : {kGIBufferUnits[0], kGIBufferUnits[1], kGIBufferUnits[2], kGIUnit, kGINormalUnit, kAOUnit, kReflectionUnit}) {
-        rlActiveTextureSlot(unit);
-        rlDisableTexture();
-    }
-    rlActiveTextureSlot(0);
+    for (const int unit : {kGIBufferUnits[0], kGIBufferUnits[1], kGIBufferUnits[2], kGIUnit, kGINormalUnit, kAOUnit, kReflectionUnit}) gfx::unbindTexture(unit);
 }
 
 MaterialLibrary::MaterialLibrary(AssetManager& assets) : assets_(assets), generation_(assets.generation()) {}
@@ -176,7 +172,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     bool ok = !hasError();
     if (ok) {
         log::Capture capture;
-        sh = LoadShaderFromMemory(vs.code.c_str(), fsb.code.c_str());
+        sh = gfx::loadProgram(vs.code.c_str(), fsb.code.c_str());
         const std::vector<std::string>* files = &fsb.files;
         for (const auto& m : capture.messages()) {
             if (m.find("Failed to compile vertex") != std::string::npos) files = &vs.files;
@@ -186,7 +182,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
                     std::ranges::move(shader::parseLog(std::string_view(m).substr(at + tag.size()), *files),
                                       std::back_inserter(p.diagnostics));
         }
-        ok = sh.id != 0 && sh.id != rlGetShaderIdDefault();
+        ok = sh.id != 0 && !gfx::isDefault(sh);
         if (!ok && !hasError()) p.diagnostics.push_back({p.key, 0, true, "The shader didn't compile (details in the Log)"});
     }
 
@@ -197,7 +193,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
         return p;
     }
 
-    if (p.valid) UnloadShader(p.shader);
+    if (p.valid) gfx::unloadProgram(p.shader);
     p.shader = sh;
     p.valid = true;
     p.params = source ? material::parse(*source) : std::vector<material::ParamDesc>{};
@@ -211,11 +207,11 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     p.slots.assign(p.params.size(), -1);
     for (int i = 0; i < kMaxMaps; ++i) p.shader.locs[SHADER_LOC_MAP_DIFFUSE + i] = -1;
     // A post effect's slot 0 is the image so far (raylib binds it as texture0 when drawing).
-    if (post) p.shader.locs[SHADER_LOC_MAP_DIFFUSE] = GetShaderLocation(p.shader, "texture0");
+    if (post) p.shader.locs[SHADER_LOC_MAP_DIFFUSE] = gfx::uniformLocation(p.shader, "texture0");
     size_t nextSlot = post ? 1 : 0;
     const size_t maxSlots = post ? kPostTextures + 1 : kTextureSlots.size();
     for (size_t i = 0; i < p.params.size(); ++i) {
-        p.locs[i] = GetShaderLocation(p.shader, p.params[i].name.c_str());
+        p.locs[i] = gfx::uniformLocation(p.shader, p.params[i].name.c_str());
         if (p.params[i].type != ParamType::Texture || p.locs[i] < 0) continue;
         if (nextSlot == maxSlots) {
             p.diagnostics.push_back({p.key, p.params[i].line, false, post ? "Too many textures: only 2 per post effect" : "Too many textures: only 8 per material"});
@@ -224,7 +220,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
         p.slots[i] = kTextureSlots[nextSlot++];
         p.shader.locs[SHADER_LOC_MAP_DIFFUSE + p.slots[i]] = p.locs[i];
     }
-    for (size_t g = 0; g < kGlobals.size(); ++g) p.globals[g] = GetShaderLocation(p.shader, kGlobals[g]);
+    for (size_t g = 0; g < kGlobals.size(); ++g) p.globals[g] = gfx::uniformLocation(p.shader, kGlobals[g]);
     p.shader.locs[SHADER_LOC_MAP_DIFFUSE + kShadowSlot] = p.globals[ShadowMap]; // raylib binds it with the maps
     p.boundInstance = nullptr;
     p.boundFrame = 0;
@@ -466,19 +462,19 @@ void MaterialLibrary::upload(MaterialProgram& p, MaterialInstance& inst) {
         }
         if (loc < 0) continue;
         switch (d.type) {
-        case ParamType::Float: SetShaderValue(p.shader, loc, v.v.data(), SHADER_UNIFORM_FLOAT); break;
+        case ParamType::Float: gfx::setUniform(p.shader, loc, v.v.data(), gfx::Uniform::Float); break;
         case ParamType::Int:
         case ParamType::Bool: {
             const int x = static_cast<int>(std::lround(v.v[0]));
-            SetShaderValue(p.shader, loc, &x, SHADER_UNIFORM_INT);
+            gfx::setUniform(p.shader, loc, &x, gfx::Uniform::Int);
             break;
         }
         default: {
             std::array<float, 4> f = v.v;
             if (d.color)
                 for (int c = 0; c < 3; ++c) f[c] = material::toLinear(f[c]);
-            const int type = d.type == ParamType::Vec2 ? SHADER_UNIFORM_VEC2 : d.type == ParamType::Vec3 ? SHADER_UNIFORM_VEC3 : SHADER_UNIFORM_VEC4;
-            SetShaderValue(p.shader, loc, f.data(), type);
+            const gfx::Uniform type = d.type == ParamType::Vec2 ? gfx::Uniform::Vec2 : d.type == ParamType::Vec3 ? gfx::Uniform::Vec3 : gfx::Uniform::Vec4;
+            gfx::setUniform(p.shader, loc, f.data(), type);
         }
         }
     }
@@ -518,7 +514,7 @@ MaterialProgram* MaterialLibrary::variant(MaterialProgram& p) {
         MaterialProgram& v = *p.instanced;
         v.key = p.key;
         v.instancedVariant = true;
-        if (v.valid) UnloadShader(v.shader), v.valid = false; // no stale fallback: a broken variant means ordinary draws
+        if (v.valid) gfx::unloadProgram(v.shader), v.valid = false; // no stale fallback: a broken variant means ordinary draws
         compileInto(v, {});
         p.instancedFrom = p.revision;
     }
@@ -538,116 +534,116 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
         if (MaterialProgram* v = variant(*p)) p = v;
 
     for (int i = 0; i < kMaxMaps; ++i) scratch_.maps[i].texture = Texture2D{};
-    scratch_.maps[MATERIAL_MAP_DIFFUSE].texture = {rlGetTextureIdDefault(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    scratch_.maps[MATERIAL_MAP_DIFFUSE].texture = {gfx::whiteTexture(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
     scratch_.maps[MATERIAL_MAP_DIFFUSE].color = tint;
     if (!p->valid) { // even MasterLit is broken: raylib's unlit shader keeps things visible
-        scratch_.shader = {rlGetShaderIdDefault(), rlGetShaderLocsDefault()};
+        scratch_.shader = gfx::defaultProgram();
         return scratch_;
     }
     scratch_.shader = p->shader;
 
     if (p->boundFrame != frame_) {
-        const auto set = [&](Global g, const void* v, int type) {
-            if (p->globals[g] >= 0) SetShaderValue(p->shader, p->globals[g], v, type);
+        const auto set = [&](Global g, const void* v, gfx::Uniform type) {
+            if (p->globals[g] >= 0) gfx::setUniform(p->shader, p->globals[g], v, type);
         };
         const Vector3 dir = Vector3Normalize(env_.lightDir);
         const Vector3 light = linear(env_.lightColor, env_.lightIntensity), sky = linear(env_.ambientSky, env_.ambientIntensity),
                       ground = linear(env_.ambientGround, env_.ambientIntensity), fog = linear(env_.fogColor, 1.0f);
-        set(ViewPos, &viewPos_, SHADER_UNIFORM_VEC3);
-        set(LightDir, &dir, SHADER_UNIFORM_VEC3);
-        set(LightColor, &light, SHADER_UNIFORM_VEC3);
-        set(AmbientSky, &sky, SHADER_UNIFORM_VEC3);
-        set(AmbientGround, &ground, SHADER_UNIFORM_VEC3);
-        set(FogColor, &fog, SHADER_UNIFORM_VEC3);
-        set(FogDensity, &env_.fogDensity, SHADER_UNIFORM_FLOAT);
-        set(Exposure, &env_.exposure, SHADER_UNIFORM_FLOAT);
-        set(Time, &time_, SHADER_UNIFORM_FLOAT);
-        set(ViewForward, &viewForward_, SHADER_UNIFORM_VEC3);
+        set(ViewPos, &viewPos_, gfx::Uniform::Vec3);
+        set(LightDir, &dir, gfx::Uniform::Vec3);
+        set(LightColor, &light, gfx::Uniform::Vec3);
+        set(AmbientSky, &sky, gfx::Uniform::Vec3);
+        set(AmbientGround, &ground, gfx::Uniform::Vec3);
+        set(FogColor, &fog, gfx::Uniform::Vec3);
+        set(FogDensity, &env_.fogDensity, gfx::Uniform::Float);
+        set(Exposure, &env_.exposure, gfx::Uniform::Float);
+        set(Time, &time_, gfx::Uniform::Float);
+        set(ViewForward, &viewForward_, gfx::Uniform::Vec3);
         if (p->globals[ViewProj] >= 0) // the 3D pass's camera (vertex sections place vertices in world space)
-            SetShaderValueMatrix(p->shader, p->globals[ViewProj], MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection()));
-        set(ShadowCount, &shadows_.count, SHADER_UNIFORM_INT);
-        set(BlobCount, &blobs_.count, SHADER_UNIFORM_INT);
+            gfx::setUniform(p->shader, p->globals[ViewProj], MatrixMultiply(gfx::viewMatrix(), gfx::projectionMatrix()));
+        set(ShadowCount, &shadows_.count, gfx::Uniform::Int);
+        set(BlobCount, &blobs_.count, gfx::Uniform::Int);
         if (blobs_.count > 0) {
-            if (p->globals[BlobCenter] >= 0) SetShaderValueV(p->shader, p->globals[BlobCenter], blobs_.centers.data(), SHADER_UNIFORM_VEC4, blobs_.count);
-            if (p->globals[BlobSize] >= 0) SetShaderValueV(p->shader, p->globals[BlobSize], blobs_.sizes.data(), SHADER_UNIFORM_VEC4, blobs_.count);
-            set(BlobParams, &blobs_.params, SHADER_UNIFORM_VEC4);
-            set(BlobDir, &blobs_.dir, SHADER_UNIFORM_VEC3);
+            if (p->globals[BlobCenter] >= 0) gfx::setUniform(p->shader, p->globals[BlobCenter], blobs_.centers.data(), gfx::Uniform::Vec4, blobs_.count);
+            if (p->globals[BlobSize] >= 0) gfx::setUniform(p->shader, p->globals[BlobSize], blobs_.sizes.data(), gfx::Uniform::Vec4, blobs_.count);
+            set(BlobParams, &blobs_.params, gfx::Uniform::Vec4);
+            set(BlobDir, &blobs_.dir, gfx::Uniform::Vec3);
         }
         const int hdr = hdr_ ? 1 : 0;
-        set(HdrOutput, &hdr, SHADER_UNIFORM_INT);
-        set(ViewModeG, &viewMode_, SHADER_UNIFORM_INT);
+        set(HdrOutput, &hdr, gfx::Uniform::Int);
+        set(ViewModeG, &viewMode_, gfx::Uniform::Int);
         if (shadows_.count > 0) {
             const int tiles = shadows_.count + shadows_.far; // the far map is the tile after the cascades
-            if (p->globals[ShadowAtlas] >= 0) SetShaderValueV(p->shader, p->globals[ShadowAtlas], shadows_.atlas.data(), SHADER_UNIFORM_VEC4, tiles);
-            set(ShadowSplits, shadows_.splits.data(), SHADER_UNIFORM_VEC4);
-            set(ShadowTexels, shadows_.texels.data(), SHADER_UNIFORM_VEC4);
-            set(ShadowParams, &shadows_.params, SHADER_UNIFORM_VEC4);
-            set(ShadowFar, &shadows_.farParams, SHADER_UNIFORM_VEC4);
+            if (p->globals[ShadowAtlas] >= 0) gfx::setUniform(p->shader, p->globals[ShadowAtlas], shadows_.atlas.data(), gfx::Uniform::Vec4, tiles);
+            set(ShadowSplits, shadows_.splits.data(), gfx::Uniform::Vec4);
+            set(ShadowTexels, shadows_.texels.data(), gfx::Uniform::Vec4);
+            set(ShadowParams, &shadows_.params, gfx::Uniform::Vec4);
+            set(ShadowFar, &shadows_.farParams, gfx::Uniform::Vec4);
             for (size_t c = 0; c < static_cast<size_t>(tiles); ++c) // one at a time: raylib's array upload transposes wrongly on WebGL
-                if (const int loc = p->globals[static_cast<size_t>(ShadowMatrix0) + c]; loc >= 0) SetShaderValueMatrix(p->shader, loc, shadows_.matrices[c]);
+                if (const int loc = p->globals[static_cast<size_t>(ShadowMatrix0) + c]; loc >= 0) gfx::setUniform(p->shader, loc, shadows_.matrices[c]);
         }
-        set(PointLightCount, &pointCount_, SHADER_UNIFORM_INT);
+        set(PointLightCount, &pointCount_, gfx::Uniform::Int);
         if (pointCount_ > 0) {
-            if (p->globals[PointLightPos] >= 0) SetShaderValueV(p->shader, p->globals[PointLightPos], pointPos_.data(), SHADER_UNIFORM_VEC4, pointCount_);
+            if (p->globals[PointLightPos] >= 0) gfx::setUniform(p->shader, p->globals[PointLightPos], pointPos_.data(), gfx::Uniform::Vec4, pointCount_);
             if (p->globals[PointLightColor] >= 0)
-                SetShaderValueV(p->shader, p->globals[PointLightColor], pointColor_.data(), SHADER_UNIFORM_VEC4, pointCount_);
-            if (p->globals[PointLightSpot] >= 0) SetShaderValueV(p->shader, p->globals[PointLightSpot], pointSpot_.data(), SHADER_UNIFORM_VEC4, pointCount_);
-            if (p->globals[PointLightFn] >= 0) SetShaderValueV(p->shader, p->globals[PointLightFn], pointFn_.data(), SHADER_UNIFORM_VEC4, pointCount_);
+                gfx::setUniform(p->shader, p->globals[PointLightColor], pointColor_.data(), gfx::Uniform::Vec4, pointCount_);
+            if (p->globals[PointLightSpot] >= 0) gfx::setUniform(p->shader, p->globals[PointLightSpot], pointSpot_.data(), gfx::Uniform::Vec4, pointCount_);
+            if (p->globals[PointLightFn] >= 0) gfx::setUniform(p->shader, p->globals[PointLightFn], pointFn_.data(), gfx::Uniform::Vec4, pointCount_);
         }
         const int gi = gi_.active() ? 1 : 0;
-        set(GIEnabled, &gi, SHADER_UNIFORM_INT);
+        set(GIEnabled, &gi, gfx::Uniform::Int);
         if (gi) {
             const GIFrame& g = gi_;
-            set(GIIntensity, &g.intensity, SHADER_UNIFORM_FLOAT);
-            set(SwaggiAtlas, &kGIUnit, SHADER_UNIFORM_INT);
-            set(SwaggiLevelCount, &g.levels.count, SHADER_UNIFORM_INT);
-            set(SwaggiProbeDim, g.levels.dim, SHADER_UNIFORM_IVEC3);
+            set(GIIntensity, &g.intensity, gfx::Uniform::Float);
+            set(SwaggiAtlas, &kGIUnit, gfx::Uniform::Int);
+            set(SwaggiLevelCount, &g.levels.count, gfx::Uniform::Int);
+            set(SwaggiProbeDim, g.levels.dim, gfx::Uniform::IVec3);
             if (p->globals[SwaggiLevelSpacing] >= 0)
-                SetShaderValueV(p->shader, p->globals[SwaggiLevelSpacing], g.levels.spacing, SHADER_UNIFORM_FLOAT, SwagGI::MAX_GPU_LEVELS);
+                gfx::setUniform(p->shader, p->globals[SwaggiLevelSpacing], g.levels.spacing, gfx::Uniform::Float, SwagGI::MAX_GPU_LEVELS);
             if (p->globals[SwaggiLevelBase] >= 0)
-                SetShaderValueV(p->shader, p->globals[SwaggiLevelBase], g.levels.base, SHADER_UNIFORM_IVEC3, SwagGI::MAX_GPU_LEVELS);
-            set(SwaggiLatticeOffset, &g.levels.offset, SHADER_UNIFORM_FLOAT);
-            set(SwaggiLevelFade, &g.levels.fade, SHADER_UNIFORM_FLOAT);
-            set(SwaggiNormalBias, &g.normalBias, SHADER_UNIFORM_FLOAT);
-            set(SwaggiVisMargin, &g.visMargin, SHADER_UNIFORM_FLOAT);
-            set(GIFocus, g.focus.data(), SHADER_UNIFORM_VEC3);
+                gfx::setUniform(p->shader, p->globals[SwaggiLevelBase], g.levels.base, gfx::Uniform::IVec3, SwagGI::MAX_GPU_LEVELS);
+            set(SwaggiLatticeOffset, &g.levels.offset, gfx::Uniform::Float);
+            set(SwaggiLevelFade, &g.levels.fade, gfx::Uniform::Float);
+            set(SwaggiNormalBias, &g.normalBias, gfx::Uniform::Float);
+            set(SwaggiVisMargin, &g.visMargin, gfx::Uniform::Float);
+            set(GIFocus, g.focus.data(), gfx::Uniform::Vec3);
         }
         // Materials that discard pixels aren't in the prepass, so the prepass buffers have nothing for them.
         const int ao = ao_.active() && !p->clips ? 1 : 0;
-        set(AOEnabled, &ao, SHADER_UNIFORM_INT);
+        set(AOEnabled, &ao, gfx::Uniform::Int);
         if (ao) {
             const int multi = ao_.multiBounce ? 1 : 0;
-            set(AOBuffer, &kAOUnit, SHADER_UNIFORM_INT);
-            set(AOScale, &ao_.scale, SHADER_UNIFORM_INT);
-            set(AOMultiBounce, &multi, SHADER_UNIFORM_INT);
+            set(AOBuffer, &kAOUnit, gfx::Uniform::Int);
+            set(AOScale, &ao_.scale, gfx::Uniform::Int);
+            set(AOMultiBounce, &multi, gfx::Uniform::Int);
         }
         const int fromBuffer = gi && giBuffer_.active() && !p->clips ? 1 : 0;
-        set(GIBufferEnabled, &fromBuffer, SHADER_UNIFORM_INT);
+        set(GIBufferEnabled, &fromBuffer, gfx::Uniform::Int);
         if (fromBuffer)
-            for (int b = 0; b < 3; ++b) set(static_cast<Global>(GIBuffer0 + b), &kGIBufferUnits[static_cast<size_t>(b)], SHADER_UNIFORM_INT);
+            for (int b = 0; b < 3; ++b) set(static_cast<Global>(GIBuffer0 + b), &kGIBufferUnits[static_cast<size_t>(b)], gfx::Uniform::Int);
         const int depthOn = sceneDepth_ ? 1 : 0; // the G-buffer: GI's normals and soft particles' depth
-        set(SceneDepthEnabled, &depthOn, SHADER_UNIFORM_INT);
-        if (fromBuffer || depthOn) set(GINormals, &kGINormalUnit, SHADER_UNIFORM_INT);
+        set(SceneDepthEnabled, &depthOn, gfx::Uniform::Int);
+        if (fromBuffer || depthOn) set(GINormals, &kGINormalUnit, gfx::Uniform::Int);
         p->boundFrame = frame_;
     }
     if (p->boundLodFade != lodFade_ || p->boundFrame != frame_) { // also on a new frame: the program may have been rebuilt
-        if (p->globals[LodFade] >= 0) SetShaderValue(p->shader, p->globals[LodFade], &lodFade_, SHADER_UNIFORM_FLOAT);
+        if (p->globals[LodFade] >= 0) gfx::setUniform(p->shader, p->globals[LodFade], &lodFade_, gfx::Uniform::Float);
         p->boundLodFade = lodFade_;
     }
     if (p->boundLodLevel != lodLevel_ || p->boundFrame != frame_) {
-        if (p->globals[LodLevel] >= 0) SetShaderValue(p->shader, p->globals[LodLevel], &lodLevel_, SHADER_UNIFORM_FLOAT);
+        if (p->globals[LodLevel] >= 0) gfx::setUniform(p->shader, p->globals[LodLevel], &lodLevel_, gfx::Uniform::Float);
         p->boundLodLevel = lodLevel_;
     }
     if (p->boundReflection != reflectionSerial_) {
         const int on = reflection_.active() ? 1 : 0;
-        if (p->globals[ReflectionEnabled] >= 0) SetShaderValue(p->shader, p->globals[ReflectionEnabled], &on, SHADER_UNIFORM_INT);
+        if (p->globals[ReflectionEnabled] >= 0) gfx::setUniform(p->shader, p->globals[ReflectionEnabled], &on, gfx::Uniform::Int);
         if (on) {
             const ReflectionFrame& r = reflection_;
             const Vector4 params{r.strength, r.maxLod, r.blurDistance, r.fadeEnd}, plane{r.normal.x, r.normal.y, r.normal.z, r.distortion};
-            if (p->globals[ReflectionMap] >= 0) SetShaderValue(p->shader, p->globals[ReflectionMap], &kReflectionUnit, SHADER_UNIFORM_INT);
-            if (p->globals[ReflectionVP] >= 0) SetShaderValueMatrix(p->shader, p->globals[ReflectionVP], r.viewProjection);
-            if (p->globals[ReflectionParams] >= 0) SetShaderValue(p->shader, p->globals[ReflectionParams], &params, SHADER_UNIFORM_VEC4);
-            if (p->globals[ReflectionPlane] >= 0) SetShaderValue(p->shader, p->globals[ReflectionPlane], &plane, SHADER_UNIFORM_VEC4);
+            if (p->globals[ReflectionMap] >= 0) gfx::setUniform(p->shader, p->globals[ReflectionMap], &kReflectionUnit, gfx::Uniform::Int);
+            if (p->globals[ReflectionVP] >= 0) gfx::setUniform(p->shader, p->globals[ReflectionVP], r.viewProjection);
+            if (p->globals[ReflectionParams] >= 0) gfx::setUniform(p->shader, p->globals[ReflectionParams], &params, gfx::Uniform::Vec4);
+            if (p->globals[ReflectionPlane] >= 0) gfx::setUniform(p->shader, p->globals[ReflectionPlane], &plane, gfx::Uniform::Vec4);
         }
         p->boundReflection = reflectionSerial_;
     }
@@ -658,32 +654,14 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
     }
     for (const auto& [slot, tex] : inst->textures) scratch_.maps[slot].texture = tex;
     if (shadows_.count > 0) scratch_.maps[kShadowSlot].texture = shadows_.map;
-    if (reflection_.active()) {
-        rlActiveTextureSlot(kReflectionUnit);
-        rlEnableTexture(reflection_.texture);
-        rlActiveTextureSlot(0);
-    }
-    if (ao_.active()) {
-        rlActiveTextureSlot(kAOUnit);
-        rlEnableTexture(ao_.texture);
-        rlActiveTextureSlot(0);
-    }
+    if (reflection_.active()) gfx::bindTexture(kReflectionUnit, reflection_.texture);
+    if (ao_.active()) gfx::bindTexture(kAOUnit, ao_.texture);
     if (gi_.active()) { // raylib's DrawMesh binds units 0..11 only: put the atlas on its own unit
-        rlActiveTextureSlot(kGIUnit);
-        rlEnableTexture(gi_.texture);
-        if (giBuffer_.active()) {
-            for (size_t b = 0; b < 3; ++b) {
-                rlActiveTextureSlot(kGIBufferUnits[b]);
-                rlEnableTexture(giBuffer_.irradiance[b]);
-            }
-        }
-        rlActiveTextureSlot(0);
+        gfx::bindTexture(kGIUnit, gi_.texture);
+        if (giBuffer_.active())
+            for (size_t b = 0; b < 3; ++b) gfx::bindTexture(kGIBufferUnits[b], giBuffer_.irradiance[b]);
     }
-    if (const unsigned g = sceneDepth_ ? sceneDepth_ : gi_.active() && giBuffer_.active() ? giBuffer_.normals : 0) {
-        rlActiveTextureSlot(kGINormalUnit);
-        rlEnableTexture(g);
-        rlActiveTextureSlot(0);
-    }
+    if (const unsigned g = sceneDepth_ ? sceneDepth_ : gi_.active() && giBuffer_.active() ? giBuffer_.normals : 0) gfx::bindTexture(kGINormalUnit, g);
     return scratch_;
 }
 

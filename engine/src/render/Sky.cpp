@@ -1,10 +1,10 @@
 #include "engine/render/Sky.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <algorithm>
 #include <cmath>
 
 #include <raymath.h>
-#include <rlgl.h>
 
 #include "engine/core/Log.hpp"
 #include "engine/render/MaterialLibrary.hpp"
@@ -83,7 +83,7 @@ Environment skyEnvironment(const Environment& base, const SkyState& sky, const S
 }
 
 SkyRenderer::~SkyRenderer() {
-    if (valid_) UnloadShader(shader_);
+    if (valid_) gfx::unloadProgram(shader_);
     if (cube_.vertexCount) UnloadMesh(cube_);
     if (material_.maps) MemFree(material_.maps);
 }
@@ -104,15 +104,15 @@ void SkyRenderer::compile() {
         TraceLog(LOG_WARNING, "SKY: can't build the sky shader (missing include?)");
         return;
     }
-    const Shader s = LoadShaderFromMemory(vs.code.c_str(), fs.code.c_str());
-    if (s.id == 0 || s.id == rlGetShaderIdDefault()) {
+    const Shader s = gfx::loadProgram(vs.code.c_str(), fs.code.c_str());
+    if (s.id == 0 || gfx::isDefault(s)) {
         TraceLog(LOG_WARNING, "SKY: sky shader failed to compile (see above); %s", valid_ ? "keeping the last one" : "no sky");
         return;
     }
-    if (valid_) UnloadShader(shader_);
+    if (valid_) gfx::unloadProgram(shader_);
     shader_ = s;
     valid_ = true;
-    for (size_t i = 0; i < kUniforms.size(); ++i) locs_[i] = GetShaderLocation(shader_, kUniforms[i]);
+    for (size_t i = 0; i < kUniforms.size(); ++i) locs_[i] = gfx::uniformLocation(shader_, kUniforms[i]);
 }
 
 void SkyRenderer::draw(const Camera3D& camera, const SkySettings& settings, const SkyState& state, float exposure, float seconds, bool hdr,
@@ -128,33 +128,33 @@ void SkyRenderer::draw(const Camera3D& camera, const SkySettings& settings, cons
     if (!material_.maps) material_ = LoadMaterialDefault();
     material_.shader = shader_;
 
-    const auto set = [&](Loc l, const void* v, int type) {
-        if (locs_[l] >= 0) SetShaderValue(shader_, locs_[l], v, type);
+    const auto set = [&](Loc l, const void* v, gfx::Uniform type) {
+        if (locs_[l] >= 0) gfx::setUniform(shader_, locs_[l], v, type);
     };
-    set(SunDir, &state.sunDir, SHADER_UNIFORM_VEC3);
-    set(MoonDir, &state.moonDir, SHADER_UNIFORM_VEC3);
-    set(SunSize, &settings.sunSize, SHADER_UNIFORM_FLOAT);
-    set(CloudCover, &settings.cloudCover, SHADER_UNIFORM_FLOAT);
-    set(CloudSpeed, &settings.cloudSpeed, SHADER_UNIFORM_FLOAT);
-    set(SkyTime, &seconds, SHADER_UNIFORM_FLOAT);
-    set(Exposure, &exposure, SHADER_UNIFORM_FLOAT);
-    set(MoonFraction, &state.moonPhase.fraction, SHADER_UNIFORM_FLOAT);
+    set(SunDir, &state.sunDir, gfx::Uniform::Vec3);
+    set(MoonDir, &state.moonDir, gfx::Uniform::Vec3);
+    set(SunSize, &settings.sunSize, gfx::Uniform::Float);
+    set(CloudCover, &settings.cloudCover, gfx::Uniform::Float);
+    set(CloudSpeed, &settings.cloudSpeed, gfx::Uniform::Float);
+    set(SkyTime, &seconds, gfx::Uniform::Float);
+    set(Exposure, &exposure, gfx::Uniform::Float);
+    set(MoonFraction, &state.moonPhase.fraction, gfx::Uniform::Float);
     const int hdrOut = hdr ? 1 : 0;
-    set(HdrOutput, &hdrOut, SHADER_UNIFORM_INT);
+    set(HdrOutput, &hdrOut, gfx::Uniform::Int);
     const int drawBodies = bodies ? 1 : 0;
-    set(SkyBodies, &drawBodies, SHADER_UNIFORM_INT);
-    set(NightBrightness, &settings.nightBrightness, SHADER_UNIFORM_FLOAT);
-    set(MoonBrightness, &settings.moonBrightness, SHADER_UNIFORM_FLOAT);
+    set(SkyBodies, &drawBodies, gfx::Uniform::Int);
+    set(NightBrightness, &settings.nightBrightness, gfx::Uniform::Float);
+    set(MoonBrightness, &settings.moonBrightness, gfx::Uniform::Float);
 
-    rlDrawRenderBatchActive();
-    rlDisableDepthTest();
-    rlDisableDepthMask();
-    rlDisableBackfaceCulling(); // we're inside the cube
-    DrawMesh(cube_, material_, MatrixTranslate(camera.position.x, camera.position.y, camera.position.z));
-    rlDrawRenderBatchActive();
-    rlEnableBackfaceCulling();
-    rlEnableDepthMask();
-    rlEnableDepthTest();
+    gfx::flush();
+    gfx::setDepthTest(false);
+    gfx::setDepthWrite(false);
+    gfx::setCulling(false); // we're inside the cube
+    gfx::drawMesh(cube_, material_, MatrixTranslate(camera.position.x, camera.position.y, camera.position.z));
+    gfx::flush();
+    gfx::setCulling(true);
+    gfx::setDepthWrite(true);
+    gfx::setDepthTest(true);
 }
 
 } // namespace eng

@@ -34,7 +34,6 @@
 
 #include <imgui_stdlib.h>
 #include <rlImGui.h>
-#include <rlgl.h>
 
 #include <engine/core/Profiler.hpp>
 #include <engine/core/Application.hpp>

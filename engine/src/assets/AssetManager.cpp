@@ -1,4 +1,5 @@
 #include "engine/assets/AssetManager.hpp"
+#include "engine/gfx/Gfx.hpp"
 #include "engine/assets/Gltf.hpp"
 #include "engine/plugin/Plugins.hpp"
 
@@ -66,7 +67,7 @@ struct MeshBuilder {
             return p;
         };
         m.vertices = copy(pos), m.normals = copy(nor), m.texcoords = copy(uv);
-        UploadMesh(&m, false);
+        gfx::uploadMesh(m, false);
         return m;
     }
 };
@@ -107,7 +108,7 @@ Mesh quadMesh() {
     m.normals = static_cast<float*>(MemAlloc(sizeof nor)), std::copy(nor, nor + 18, m.normals);
     m.texcoords = static_cast<float*>(MemAlloc(sizeof uv)), std::copy(uv, uv + 12, m.texcoords);
     m.indices = static_cast<unsigned short*>(MemAlloc(sizeof idx)), std::copy(idx, idx + 6, m.indices);
-    UploadMesh(&m, false);
+    gfx::uploadMesh(m, false);
     return m;
 }
 

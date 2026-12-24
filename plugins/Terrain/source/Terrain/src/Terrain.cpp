@@ -1,4 +1,5 @@
 #include "terrain/Terrain.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -73,7 +74,7 @@ Model upload(GridMesh&& g) {
     m.texcoords = copy(g.texcoords);
     m.colors = copy(g.colors);
     m.indices = copy(g.indices);
-    UploadMesh(&m, false);
+    gfx::uploadMesh(m, false);
     for (float** p : {&m.vertices, &m.normals, &m.texcoords}) MemFree(*p), *p = nullptr;
     MemFree(m.colors), m.colors = nullptr;
     return LoadModelFromMesh(m);

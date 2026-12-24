@@ -1,24 +1,24 @@
 #include "engine/render/Shadows.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 
 #include <raymath.h>
-#include <rlgl.h>
 
 namespace eng {
 
 ShadowRenderer::~ShadowRenderer() {
     release();
-    if (valid_) UnloadShader(shader_);
+    if (valid_) gfx::unloadProgram(shader_);
     if (material_.maps) MemFree(material_.maps);
-    if (instancedShader_.id) UnloadShader(instancedShader_);
+    if (instancedShader_.id) gfx::unloadProgram(instancedShader_);
     if (instancedMaterial_.maps) MemFree(instancedMaterial_.maps);
 }
 
 void ShadowRenderer::release() {
-    if (fbo_) rlUnloadFramebuffer(fbo_); // also frees the attached depth texture
+    if (fbo_) gfx::destroyFramebuffer(fbo_); // also frees the attached depth texture
     fbo_ = 0;
     depth_ = {};
     frame_.count = frame_.far = 0;
@@ -33,13 +33,13 @@ void ShadowRenderer::compile(const shader::Reader& read) {
         TraceLog(LOG_WARNING, "SHADOWS: content/shaders/shadow.vs/.fs missing: no shadows");
         return;
     }
-    shader_ = LoadShaderFromMemory(vs.code.c_str(), fs.code.c_str());
-    valid_ = shader_.id != 0 && shader_.id != rlGetShaderIdDefault();
+    shader_ = gfx::loadProgram(vs.code.c_str(), fs.code.c_str());
+    valid_ = shader_.id != 0 && !gfx::isDefault(shader_);
     if (!valid_) return TraceLog(LOG_WARNING, "SHADOWS: depth shader failed to compile: no shadows");
     material_ = LoadMaterialDefault();
     material_.shader = shader_;
-    instancedShader_ = LoadShaderFromMemory(withDefine(vs.code, "INSTANCED").c_str(), fs.code.c_str());
-    if (instancedShader_.id == rlGetShaderIdDefault()) instancedShader_ = {}; // ordinary draws only
+    instancedShader_ = gfx::loadProgram(withDefine(vs.code, "INSTANCED").c_str(), fs.code.c_str());
+    if (gfx::isDefault(instancedShader_)) instancedShader_ = {}; // ordinary draws only
     instancedMaterial_ = LoadMaterialDefault();
     instancedMaterial_.shader = instancedShader_;
 }
@@ -47,11 +47,11 @@ void ShadowRenderer::compile(const shader::Reader& read) {
 bool ShadowRenderer::ensureTarget(int width, int height) {
     if (fbo_ && depth_.width == width && depth_.height == height) return true;
     release();
-    fbo_ = rlLoadFramebuffer();
+    fbo_ = gfx::createFramebuffer();
     if (!fbo_) return false;
-    depth_ = {rlLoadTextureDepth(width, height, false), width, height, 1, 19 /* depth */};
-    rlFramebufferAttach(fbo_, depth_.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
-    if (!depth_.id || !rlFramebufferComplete(fbo_)) {
+    depth_ = {gfx::createDepthTexture(width, height), width, height, 1, 19 /* depth */};
+    gfx::attach(fbo_, depth_.id, -1);
+    if (!depth_.id || !gfx::framebufferComplete(fbo_)) {
         TraceLog(LOG_WARNING, "SHADOWS: couldn't create a %dx%d shadow map", width, height);
         release();
         return false;
@@ -123,9 +123,9 @@ void ShadowRenderer::drawRuns(std::span<const Cascade* const> tiles, int tileCou
             bound = r.tile;
             const Cascade& cs = *tiles[static_cast<size_t>(r.tile)];
             const Vector4 t = atlasTile(r.tile, tileCount);
-            rlViewport(static_cast<int>(t.x * static_cast<float>(depth_.width)), static_cast<int>(t.y * static_cast<float>(depth_.height)), res, res);
-            rlSetMatrixProjection(cs.proj);
-            rlSetMatrixModelview(cs.view);
+            gfx::viewport(static_cast<int>(t.x * static_cast<float>(depth_.width)), static_cast<int>(t.y * static_cast<float>(depth_.height)), res, res);
+            gfx::setProjectionMatrix(cs.proj);
+            gfx::setViewMatrix(cs.view);
         }
         const Model& m = *r.model;
         if (instancing && static_cast<int>(r.count) >= std::max(instancing_.minBatch, 2)) {
@@ -134,7 +134,7 @@ void ShadowRenderer::drawRuns(std::span<const Cascade* const> tiles, int tileCou
             continue;
         }
         for (uint32_t i = r.first; i < r.first + r.count; ++i)
-            for (int k = 0; k < m.meshCount; ++k) DrawMesh(m.meshes[k], material_, instances_.items()[i].matrix());
+            for (int k = 0; k < m.meshCount; ++k) gfx::drawMesh(m.meshes[k], material_, instances_.items()[i].matrix());
         drawCalls_ += r.count * static_cast<uint32_t>(m.meshCount);
     }
 }
@@ -172,27 +172,27 @@ const ShadowFrame& ShadowRenderer::render(std::span<const Caster> casters, const
         placed_.push_back({&c, Vector3Transform({b.x, b.y, b.z}, t), b.w * scale});
     }
 
-    rlDrawRenderBatchActive();
-    const Matrix proj0 = rlGetMatrixProjection(), view0 = rlGetMatrixModelview();
-    rlEnableFramebuffer(fbo_);
-    rlEnableDepthTest();
-    rlDisableBackfaceCulling(); // single-sided meshes (planes, leaves) still cast
+    gfx::flush();
+    const Matrix proj0 = gfx::projectionMatrix(), view0 = gfx::viewMatrix();
+    gfx::bindFramebuffer(fbo_);
+    gfx::setDepthTest(true);
+    gfx::setCulling(false); // single-sided meshes (planes, leaves) still cast
     const auto tilePixels = [&](int i) {
         const Vector4 t = atlasTile(i, tiles);
         return std::array<int, 2>{static_cast<int>(t.x * static_cast<float>(depth_.width)), static_cast<int>(t.y * static_cast<float>(depth_.height))};
     };
     if (!s.farShadows || farRedraw) { // everything
-        rlViewport(0, 0, depth_.width, depth_.height);
-        rlClearScreenBuffers();
+        gfx::viewport(0, 0, depth_.width, depth_.height);
+        gfx::clearColorAndDepth();
     } else { // just the cascades' tiles: the far map stays
-        rlEnableScissorTest();
+        gfx::setScissor(true);
         for (int i = 0; i < n; ++i) {
             const auto [x, y] = tilePixels(i);
-            rlViewport(x, y, res, res);
-            rlScissor(x, y, res, res);
-            rlClearScreenBuffers();
+            gfx::viewport(x, y, res, res);
+            gfx::setScissor(true, x, y, res, res);
+            gfx::clearColorAndDepth();
         }
-        rlDisableScissorTest();
+        gfx::setScissor(false);
     }
     // Every map's casters first, so the instances go to the GPU in one upload; then the draws.
     instances_.clear();
@@ -206,12 +206,12 @@ const ShadowFrame& ShadowRenderer::render(std::span<const Caster> casters, const
     }
     drawRuns(maps, tiles, res);
     if (!s.farShadows) far_.valid = false;
-    rlDrawRenderBatchActive();
-    rlEnableBackfaceCulling();
-    rlDisableFramebuffer();
-    rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());
-    rlSetMatrixProjection(proj0);
-    rlSetMatrixModelview(view0);
+    gfx::flush();
+    gfx::setCulling(true);
+    gfx::bindFramebuffer(0);
+    gfx::viewport(0, 0, GetRenderWidth(), GetRenderHeight());
+    gfx::setProjectionMatrix(proj0);
+    gfx::setViewMatrix(view0);
 
     frame_.count = n;
     frame_.map = depth_;

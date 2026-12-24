@@ -1,4 +1,5 @@
 #include "ViewportTools.hpp"
+#include "engine/gfx/Gfx.hpp"
 #include "PlayChanges.hpp"
 
 #include <algorithm>
@@ -9,7 +10,6 @@
 #include <imgui.h>
 #include <ImGuizmo.h>
 #include <raymath.h>
-#include <rlgl.h>
 
 #include <engine/scene/CameraRig.hpp>
 #include <engine/scene/Components.hpp>
@@ -257,10 +257,10 @@ void drawSelectionBox(const Scene& scene, entt::entity e, Color color) {
         return;
     }
     // The mesh's own bounds, drawn in its space: the box turns and scales with the object.
-    rlPushMatrix();
-    rlMultMatrixf(MatrixToFloatV(meshMatrix(*model, *mr, hierarchy::worldMatrix(reg, e))).v);
+    gfx::pushMatrix();
+    gfx::multiply(meshMatrix(*model, *mr, hierarchy::worldMatrix(reg, e)));
     for (int i = 0; i < model->meshCount; ++i) DrawBoundingBox(GetMeshBoundingBox(model->meshes[i]), color);
-    rlPopMatrix();
+    gfx::popMatrix();
 }
 
 void drawPartition(const Scene& scene, Vector3 eye, std::span<const eng::WorldPartition::Cell> unloaded) {
@@ -303,10 +303,10 @@ void drawHelpers(const Scene& scene, const Selection& selection, const OverlayFl
         const auto pose = hierarchy::worldPose(reg, e);
         const bool emitter = reg.all_of<ParticleEmitter>(e);
         if (const auto* v = reg.try_get<PostProcess>(e); v && !v->unbound) { // its box (the unit cube, scaled and turned)
-            rlPushMatrix();
-            rlMultMatrixf(MatrixToFloatV(hierarchy::worldMatrix(reg, e)).v);
+            gfx::pushMatrix();
+            gfx::multiply(hierarchy::worldMatrix(reg, e));
             DrawCubeWiresV({0, 0, 0}, {1, 1, 1}, selection.contains(e) ? Color{200, 120, 255, 255} : Color{160, 110, 220, 140});
-            rlPopMatrix();
+            gfx::popMatrix();
         }
         if (const auto* light = reg.try_get<Light>(e)) { // a bulb in its own colour, and how far it reaches (selected)
             DrawSphereWires(pose.position, 0.15f, 6, 8, Color{light->color.r, light->color.g, light->color.b, 255});

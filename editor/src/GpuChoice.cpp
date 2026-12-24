@@ -7,13 +7,16 @@
 
 #include <engine/core/Platform.hpp>
 
+namespace eng::gfx {
+std::string rendererName(); // engine/gfx/Gfx.hpp, which brings raylib.h: it and windows.h can't share a file
+}
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 #endif
 
-extern "C" void* glfwGetProcAddress(const char* name); // raylib's GLFW: the context's functions
 
 #ifdef _WIN32
 // NVIDIA Optimus and AMD PowerXpress laptops read these from the .exe when their OpenGL driver loads
@@ -79,14 +82,6 @@ void apply(Choice choice) {
 #endif
 }
 
-std::string renderer() {
-    using GetString = const unsigned char* (*)(unsigned);
-    const auto get = reinterpret_cast<GetString>(glfwGetProcAddress("glGetString"));
-    if (!get) return {};
-    constexpr unsigned kVendor = 0x1F00, kRenderer = 0x1F01;
-    const auto* v = get(kVendor);
-    const auto* r = get(kRenderer);
-    return std::string(r ? reinterpret_cast<const char*>(r) : "?") + (v ? std::string(" (") + reinterpret_cast<const char*>(v) + ")" : std::string{});
-}
+std::string renderer() { return eng::gfx::rendererName(); }
 
 } // namespace editor::gpu

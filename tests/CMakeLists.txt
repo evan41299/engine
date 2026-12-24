@@ -3,6 +3,9 @@ add_executable(engine_tests smoke_test.cpp)
 target_link_libraries(engine_tests PRIVATE eng::physics eng::warnings)
 add_test(NAME engine_tests COMMAND engine_tests)
 
+# No rlgl or raw GL outside engine/src/gfx (the graphics backend boundary).
+add_test(NAME gfx_boundary COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/gfx_boundary.cmake)
+
 add_executable(shader_tests shader_test.cpp)
 target_link_libraries(shader_tests PRIVATE eng::shadertools eng::warnings)
 add_test(NAME shader_tests COMMAND shader_tests)

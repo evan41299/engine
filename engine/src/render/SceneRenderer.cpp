@@ -1,4 +1,5 @@
 #include <chrono>
+#include "engine/gfx/Gfx.hpp"
 #include "engine/render/SceneRenderer.hpp"
 #include "engine/scene/SceneSubsystem.hpp"
 #include "engine/render/ShaderBuild.hpp"
@@ -8,11 +9,9 @@
 #include <cmath>
 #include <numeric>
 
-#include <rlgl.h>
 
 #include "engine/assets/AssetManager.hpp"
 #include "engine/core/Profiler.hpp"
-#include "engine/render/GlExt.hpp"
 #include "engine/render/MaterialLibrary.hpp"
 #include "engine/render/PostChain.hpp"
 #include "engine/scene/Components.hpp"
@@ -88,9 +87,9 @@ constexpr int kReflectionHdr = PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, kReflectio
 
 SceneRenderer::~SceneRenderer() {
     for (RenderTexture2D& t : reflectionTargets_) freeTarget(t);
-    if (depthShader_.id && depthShader_.id != rlGetShaderIdDefault()) UnloadShader(depthShader_);
+    if (depthShader_.id) gfx::unloadProgram(depthShader_);
     if (depthMaterial_.maps) MemFree(depthMaterial_.maps);
-    if (depthInstancedShader_.id && depthInstancedShader_.id != rlGetShaderIdDefault()) UnloadShader(depthInstancedShader_);
+    if (depthInstancedShader_.id) gfx::unloadProgram(depthInstancedShader_);
     if (depthInstancedMaterial_.maps) MemFree(depthInstancedMaterial_.maps);
 }
 
@@ -103,9 +102,9 @@ void SceneRenderer::drawDepth() {
         const auto fs = shader::preprocess("engine:shaders/depth.fs", read, shader::native());
         const auto load = [&](bool instanced) {
             if (!vs.problems.empty() || !fs.problems.empty()) return Shader{};
-            const Shader s = instanced ? LoadShaderFromMemory(withDefine(vs.code, "INSTANCED").c_str(), withDefine(fs.code, "INSTANCED").c_str())
-                                       : LoadShaderFromMemory(vs.code.c_str(), fs.code.c_str());
-            if (!s.id || s.id == rlGetShaderIdDefault()) return Shader{};
+            const Shader s = instanced ? gfx::loadProgram(withDefine(vs.code, "INSTANCED").c_str(), withDefine(fs.code, "INSTANCED").c_str())
+                                       : gfx::loadProgram(vs.code.c_str(), fs.code.c_str());
+            if (!s.id || gfx::isDefault(s)) return Shader{};
             // Drivers finish compiling at the first draw (Intel's Windows GL hung there once): do that
             // draw now, into the G-buffer it will draw to, inside a zone that names the variant.
             ENG_PROFILE_DYNAMIC(instanced ? "Depth Shader First Draw (instanced)" : "Depth Shader First Draw");
@@ -123,7 +122,7 @@ void SceneRenderer::drawDepth() {
     if (!depthShader_.id) return;
     ENG_PROFILE("Depth Draws"); // the first draw is where a driver really compiles the shader
     drawBatches(true, nullptr);
-    rlDrawRenderBatchActive();
+    gfx::flush();
 }
 
 void SceneRenderer::buildBatches() {
@@ -201,10 +200,10 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
     shader::Blend blend = shader::Blend::Opaque;
     const auto setBlend = [&](shader::Blend want) {
         if (want == blend) return;
-        rlDrawRenderBatchActive();
-        rlSetBlendMode(want == shader::Blend::Additive ? RL_BLEND_ADDITIVE : RL_BLEND_ALPHA);
-        if (want == shader::Blend::Opaque) rlEnableDepthMask();
-        else rlDisableDepthMask();
+        gfx::flush();
+        gfx::setBlend(want == shader::Blend::Additive ? gfx::Blend::Additive : gfx::Blend::Alpha);
+        if (want == shader::Blend::Opaque) gfx::setDepthWrite(true);
+        else gfx::setDepthWrite(false);
         blend = want;
     };
     // Two-sided materials (MasterLit's Two Sided): back faces too, in both passes.
@@ -214,17 +213,17 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
         if (sidedFor && *sidedFor == material) return;
         sidedFor = &material;
         if (const bool want = !materials_.twoSided(material); want != culling) {
-            rlDrawRenderBatchActive();
-            want ? rlEnableBackfaceCulling() : rlDisableBackfaceCulling();
+            gfx::flush();
+            want ? gfx::setCulling(true) : gfx::setCulling(false);
             culling = want;
         }
     };
     int fadeLoc = -1;
     float fade = 0.0f;
-    if (depthOnly && (fadeLoc = GetShaderLocation(depthShader_, "lodFade")) >= 0) SetShaderValue(depthShader_, fadeLoc, &fade, SHADER_UNIFORM_FLOAT);
+    if (depthOnly && (fadeLoc = gfx::uniformLocation(depthShader_, "lodFade")) >= 0) gfx::setUniform(depthShader_, fadeLoc, &fade, gfx::Uniform::Float);
     // The G-buffer keeps each material's roughness / metal (screen-space reflections read them).
-    const std::array<std::pair<Shader, int>, 2> surfaceLocs{std::pair{depthShader_, depthOnly ? GetShaderLocation(depthShader_, "surface") : -1},
-                                                            std::pair{depthInstancedShader_, depthOnly && depthInstancedShader_.id ? GetShaderLocation(depthInstancedShader_, "surface") : -1}};
+    const std::array<std::pair<Shader, int>, 2> surfaceLocs{std::pair{depthShader_, depthOnly ? gfx::uniformLocation(depthShader_, "surface") : -1},
+                                                            std::pair{depthInstancedShader_, depthOnly && depthInstancedShader_.id ? gfx::uniformLocation(depthInstancedShader_, "surface") : -1}};
     for (const Batch& b : batches_) {
         const Draw& d = draws_[b.draw];
         const Model& m = *d.model;
@@ -234,7 +233,7 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
                 if (opaque) {
                     const Vector2 surface = materials_.reflectivity(*last);
                     for (const auto& [shader, loc] : surfaceLocs)
-                        if (loc >= 0) SetShaderValue(shader, loc, &surface, SHADER_UNIFORM_VEC2);
+                        if (loc >= 0) gfx::setUniform(shader, loc, &surface, gfx::Uniform::Vec2);
                 }
             }
             if (!opaque) continue;
@@ -246,10 +245,10 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
             const auto one = [&](const Matrix& transform, float f) {
                 if (fadeLoc >= 0 && f != fade) { // the same pixels the lit pass will keep
                     fade = f;
-                    rlDrawRenderBatchActive();
-                    SetShaderValue(depthShader_, fadeLoc, &fade, SHADER_UNIFORM_FLOAT);
+                    gfx::flush();
+                    gfx::setUniform(depthShader_, fadeLoc, &fade, gfx::Uniform::Float);
                 }
-                for (int i = 0; i < m.meshCount; ++i) DrawMesh(m.meshes[i], depthMaterial_, transform);
+                for (int i = 0; i < m.meshCount; ++i) gfx::drawMesh(m.meshes[i], depthMaterial_, transform);
             };
             if (!b.instanced) one(d.transform, d.lodFade);
             else // no instanced depth shader: one by one, the same pixels
@@ -267,29 +266,29 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
         const Material& material = materials_.bind(d.renderer->material, d.renderer->tint, b.instanced);
         for (int i = 0; i < m.meshCount; ++i) {
             if (b.instanced) instances_.draw(m.meshes[i], material, b.first, b.count);
-            else DrawMesh(m.meshes[i], material, d.transform);
+            else gfx::drawMesh(m.meshes[i], material, d.transform);
         }
         stats->drawCalls += static_cast<uint32_t>(m.meshCount);
         if (b.instanced) stats->instancedDrawCalls += static_cast<uint32_t>(m.meshCount), stats->instances += b.count * static_cast<uint32_t>(m.meshCount);
     }
     if (!depthOnly) materials_.setLodFade(0.0f), setBlend(shader::Blend::Opaque);
-    if (!culling) rlDrawRenderBatchActive(), rlEnableBackfaceCulling();
+    if (!culling) gfx::flush(), gfx::setCulling(true);
 }
 
 void SceneRenderer::depthOnlyPrepass() { // depth only, into the target draw() is drawing to
     ENG_PROFILE_GPU("Depth Prepass");
-    rlColorMask(false, false, false, false);
+    gfx::setColorWrite(false, false, false, false);
     drawDepth();
-    rlColorMask(true, true, true, true);
+    gfx::setColorWrite(true, true, true, true);
 }
 
 void SceneRenderer::drawPrepass(const Camera3D& view) {
     (void)view;
-    prepassView_ = rlGetMatrixModelview(); // what BeginMode3D(view) set: positions rebuilt from depth must match exactly
-    prepassProjection_ = rlGetMatrixProjection();
-    rlDisableColorBlend(); // the G-buffer holds data (normal, depth in alpha): raylib's default alpha blending would mix it
+    prepassView_ = gfx::viewMatrix(); // what BeginMode3D(view) set: positions rebuilt from depth must match exactly
+    prepassProjection_ = gfx::projectionMatrix();
+    gfx::setBlending(false); // the G-buffer holds data (normal, depth in alpha): raylib's default alpha blending would mix it
     drawDepth();
-    rlEnableColorBlend();
+    gfx::setBlending(true);
     prepassDone_ = true;
 }
 
@@ -348,7 +347,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     // Frustum culling: a mesh whose world box is outside any plane of the view isn't drawn (or prepassed).
     {
         const Frustum planes = frustumOf(MatrixMultiply(MatrixLookAt(view.position, view.target, view.up),
-                                                        MatrixPerspective(view.fovy * DEG2RAD, aspect, RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR)));
+                                                        MatrixPerspective(view.fovy * DEG2RAD, aspect, gfx::kCullNear, gfx::kCullFar)));
         culled_ = 0;
         for (Draw& d : draws_) {
             if (d.ownBounds) {
@@ -570,10 +569,10 @@ void SceneRenderer::renderReflections(const Scene& scene, const Camera3D& view, 
             t = makeTarget(tw, th, kReflectionHdr, true);
             if (!t.id) t = makeTarget(tw, th, kReflectionLdr, true); // no float targets: clamped, but still a reflection
             if (!t.id) break;
-            rlTextureParameters(t.texture.id, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_MIP_LINEAR); // blur = a higher mip
+            gfx::setMinFilterMipmapped(t.texture.id); // blur = a higher mip
         }
         drawReflection(scene, view, i, t);
-        const int mips = gl::generateMipmaps(t.texture.id, tw, th, t.texture.format); // every frame: quietly
+        const int mips = gfx::generateMipmaps(t.texture.id, tw, th, t.texture.format); // every frame: quietly
         t.texture.mipmaps = mips;
         r.frame.texture = t.texture.id;
         r.frame.maxLod = static_cast<float>(std::max(mips - 1, 0));
@@ -595,7 +594,7 @@ void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, siz
     const Camera3D mirror = mirrorCamera(view, r.plane);
     const float aspect = static_cast<float>(target.texture.width) / static_cast<float>(target.texture.height);
     const Matrix v = MatrixLookAt(mirror.position, mirror.target, mirror.up);
-    const Matrix p = MatrixPerspective(view.fovy * DEG2RAD, aspect, RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR);
+    const Matrix p = MatrixPerspective(view.fovy * DEG2RAD, aspect, gfx::kCullNear, gfx::kCullFar);
     // Cut everything under the surface (a hair below it, so what stands on it keeps its feet).
     const Matrix oblique = obliqueProjection(p, planeInView({r.plane.n, r.plane.d + 0.02f}, v));
     const Frustum planes = frustumOf(MatrixMultiply(v, p));
@@ -608,8 +607,8 @@ void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, siz
     BeginMode3D(mirror);
     const float now = static_cast<float>(GetTime());
     if (skyState_) sky_.draw(mirror, scene.world().sky, *skyState_, env_.exposure, now, true);
-    rlDrawRenderBatchActive();
-    rlSetMatrixProjection(oblique);
+    gfx::flush();
+    gfx::setProjectionMatrix(oblique);
 
     materials_.setEnvironment(env_);
     materials_.beginFrame(mirror.position, Vector3Subtract(mirror.target, mirror.position), now);
@@ -622,10 +621,10 @@ void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, siz
         if (r.plane.distance(d.center) + std::max({d.extent.x, d.extent.y, d.extent.z}) * 1.8f < 0.0f) continue; // wholly under it
         const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
         const Model& m = *d.coarse(); // reflections are blurred and smaller: a level coarser
-        for (int i = 0; i < m.meshCount; ++i) DrawMesh(m.meshes[i], material, d.transform);
+        for (int i = 0; i < m.meshCount; ++i) gfx::drawMesh(m.meshes[i], material, d.transform);
         reflectionDraws_ += static_cast<uint32_t>(m.meshCount);
     }
-    rlDrawRenderBatchActive();
+    gfx::flush();
     EndMode3D();
     EndTextureMode();
     r.frame = {};
@@ -664,9 +663,9 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     if (prepass_ && !prepassDone_ && !wire) depthOnlyPrepass(); // wireframe shows hidden edges too
     prepassDone_ = false;
 
-    if (wire) rlDrawRenderBatchActive(), rlEnableWireMode();
+    if (wire) gfx::flush(), gfx::setWireframe(true);
     drawBatches(false, &stats);
-    if (wire) rlDrawRenderBatchActive(), rlDisableWireMode();
+    if (wire) gfx::flush(), gfx::setWireframe(false);
     materials_.setViewMode(0);
     stats.shadowDrawCalls = shadowed_ ? shadows_.drawCalls() : 0;
     stats.shadowInstancedDrawCalls = shadowed_ ? shadows_.instancedDrawCalls() : 0;

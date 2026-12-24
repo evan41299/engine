@@ -1,4 +1,5 @@
 #include "engine/render/Lods.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -68,7 +69,7 @@ Mesh toMesh(const lod::MeshData& d) {
         m.indices = static_cast<unsigned short*>(MemAlloc(static_cast<unsigned>(d.indices.size() * sizeof(unsigned short))));
         for (size_t i = 0; i < d.indices.size(); ++i) m.indices[i] = static_cast<unsigned short>(d.indices[i]);
     }
-    UploadMesh(&m, false);
+    gfx::uploadMesh(m, false);
     return m;
 }
 

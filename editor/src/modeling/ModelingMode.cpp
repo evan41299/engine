@@ -1,4 +1,5 @@
 #include "modeling/ModelingMode.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +10,6 @@
 
 #include <imgui.h>
 #include <raymath.h>
-#include <rlgl.h>
 
 #include <engine/assets/AssetManager.hpp>
 #include <engine/core/FileNames.hpp>
@@ -84,7 +84,7 @@ Model buildModel(const EditMesh& m) {
     std::memcpy(gm.normals, t.normals.data(), t.normals.size() * sizeof(Vector3));
     std::memcpy(gm.texcoords, t.uvs.data(), t.uvs.size() * sizeof(Vector2));
     GenMeshTangents(&gm);
-    UploadMesh(&gm, false);
+    gfx::uploadMesh(gm, false);
     return LoadModelFromMesh(gm);
 }
 
@@ -868,7 +868,7 @@ void ModelingMode::drawWorld(EditorContext& ctx, const Camera3D& cam) {
     if (!edit_ || worldVerts_.size() != edit_->mesh.verts.size()) return;
     const Session& s = *edit_;
     const auto lift = [&](Vector3 p) { return Vector3Lerp(p, cam.position, 0.003f); }; // over the faces, not into them
-    if (xray_) rlDrawRenderBatchActive(), rlDisableDepthTest();
+    if (xray_) gfx::flush(), gfx::setDepthTest(false);
     // selected faces, tinted
     for (size_t t = 0; t + 2 < tris_.size(); t += 3)
         if (s.sel.face(triFace_[t])) DrawTriangle3D(lift(worldVerts_[tris_[t]]), lift(worldVerts_[tris_[t + 1]]), lift(worldVerts_[tris_[t + 2]]), Color{255, 150, 40, 70});
@@ -891,7 +891,7 @@ void ModelingMode::drawWorld(EditorContext& ctx, const Camera3D& cam) {
             }
         }
     }
-    if (xray_) rlDrawRenderBatchActive(), rlEnableDepthTest();
+    if (xray_) gfx::flush(), gfx::setDepthTest(true);
     (void)ctx;
 }
 

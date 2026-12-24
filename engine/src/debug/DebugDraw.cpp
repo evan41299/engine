@@ -1,9 +1,9 @@
 #include "engine/debug/DebugDraw.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <algorithm>
 #include <cmath>
 
-#include <rlgl.h>
 
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
@@ -43,7 +43,7 @@ bool DebugDraw::hidden(const Shape& s, std::span<const std::string> hiddenChanne
 void DebugDraw::draw(std::span<const std::string> hiddenChannels) const {
     if (shapes_.empty()) return;
     for (const bool top : {false, true}) {
-        if (top) rlDrawRenderBatchActive(), rlDisableDepthTest();
+        if (top) gfx::flush(), gfx::setDepthTest(false);
         for (const Shape& s : shapes_) {
             if (s.onTop != top || s.kind == Kind::Text || hidden(s, hiddenChannels)) continue;
             switch (s.kind) {
@@ -63,14 +63,14 @@ void DebugDraw::draw(std::span<const std::string> hiddenChannels) const {
             }
             case Kind::Sphere: DrawSphereWires(s.a, s.radius, 8, 12, s.color); break;
             case Kind::Box: {
-                rlPushMatrix();
-                rlTranslatef(s.a.x, s.a.y, s.a.z);
+                gfx::pushMatrix();
+                gfx::translate(s.a.x, s.a.y, s.a.z);
                 Vector3 axis;
                 float angle;
                 QuaternionToAxisAngle(s.rotation, &axis, &angle);
-                if (angle != 0.0f) rlRotatef(angle * RAD2DEG, axis.x, axis.y, axis.z);
+                if (angle != 0.0f) gfx::rotate(angle * RAD2DEG, axis.x, axis.y, axis.z);
                 DrawCubeWiresV({0, 0, 0}, Vector3Scale(s.b, 2.0f), s.color);
-                rlPopMatrix();
+                gfx::popMatrix();
                 break;
             }
             case Kind::Point: {
@@ -82,7 +82,7 @@ void DebugDraw::draw(std::span<const std::string> hiddenChannels) const {
             case Kind::Text: break;
             }
         }
-        if (top) rlDrawRenderBatchActive(), rlEnableDepthTest();
+        if (top) gfx::flush(), gfx::setDepthTest(true);
     }
 }
 
@@ -109,14 +109,14 @@ void drawCollision(const Scene& scene) {
         const Color c = col.trigger ? Color{255, 220, 60, 255} : !body || body->type == BodyType::Static ? Color{90, 170, 255, 255} : Color{80, 255, 120, 255};
         const Vector3 s = pose.scale;
         if (col.shape == ColliderShape::Box || col.shape == ColliderShape::Hull) { // a hull: its bounds
-            rlPushMatrix();
-            rlTranslatef(pose.position.x, pose.position.y, pose.position.z);
+            gfx::pushMatrix();
+            gfx::translate(pose.position.x, pose.position.y, pose.position.z);
             Vector3 axis;
             float angle;
             QuaternionToAxisAngle(pose.rotation, &axis, &angle);
-            if (angle != 0.0f) rlRotatef(angle * RAD2DEG, axis.x, axis.y, axis.z);
+            if (angle != 0.0f) gfx::rotate(angle * RAD2DEG, axis.x, axis.y, axis.z);
             DrawCubeWiresV({0, 0, 0}, Vector3Scale(Vector3Multiply(col.halfExtents, s), 2.0f), c);
-            rlPopMatrix();
+            gfx::popMatrix();
         } else if (col.shape == ColliderShape::Capsule) { // as Scene and PhysicsWorld build it
             const float r = col.radius * std::max(s.x, s.z), half = std::max(col.halfExtents.y * s.y - r, 0.001f);
             const Vector3 up = Vector3RotateByQuaternion({0, half, 0}, pose.rotation);

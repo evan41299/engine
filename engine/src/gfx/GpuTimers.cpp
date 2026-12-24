@@ -1,15 +1,14 @@
-#include "engine/render/GpuTimers.hpp"
+#include "engine/core/Profiler.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <rlgl.h>
 
-#include "engine/render/GlExt.hpp"
-
-// raylib doesn't expose GL's query functions: looked up through gl::proc.
+// raylib doesn't expose GL's query functions: looked up through glProc.
 #if defined(_WIN32) || (defined(__GNUC__) && !defined(__EMSCRIPTEN__))
 #define ENG_GL_TIMERS 1
 #endif
 
-namespace eng {
+namespace eng::gfx {
 
 #ifdef ENG_GL_TIMERS
 namespace {
@@ -21,16 +20,16 @@ void (*getQueryObjectiv)(unsigned, unsigned, int*) = nullptr;
 void (*getQueryObjectui64v)(unsigned, unsigned, uint64_t*) = nullptr;
 
 template <class F> bool load(F& fn, const char* name) {
-    fn = reinterpret_cast<F>(gl::proc(name));
+    fn = reinterpret_cast<F>(glProc(name));
     return fn != nullptr;
 }
 
 } // namespace
 #endif
 
-const GpuTimerBackend* glGpuTimers() {
+const GpuTimerBackend* gpuTimers() {
 #ifdef ENG_GL_TIMERS
-    if (!gl::proc("glGenQueries") || rlGetVersion() < RL_OPENGL_33 || rlGetVersion() > RL_OPENGL_43) return nullptr;
+    if (!glProc("glGenQueries") || rlGetVersion() < RL_OPENGL_33 || rlGetVersion() > RL_OPENGL_43) return nullptr;
     static const bool ok = load(genQueries, "glGenQueries") && load(queryCounter, "glQueryCounter") &&
                            load(getQueryObjectiv, "glGetQueryObjectiv") && load(getQueryObjectui64v, "glGetQueryObjectui64v");
     static const GpuTimerBackend backend{
@@ -53,11 +52,4 @@ const GpuTimerBackend* glGpuTimers() {
 #endif
 }
 
-void glFinishAll() {
-    rlDrawRenderBatchActive();
-    using Finish = void (*)();
-    static const auto finish = reinterpret_cast<Finish>(gl::proc("glFinish"));
-    if (finish) finish();
-}
-
-} // namespace eng
+} // namespace eng::gfx

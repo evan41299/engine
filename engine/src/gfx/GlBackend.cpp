@@ -1,0 +1,243 @@
+// eng::gfx on OpenGL 3.3 / GLES 3 through raylib's rlgl, plus the few GL entry points rlgl doesn't wrap
+// (looked up through GLFW, which raylib's desktop build contains).
+#include "engine/gfx/Gfx.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <string>
+
+#include <raymath.h>
+#include <rlgl.h>
+
+#if defined(_WIN32)
+extern "C" void* glfwGetProcAddress(const char* name); // raylib's Windows build always has GLFW inside
+#define ENG_HAVE_GLFW true
+#elif defined(__GNUC__) && !defined(__EMSCRIPTEN__)
+extern "C" __attribute__((weak)) void* glfwGetProcAddress(const char* name); // weak: headless builds have no GLFW
+#define ENG_HAVE_GLFW (glfwGetProcAddress != nullptr)
+#else
+#define ENG_HAVE_GLFW false
+#endif
+
+namespace eng::gfx {
+
+namespace {
+
+constexpr unsigned kArrayBuffer = 0x8892, kStreamDraw = 0x88E0, kTexture2D = 0x0DE1;
+
+template <class F> F fn(const char* name) { return reinterpret_cast<F>(glProc(name)); }
+bool desktop() { return rlGetVersion() >= RL_OPENGL_33 && rlGetVersion() <= RL_OPENGL_43; }
+
+} // namespace
+
+void* glProc(const char* name) {
+#if defined(_WIN32) || (defined(__GNUC__) && !defined(__EMSCRIPTEN__))
+    if (ENG_HAVE_GLFW) return glfwGetProcAddress(name);
+#endif
+    (void)name;
+    return nullptr;
+}
+
+const Caps& caps() {
+    static const Caps c = [] {
+        Caps r;
+        r.desktopGL = desktop();
+        int major = 0, minor = 0;
+        if (const auto getInteger = fn<void (*)(unsigned, int*)>("glGetIntegerv"); getInteger && r.desktopGL) {
+            getInteger(0x821B, &major); // GL_MAJOR_VERSION
+            getInteger(0x821C, &minor);
+        }
+        const int v = major * 10 + minor;
+        r.uniformBuffers = rlGetVersion() >= RL_OPENGL_33; // GL 3.3 and GLES 3 both have them
+        r.baseInstance = v >= 42 && glProc("glDrawElementsInstancedBaseInstance");
+        r.compute = v >= 43 && glProc("glDispatchCompute");
+        return r;
+    }();
+    return c;
+}
+
+// ---- frame state ----
+void flush() { rlDrawRenderBatchActive(); }
+void setBlending(bool on) { on ? rlEnableColorBlend() : rlDisableColorBlend(); }
+void setBlend(Blend mode) { rlSetBlendMode(static_cast<int>(mode)); } // same order as rlBlendMode
+void setDepthTest(bool on) { on ? rlEnableDepthTest() : rlDisableDepthTest(); }
+void setDepthWrite(bool on) { on ? rlEnableDepthMask() : rlDisableDepthMask(); }
+void setCulling(bool backFaces) { backFaces ? rlEnableBackfaceCulling() : rlDisableBackfaceCulling(); }
+void setColorWrite(bool r, bool g, bool b, bool a) { rlColorMask(r, g, b, a); }
+void setWireframe(bool on) { on ? rlEnableWireMode() : rlDisableWireMode(); }
+void setScissor(bool on, int x, int y, int w, int h) {
+    if (!on) return rlDisableScissorTest();
+    rlEnableScissorTest();
+    rlScissor(x, y, w, h);
+}
+void scissorRect(int x, int y, int w, int h) { rlScissor(x, y, w, h); }
+void viewport(int x, int y, int w, int h) { rlViewport(x, y, w, h); }
+void clearColorAndDepth() { rlClearScreenBuffers(); }
+
+// ---- matrices ----
+Matrix viewMatrix() { return rlGetMatrixModelview(); }
+Matrix projectionMatrix() { return rlGetMatrixProjection(); }
+Matrix transformMatrix() { return rlGetMatrixTransform(); }
+void setViewMatrix(const Matrix& m) { rlSetMatrixModelview(m); }
+void setProjectionMatrix(const Matrix& m) { rlSetMatrixProjection(m); }
+void pushMatrix() { rlPushMatrix(); }
+void popMatrix() { rlPopMatrix(); }
+void translate(float x, float y, float z) { rlTranslatef(x, y, z); }
+void rotate(float degrees, float x, float y, float z) { rlRotatef(degrees, x, y, z); }
+void multiply(const Matrix& m) { rlMultMatrixf(MatrixToFloatV(m).v); }
+
+// ---- immediate mode ----
+void beginTriangles() { rlBegin(RL_TRIANGLES); }
+void vertex(float x, float y, float z) { rlVertex3f(x, y, z); }
+void end() { rlEnd(); }
+
+// ---- buffers and vertex arrays ----
+unsigned createVertexBuffer(const void* data, size_t bytes, bool dynamic) { return rlLoadVertexBuffer(data, static_cast<int>(bytes), dynamic); }
+unsigned createIndexBuffer(const void* data, size_t bytes, bool dynamic) { return rlLoadVertexBufferElement(data, static_cast<int>(bytes), dynamic); }
+void updateVertexBuffer(unsigned buffer, const void* data, size_t bytes, size_t offset) {
+    rlUpdateVertexBuffer(buffer, data, static_cast<int>(bytes), static_cast<int>(offset));
+}
+void updateIndexBuffer(unsigned buffer, const void* data, size_t bytes, size_t offset) {
+    rlUpdateVertexBufferElements(buffer, data, static_cast<int>(bytes), static_cast<int>(offset));
+}
+bool respecifyVertexBuffer(unsigned buffer, const void* data, size_t bytes) {
+    using BufferData = void (*)(unsigned target, std::ptrdiff_t size, const void* data, unsigned usage);
+    static const auto bufferData = desktop() ? fn<BufferData>("glBufferData") : nullptr;
+    if (!bufferData) return false;
+    rlEnableVertexBuffer(buffer);
+    bufferData(kArrayBuffer, static_cast<std::ptrdiff_t>(bytes), data, kStreamDraw);
+    rlDisableVertexBuffer();
+    return true;
+}
+void destroyBuffer(unsigned buffer) { rlUnloadVertexBuffer(buffer); }
+void bindVertexBuffer(unsigned buffer) { buffer ? rlEnableVertexBuffer(buffer) : rlDisableVertexBuffer(); }
+void bindIndexBuffer(unsigned buffer) { buffer ? rlEnableVertexBufferElement(buffer) : rlDisableVertexBufferElement(); }
+
+unsigned createVertexArray() { return rlLoadVertexArray(); }
+void destroyVertexArray(unsigned vao) { rlUnloadVertexArray(vao); }
+void bindVertexArray(unsigned vao) {
+    if (vao) rlEnableVertexArray(vao);
+    else rlDisableVertexArray();
+}
+void vertexAttribute(unsigned location, int components, size_t stride, size_t offset, unsigned divisor, Attrib type) {
+    const bool bytes = type == Attrib::UNorm8;
+    rlSetVertexAttribute(location, components, bytes ? RL_UNSIGNED_BYTE : RL_FLOAT, bytes, static_cast<int>(stride), static_cast<int>(offset));
+    rlSetVertexAttributeDivisor(location, static_cast<int>(divisor));
+    rlEnableVertexAttribute(location);
+}
+void disableVertexAttribute(unsigned location) { rlDisableVertexAttribute(location); }
+
+// ---- draws ----
+void drawArrays(int first, int count, int instances) {
+    if (instances == 1) rlDrawVertexArray(first, count);
+    else rlDrawVertexArrayInstanced(first, count, instances);
+}
+void drawIndexed16(int count, int instances, int firstIndex) {
+    if (instances == 1) rlDrawVertexArrayElements(firstIndex, count, nullptr);
+    else rlDrawVertexArrayElementsInstanced(firstIndex, count, nullptr, instances);
+}
+
+// ---- meshes ----
+void uploadMesh(Mesh& mesh, bool dynamic) { UploadMesh(&mesh, dynamic); }
+void drawMesh(const Mesh& mesh, const Material& material, const Matrix& transform) { DrawMesh(mesh, material, transform); }
+
+// ---- programs and uniforms ----
+namespace {
+constexpr int kUniformType[] = {RL_SHADER_UNIFORM_FLOAT, RL_SHADER_UNIFORM_VEC2,  RL_SHADER_UNIFORM_VEC3,  RL_SHADER_UNIFORM_VEC4,
+                                RL_SHADER_UNIFORM_INT,   RL_SHADER_UNIFORM_IVEC2, RL_SHADER_UNIFORM_IVEC3, RL_SHADER_UNIFORM_IVEC4,
+                                RL_SHADER_UNIFORM_SAMPLER2D};
+int rlType(Uniform t) { return kUniformType[static_cast<int>(t)]; }
+} // namespace
+
+Shader loadProgram(const char* vs, const char* fs) { return LoadShaderFromMemory(vs, fs); }
+unsigned compileProgram(const char* vs, const char* fs) {
+    const unsigned id = rlLoadShaderCode(vs, fs);
+    return id == rlGetShaderIdDefault() ? 0 : id;
+}
+void unloadProgram(const Shader& shader) {
+    if (shader.id && !isDefault(shader)) UnloadShader(shader);
+}
+void unloadProgram(unsigned program) {
+    if (program && program != rlGetShaderIdDefault()) rlUnloadShaderProgram(program);
+}
+bool isDefault(const Shader& shader) { return shader.id == rlGetShaderIdDefault(); }
+Shader defaultProgram() { return {rlGetShaderIdDefault(), rlGetShaderLocsDefault()}; }
+int uniformLocation(const Shader& shader, const char* name) { return GetShaderLocation(shader, name); }
+int uniformLocation(unsigned program, const char* name) { return rlGetLocationUniform(program, name); }
+void setUniform(const Shader& shader, int location, const void* value, Uniform type, int count) {
+    if (location >= 0) SetShaderValueV(shader, location, value, rlType(type), count);
+}
+void setUniform(const Shader& shader, int location, const Matrix& m) {
+    if (location >= 0) SetShaderValueMatrix(shader, location, m);
+}
+void setUniform(const Shader& shader, int location, const Texture2D& texture) {
+    if (location >= 0) SetShaderValueTexture(shader, location, texture);
+}
+void setUniform(int location, const void* value, Uniform type, int count) {
+    if (location >= 0) rlSetUniform(location, value, rlType(type), count);
+}
+void setUniform(int location, const Matrix& m) {
+    if (location >= 0) rlSetUniformMatrix(location, m);
+}
+void useProgram(unsigned program) { program ? rlEnableShader(program) : rlDisableShader(); }
+void setBatchProgram(const Shader& shader) { rlSetShader(shader.id, shader.locs); }
+void resetBatchProgram() { rlSetShader(rlGetShaderIdDefault(), rlGetShaderLocsDefault()); }
+
+// ---- textures ----
+unsigned createTexture(const void* data, int w, int h, int format, int mips) { return rlLoadTexture(data, w, h, format, mips); }
+unsigned createDepthTexture(int w, int h) { return rlLoadTextureDepth(w, h, false); }
+void destroyTexture(unsigned texture) { rlUnloadTexture(texture); }
+void bindTexture(int unit, unsigned texture, bool cubemap) {
+    rlActiveTextureSlot(unit);
+    cubemap ? rlEnableTextureCubemap(texture) : rlEnableTexture(texture);
+    if (unit) rlActiveTextureSlot(0);
+}
+void unbindTexture(int unit, bool cubemap) {
+    rlActiveTextureSlot(unit);
+    cubemap ? rlDisableTextureCubemap() : rlDisableTexture();
+    if (unit) rlActiveTextureSlot(0);
+}
+void setMinFilterMipmapped(unsigned texture) { rlTextureParameters(texture, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_MIP_LINEAR); }
+int generateMipmaps(unsigned texture, int width, int height, int format) {
+    using GenerateMipmap = void (*)(unsigned target);
+    static const auto generate = rlGetVersion() >= RL_OPENGL_33 ? fn<GenerateMipmap>("glGenerateMipmap") : nullptr;
+    if (!generate) {
+        int mips = 1;
+        rlGenTextureMipmaps(texture, width, height, format, &mips);
+        return mips;
+    }
+    rlDrawRenderBatchActive(); // anything batched that draws into it goes first
+    rlActiveTextureSlot(0);
+    rlEnableTexture(texture);
+    generate(kTexture2D);
+    rlDisableTexture();
+    return std::bit_width(static_cast<unsigned>(std::max({width, height, 1}))); // 1 + floor(log2(largest side))
+}
+void* readPixels(unsigned texture, int w, int h, int format) { return rlReadTexturePixels(texture, w, h, format); }
+unsigned whiteTexture() { return rlGetTextureIdDefault(); }
+
+// ---- render targets ----
+unsigned createFramebuffer() { return rlLoadFramebuffer(); }
+void destroyFramebuffer(unsigned fbo) { rlUnloadFramebuffer(fbo); }
+void attach(unsigned fbo, unsigned texture, int index) {
+    rlFramebufferAttach(fbo, texture, index < 0 ? RL_ATTACHMENT_DEPTH : RL_ATTACHMENT_COLOR_CHANNEL0 + index, RL_ATTACHMENT_TEXTURE2D, 0);
+}
+bool framebufferComplete(unsigned fbo) { return rlFramebufferComplete(fbo); }
+void bindFramebuffer(unsigned fbo) { fbo ? rlEnableFramebuffer(fbo) : rlDisableFramebuffer(); }
+void drawBuffers(int count) { rlActiveDrawBuffers(count); }
+
+// ---- sync and info ----
+void finish() {
+    rlDrawRenderBatchActive();
+    static const auto glFinish = fn<void (*)()>("glFinish");
+    if (glFinish) glFinish();
+}
+std::string rendererName() {
+    const auto getString = fn<const unsigned char* (*)(unsigned)>("glGetString");
+    if (!getString) return {};
+    const auto str = [&](unsigned e) { const unsigned char* s = getString(e); return s ? std::string(reinterpret_cast<const char*>(s)) : std::string{}; };
+    const std::string r = str(0x1F01), v = str(0x1F00); // GL_RENDERER, GL_VENDOR
+    return r.empty() ? r : v.empty() ? r : r + " (" + v + ")";
+}
+
+} // namespace eng::gfx

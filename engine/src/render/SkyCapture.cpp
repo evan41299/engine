@@ -1,11 +1,11 @@
 #include "engine/render/SkyCapture.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
 #include <raymath.h>
-#include <rlgl.h>
 
 #include "engine/core/Profiler.hpp"
 
@@ -67,16 +67,16 @@ bool SkyCapture::ensureTarget() {
     if (target_.id) return true;
     for (const int format : {PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16}) {
         RenderTexture2D t{};
-        t.id = rlLoadFramebuffer();
-        t.texture = {rlLoadTexture(nullptr, kFaceSize, kFaceSize, format, 1), kFaceSize, kFaceSize, 1, format};
-        rlFramebufferAttach(t.id, t.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
-        if (t.texture.id && rlFramebufferComplete(t.id)) {
-            rlDisableFramebuffer();
+        t.id = gfx::createFramebuffer();
+        t.texture = {gfx::createTexture(nullptr, kFaceSize, kFaceSize, format, 1), kFaceSize, kFaceSize, 1, format};
+        gfx::attach(t.id, t.texture.id, 0);
+        if (t.texture.id && gfx::framebufferComplete(t.id)) {
+            gfx::bindFramebuffer(0);
             target_ = t;
             return true;
         }
         UnloadRenderTexture(t);
-        rlDisableFramebuffer();
+        gfx::bindFramebuffer(0);
     }
     TraceLog(LOG_WARNING, "SKY: can't render to a float target: no sky capture for GI");
     return false;
@@ -99,7 +99,7 @@ bool SkyCapture::capture(const SkySettings& settings, const SkyState& state, flo
             EndMode3D();
         }
         EndTextureMode();
-        void* data = rlReadTexturePixels(target_.texture.id, kFaceSize, kFaceSize, target_.texture.format);
+        void* data = gfx::readPixels(target_.texture.id, kFaceSize, kFaceSize, target_.texture.format);
         if (!data) return false;
         float* out = pixels.data() + f * kTexels * 3;
         for (size_t i = 0; i < kTexels; ++i)

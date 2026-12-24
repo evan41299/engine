@@ -1,10 +1,10 @@
 #include "engine/render/ViewBuffers.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <optional>
 #include <string>
 
 #include <raymath.h>
-#include <rlgl.h>
 
 #include "engine/render/MaterialLibrary.hpp"
 #include "engine/render/MaterialParams.hpp"
@@ -29,10 +29,8 @@ Vector3 linear(Color c, float k) {
 }
 
 void bindUnit(int unit, unsigned texture) {
-    rlActiveTextureSlot(unit);
-    if (texture) rlEnableTexture(texture);
-    else rlDisableTexture();
-    rlActiveTextureSlot(0);
+    if (texture) gfx::bindTexture(unit, texture);
+    else gfx::unbindTexture(unit);
 }
 
 } // namespace
@@ -40,14 +38,14 @@ void bindUnit(int unit, unsigned texture) {
 ViewBuffers::~ViewBuffers() {
     release();
     for (Shader* s : {&shader_, &gtao_.shader, &blur_.shader})
-        if (s->id && s->id != rlGetShaderIdDefault()) UnloadShader(*s);
+        if (s->id) gfx::unloadProgram(*s);
 }
 
 void ViewBuffers::release() {
     freeTarget(gbuffer_, true); // the depth belongs to the scene target
     for (unsigned& t : extra_) {
-        if (t && half_.id) rlFramebufferAttach(half_.id, 0, RL_ATTACHMENT_COLOR_CHANNEL1 + static_cast<int>(&t - extra_.data()), RL_ATTACHMENT_TEXTURE2D, 0);
-        if (t) rlUnloadTexture(t);
+        if (t && half_.id) gfx::attach(half_.id, 0, 1 + static_cast<int>(&t - extra_.data()));
+        if (t) gfx::destroyTexture(t);
         t = 0;
     }
     freeTarget(half_);
@@ -65,10 +63,10 @@ bool ViewBuffers::ensure(int w, int h, unsigned depth) {
     half_ = makeTarget(std::max(1, (w + 1) / 2), std::max(1, (h + 1) / 2), PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, false);
     if (half_.id) // irradiance as a + b . n takes three RGBA16F targets (written together: MRT)
         for (size_t i = 0; i < extra_.size(); ++i) {
-            extra_[i] = rlLoadTexture(nullptr, half_.texture.width, half_.texture.height, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
-            rlFramebufferAttach(half_.id, extra_[i], RL_ATTACHMENT_COLOR_CHANNEL1 + static_cast<int>(i), RL_ATTACHMENT_TEXTURE2D, 0);
+            extra_[i] = gfx::createTexture(nullptr, half_.texture.width, half_.texture.height, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
+            gfx::attach(half_.id, extra_[i], 1 + static_cast<int>(i));
         }
-    if (!gbuffer_.id || !half_.id || !extra_[0] || !extra_[1] || !rlFramebufferComplete(half_.id)) {
+    if (!gbuffer_.id || !half_.id || !extra_[0] || !extra_[1] || !gfx::framebufferComplete(half_.id)) {
         release();
         return false;
     }
@@ -92,14 +90,14 @@ void ViewBuffers::compile() {
         TraceLog(LOG_WARNING, "GI: can't build gi_resolve.fs (missing include?): per-pixel GI");
         return;
     }
-    const Shader s = LoadShaderFromMemory(nullptr, fs.code.c_str());
-    if (!s.id || s.id == rlGetShaderIdDefault()) {
+    const Shader s = gfx::loadProgram(nullptr, fs.code.c_str());
+    if (!s.id || gfx::isDefault(s)) {
         TraceLog(LOG_WARNING, "GI: gi_resolve.fs failed to compile (see above)%s", shader_.id ? ": keeping the last one" : ": per-pixel GI");
         return;
     }
-    if (shader_.id && shader_.id != rlGetShaderIdDefault()) UnloadShader(shader_);
+    if (shader_.id) gfx::unloadProgram(shader_);
     shader_ = s;
-    const auto at = [&](const char* name) { return GetShaderLocation(shader_, name); };
+    const auto at = [&](const char* name) { return gfx::uniformLocation(shader_, name); };
     locs_ = {at("sceneNormals"), at("swaggiAtlas"), at("fullSize"), at("viewPos"), at("viewForward"), at("viewRight"),
              at("viewUp"), at("ambientSky"), at("ambientGround"), at("giFocus"), at("giIntensity"), at("swaggiLevelCount"), at("swaggiProbeDim"), at("swaggiLevelSpacing"),
              at("swaggiLevelBase"), at("swaggiLatticeOffset"), at("swaggiLevelFade"), at("swaggiNormalBias"), at("swaggiVisMargin")};
@@ -115,8 +113,8 @@ bool ViewBuffers::resolveGI(const GIFrame& gi, const Environment& env, const Mat
     }
     if (!shader_.id) return false;
 
-    const auto set = [&](int loc, const void* v, int type) {
-        if (loc >= 0) SetShaderValue(shader_, loc, v, type);
+    const auto set = [&](int loc, const void* v, gfx::Uniform type) {
+        if (loc >= 0) gfx::setUniform(shader_, loc, v, type);
     };
     // Camera basis from the view matrix rows (MatrixLookAt: right, up, back), scaled by the projection's
     // half-fov tangents; the depth terms linearize the depth buffer.
@@ -127,36 +125,36 @@ bool ViewBuffers::resolveGI(const GIFrame& gi, const Environment& env, const Mat
     (void)forward;
     const Vector3 sky = linear(env.ambientSky, env.ambientIntensity), ground = linear(env.ambientGround, env.ambientIntensity);
     const Vector3 fwd = Vector3Negate(back); // the forward the prepass drew with (lit shaders use the same camera)
-    set(locs_.normals, &kNormalUnit, SHADER_UNIFORM_INT);
-    set(locs_.atlas, &kAtlasUnit, SHADER_UNIFORM_INT);
-    set(locs_.viewRight, &right, SHADER_UNIFORM_VEC3);
-    set(locs_.viewUp, &up, SHADER_UNIFORM_VEC3);
-    set(locs_.fullSize, &full, SHADER_UNIFORM_VEC2);
-    set(locs_.viewPos, &eye, SHADER_UNIFORM_VEC3);
-    set(locs_.viewForward, &fwd, SHADER_UNIFORM_VEC3);
-    set(locs_.sky, &sky, SHADER_UNIFORM_VEC3);
-    set(locs_.ground, &ground, SHADER_UNIFORM_VEC3);
-    set(locs_.focus, gi.focus.data(), SHADER_UNIFORM_VEC3);
-    set(locs_.intensity, &gi.intensity, SHADER_UNIFORM_FLOAT);
-    set(locs_.levelCount, &gi.levels.count, SHADER_UNIFORM_INT);
-    set(locs_.probeDim, gi.levels.dim, SHADER_UNIFORM_IVEC3);
-    if (locs_.spacing >= 0) SetShaderValueV(shader_, locs_.spacing, gi.levels.spacing, SHADER_UNIFORM_FLOAT, SwagGI::MAX_GPU_LEVELS);
-    if (locs_.base >= 0) SetShaderValueV(shader_, locs_.base, gi.levels.base, SHADER_UNIFORM_IVEC3, SwagGI::MAX_GPU_LEVELS);
-    set(locs_.offset, &gi.levels.offset, SHADER_UNIFORM_FLOAT);
-    set(locs_.fade, &gi.levels.fade, SHADER_UNIFORM_FLOAT);
-    set(locs_.normalBias, &gi.normalBias, SHADER_UNIFORM_FLOAT);
-    set(locs_.visMargin, &gi.visMargin, SHADER_UNIFORM_FLOAT);
+    set(locs_.normals, &kNormalUnit, gfx::Uniform::Int);
+    set(locs_.atlas, &kAtlasUnit, gfx::Uniform::Int);
+    set(locs_.viewRight, &right, gfx::Uniform::Vec3);
+    set(locs_.viewUp, &up, gfx::Uniform::Vec3);
+    set(locs_.fullSize, &full, gfx::Uniform::Vec2);
+    set(locs_.viewPos, &eye, gfx::Uniform::Vec3);
+    set(locs_.viewForward, &fwd, gfx::Uniform::Vec3);
+    set(locs_.sky, &sky, gfx::Uniform::Vec3);
+    set(locs_.ground, &ground, gfx::Uniform::Vec3);
+    set(locs_.focus, gi.focus.data(), gfx::Uniform::Vec3);
+    set(locs_.intensity, &gi.intensity, gfx::Uniform::Float);
+    set(locs_.levelCount, &gi.levels.count, gfx::Uniform::Int);
+    set(locs_.probeDim, gi.levels.dim, gfx::Uniform::IVec3);
+    if (locs_.spacing >= 0) gfx::setUniform(shader_, locs_.spacing, gi.levels.spacing, gfx::Uniform::Float, SwagGI::MAX_GPU_LEVELS);
+    if (locs_.base >= 0) gfx::setUniform(shader_, locs_.base, gi.levels.base, gfx::Uniform::IVec3, SwagGI::MAX_GPU_LEVELS);
+    set(locs_.offset, &gi.levels.offset, gfx::Uniform::Float);
+    set(locs_.fade, &gi.levels.fade, gfx::Uniform::Float);
+    set(locs_.normalBias, &gi.normalBias, gfx::Uniform::Float);
+    set(locs_.visMargin, &gi.visMargin, gfx::Uniform::Float);
 
     BeginTextureMode(half_);
-    rlDisableColorBlend(); // data, not colors to blend
-    rlActiveDrawBuffers(3);
+    gfx::setBlending(false); // data, not colors to blend
+    gfx::drawBuffers(3);
     bindUnit(kAtlasUnit, gi.texture);
     bindUnit(kNormalUnit, gbuffer_.texture.id);
     BeginShaderMode(shader_);
     DrawRectangle(0, 0, half_.texture.width, half_.texture.height, WHITE); // every texel: the shader reads gl_FragCoord
     EndShaderMode(); // draws the batch, still unblended into all three
-    rlActiveDrawBuffers(1);
-    rlEnableColorBlend();
+    gfx::drawBuffers(1);
+    gfx::setBlending(true);
     EndTextureMode();
     return true;
 }
@@ -181,12 +179,12 @@ void ViewBuffers::build(Pass& pass, const char* swaggiFile) {
         pass.files.push_back(materials_.assets().path(k));
         pass.stamps.push_back(stampOf(pass.files.back()));
     }
-    const Shader s = built.problems.empty() ? LoadShaderFromMemory(nullptr, built.code.c_str()) : Shader{};
-    if (!s.id || s.id == rlGetShaderIdDefault()) {
+    const Shader s = built.problems.empty() ? gfx::loadProgram(nullptr, built.code.c_str()) : Shader{};
+    if (!s.id || gfx::isDefault(s)) {
         TraceLog(LOG_WARNING, "AO: %s failed to build%s", swaggiFile, pass.shader.id ? ": keeping the last one" : ": no contact shadows");
         return;
     }
-    if (pass.shader.id && pass.shader.id != rlGetShaderIdDefault()) UnloadShader(pass.shader);
+    if (pass.shader.id) gfx::unloadProgram(pass.shader);
     pass.shader = s;
     pass.shader.locs[SHADER_LOC_MAP_DIFFUSE] = -1; // raylib's batch would point texture0 at unit 0 (its white texture)
 }
@@ -225,40 +223,40 @@ bool ViewBuffers::resolveContactShadows(const SwagGI::AOSettings& a, const Matri
     aoScale_ = scale;
     aoMultiBounce_ = a.multiBounce;
 
-    const auto set = [](const Shader& s, const char* name, const void* v, int type) {
-        if (const int loc = GetShaderLocation(s, name); loc >= 0) SetShaderValue(s, loc, v, type);
+    const auto set = [](const Shader& s, const char* name, const void* v, gfx::Uniform type) {
+        if (const int loc = gfx::uniformLocation(s, name); loc >= 0) gfx::setUniform(s, loc, v, type);
     };
     const float tanHalfFovY = 1.0f / projection.m5, aspect = projection.m5 / projection.m0;
     const Shader& g = gtao_.shader;
-    set(g, "texture0", &kNormalUnit, SHADER_UNIFORM_INT);
-    if (const int loc = GetShaderLocation(g, "matView"); loc >= 0) SetShaderValueMatrix(g, loc, view);
-    set(g, "scale", &scale, SHADER_UNIFORM_INT);
-    set(g, "tanHalfFovY", &tanHalfFovY, SHADER_UNIFORM_FLOAT);
-    set(g, "aspect", &aspect, SHADER_UNIFORM_FLOAT);
-    set(g, "aoRadius", &a.radius, SHADER_UNIFORM_FLOAT);
-    set(g, "aoFalloff", &a.falloff, SHADER_UNIFORM_FLOAT);
-    set(g, "aoSlices", &a.slices, SHADER_UNIFORM_INT);
-    set(g, "aoSteps", &a.steps, SHADER_UNIFORM_INT);
-    set(g, "aoStrength", &a.strength, SHADER_UNIFORM_FLOAT);
-    set(g, "aoPower", &a.power, SHADER_UNIFORM_FLOAT);
-    set(g, "aoMaxScreenRadius", &a.maxScreenRadius, SHADER_UNIFORM_FLOAT);
-    set(g, "aoMaxDepth", &a.maxDepth, SHADER_UNIFORM_FLOAT);
+    set(g, "texture0", &kNormalUnit, gfx::Uniform::Int);
+    if (const int loc = gfx::uniformLocation(g, "matView"); loc >= 0) gfx::setUniform(g, loc, view);
+    set(g, "scale", &scale, gfx::Uniform::Int);
+    set(g, "tanHalfFovY", &tanHalfFovY, gfx::Uniform::Float);
+    set(g, "aspect", &aspect, gfx::Uniform::Float);
+    set(g, "aoRadius", &a.radius, gfx::Uniform::Float);
+    set(g, "aoFalloff", &a.falloff, gfx::Uniform::Float);
+    set(g, "aoSlices", &a.slices, gfx::Uniform::Int);
+    set(g, "aoSteps", &a.steps, gfx::Uniform::Int);
+    set(g, "aoStrength", &a.strength, gfx::Uniform::Float);
+    set(g, "aoPower", &a.power, gfx::Uniform::Float);
+    set(g, "aoMaxScreenRadius", &a.maxScreenRadius, gfx::Uniform::Float);
+    set(g, "aoMaxDepth", &a.maxDepth, gfx::Uniform::Float);
     const Shader& b = blur_.shader;
-    set(b, "texture0", &kRawAOUnit, SHADER_UNIFORM_INT);
-    set(b, "texture1", &kNormalUnit, SHADER_UNIFORM_INT);
-    set(b, "scale", &scale, SHADER_UNIFORM_INT);
-    set(b, "aoBlurRadius", &a.blurRadius, SHADER_UNIFORM_INT);
-    set(b, "aoMaxDepth", &a.maxDepth, SHADER_UNIFORM_FLOAT);
+    set(b, "texture0", &kRawAOUnit, gfx::Uniform::Int);
+    set(b, "texture1", &kNormalUnit, gfx::Uniform::Int);
+    set(b, "scale", &scale, gfx::Uniform::Int);
+    set(b, "aoBlurRadius", &a.blurRadius, gfx::Uniform::Int);
+    set(b, "aoMaxDepth", &a.maxDepth, gfx::Uniform::Float);
 
     bindUnit(kNormalUnit, gbuffer_.texture.id);
     for (auto [target, shader] : {std::pair{&aoRaw_, &g}, std::pair{&ao_, &b}}) {
         if (target == &ao_) bindUnit(kRawAOUnit, aoRaw_.texture.id);
         BeginTextureMode(*target);
-        rlDisableColorBlend();
+        gfx::setBlending(false);
         BeginShaderMode(*shader);
         DrawRectangle(0, 0, w, h, WHITE); // every texel: the shaders read gl_FragCoord
         EndShaderMode();
-        rlEnableColorBlend();
+        gfx::setBlending(true);
         EndTextureMode();
     }
     bindUnit(kRawAOUnit, 0);

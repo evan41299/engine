@@ -1,9 +1,9 @@
 #include "engine/render/GameView.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <vector>
 
 #include <raymath.h>
-#include <rlgl.h>
 
 #include "engine/core/Profiler.hpp"
 #include "engine/render/PostChain.hpp"
@@ -229,10 +229,10 @@ const Texture2D& GameView::draw(const Scene& scene, float alpha, int w, int h, b
         DrawTexturePro(img, {0, 0, static_cast<float>(img.width), -static_cast<float>(img.height)}, r, {0, 0}, 0.0f, WHITE);
         if (!hud || (cameraViews_ && views_[i].player == kAnyPlayer)) continue;
         BeginScissorMode(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.width), static_cast<int>(r.height));
-        rlPushMatrix();
-        rlTranslatef(r.x, r.y, 0.0f); // HUD pixels count from the view's own top-left
+        gfx::pushMatrix();
+        gfx::translate(r.x, r.y, 0.0f); // HUD pixels count from the view's own top-left
         hud(split ? std::optional<PlayerId>(views_[i].player) : std::nullopt, static_cast<int>(r.width), static_cast<int>(r.height));
-        rlPopMatrix();
+        gfx::popMatrix();
         EndScissorMode();
     }
     if (split) {

@@ -2,6 +2,7 @@
 // the sky capture GI rays read, and static geometry gathered from real meshes and materials.
 // Built with -DENGINE_RENDER_TESTS=ON.
 #include <cmath>
+#include "engine/gfx/Gfx.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -16,7 +17,6 @@
 #include <raylib.h>
 #include <raymath.h>
 
-#include <rlgl.h>
 
 #include <engine/core/Application.hpp>
 #include <engine/core/Jobs.hpp>
@@ -76,9 +76,9 @@ void skyCapture(MaterialLibrary& materials) {
     capture.capture(cloudy, state, 0.0f);
     constexpr int kSize = 48;
     RenderTexture2D rt{};
-    rt.id = rlLoadFramebuffer();
-    rt.texture = {rlLoadTexture(nullptr, kSize, kSize, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1), kSize, kSize, 1, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32};
-    rlFramebufferAttach(rt.id, rt.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
+    rt.id = gfx::createFramebuffer();
+    rt.texture = {gfx::createTexture(nullptr, kSize, kSize, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1), kSize, kSize, 1, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32};
+    gfx::attach(rt.id, rt.texture.id, 0);
     SkyRenderer skyRenderer(materials);
     const Vector3 fwd = Vector3Normalize({state.sunDir.x + 0.6f, 0.25f, state.sunDir.z + 0.7f}); // near the sun, across a face edge
     const Camera3D cam{{0, 0, 0}, fwd, {0, 1, 0}, 70.0f, CAMERA_PERSPECTIVE};
@@ -88,7 +88,7 @@ void skyCapture(MaterialLibrary& materials) {
     skyRenderer.draw(cam, cloudy, state, 1.0f, 0.0f, true, false);
     EndMode3D();
     EndTextureMode();
-    auto* px = static_cast<float*>(rlReadTexturePixels(rt.texture.id, kSize, kSize, rt.texture.format));
+    auto* px = static_cast<float*>(gfx::readPixels(rt.texture.id, kSize, kSize, rt.texture.format));
     const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, {0, 1, 0})), camUp = Vector3CrossProduct(right, fwd);
     const float halfTan = std::tan(35.0f * DEG2RAD);
     double errOk = 0, errMirror = 0;
@@ -316,11 +316,11 @@ void main() {
 })";
         const shader::Reader read = [&](const std::string& k) -> std::optional<std::string> { return k == "test:gi.fs" ? std::optional(fs) : materials.read(k); };
         const auto built = shader::preprocess("test:gi.fs", read, shader::native());
-        shader_ = LoadShaderFromMemory(nullptr, built.code.c_str());
-        ok_ = built.problems.empty() && shader_.id && shader_.id != rlGetShaderIdDefault();
+        shader_ = gfx::loadProgram(nullptr, built.code.c_str());
+        ok_ = built.problems.empty() && shader_.id && !gfx::isDefault(shader_);
     }
     ~GIProbeHarness() {
-        if (ok_) UnloadShader(shader_);
+        if (ok_) gfx::unloadProgram(shader_);
     }
     [[nodiscard]] bool ok() const { return ok_; }
 
@@ -335,44 +335,41 @@ void main() {
             put(0, pos[static_cast<size_t>(i)]);
             put(1, normals[static_cast<size_t>(i)]);
         }
-        const unsigned tex = rlLoadTexture(data.data(), n, 2, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
+        const unsigned tex = gfx::createTexture(data.data(), n, 2, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
         RenderTexture2D out{};
-        out.id = rlLoadFramebuffer();
-        out.texture = {rlLoadTexture(nullptr, n, 1, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1), n, 1, 1, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32};
-        rlFramebufferAttach(out.id, out.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
-        const auto at = [&](const char* name) { return GetShaderLocation(shader_, name); };
+        out.id = gfx::createFramebuffer();
+        out.texture = {gfx::createTexture(nullptr, n, 1, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1), n, 1, 1, PIXELFORMAT_UNCOMPRESSED_R32G32B32A32};
+        gfx::attach(out.id, out.texture.id, 0);
+        const auto at = [&](const char* name) { return gfx::uniformLocation(shader_, name); };
         const int pointsUnit = 1, atlasUnit = 12, blend = swaggiBlend ? 1 : 0;
-        SetShaderValue(shader_, at("points"), &pointsUnit, SHADER_UNIFORM_INT);
-        SetShaderValue(shader_, at("swaggiAtlas"), &atlasUnit, SHADER_UNIFORM_INT);
-        SetShaderValue(shader_, at("useSwaggiBlend"), &blend, SHADER_UNIFORM_INT);
-        SetShaderValue(shader_, at("giIntensity"), &gi.intensity, SHADER_UNIFORM_FLOAT);
-        SetShaderValue(shader_, at("giFocus"), gi.focus.data(), SHADER_UNIFORM_VEC3);
-        SetShaderValue(shader_, at("swaggiLevelCount"), &gi.levels.count, SHADER_UNIFORM_INT);
-        SetShaderValue(shader_, at("swaggiProbeDim"), gi.levels.dim, SHADER_UNIFORM_IVEC3);
-        SetShaderValueV(shader_, at("swaggiLevelSpacing"), gi.levels.spacing, SHADER_UNIFORM_FLOAT, SwagGI::MAX_GPU_LEVELS);
-        SetShaderValueV(shader_, at("swaggiLevelBase"), gi.levels.base, SHADER_UNIFORM_IVEC3, SwagGI::MAX_GPU_LEVELS);
-        SetShaderValue(shader_, at("swaggiLatticeOffset"), &gi.levels.offset, SHADER_UNIFORM_FLOAT);
-        SetShaderValue(shader_, at("swaggiLevelFade"), &gi.levels.fade, SHADER_UNIFORM_FLOAT);
-        SetShaderValue(shader_, at("swaggiNormalBias"), &gi.normalBias, SHADER_UNIFORM_FLOAT);
-        SetShaderValue(shader_, at("swaggiVisMargin"), &gi.visMargin, SHADER_UNIFORM_FLOAT);
+        gfx::setUniform(shader_, at("points"), &pointsUnit, gfx::Uniform::Int);
+        gfx::setUniform(shader_, at("swaggiAtlas"), &atlasUnit, gfx::Uniform::Int);
+        gfx::setUniform(shader_, at("useSwaggiBlend"), &blend, gfx::Uniform::Int);
+        gfx::setUniform(shader_, at("giIntensity"), &gi.intensity, gfx::Uniform::Float);
+        gfx::setUniform(shader_, at("giFocus"), gi.focus.data(), gfx::Uniform::Vec3);
+        gfx::setUniform(shader_, at("swaggiLevelCount"), &gi.levels.count, gfx::Uniform::Int);
+        gfx::setUniform(shader_, at("swaggiProbeDim"), gi.levels.dim, gfx::Uniform::IVec3);
+        gfx::setUniform(shader_, at("swaggiLevelSpacing"), gi.levels.spacing, gfx::Uniform::Float, SwagGI::MAX_GPU_LEVELS);
+        gfx::setUniform(shader_, at("swaggiLevelBase"), gi.levels.base, gfx::Uniform::IVec3, SwagGI::MAX_GPU_LEVELS);
+        gfx::setUniform(shader_, at("swaggiLatticeOffset"), &gi.levels.offset, gfx::Uniform::Float);
+        gfx::setUniform(shader_, at("swaggiLevelFade"), &gi.levels.fade, gfx::Uniform::Float);
+        gfx::setUniform(shader_, at("swaggiNormalBias"), &gi.normalBias, gfx::Uniform::Float);
+        gfx::setUniform(shader_, at("swaggiVisMargin"), &gi.visMargin, gfx::Uniform::Float);
         BeginTextureMode(out);
-        rlDisableColorBlend();
-        rlActiveTextureSlot(pointsUnit);
-        rlEnableTexture(tex);
-        rlActiveTextureSlot(atlasUnit);
-        rlEnableTexture(gi.texture);
-        rlActiveTextureSlot(0);
+        gfx::setBlending(false);
+        gfx::bindTexture(pointsUnit, tex);
+        gfx::bindTexture(atlasUnit, gi.texture);
         BeginShaderMode(shader_);
         DrawRectangle(0, 0, n, 1, WHITE);
         EndShaderMode();
-        rlEnableColorBlend();
+        gfx::setBlending(true);
         EndTextureMode();
-        auto* px = static_cast<float*>(rlReadTexturePixels(out.texture.id, n, 1, out.texture.format));
+        auto* px = static_cast<float*>(gfx::readPixels(out.texture.id, n, 1, out.texture.format));
         std::vector<float> result;
         for (int i = 0; i < n; ++i) result.push_back(lum({px[i * 4], px[i * 4 + 1], px[i * 4 + 2]}));
         MemFree(px);
         UnloadRenderTexture(out);
-        rlUnloadTexture(tex);
+        gfx::destroyTexture(tex);
         return result;
     }
 
@@ -465,7 +462,7 @@ void contactShadows(AssetManager& assets, MaterialLibrary& materials) {
         // Read at the AO texture's own size: at half resolution it's a quarter of the view (reading it as
         // full size leaves three quarters of the buffer uninitialized, which made this check flaky).
         const int scale = buffers.aoFrame().scale, w = kW / scale, h = kH / scale;
-        auto* px = static_cast<unsigned char*>(rlReadTexturePixels(buffers.aoFrame().texture, w, h, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8));
+        auto* px = static_cast<unsigned char*>(gfx::readPixels(buffers.aoFrame().texture, w, h, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8));
         const auto aoAt = [&](Vector3 world) {
             const Vector2 s = GetWorldToScreenEx(world, cam, kW, kH);
             const int x = static_cast<int>(s.x) / scale, y = h - 1 - static_cast<int>(s.y) / scale; // texture rows count from the bottom
@@ -1016,7 +1013,7 @@ void instancing(AssetManager& assets, MaterialLibrary& materials) {
         constexpr int kFrames = 5;
         const auto t0 = std::chrono::steady_clock::now();
         for (int i = 0; i < kFrames; ++i) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
-        rlDrawRenderBatchActive();
+        gfx::flush();
         Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / (kFrames + 1);
         const auto* p = static_cast<const unsigned char*>(img.data);

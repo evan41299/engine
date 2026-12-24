@@ -1,4 +1,5 @@
 #include "../ui/NumberFields.hpp"
+#include "engine/gfx/Gfx.hpp"
 #include "AssetPicker.hpp"
 #include "panels/MaterialPanel.hpp"
 
@@ -108,7 +109,7 @@ void MaterialPanel::drawPreview(EditorContext& ctx) {
     if (model) {
         const Material& m = lib.bind(key_, WHITE);
         const Matrix xf = previewShape_ == 2 ? MatrixScale(1.6f, 1.6f, 1.6f) : MatrixScale(1.2f, 1.2f, 1.2f);
-        for (int i = 0; i < model->meshCount; ++i) DrawMesh(model->meshes[i], m, xf);
+        for (int i = 0; i < model->meshCount; ++i) eng::gfx::drawMesh(model->meshes[i], m, xf);
     }
     EndMode3D();
     EndTextureMode();

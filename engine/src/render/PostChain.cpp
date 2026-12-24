@@ -1,8 +1,8 @@
 #include "engine/render/PostChain.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <algorithm>
 
-#include <rlgl.h>
 
 #include "engine/core/Profiler.hpp"
 
@@ -19,17 +19,17 @@ constexpr int kHdrFormat = PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, kLdrFormat = P
 /// texture, not a renderbuffer, so the depth+normal prepass can share it and passes can read it.
 RenderTexture2D makeTarget(int w, int h, int format, bool withDepth, unsigned sharedDepth) {
     RenderTexture2D t{};
-    t.id = rlLoadFramebuffer();
+    t.id = gfx::createFramebuffer();
     if (!t.id) return t;
-    t.texture = {rlLoadTexture(nullptr, w, h, format, 1), w, h, 1, format};
-    rlFramebufferAttach(t.id, t.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
+    t.texture = {gfx::createTexture(nullptr, w, h, format, 1), w, h, 1, format};
+    gfx::attach(t.id, t.texture.id, 0);
     if (withDepth) {
-        const unsigned depth = sharedDepth ? sharedDepth : rlLoadTextureDepth(w, h, false);
+        const unsigned depth = sharedDepth ? sharedDepth : gfx::createDepthTexture(w, h);
         t.depth = {depth, w, h, 1, kDepthFormat};
-        rlFramebufferAttach(t.id, depth, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+        gfx::attach(t.id, depth, -1);
     }
-    if (!t.texture.id || !rlFramebufferComplete(t.id)) {
-        if (sharedDepth) rlFramebufferAttach(t.id, 0, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+    if (!t.texture.id || !gfx::framebufferComplete(t.id)) {
+        if (sharedDepth) gfx::attach(t.id, 0, -1);
         UnloadRenderTexture(t);
         return {};
     }
@@ -40,9 +40,9 @@ RenderTexture2D makeTarget(int w, int h, int format, bool withDepth, unsigned sh
 
 void freeTarget(RenderTexture2D& t, bool sharedDepth) {
     if (!t.id) return;
-    if (sharedDepth) rlFramebufferAttach(t.id, 0, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+    if (sharedDepth) gfx::attach(t.id, 0, -1);
     UnloadRenderTexture(t);
-    rlDisableFramebuffer();
+    gfx::bindFramebuffer(0);
     t = {};
 }
 
@@ -59,9 +59,9 @@ void blit(const Texture2D& src, Vector2 size) {
 
 PostChain::~PostChain() {
     releaseTargets();
-    if (bloomShader_.id) UnloadShader(bloomShader_);
-    if (dofShader_.id) UnloadShader(dofShader_);
-    if (fxShader_.id) UnloadShader(fxShader_);
+    if (bloomShader_.id) gfx::unloadProgram(bloomShader_);
+    if (dofShader_.id) gfx::unloadProgram(dofShader_);
+    if (fxShader_.id) gfx::unloadProgram(fxShader_);
 }
 
 void PostChain::releaseTargets() {
@@ -119,7 +119,7 @@ bool PostChain::pass(Effect& e, const Texture2D& src, RenderTexture2D& dst, cons
     if (!p) return false; // never compiled (missing file, error): skipped, the image passes through untouched
     Locs& l = locs_[p->key];
     if (l.revision != p->revision) {
-        const auto loc = [&](const char* n) { return GetShaderLocation(p->shader, n); };
+        const auto loc = [&](const char* n) { return gfx::uniformLocation(p->shader, n); };
         l = {p->revision,          loc("resolution"),     loc("renderResolution"), loc("time"),      loc("exposure"),
              loc("bloomTex"),      loc("bloomIntensity"), loc("depthNormalTex"),   loc("hasDepth"),  loc("cameraPos"),
              loc("cameraForward"), loc("cameraRight"),    loc("cameraUp")};
@@ -127,23 +127,23 @@ bool PostChain::pass(Effect& e, const Texture2D& src, RenderTexture2D& dst, cons
     const float bloomOn = hdrActive_ && settings_.bloom.intensity > 0.0f && !bloom_.empty() ? settings_.bloom.intensity / static_cast<float>(bloom_.size()) : 0.0f;
     BeginTextureMode(dst);
     BeginShaderMode(p->shader);
-    if (l.resolution >= 0) SetShaderValue(p->shader, l.resolution, &size, SHADER_UNIFORM_VEC2);
-    if (l.renderResolution >= 0) SetShaderValue(p->shader, l.renderResolution, &f.render, SHADER_UNIFORM_VEC2);
-    if (l.time >= 0) SetShaderValue(p->shader, l.time, &f.time, SHADER_UNIFORM_FLOAT);
-    if (l.exposure >= 0) SetShaderValue(p->shader, l.exposure, &f.exposure, SHADER_UNIFORM_FLOAT);
-    if (l.bloomIntensity >= 0) SetShaderValue(p->shader, l.bloomIntensity, &bloomOn, SHADER_UNIFORM_FLOAT);
-    if (l.bloomTex >= 0) SetShaderValueTexture(p->shader, l.bloomTex, bloomOn > 0.0f ? bloom_.front().texture : src);
+    if (l.resolution >= 0) gfx::setUniform(p->shader, l.resolution, &size, gfx::Uniform::Vec2);
+    if (l.renderResolution >= 0) gfx::setUniform(p->shader, l.renderResolution, &f.render, gfx::Uniform::Vec2);
+    if (l.time >= 0) gfx::setUniform(p->shader, l.time, &f.time, gfx::Uniform::Float);
+    if (l.exposure >= 0) gfx::setUniform(p->shader, l.exposure, &f.exposure, gfx::Uniform::Float);
+    if (l.bloomIntensity >= 0) gfx::setUniform(p->shader, l.bloomIntensity, &bloomOn, gfx::Uniform::Float);
+    if (l.bloomTex >= 0) gfx::setUniform(p->shader, l.bloomTex, bloomOn > 0.0f ? bloom_.front().texture : src);
     if (l.depthTex >= 0) { // the prepass G-buffer: depth effects (an unused sampler still needs a texture)
         const int has = view_.gbuffer ? 1 : 0;
-        if (l.hasDepth >= 0) SetShaderValue(p->shader, l.hasDepth, &has, SHADER_UNIFORM_INT);
+        if (l.hasDepth >= 0) gfx::setUniform(p->shader, l.hasDepth, &has, gfx::Uniform::Int);
         Texture2D g = src;
         if (view_.gbuffer) g.id = view_.gbuffer;
-        SetShaderValueTexture(p->shader, l.depthTex, g);
+        gfx::setUniform(p->shader, l.depthTex, g);
         for (const auto& [loc, v] : {std::pair{l.cameraPos, view_.position}, std::pair{l.cameraForward, view_.forward}, std::pair{l.cameraRight, view_.right}, std::pair{l.cameraUp, view_.up}})
-            if (loc >= 0) SetShaderValue(p->shader, loc, &v, SHADER_UNIFORM_VEC3);
+            if (loc >= 0) gfx::setUniform(p->shader, loc, &v, gfx::Uniform::Vec3);
     }
     for (const auto& [slot, tex] : e.instance.textures)
-        SetShaderValueTexture(p->shader, p->shader.locs[SHADER_LOC_MAP_DIFFUSE + slot], tex);
+        gfx::setUniform(p->shader, p->shader.locs[SHADER_LOC_MAP_DIFFUSE + slot], tex);
     blit(src, size);
     EndShaderMode();
     EndTextureMode();
@@ -156,8 +156,8 @@ Shader PostChain::compileInternal(const char* file) const {
     const auto vs = shader::preprocess("engine:shaders/post.vs", read, shader::native());
     const auto fs = shader::preprocess(std::string("engine:shaders/") + file, read, shader::native());
     if (!vs.problems.empty() || !fs.problems.empty()) return TraceLog(LOG_WARNING, "POST: content/shaders/%s missing", file), Shader{};
-    Shader s = LoadShaderFromMemory(vs.code.c_str(), fs.code.c_str());
-    if (!s.id || s.id == rlGetShaderIdDefault()) return TraceLog(LOG_WARNING, "POST: content/shaders/%s failed to compile", file), Shader{};
+    Shader s = gfx::loadProgram(vs.code.c_str(), fs.code.c_str());
+    if (!s.id || gfx::isDefault(s)) return TraceLog(LOG_WARNING, "POST: content/shaders/%s failed to compile", file), Shader{};
     return s;
 }
 
@@ -165,9 +165,9 @@ bool PostChain::compileBloom() {
     bloomTried_ = true;
     bloomShader_ = compileInternal("bloom.fs");
     if (!bloomShader_.id) return false;
-    bloomTexel_ = GetShaderLocation(bloomShader_, "texel");
-    bloomMode_ = GetShaderLocation(bloomShader_, "mode");
-    bloomThreshold_ = GetShaderLocation(bloomShader_, "threshold");
+    bloomTexel_ = gfx::uniformLocation(bloomShader_, "texel");
+    bloomMode_ = gfx::uniformLocation(bloomShader_, "mode");
+    bloomThreshold_ = gfx::uniformLocation(bloomShader_, "threshold");
     return true;
 }
 
@@ -192,14 +192,14 @@ void PostChain::bloom(const Texture2D& scene) {
     const BloomSettings& b = settings_.bloom;
     const float knee = std::max(b.threshold * b.knee, 1e-4f);
     const Vector4 threshold{b.threshold, b.threshold - knee, 2.0f * knee, 0.25f / knee};
-    SetShaderValue(bloomShader_, bloomThreshold_, &threshold, SHADER_UNIFORM_VEC4);
+    gfx::setUniform(bloomShader_, bloomThreshold_, &threshold, gfx::Uniform::Vec4);
     const auto run = [&](const Texture2D& src, RenderTexture2D& dst, int mode, bool add) {
         const Vector2 texel{1.0f / static_cast<float>(src.width), 1.0f / static_cast<float>(src.height)};
         BeginTextureMode(dst);
         if (add) BeginBlendMode(BLEND_ADDITIVE);
         BeginShaderMode(bloomShader_);
-        SetShaderValue(bloomShader_, bloomTexel_, &texel, SHADER_UNIFORM_VEC2);
-        SetShaderValue(bloomShader_, bloomMode_, &mode, SHADER_UNIFORM_INT);
+        gfx::setUniform(bloomShader_, bloomTexel_, &texel, gfx::Uniform::Vec2);
+        gfx::setUniform(bloomShader_, bloomMode_, &mode, gfx::Uniform::Int);
         blit(src, {static_cast<float>(dst.texture.width), static_cast<float>(dst.texture.height)});
         EndShaderMode();
         if (add) EndBlendMode();
@@ -232,7 +232,7 @@ bool PostChain::screenEffects() {
     if (!fxTried_) {
         fxTried_ = true;
         fxShader_ = compileInternal("screenfx.fs");
-        const auto loc = [&](const char* n) { return GetShaderLocation(fxShader_, n); };
+        const auto loc = [&](const char* n) { return gfx::uniformLocation(fxShader_, n); };
         if (fxShader_.id)
             fx_ = {loc("texel"),   loc("mode"),          loc("gbuffer"),     loc("reflectTex"), loc("shaftTex"), loc("viewProj"),
                    loc("cameraPos"), loc("cameraForward"), loc("cameraRight"), loc("cameraUp"),   loc("ssr"),      loc("ssrSteps"),
@@ -258,27 +258,27 @@ bool PostChain::screenEffects() {
         const Vector4 shaft{ls.intensity, ls.length, ls.threshold, ls.decay}, sun{sunUV.x, sunUV.y, sunShows, stepScale};
         BeginTextureMode(dst);
         BeginShaderMode(fxShader_);
-        rlDisableColorBlend(); // reflections carry their weight in alpha
-        SetShaderValue(fxShader_, fx_.texel, &texel, SHADER_UNIFORM_VEC2);
-        SetShaderValue(fxShader_, fx_.mode, &mode, SHADER_UNIFORM_INT);
-        SetShaderValueMatrix(fxShader_, fx_.viewProj, view_.viewProj);
+        gfx::setBlending(false); // reflections carry their weight in alpha
+        gfx::setUniform(fxShader_, fx_.texel, &texel, gfx::Uniform::Vec2);
+        gfx::setUniform(fxShader_, fx_.mode, &mode, gfx::Uniform::Int);
+        gfx::setUniform(fxShader_, fx_.viewProj, view_.viewProj);
         for (const auto& [loc, v] : {std::pair{fx_.cameraPos, view_.position}, std::pair{fx_.cameraForward, view_.forward}, std::pair{fx_.cameraRight, view_.right},
                                      std::pair{fx_.cameraUp, view_.up}})
-            SetShaderValue(fxShader_, loc, &v, SHADER_UNIFORM_VEC3);
-        SetShaderValue(fxShader_, fx_.ssr, &ssrParams, SHADER_UNIFORM_VEC4);
-        SetShaderValue(fxShader_, fx_.ssrSteps, &ssr.steps, SHADER_UNIFORM_INT);
-        SetShaderValue(fxShader_, fx_.shaft, &shaft, SHADER_UNIFORM_VEC4);
-        SetShaderValue(fxShader_, fx_.sun, &sun, SHADER_UNIFORM_VEC4);
-        SetShaderValue(fxShader_, fx_.skyDistance, &ls.skyDistance, SHADER_UNIFORM_FLOAT);
-        SetShaderValue(fxShader_, fx_.ssrOn, &on[0], SHADER_UNIFORM_INT);
-        SetShaderValue(fxShader_, fx_.shaftsOn, &on[1], SHADER_UNIFORM_INT);
-        SetShaderValueTexture(fxShader_, fx_.gbuffer, gbuffer);
+            gfx::setUniform(fxShader_, loc, &v, gfx::Uniform::Vec3);
+        gfx::setUniform(fxShader_, fx_.ssr, &ssrParams, gfx::Uniform::Vec4);
+        gfx::setUniform(fxShader_, fx_.ssrSteps, &ssr.steps, gfx::Uniform::Int);
+        gfx::setUniform(fxShader_, fx_.shaft, &shaft, gfx::Uniform::Vec4);
+        gfx::setUniform(fxShader_, fx_.sun, &sun, gfx::Uniform::Vec4);
+        gfx::setUniform(fxShader_, fx_.skyDistance, &ls.skyDistance, gfx::Uniform::Float);
+        gfx::setUniform(fxShader_, fx_.ssrOn, &on[0], gfx::Uniform::Int);
+        gfx::setUniform(fxShader_, fx_.shaftsOn, &on[1], gfx::Uniform::Int);
+        gfx::setUniform(fxShader_, fx_.gbuffer, gbuffer);
         const bool composite = mode == 3; // only then: earlier passes write these (no feedback loops)
-        SetShaderValueTexture(fxShader_, fx_.reflectTex, composite && on[0] ? reflect_.texture : src);
-        SetShaderValueTexture(fxShader_, fx_.shaftTex, composite && on[1] ? shafts_[0].texture : src);
+        gfx::setUniform(fxShader_, fx_.reflectTex, composite && on[0] ? reflect_.texture : src);
+        gfx::setUniform(fxShader_, fx_.shaftTex, composite && on[1] ? shafts_[0].texture : src);
         blit(src, {static_cast<float>(dst.texture.width), static_cast<float>(dst.texture.height)});
         EndShaderMode();
-        rlEnableColorBlend();
+        gfx::setBlending(true);
         EndTextureMode();
         ++passes_;
     };
@@ -298,7 +298,7 @@ bool PostChain::depthOfField(const Texture2D& src) {
     if (!dofTried_) {
         dofTried_ = true;
         dofShader_ = compileInternal("dof.fs");
-        const auto loc = [&](const char* n) { return GetShaderLocation(dofShader_, n); };
+        const auto loc = [&](const char* n) { return gfx::uniformLocation(dofShader_, n); };
         if (dofShader_.id)
             dofTexel_ = loc("texel"), dofMode_ = loc("mode"), dofParams_ = loc("dof"), dofHeight_ = loc("height"), dofGBuffer_ = loc("gbuffer"), dofBlur_ = loc("blurTex");
     }
@@ -320,16 +320,16 @@ bool PostChain::depthOfField(const Texture2D& src) {
         const Vector2 texel{1.0f / static_cast<float>(in.width), 1.0f / static_cast<float>(in.height)};
         BeginTextureMode(dst);
         BeginShaderMode(dofShader_);
-        rlDisableColorBlend(); // alpha carries the blur radius: written, not blended
-        SetShaderValue(dofShader_, dofTexel_, &texel, SHADER_UNIFORM_VEC2);
-        SetShaderValue(dofShader_, dofMode_, &mode, SHADER_UNIFORM_INT);
-        SetShaderValue(dofShader_, dofParams_, &params, SHADER_UNIFORM_VEC4);
-        SetShaderValue(dofShader_, dofHeight_, &height, SHADER_UNIFORM_FLOAT);
-        SetShaderValueTexture(dofShader_, dofGBuffer_, gbuffer);
-        SetShaderValueTexture(dofShader_, dofBlur_, mode == 2 ? dofHalf_[1].texture : in);
+        gfx::setBlending(false); // alpha carries the blur radius: written, not blended
+        gfx::setUniform(dofShader_, dofTexel_, &texel, gfx::Uniform::Vec2);
+        gfx::setUniform(dofShader_, dofMode_, &mode, gfx::Uniform::Int);
+        gfx::setUniform(dofShader_, dofParams_, &params, gfx::Uniform::Vec4);
+        gfx::setUniform(dofShader_, dofHeight_, &height, gfx::Uniform::Float);
+        gfx::setUniform(dofShader_, dofGBuffer_, gbuffer);
+        gfx::setUniform(dofShader_, dofBlur_, mode == 2 ? dofHalf_[1].texture : in);
         blit(in, {static_cast<float>(dst.texture.width), static_cast<float>(dst.texture.height)});
         EndShaderMode(); // draws (with blending off)
-        rlEnableColorBlend();
+        gfx::setBlending(true);
         EndTextureMode();
         ++passes_;
     };

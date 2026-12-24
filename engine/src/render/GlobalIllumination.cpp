@@ -1,10 +1,10 @@
 #include "engine/render/GlobalIllumination.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <algorithm>
 #include <cmath>
 
 #include <raymath.h>
-#include <rlgl.h>
 
 #include "engine/assets/AssetManager.hpp"
 #include "engine/core/Profiler.hpp"
@@ -155,7 +155,7 @@ void GlobalIllumination::upload(const GIPacked& packed) {
         atlas_ = {};
     }
     if (!atlas_.id) {
-        atlas_.id = rlLoadTexture(packed.half.data(), packed.size.width, packed.size.height, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
+        atlas_.id = gfx::createTexture(packed.half.data(), packed.size.width, packed.size.height, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
         atlas_.width = packed.size.width;
         atlas_.height = packed.size.height;
         atlas_.mipmaps = 1;

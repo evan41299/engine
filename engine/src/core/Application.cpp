@@ -4,13 +4,12 @@
 #include <cstdlib>
 #include <cmath>
 #include <imgui.h>
-#include <rlgl.h>
 
 #include "engine/assets/AssetManager.hpp"
 #include "engine/core/Profiler.hpp"
 #include "engine/project/Project.hpp"
 #include "engine/render/GlobalIllumination.hpp"
-#include "engine/render/GpuTimers.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 namespace eng {
 
@@ -59,9 +58,9 @@ Window::~Window() { CloseWindow(); }
 Application::Application(AppConfig cfg)
     : cfg_(std::move(cfg)), window_(cfg_), assets_(cfg_.assetRoot), materials_(assets_) {
     if (cfg_.safeMode) TraceLog(LOG_WARNING, "SAFE MODE: GI, contact shadows, reflections, depth prepass, post processing and GPU timers off, 1024 shadow map (--safe)");
-    else Profiler::get().setGpuBackend(glGpuTimers()); // GPU zones where the GL has timestamp queries
+    else Profiler::get().setGpuBackend(gfx::gpuTimers()); // GPU zones where the GL has timestamp queries
     if (cfg_.gpuSync) {
-        Profiler::get().setGpuSync(glFinishAll);
+        Profiler::get().setGpuSync(gfx::finish);
         TraceLog(LOG_WARNING, "GPU SYNC: waiting for the GPU after every pass (slow): a GPU hang shows in the pass that caused it (--gpu-sync)");
     }
     setWorkerThreads(cfg_.workerThreads);
@@ -190,7 +189,7 @@ void Application::run() {
         }
         if (cfg_.exitAfterFrames > 0 && ++frames_ >= cfg_.exitAfterFrames) {
             if (!cfg_.screenshot.empty()) {
-                rlDrawRenderBatchActive();
+                gfx::flush();
                 Image shot = LoadImageFromScreen();
                 if (!ExportImage(shot, cfg_.screenshot.string().c_str())) TraceLog(LOG_ERROR, "APP: couldn't write %s", eng::utf8(cfg_.screenshot).c_str());
                 UnloadImage(shot);

@@ -1,13 +1,10 @@
 #include "engine/render/Instancing.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <bit>
 #include <cstddef>
 
 #include <raymath.h>
-#include <rlgl.h>
-
-#include "engine/render/GlExt.hpp"
-#include "engine/render/GpuTimers.hpp"
 
 namespace eng {
 
@@ -18,29 +15,17 @@ constexpr int kCubemapSlots[] = {MATERIAL_MAP_IRRADIANCE, MATERIAL_MAP_PREFILTER
 
 bool cubemapSlot(int i) { return i == kCubemapSlots[0] || i == kCubemapSlots[1] || i == kCubemapSlots[2]; }
 
-/// glBufferData: new storage for the whole buffer (orphaning what draws in flight still read).
-bool respecify(unsigned vbo, const void* data, size_t bytes) {
-    using BufferData = void (*)(unsigned target, std::ptrdiff_t size, const void* data, unsigned usage);
-    static const auto bufferData = reinterpret_cast<BufferData>(rlGetVersion() >= RL_OPENGL_33 ? gl::proc("glBufferData") : nullptr);
-    if (!bufferData) return false;
-    constexpr unsigned kArrayBuffer = 0x8892, kStreamDraw = 0x88E0;
-    rlEnableVertexBuffer(vbo);
-    bufferData(kArrayBuffer, static_cast<std::ptrdiff_t>(bytes), data, kStreamDraw);
-    rlDisableVertexBuffer();
-    return true;
-}
-
 } // namespace
 
 void warmUp(const Shader& shader) {
-    rlDrawRenderBatchActive();
-    rlSetShader(shader.id, shader.locs);
-    rlBegin(RL_TRIANGLES); // three times the same point: a draw call that covers no pixels
-    for (int i = 0; i < 3; ++i) rlVertex3f(0.0f, 0.0f, 0.0f);
-    rlEnd();
-    rlDrawRenderBatchActive();
-    rlSetShader(rlGetShaderIdDefault(), rlGetShaderLocsDefault());
-    glFinishAll(); // the compile happens now, here
+    gfx::flush();
+    gfx::setBatchProgram(shader);
+    gfx::beginTriangles(); // three times the same point: a draw call that covers no pixels
+    for (int i = 0; i < 3; ++i) gfx::vertex(0.0f, 0.0f, 0.0f);
+    gfx::end();
+    gfx::flush();
+    gfx::resetBatchProgram();
+    gfx::finish(); // the compile happens now, here
 }
 
 std::string withDefine(std::string code, std::string_view name) {
@@ -51,30 +36,30 @@ std::string withDefine(std::string code, std::string_view name) {
 }
 
 InstanceBuffer::~InstanceBuffer() {
-    if (vbo_) rlUnloadVertexBuffer(vbo_);
+    if (vbo_) gfx::destroyBuffer(vbo_);
 }
 
 void InstanceBuffer::upload() {
     if (items_.empty()) return;
     const size_t bytes = items_.size() * sizeof(Instance);
     if (items_.size() > capacity_) {
-        if (vbo_) rlUnloadVertexBuffer(vbo_);
+        if (vbo_) gfx::destroyBuffer(vbo_);
         capacity_ = std::bit_ceil(items_.size());
-        vbo_ = rlLoadVertexBuffer(nullptr, static_cast<int>(capacity_ * sizeof(Instance)), true);
+        vbo_ = gfx::createVertexBuffer(nullptr, capacity_ * sizeof(Instance), true);
     }
-    if (!respecify(vbo_, items_.data(), bytes)) rlUpdateVertexBuffer(vbo_, items_.data(), static_cast<int>(bytes), 0);
+    if (!gfx::respecifyVertexBuffer(vbo_, items_.data(), bytes)) gfx::updateVertexBuffer(vbo_, items_.data(), bytes);
 }
 
 void InstanceBuffer::draw(const Mesh& mesh, const Material& material, uint32_t first, uint32_t count) const {
     if (!count || !vbo_ || !mesh.vaoId) return;
     const Shader& sh = material.shader;
-    rlEnableShader(sh.id);
+    gfx::useProgram(sh.id);
 
     // What DrawMesh sets, with the model matrix moved into the instances.
-    const Matrix view = rlGetMatrixModelview(), proj = rlGetMatrixProjection();
-    const Matrix viewProj = MatrixMultiply(MatrixMultiply(rlGetMatrixTransform(), view), proj);
+    const Matrix view = gfx::viewMatrix(), proj = gfx::projectionMatrix();
+    const Matrix viewProj = MatrixMultiply(MatrixMultiply(gfx::transformMatrix(), view), proj);
     const auto setMatrix = [&](int loc, const Matrix& m) {
-        if (sh.locs[loc] != -1) rlSetUniformMatrix(sh.locs[loc], m);
+        if (sh.locs[loc] != -1) gfx::setUniform(sh.locs[loc], m);
     };
     setMatrix(SHADER_LOC_MATRIX_MVP, viewProj);
     setMatrix(SHADER_LOC_MATRIX_VIEW, view);
@@ -83,37 +68,30 @@ void InstanceBuffer::draw(const Mesh& mesh, const Material& material, uint32_t f
     setMatrix(SHADER_LOC_MATRIX_NORMAL, MatrixIdentity());
     for (int i = 0; i < kMaxMaps; ++i) {
         if (!material.maps[i].texture.id) continue;
-        rlActiveTextureSlot(i);
-        if (cubemapSlot(i)) rlEnableTextureCubemap(material.maps[i].texture.id);
-        else rlEnableTexture(material.maps[i].texture.id);
-        if (sh.locs[SHADER_LOC_MAP_DIFFUSE + i] != -1) rlSetUniform(sh.locs[SHADER_LOC_MAP_DIFFUSE + i], &i, SHADER_UNIFORM_INT, 1);
+        gfx::bindTexture(i, material.maps[i].texture.id, cubemapSlot(i));
+        if (sh.locs[SHADER_LOC_MAP_DIFFUSE + i] != -1) gfx::setUniform(sh.locs[SHADER_LOC_MAP_DIFFUSE + i], &i, gfx::Uniform::Int, 1);
     }
 
-    rlEnableVertexArray(mesh.vaoId);
-    rlEnableVertexBuffer(vbo_);
-    const auto attribute = [&](unsigned loc, int offset) {
-        rlSetVertexAttribute(loc, 4, RL_FLOAT, false, sizeof(Instance), static_cast<int>(first * sizeof(Instance)) + offset);
-        rlSetVertexAttributeDivisor(loc, 1);
-        rlEnableVertexAttribute(loc);
+    gfx::bindVertexArray(mesh.vaoId);
+    gfx::bindVertexBuffer(vbo_);
+    const auto attribute = [&](unsigned loc, size_t offset) {
+        gfx::vertexAttribute(loc, 4, sizeof(Instance), first * sizeof(Instance) + offset, 1);
     };
-    for (unsigned c = 0; c < 4; ++c) attribute(kInstanceModelLocation + c, static_cast<int>(c * sizeof(Vector4)));
+    for (unsigned c = 0; c < 4; ++c) attribute(kInstanceModelLocation + c, c * sizeof(Vector4));
     attribute(kInstanceTintLocation, offsetof(Instance, tint));
     attribute(kInstanceDataLocation, offsetof(Instance, data));
-    if (mesh.indices) rlDrawVertexArrayElementsInstanced(0, mesh.triangleCount * 3, nullptr, static_cast<int>(count));
-    else rlDrawVertexArrayInstanced(0, mesh.vertexCount, static_cast<int>(count));
+    if (mesh.indices) gfx::drawIndexed16(mesh.triangleCount * 3, static_cast<int>(count));
+    else gfx::drawArrays(0, mesh.vertexCount, static_cast<int>(count));
     // Off again: the mesh's VAO is shared with ordinary draws, whose shaders may use these locations.
-    for (unsigned loc = kInstanceModelLocation; loc <= kInstanceDataLocation; ++loc) rlDisableVertexAttribute(loc);
-    rlDisableVertexBuffer();
-    rlDisableVertexArray();
+    for (unsigned loc = kInstanceModelLocation; loc <= kInstanceDataLocation; ++loc) gfx::disableVertexAttribute(loc);
+    gfx::bindVertexBuffer(0);
+    gfx::bindVertexArray(0);
 
     for (int i = 0; i < kMaxMaps; ++i) {
         if (!material.maps[i].texture.id) continue;
-        rlActiveTextureSlot(i);
-        if (cubemapSlot(i)) rlDisableTextureCubemap();
-        else rlDisableTexture();
+        gfx::unbindTexture(i, cubemapSlot(i));
     }
-    rlActiveTextureSlot(0);
-    rlDisableShader();
+    gfx::useProgram(0);
 }
 
 } // namespace eng

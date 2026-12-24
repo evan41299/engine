@@ -1,0 +1,159 @@
+#pragma once
+// eng::gfx: the engine's only door to the graphics API. Everything below rlgl and raw GL goes through
+// here (tests/gfx_boundary_test enforces it: no rlgl.h, no GL entry points outside engine/src/gfx), so a
+// second backend means one more implementation of this file, not a hunt through the renderer.
+//
+// One backend per build (raylib and raygpu export the same symbols, so they can't share an executable):
+// today engine/src/gfx/GlBackend.cpp (OpenGL 3.3 / GLES 3 through raylib's rlgl).
+//
+// Data types are raylib's plain structs (Texture2D, RenderTexture2D, Shader, Mesh, Material, Matrix): raygpu
+// declares the same ones. raylib's high-level calls that raygpu also provides (image/texture loading,
+// BeginMode3D, ClearBackground, DrawTexturePro, BeginShaderMode) stay where they are.
+//
+// State setters change state only: flush() first when rlgl's immediate-mode batch may hold draws that must
+// see the old state (flushing also unbinds the program and vertex array). Nothing is cached: raylib changes
+// state behind our back.
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+
+#include <raylib.h>
+
+namespace eng {
+struct GpuTimerBackend;
+}
+
+namespace eng::gfx {
+
+// ---- capabilities ----
+struct Caps {
+    bool desktopGL = false;   // GL 3.3+ (not GLES/WebGL)
+    bool baseInstance = false;  // glDrawElementsInstancedBaseInstance (GL 4.2+): per-draw data by instance offset
+    bool uniformBuffers = false; // UBOs (GL 3.1+, GLES 3)
+    bool compute = false;       // compute shaders + storage buffers (GL 4.3+, GLES 3.1)
+};
+[[nodiscard]] const Caps& caps();
+/// A GL entry point the backend doesn't wrap, or null (headless builds, GLES, a driver without it). For
+/// backend code only (GpuTimers): everything else asks for a gfx call instead.
+[[nodiscard]] void* glProc(const char* name);
+
+// ---- frame state ----
+enum class Blend { Alpha, Additive, Multiplied, AddColors, SubtractColors, Premultiplied };
+/// Draws rlgl has batched so far (immediate mode, raylib's shapes and textures): before any direct draw or state change.
+void flush();
+void setBlending(bool on);      // colour blending at all (G-buffers hold data: off)
+void setBlend(Blend mode);
+void setDepthTest(bool on);
+void setDepthWrite(bool on);
+void setCulling(bool backFaces);
+void setColorWrite(bool r, bool g, bool b, bool a);
+inline void setColorWrite(bool on) { setColorWrite(on, on, on, on); }
+void setWireframe(bool on);
+void setScissor(bool on, int x = 0, int y = 0, int w = 0, int h = 0);
+void scissorRect(int x, int y, int w, int h); // the rectangle only (scissoring already on)
+void viewport(int x, int y, int w, int h);
+void clearColorAndDepth(); // with the clear colour ClearBackground last set
+
+/// The default projection's near and far planes (rlgl's RL_CULL_DISTANCE_*): culling must use the same.
+inline constexpr float kCullNear = 0.01f, kCullFar = 1000.0f;
+
+// ---- matrices (rlgl's: the 3D camera BeginMode3D set, and the current transform stack) ----
+[[nodiscard]] Matrix viewMatrix();
+[[nodiscard]] Matrix projectionMatrix();
+[[nodiscard]] Matrix transformMatrix();
+void setViewMatrix(const Matrix& m);
+void setProjectionMatrix(const Matrix& m);
+void pushMatrix();
+void popMatrix();
+void translate(float x, float y, float z);
+void rotate(float degrees, float x, float y, float z);
+void multiply(const Matrix& m);
+
+// ---- immediate mode (debug lines and tiny helpers; real geometry uses buffers) ----
+void beginTriangles();
+void vertex(float x, float y, float z);
+void end();
+
+// ---- buffers and vertex arrays ----
+[[nodiscard]] unsigned createVertexBuffer(const void* data, size_t bytes, bool dynamic);
+[[nodiscard]] unsigned createIndexBuffer(const void* data, size_t bytes, bool dynamic);
+void updateVertexBuffer(unsigned buffer, const void* data, size_t bytes, size_t offset = 0);
+void updateIndexBuffer(unsigned buffer, const void* data, size_t bytes, size_t offset = 0);
+/// New storage for the whole buffer (the driver orphans the old contents draws in flight still read). False: not
+/// supported here; update in place instead.
+bool respecifyVertexBuffer(unsigned buffer, const void* data, size_t bytes);
+void destroyBuffer(unsigned buffer);
+void bindVertexBuffer(unsigned buffer); // 0: none
+void bindIndexBuffer(unsigned buffer);
+
+[[nodiscard]] unsigned createVertexArray();
+void destroyVertexArray(unsigned vao);
+void bindVertexArray(unsigned vao); // 0: none
+enum class Attrib { Float, UNorm8 }; // UNorm8: bytes read as 0..1 (packed colours)
+/// Attribute `location` from the bound vertex buffer. divisor 1: one value per instance.
+void vertexAttribute(unsigned location, int components, size_t stride, size_t offset, unsigned divisor = 0, Attrib type = Attrib::Float);
+void disableVertexAttribute(unsigned location);
+
+// ---- draws (the bound program, vertex array, textures) ----
+void drawArrays(int first, int count, int instances = 1);
+void drawIndexed16(int count, int instances = 1, int firstIndex = 0); // the bound 16-bit index buffer (raylib meshes)
+
+// ---- meshes (raylib Mesh: its VAO and buffers) ----
+void uploadMesh(Mesh& mesh, bool dynamic);
+/// raylib's DrawMesh: mvp/model/normal from the current matrices, colDiffuse, every map. The fallback for
+/// materials without an INSTANCED variant.
+void drawMesh(const Mesh& mesh, const Material& material, const Matrix& transform);
+
+// ---- programs and uniforms ----
+enum class Uniform { Float, Vec2, Vec3, Vec4, Int, IVec2, IVec3, IVec4, Sampler2D };
+[[nodiscard]] Shader loadProgram(const char* vs, const char* fs); // raylib Shader (default program on failure)
+[[nodiscard]] unsigned compileProgram(const char* vs, const char* fs); // bare program id, 0 on failure
+void unloadProgram(const Shader& shader);    // no-op for the default program
+void unloadProgram(unsigned program);
+[[nodiscard]] bool isDefault(const Shader& shader);
+[[nodiscard]] Shader defaultProgram();
+[[nodiscard]] int uniformLocation(const Shader& shader, const char* name);
+[[nodiscard]] int uniformLocation(unsigned program, const char* name);
+void setUniform(const Shader& shader, int location, const void* value, Uniform type, int count = 1);
+void setUniform(const Shader& shader, int location, const Matrix& m);
+void setUniform(const Shader& shader, int location, const Texture2D& texture); // raylib's next free unit
+/// The bound program's uniforms (useProgram first).
+void setUniform(int location, const void* value, Uniform type, int count = 1);
+void setUniform(int location, const Matrix& m);
+void useProgram(unsigned program); // 0: none
+/// What rlgl's batch draws its immediate-mode geometry with until reset (resetBatchProgram).
+void setBatchProgram(const Shader& shader);
+void resetBatchProgram();
+
+// ---- textures ----
+enum class Filter { Point, Bilinear, Trilinear };
+[[nodiscard]] unsigned createTexture(const void* data, int w, int h, int format, int mips);
+[[nodiscard]] unsigned createDepthTexture(int w, int h);
+void destroyTexture(unsigned texture);
+// Both leave unit 0 the active one (what raylib's own binds expect).
+void bindTexture(int unit, unsigned texture, bool cubemap = false);
+void unbindTexture(int unit, bool cubemap = false);
+void setMinFilterMipmapped(unsigned texture); // trilinear minification (a blur that reads higher mips)
+/// Rebuilds all mip levels from level 0 and returns how many there are (quiet, unlike rlGenTextureMipmaps).
+int generateMipmaps(unsigned texture, int width, int height, int format);
+/// RGBA pixels of a texture, MemAlloc'd (MemFree them), or null.
+[[nodiscard]] void* readPixels(unsigned texture, int w, int h, int format);
+[[nodiscard]] unsigned whiteTexture(); // rlgl's 1x1 default
+
+// ---- render targets ----
+[[nodiscard]] unsigned createFramebuffer();
+void destroyFramebuffer(unsigned fbo);
+/// Colour attachment `index` (0..7) or the depth attachment (index -1); texture 0 detaches.
+void attach(unsigned fbo, unsigned texture, int index);
+[[nodiscard]] bool framebufferComplete(unsigned fbo);
+void bindFramebuffer(unsigned fbo); // 0: back to the window
+void drawBuffers(int count);        // colour attachments 0..count-1 written by the bound framebuffer
+
+// ---- sync and info ----
+void finish(); // waits for the GPU (after flush)
+/// Timestamp queries for the profiler's GPU zones; null where unavailable (WebGL, GLES, no context yet).
+[[nodiscard]] const GpuTimerBackend* gpuTimers();
+[[nodiscard]] std::string rendererName(); // "NVIDIA GeForce ... (NVIDIA Corporation)", empty before a context
+
+} // namespace eng::gfx

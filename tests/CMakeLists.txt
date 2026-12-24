@@ -89,6 +89,7 @@ add_test(NAME palette_tests COMMAND palette_tests)
 add_executable(packager_tests packager_test.cpp ${PROJECT_SOURCE_DIR}/editor/src/Process.cpp ${PROJECT_SOURCE_DIR}/editor/src/Packager.cpp)
 target_include_directories(packager_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/src)
 target_link_libraries(packager_tests PRIVATE eng::engine eng::warnings)
+engine_dep_source_list(ENGINE_DEP_SOURCE_LIST)
 target_compile_definitions(packager_tests PRIVATE ENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}" ENGINE_CMAKE_COMMAND="${CMAKE_COMMAND}"
                                                   ENGINE_DEP_SOURCES="${ENGINE_DEP_SOURCE_LIST}")
 add_test(NAME packager_tests COMMAND packager_tests)

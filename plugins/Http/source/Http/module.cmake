@@ -9,7 +9,7 @@ if(NOT TARGET eng_httplib)
         GIT_TAG        v0.72.0
         GIT_SHALLOW    TRUE
         SOURCE_SUBDIR  _none) # just the header
-    FetchContent_MakeAvailable(httplib)
+    engine_quiet_fetch(httplib)
     find_package(Threads REQUIRED)
     add_library(eng_httplib INTERFACE)
     target_include_directories(eng_httplib SYSTEM INTERFACE "${httplib_SOURCE_DIR}")
@@ -27,7 +27,7 @@ if(NOT TARGET eng_httplib)
             GIT_TAG        v3.6.2
             GIT_SHALLOW    TRUE
             SYSTEM) # its headers' warnings aren't ours
-        FetchContent_MakeAvailable(mbedtls)
+        engine_quiet_fetch(mbedtls)
         set(_tls "${CMAKE_CURRENT_LIST_DIR}/tls")
         foreach(t mbedtls mbedx509 mbedcrypto)
             target_compile_definitions(${t} PUBLIC "MBEDTLS_USER_CONFIG_FILE=\"engine_mbedtls_config.h\"")

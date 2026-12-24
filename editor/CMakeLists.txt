@@ -69,6 +69,7 @@ endif()
 
 # Package Game runs CMake on the engine's source: where it is, the CMake that built this editor (when
 # there's none on PATH), and the libraries this build already downloaded (no downloads when packaging).
+engine_dep_source_list(ENGINE_DEP_SOURCE_LIST) # every downloaded library, plugins' too
 target_compile_definitions(editor PRIVATE ENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}" ENGINE_CMAKE_COMMAND="${CMAKE_COMMAND}"
                                           ENGINE_DEP_SOURCES="${ENGINE_DEP_SOURCE_LIST}")
 set_source_files_properties(src/Process.cpp src/GpuChoice.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON) # <windows.h> and raylib don't mix

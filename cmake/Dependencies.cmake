@@ -4,6 +4,36 @@ include(FetchContent)
 set(FETCHCONTENT_QUIET OFF)
 set(FETCHCONTENT_UPDATES_DISCONNECTED ON) # don't hit the network on every reconfigure
 
+# Every downloaded library, the engine's and plugins' (a plugin's module.cmake calls engine_fetched()
+# after its FetchContent_MakeAvailable): Package Game's builds reuse their sources (engine_dep_source_list).
+function(engine_fetched)
+    set_property(GLOBAL APPEND PROPERTY ENGINE_FETCHED_DEPS ${ARGN})
+endfunction()
+# "RAYLIB=/path|IMGUI=/path|..." of every engine_fetched() library populated so far.
+function(engine_dep_source_list out)
+    get_property(_deps GLOBAL PROPERTY ENGINE_FETCHED_DEPS)
+    list(REMOVE_DUPLICATES _deps)
+    set(_list "")
+    foreach(_d IN LISTS _deps)
+        FetchContent_GetProperties(${_d} SOURCE_DIR _dir)
+        if(_dir AND EXISTS "${_dir}")
+            string(TOUPPER ${_d} _D)
+            list(APPEND _list "${_D}=${_dir}")
+        endif()
+    endforeach()
+    string(REPLACE ";" "|" _list "${_list}") # ';' would split the define
+    set(${out} "${_list}" PARENT_SCOPE)
+endfunction()
+# Old cmake_minimum_required()s in third-party CMakeLists (raylib 3.5, Mbed TLS 3.5.1) warn about
+# CMake's compatibility with them on every configure: theirs to fix, not ours to read.
+macro(engine_quiet_fetch)
+    set(_engine_warn_deprecated "${CMAKE_WARN_DEPRECATED}")
+    set(CMAKE_WARN_DEPRECATED OFF)
+    FetchContent_MakeAvailable(${ARGN})
+    set(CMAKE_WARN_DEPRECATED "${_engine_warn_deprecated}")
+    engine_fetched(${ARGN})
+endmacro()
+
 option(ENGINE_AUDIO "Build the miniaudio backend (OFF = silent null backend)" OFF)
 
 # --- raylib -----------------------------------------------------------------
@@ -71,7 +101,7 @@ if(ENGINE_AUDIO)
     list(APPEND _deps miniaudio)
 endif()
 
-FetchContent_MakeAvailable(${_deps})
+engine_quiet_fetch(${_deps})
 # raylib builds GLFW into itself; the editor reads live window/cursor positions from it directly.
 # Empty when raylib runs on another platform (SDL, headless): the editor then falls back to raylib's calls.
 if(EXISTS ${raylib_SOURCE_DIR}/src/external/glfw/include/GLFW/glfw3.h)
@@ -102,13 +132,4 @@ if(ENGINE_AUDIO)
     add_library(deps::miniaudio ALIAS deps_miniaudio)
 endif()
 
-# Where each library's source is, for Package Game (editor/src/Packager.cpp): its builds point CMake
-# here instead of downloading again. ENGINE_DEP_SOURCE_LIST: "RAYLIB=/path|IMGUI=/path|..."
-set(ENGINE_DEP_SOURCES "")
-foreach(_dep raylib imgui rlimgui imguizmo textedit entt json box3d miniaudio)
-    if(DEFINED ${_dep}_SOURCE_DIR AND EXISTS "${${_dep}_SOURCE_DIR}")
-        string(TOUPPER ${_dep} _DEP)
-        list(APPEND ENGINE_DEP_SOURCES "${_DEP}=${${_dep}_SOURCE_DIR}")
-    endif()
-endforeach()
-string(REPLACE ";" "|" ENGINE_DEP_SOURCE_LIST "${ENGINE_DEP_SOURCES}") # ';' would split the define
+# (Package Game's source list: engine_dep_source_list() in editor/ and tests/, after the plugins.)

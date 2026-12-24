@@ -52,8 +52,8 @@ vec3 debugView(Surface s, SurfaceInput i) {
     }
     if (viewMode == VIEW_CASCADES) { // which map (shadowFactor's choice) and what it says there
         int c = shadowCascadeIndex(i.worldPos);
-        vec3 col = c == 0 ? vec3(1.0, 0.3, 0.25) : c == 1 ? vec3(0.3, 1.0, 0.35) : c == 2 ? vec3(0.3, 0.5, 1.0) : c == 3 ? vec3(1.0, 0.9, 0.25)
-                 : c == 4 ? vec3(0.8, 0.35, 1.0) : vec3(0.5);
+        vec3 col = c < 0 ? vec3(0.5) : c == shadowCount ? vec3(0.8, 0.35, 1.0) // the far map (purple) whatever the cascade count
+                 : c == 0 ? vec3(1.0, 0.3, 0.25) : c == 1 ? vec3(0.3, 1.0, 0.35) : c == 2 ? vec3(0.3, 0.5, 1.0) : vec3(1.0, 0.9, 0.25);
         float lit = c < 0 ? 1.0 : (c < shadowCount ? shadowCascade(c, i.worldPos, n) : farShadow(i.worldPos, n, dot(i.worldPos - viewPos, viewForward)));
         return toSrgb(shapeShaded(col, n) * mix(0.35, 1.0, lit));
     }

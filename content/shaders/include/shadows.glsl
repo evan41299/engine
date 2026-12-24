@@ -10,7 +10,17 @@ uniform vec4 shadowParams;       // x cascade blend, y normal bias (texels), z f
 uniform vec3 viewForward;        // camera forward, for view depth
 uniform vec4 shadowFar;          // far map: x on, y fade-out start, z texel size, w fade-out end (view depth)
 
-float shadowTexel(int c) { return c < shadowCount ? shadowTexels[c] : shadowFar.z; }
+// No dynamic indexing into the vec4s and no data-dependent loop: NVIDIA's compiler got the cascade
+// search wrong (every pixel read past the last cascade, as if the splits were 0) where Intel's didn't.
+float pick(vec4 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w; }
+float shadowSplit(int c) { return pick(shadowSplits, c); }
+float shadowTexel(int c) { return c < shadowCount ? pick(shadowTexels, c) : shadowFar.z; }
+// The cascade this view depth falls in: how many (existing) cascades end at or before it.
+int cascadeFor(float depth) {
+    vec4 past = step(shadowSplits, vec4(depth));                                    // 1 where it's past that split
+    vec4 exists = step(vec4(0.5, 1.5, 2.5, 3.5), vec4(float(shadowCount)));         // the cascades there are
+    return int(dot(past * exists, vec4(1.0)) + 0.5);
+}
 
 // Lit fraction (0..1) from one cascade: a box filter of (2r+1)^2 texels with bilinear-weighted
 // edges, so even radius 0 gives smooth (not stair-stepped) edges.
@@ -48,8 +58,7 @@ float farShadow(vec3 worldPos, vec3 normal, float depth) {
 int shadowCascadeIndex(vec3 worldPos) {
     if (shadowCount == 0) return -1;
     float depth = dot(worldPos - viewPos, viewForward);
-    int c = 0;
-    while (c < shadowCount && depth >= shadowSplits[c]) ++c;
+    int c = cascadeFor(depth);
     if (c < shadowCount) return c;
     return shadowFar.x != 0.0 && depth < shadowFar.w ? shadowCount : -1;
 }
@@ -58,14 +67,13 @@ int shadowCascadeIndex(vec3 worldPos) {
 float shadowFactor(vec3 worldPos, vec3 normal) {
     if (shadowCount == 0) return 1.0;
     float depth = dot(worldPos - viewPos, viewForward);
-    int c = 0;
-    while (c < shadowCount && depth >= shadowSplits[c]) ++c;
+    int c = cascadeFor(depth);
     if (c == shadowCount) return mix(1.0, farShadow(worldPos, normal, depth), shadowParams.w);
 
     float lit = shadowCascade(c, worldPos, normal);
     // Cross-fade into the next cascade over the end of this one (the last into the far map, or lit).
-    float start = c == 0 ? 0.0 : shadowSplits[c - 1];
-    float t = (depth - start) / (shadowSplits[c] - start);
+    float start = c == 0 ? 0.0 : shadowSplit(c - 1);
+    float t = (depth - start) / (shadowSplit(c) - start);
     float blend = shadowParams.x, edge = 1.0 - blend;
     if (blend > 0.0 && t > edge) {
         float next = c + 1 < shadowCount ? shadowCascade(c + 1, worldPos, normal) : farShadow(worldPos, normal, depth);

@@ -395,8 +395,15 @@ bool Project::save(std::string* error) const {
                      {"reflections", writeReflections(s.lighting.reflections)}}},
                    {"post", writePost(s.post)}}}};
     if (!(quickMenu == QuickMenu::defaults())) j["quickMenu"] = writeQuickMenu(quickMenu); // the defaults stay out (so they can improve)
+    const std::string text = j.dump(2) + '\n';
+    { // unchanged: leave the file (and its timestamp) alone
+        std::ifstream in(file(), std::ios::binary);
+        std::ostringstream was;
+        was << in.rdbuf();
+        if (in && was.str() == text) return true;
+    }
     std::ofstream out(file(), std::ios::binary | std::ios::trunc);
-    out << j.dump(2) << '\n';
+    out << text;
     return out ? true : fail(error, "Couldn't write " + file().string());
 }
 

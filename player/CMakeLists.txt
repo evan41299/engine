@@ -3,7 +3,9 @@
 file(READ "${ENGINE_PROJECT}/project.json" _project_json)
 string(JSON GAME_NAME GET "${_project_json}" name)
 string(MAKE_C_IDENTIFIER "${GAME_NAME}" GAME_ID)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ENGINE_PROJECT}/project.json") # rename -> reconfigure
+# Not a configure dependency: the editor saves project.json on every settings change, and each save
+# re-ran CMake on the next build. A renamed game gets its new exe name at the next configure (Package
+# Game always configures).
 
 add_executable(player src/main.cpp)
 set_target_properties(player PROPERTIES OUTPUT_NAME ${GAME_ID})

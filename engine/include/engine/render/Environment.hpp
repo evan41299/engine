@@ -13,6 +13,7 @@ struct Environment {
     float ambientIntensity = 0.7f;
     Color fogColor{150, 165, 185, 255};
     float fogDensity = 0.0f; // ~0.01..0.05 for haze
+    float fogHeight = 300.0f; // m: how deep the fog is over the camera, for the sky and clouds through it (0: sky unfogged)
     float exposure = 1.0f;
 };
 

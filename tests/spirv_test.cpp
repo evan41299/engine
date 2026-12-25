@@ -118,7 +118,9 @@ int main() {
         program("shadow", "engine:shaders/shadow.vs", "engine:shaders/shadow.fs", engine, {}, inst);
     }
     program("sky", "engine:shaders/sky.vs", "engine:shaders/sky.fs", engine);
-    for (const char* pass : {"bloom.fs", "dof.fs", "screenfx.fs", "post.fs", "gi_resolve.fs", "clouds.fs", "clouds_composite.fs"})
+    program("rain", "engine:shaders/rain.vs", "engine:shaders/rain.fs", engine);
+    program("shelter", "engine:shaders/shelter.vs", "engine:shaders/shelter.fs", engine);
+    for (const char* pass : {"bloom.fs", "dof.fs", "screenfx.fs", "post.fs", "gi_resolve.fs", "clouds.fs", "clouds_composite.fs", "cloud_shadow.fs"})
         program(pass, "engine:shaders/post.vs", std::string("engine:shaders/") + pass, engine, pass == std::string("post.fs") ? "engine:post/CRT.post.glsl" : "");
     for (const char* pass : {"swaggi_gtao.fs", "swaggi_ao_blur.fs"}) program(pass, "engine:shaders/post.vs", std::string("swaggi:") + pass, engine);
     // Materials: the engine's, the demo project's, the plugins' (each through the lit templates, both variants)

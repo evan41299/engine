@@ -14,10 +14,11 @@ namespace eng {
 
 namespace {
 
-enum Loc { SunDir, MoonDir, SunSize, CloudCover, CloudSpeed, SkyTime, Exposure, MoonFraction, HdrOutput, SkyBodies, NightBrightness, MoonBrightness, LocCount };
+enum Loc { SunDir, MoonDir, SunSize, CloudCover, CloudSpeed, SkyTime, Exposure, MoonFraction, HdrOutput, SkyBodies, NightBrightness, MoonBrightness, FogColor, FogDensity, FogHeight, LocCount };
+static_assert(LocCount == 15, "Sky.hpp locs_ holds one per uniform");
 constexpr std::array<const char*, LocCount> kUniforms{"sunDir",  "moonDir",  "sunSize",      "cloudCover", "cloudSpeed",
                                                       "skyTime", "exposure", "moonFraction", "hdrOutput",  "skyBodies",
-                                                      "nightBrightness", "moonBrightness"};
+                                                      "nightBrightness", "moonBrightness", "fogColor", "fogDensity", "fogHeight"};
 
 float smooth(float a, float b, float x) {
     const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
@@ -116,7 +117,7 @@ void SkyRenderer::compile() {
 }
 
 void SkyRenderer::draw(const Camera3D& camera, const SkySettings& settings, const SkyState& state, float exposure, float seconds, bool hdr,
-                       bool bodies) {
+                       bool bodies, const SkyFog& fog) {
     if (GetTime() >= nextPoll_) { // hot reload when the shader files change
         nextPoll_ = GetTime() + 0.5;
         bool changed = !tried_;
@@ -145,6 +146,9 @@ void SkyRenderer::draw(const Camera3D& camera, const SkySettings& settings, cons
     set(SkyBodies, &drawBodies, gfx::Uniform::Int);
     set(NightBrightness, &settings.nightBrightness, gfx::Uniform::Float);
     set(MoonBrightness, &settings.moonBrightness, gfx::Uniform::Float);
+    set(FogColor, &fog.color, gfx::Uniform::Vec3);
+    set(FogDensity, &fog.density, gfx::Uniform::Float);
+    set(FogHeight, &fog.height, gfx::Uniform::Float);
 
     gfx::flush();
     gfx::setDepthTest(false);

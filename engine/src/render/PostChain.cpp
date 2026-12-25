@@ -234,7 +234,7 @@ bool PostChain::screenEffects() {
         fxShader_ = compileInternal("screenfx.fs");
         const auto loc = [&](const char* n) { return gfx::uniformLocation(fxShader_, n); };
         if (fxShader_.id)
-            fx_ = {loc("texel"),   loc("mode"),          loc("gbuffer"),     loc("reflectTex"), loc("shaftTex"), loc("viewProj"),
+            fx_ = {loc("clouds"), loc("cloudsOn"), loc("texel"),   loc("mode"),          loc("gbuffer"),     loc("reflectTex"), loc("shaftTex"), loc("viewProj"),
                    loc("cameraPos"), loc("cameraForward"), loc("cameraRight"), loc("cameraUp"),   loc("ssr"),      loc("ssrSteps"),
                    loc("shaft"),   loc("sun"),           loc("skyDistance"), loc("ssrOn"),      loc("shaftsOn")};
     }
@@ -273,6 +273,13 @@ bool PostChain::screenEffects() {
         gfx::setUniform(fxShader_, fx_.ssrOn, &on[0], gfx::Uniform::Int);
         gfx::setUniform(fxShader_, fx_.shaftsOn, &on[1], gfx::Uniform::Int);
         gfx::setUniform(fxShader_, fx_.gbuffer, gbuffer);
+        const int cloudsOn = mode == 1 && view_.clouds ? 1 : 0;
+        gfx::setUniform(fxShader_, fx_.cloudsOn, &cloudsOn, gfx::Uniform::Int);
+        if (cloudsOn) {
+            Texture2D clouds = scene_.texture;
+            clouds.id = view_.clouds;
+            gfx::setUniform(fxShader_, fx_.clouds, clouds);
+        }
         const bool composite = mode == 3; // only then: earlier passes write these (no feedback loops)
         gfx::setUniform(fxShader_, fx_.reflectTex, composite && on[0] ? reflect_.texture : src);
         gfx::setUniform(fxShader_, fx_.shaftTex, composite && on[1] ? shafts_[0].texture : src);

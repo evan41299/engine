@@ -142,6 +142,7 @@ void CloudRenderer::release() {
     freeTarget(shadowMap_);
     for (Shader* sh : {&march_, &composite_, &shadowPass_}) gfx::unloadProgram(*sh), *sh = {};
     tried_ = historyValid_ = false;
+    result_ = 0;
 }
 
 bool CloudRenderer::ready() {
@@ -174,6 +175,7 @@ bool CloudRenderer::ready() {
 void CloudRenderer::gather(const Scene& scene) {
     const auto& reg = scene.registry();
     bankCount_ = segCount_ = 0;
+    raining_ = false;
     banksMin_ = {1e9f, 1e9f, 1e9f}, banksMax_ = {-1e9f, -1e9f, -1e9f};
     for (auto [e, bank] : reg.view<const CloudBank>(entt::exclude<Inactive, Hidden>).each()) {
         if (bankCount_ == kMaxBanks || segCount_ == kMaxSegments || !reg.all_of<TransformComponent>(e)) break;
@@ -211,7 +213,8 @@ void CloudRenderer::gather(const Scene& scene) {
         // Density 1 reads as a cloud at any size: smaller banks get thicker inside (the layer is tuned for km-high clouds).
         const float thick = std::clamp(300.0f / std::max(bank.height * scale, 1.0f), 1.0f, 30.0f);
         bankLook_[b] = {std::max(bank.density, 0.0f) * thick, std::clamp(bank.fill, 0.0f, 1.0f), std::clamp(bank.detail, 0.0f, 1.0f), puff};
-        bankForm_[b] = {std::clamp(bank.flatBase, 0.0f, 1.0f), std::clamp(bank.anvil, 0.0f, 1.0f)};
+        bankForm_[b] = {std::clamp(bank.flatBase, 0.0f, 1.0f), std::clamp(bank.anvil, 0.0f, 1.0f), std::clamp(bank.rain, 0.0f, 1.0f), 0.0f};
+        raining_ = raining_ || bank.rain > 0.0f;
         banksMin_ = Vector3Min(banksMin_, lo), banksMax_ = Vector3Max(banksMax_, hi);
     }
 }
@@ -237,12 +240,13 @@ void CloudRenderer::setCommon(const Shader& sh, const CloudSettings& s, float ti
         gfx::setUniform(sh, gfx::uniformLocation(sh, "layerLook"), layerLook.data(), gfx::Uniform::Vec4, layers);
     }
     uniform(sh, "wind", Vector4{s.wind.x, s.wind.y, s.wind.z, time}, gfx::Uniform::Vec4);
+    uniform(sh, "rainWorld", worldRain_, gfx::Uniform::Float);
     uniformInt(sh, "bankCount", bankCount_);
     if (bankCount_ > 0) {
         gfx::setUniform(sh, gfx::uniformLocation(sh, "bankBoxMin"), boxMin_.data(), gfx::Uniform::Vec4, bankCount_);
         gfx::setUniform(sh, gfx::uniformLocation(sh, "bankBoxMax"), boxMax_.data(), gfx::Uniform::Vec4, bankCount_);
         gfx::setUniform(sh, gfx::uniformLocation(sh, "bankLook"), bankLook_.data(), gfx::Uniform::Vec4, bankCount_);
-        gfx::setUniform(sh, gfx::uniformLocation(sh, "bankForm"), bankForm_.data(), gfx::Uniform::Vec2, bankCount_);
+        gfx::setUniform(sh, gfx::uniformLocation(sh, "bankForm"), bankForm_.data(), gfx::Uniform::Vec4, bankCount_);
         gfx::setUniform(sh, gfx::uniformLocation(sh, "segA"), segA_.data(), gfx::Uniform::Vec4, segCount_);
         gfx::setUniform(sh, gfx::uniformLocation(sh, "segB"), segB_.data(), gfx::Uniform::Vec4, segCount_);
         gfx::setUniform(sh, gfx::uniformLocation(sh, "segHeight"), segHeight_.data(), gfx::Uniform::Vec2, segCount_);
@@ -253,10 +257,15 @@ void CloudRenderer::setCommon(const Shader& sh, const CloudSettings& s, float ti
 
 CloudShadowFrame CloudRenderer::shadow(const Scene& scene, const Environment& env, const Camera3D& camera, float time) {
     const CloudSettings& s = scene.world().clouds;
+    const WeatherSettings& w = scene.world().weather;
     const Vector3 sun = Vector3Negate(Vector3Normalize(env.lightDir));
-    if (!s.enabled || !s.shadows || s.shadowStrength <= 0.0f || sun.y < 0.02f || env.lightIntensity <= 0.0f || !ready()) return {};
+    const bool shadows = s.shadows && s.shadowStrength > 0.0f && sun.y >= 0.02f && env.lightIntensity > 0.0f;
+    worldRain_ = w.enabled ? std::clamp(w.rain, 0.0f, 1.0f) : 0.0f;
+    if (!s.enabled || !ready()) return {};
     gather(scene);
-    if (s.layerCount <= 0 && bankCount_ == 0) return {};
+    // The map's g channel says where it rains (WeatherRenderer culls drops by it), so it's drawn for rain alone too.
+    const bool rain = w.enabled && (worldRain_ > 0.0f || raining_);
+    if ((!shadows && !rain) || (s.layerCount <= 0 && bankCount_ == 0)) return {};
     ENG_PROFILE_GPU("Cloud Shadows");
     constexpr int kSize = 256;
     if (!shadowMap_.id) {
@@ -276,21 +285,28 @@ CloudShadowFrame CloudRenderer::shadow(const Scene& scene, const Environment& en
     uniform(shadowPass_, "area", area, gfx::Uniform::Vec4);
     uniform(shadowPass_, "sunDir", sun, gfx::Uniform::Vec3);
     uniform(shadowPass_, "resolution", Vector2{kSize, kSize}, gfx::Uniform::Vec2);
+    uniformInt(shadowPass_, "shadowsOn", shadows ? 1 : 0);
+    uniformInt(shadowPass_, "rainOn", rain ? 1 : 0);
+    uniformInt(shadowPass_, "rainEverywhere", w.underClouds ? 0 : 1);
     BeginShaderMode(shadowPass_);
     DrawRectangle(0, 0, kSize, kSize, WHITE);
     EndShaderMode();
     gfx::setBlending(true);
     gfx::bindTexture3D(kShapeUnit, 0), gfx::bindTexture3D(kDetailUnit, 0);
     EndTextureMode();
-    return {shadowMap_.texture.id, area, std::clamp(s.shadowStrength, 0.0f, 1.0f)};
+    return {shadowMap_.texture.id, area, shadows ? std::clamp(s.shadowStrength, 0.0f, 1.0f) : 0.0f, rain};
 }
 
 void CloudRenderer::render(const Scene& scene, const Environment& env, const Camera3D& camera, float aspect, RenderTexture2D& target, bool hdr,
                            float time) {
     const CloudSettings& s = scene.world().clouds;
+    result_ = 0;
     if (!s.enabled || !target.depth.id || !ready()) return;
+    const WeatherSettings& weather = scene.world().weather;
+    worldRain_ = weather.enabled ? std::clamp(weather.rain, 0.0f, 1.0f) : 0.0f;
     gather(scene);
     if (s.layerCount <= 0 && bankCount_ == 0) return;
+    const float shafts = weather.enabled && (worldRain_ > 0.0f || raining_) ? std::max(weather.shafts, 0.0f) : 0.0f;
     const int w = target.texture.width, h = target.texture.height, hw = std::max(w / 2, 1), hh = std::max(h / 2, 1);
     if (history_[0].texture.width != hw || history_[0].texture.height != hh) {
         for (RenderTexture2D& t : history_) {
@@ -328,6 +344,7 @@ void CloudRenderer::render(const Scene& scene, const Environment& env, const Cam
         constexpr int kSteps[] = {32, 56, 96}, kLightSteps[] = {4, 6, 8};
         const int q = std::clamp(s.quality, 0, 2);
         uniformInt(m, "steps", kSteps[q]), uniformInt(m, "lightSteps", kLightSteps[q]);
+        uniform(m, "rainShafts", shafts, gfx::Uniform::Float);
         uniformInt(m, "frameIndex", static_cast<int>(frame_)), uniformInt(m, "historyValid", historyValid_ ? 1 : 0);
         BeginShaderMode(m);
         DrawRectangle(0, 0, hw, hh, WHITE); // every texel: the shader reads gl_FragCoord
@@ -346,6 +363,11 @@ void CloudRenderer::render(const Scene& scene, const Environment& env, const Cam
         uniformInt(composite_, "clouds", kHistoryUnit), uniformInt(composite_, "hdrOutput", hdr ? 1 : 0);
         uniform(composite_, "resolution", Vector2{static_cast<float>(w), static_cast<float>(h)}, gfx::Uniform::Vec2);
         uniform(composite_, "exposure", env.exposure, gfx::Uniform::Float);
+        gfx::setUniform(composite_, gfx::uniformLocation(composite_, "invViewProj"), MatrixInvert(viewProj));
+        uniform(composite_, "cameraPos", camera.position, gfx::Uniform::Vec3);
+        uniform(composite_, "fogColor", linear(env.fogColor, 1.0f), gfx::Uniform::Vec3);
+        uniform(composite_, "fogDensity", env.fogDensity, gfx::Uniform::Float);
+        uniform(composite_, "fogHeight", env.fogHeight, gfx::Uniform::Float);
         BeginShaderMode(composite_);
         DrawRectangle(0, 0, w, h, WHITE);
         EndShaderMode();
@@ -354,6 +376,7 @@ void CloudRenderer::render(const Scene& scene, const Environment& env, const Cam
         EndTextureMode();
     }
     prevViewProj_ = viewProj;
+    result_ = out.texture.id;
     historyValid_ = true;
     current_ ^= 1;
     ++frame_;

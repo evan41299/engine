@@ -1841,6 +1841,20 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
         c.sys.scene->world().clouds.density = std::clamp(c.num(0), 0.0f, 10.0f);
         return c.ok();
     });
+    W.add("setWeather", {Param("on", EType::Bool)}, "", "World Settings > Weather on/off", [](Call& c) {
+        c.sys.scene->world().weather.enabled = c.args[0].B;
+        return c.ok();
+    });
+    W.add("getRain", {}, "float", "How hard it rains, 0..1", [](Call& c) { return c.retFloat(c.sys.scene->world().weather.rain); });
+    W.add("setRain", {Param("amount", F)}, "", "", [](Call& c) {
+        c.sys.scene->world().weather.rain = std::clamp(c.num(0), 0.0f, 1.0f);
+        return c.ok();
+    });
+    W.add("getWetness", {}, "float", "How wet surfaces are, 0..1", [](Call& c) { return c.retFloat(c.sys.scene->world().weather.wetness); });
+    W.add("setWetness", {Param("amount", F)}, "", "", [](Call& c) {
+        c.sys.scene->world().weather.wetness = std::clamp(c.num(0), 0.0f, 1.0f);
+        return c.ok();
+    });
     W.add("getFog", {}, "float", "Fog density (0: none)", [](Call& c) { return c.retFloat(c.sys.scene->world().environment.fogDensity); });
     W.add("setFog", {Param("density", F)}, "", "", [](Call& c) {
         c.sys.scene->world().environment.fogDensity = std::clamp(c.num(0), 0.0f, 1.0f);

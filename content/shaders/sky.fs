@@ -4,6 +4,7 @@
 // Directions are world space: +Y up, north = -Z, east = +X. The renderer sets every uniform.
 #include "include/color.glsl"
 #include "include/noise.glsl"
+#include "include/skyfog.glsl"
 
 in vec3 vDir;
 out vec4 finalColor;
@@ -20,6 +21,8 @@ uniform float moonFraction; // lit part of the moon, 0 new .. 1 full (for its gl
 uniform int skyBodies;      // 0: leave out the sun and moon (disks and tight glow): GI adds them as lights
 uniform float nightBrightness; // scales the night sky glow (1 default, 0 pitch black)
 uniform float moonBrightness;  // scales the moon, its glow and the moonlit sky and clouds
+uniform vec3 fogColor;         // linear (World Settings > Fog)
+uniform float fogDensity, fogHeight;
 
 const vec3 DAY_ZENITH = vec3(0.10, 0.28, 0.70);
 const vec3 DAY_HORIZON = vec3(0.55, 0.70, 0.90);
@@ -113,6 +116,7 @@ void main() {
     // Below the horizon: ground, fading into the horizon color.
     vec3 ground = mix(vec3(0.01, 0.01, 0.012) * nightBrightness, vec3(0.07, 0.068, 0.065), day);
     color = mix(color, ground, smoothstep(0.0, -0.05, d.y));
+    color = mix(color, fogColor, skyFogAmount(d, fogDensity, fogHeight));
 
     finalColor = vec4(hdrOutput != 0 ? color : toSrgb(tonemapAces(color * exposure)), 1.0);
 }

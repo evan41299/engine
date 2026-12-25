@@ -677,7 +677,9 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     if (skyState_ && view_.sky && !wire) { // behind everything; volumetric clouds replace the sky's painted ones
         SkySettings sky = scene.world().sky;
         if (scene.world().clouds.enabled) sky.cloudCover = 0.0f;
-        sky_.draw(view, sky, *skyState_, env_.exposure, static_cast<float>(GetTime()), hdr_);
+        const auto lin = [](unsigned char c) { return material::toLinear(static_cast<float>(c) / 255.0f); };
+        const SkyFog fog{{lin(env_.fogColor.r), lin(env_.fogColor.g), lin(env_.fogColor.b)}, env_.fogDensity, env_.fogHeight}; // as the scene's fog
+        sky_.draw(view, sky, *skyState_, env_.exposure, static_cast<float>(GetTime()), hdr_, true, fog);
     }
     materials_.setEnvironment(env_);
     materials_.beginFrame(view.position, Vector3Subtract(view.target, view.position), static_cast<float>(GetTime()));
@@ -692,6 +694,8 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     ao_ = {};
     if (cloudShadow_.active()) materials_.setCloudShadow(cloudShadow_);
     cloudShadow_ = {};
+    if (weather_.active()) materials_.setWeather(weather_);
+    weather_ = {};
     if (sceneDepth_) materials_.setSceneDepth(sceneDepth_);
     sceneDepth_ = 0;
     materials_.setViewMode(static_cast<int>(view_.mode));

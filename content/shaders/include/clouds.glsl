@@ -24,11 +24,12 @@ uniform int bankCount;
 uniform vec4 bankBoxMin[MAX_BANKS]; // world box (xyz), first segment (w)
 uniform vec4 bankBoxMax[MAX_BANKS]; // world box (xyz), one past the last segment (w)
 uniform vec4 bankLook[MAX_BANKS];   // density, fill 0..1, detail erosion 0..1, noise tile size (m)
-uniform vec2 bankForm[MAX_BANKS];   // flat bottoms 0..1, anvil 0..1 (tops spreading out)
+uniform vec4 bankForm[MAX_BANKS];   // flat bottoms 0..1, anvil 0..1 (tops spreading out), rain 0..1 (under it), -
 uniform vec4 segA[MAX_BANK_SEGMENTS]; // start (xyz), half width there (w)
 uniform vec4 segB[MAX_BANK_SEGMENTS]; // end (xyz), half width there (w)
 uniform vec2 segHeight[MAX_BANK_SEGMENTS]; // half height at the start, at the end
 uniform vec3 banksMin, banksMax;    // every bank's box together (empty: min > max)
+uniform float rainWorld;            // World Settings > Weather rain (0: off), for the rain under the layers
 
 const float kExtinction = 0.025; // per metre at density 1 (real cumulus ~0.02..0.1; less reads better at game scale)
 
@@ -88,16 +89,23 @@ float carve(vec3 q, float tile, float profile, float coverage, float erosion, fl
     return d;
 }
 
+// How much of layer i covers the sky over xz (0..1): a slow worley field of clumps and gaps, thinned by the breakup.
+float layerCoverage(vec2 xz, int i) {
+    vec2 off = vec2(float(i) * 0.37, float(i) * 0.61); // each layer its own part of the noise
+    float n = texture(shapeNoise, vec3(xz / (layerLook[i].y * 6.0) + off, 0.37 + off.x)).g;
+    float coverage = clamp(remap(n, 1.0 - layerShape[i].z * 1.35, 1.0, 0.0, 1.0) + layerShape[i].z * 0.25, 0.0, 1.0);
+    if (sky.z > 0.0) { // the breakup: whole regions clear, at a scale no tile repeats at
+        float m = texture(shapeNoise, vec3(xz / sky.w + off * 3.0, 0.71)).r;
+        coverage *= mix(1.0, smoothstep(0.3, 0.7, m), sky.z);
+    }
+    return coverage * step(0.001, layerShape[i].z);
+}
+
 float layerDensity(vec3 p, int i, bool detail, out float h) {
     h = heightIn(p, i);
     if (h < 0.0 || h > 1.0) return 0.0;
-    vec2 off = vec2(float(i) * 0.37, float(i) * 0.61); // each layer its own part of the noise
-    float n = texture(shapeNoise, vec3(p.xz / (layerLook[i].y * 6.0) + off, 0.37 + off.x)).g; // a slow worley field: clumps and gaps
-    float coverage = clamp(remap(n, 1.0 - layerShape[i].z * 1.35, 1.0, 0.0, 1.0) + layerShape[i].z * 0.25, 0.0, 1.0);
-    if (sky.z > 0.0) { // the breakup: whole regions clear, at a scale no tile repeats at
-        float m = texture(shapeNoise, vec3(p.xz / sky.w + off * 3.0, 0.71)).r;
-        coverage *= mix(1.0, smoothstep(0.3, 0.7, m), sky.z);
-    }
+    vec2 off = vec2(float(i) * 0.37, float(i) * 0.61);
+    float coverage = layerCoverage(p.xz, i);
     float anvil = layerLook[i].z;
     float profile = heightProfile(h, layerShape[i].w);
     if (anvil > 0.0) { // cumulonimbus: the tops don't thin out, they spread
@@ -144,6 +152,28 @@ float bankDensity(vec3 p, bool detail, out float h) {
         if (d > dens) dens = d, h = hb;
     }
     return dens;
+}
+
+// How hard it rains at p (0..1): under a raining CloudBank's footprint (below its top), and with the world's rain
+// under the layers where they're thick (below their base).
+float rainAt(vec3 p) {
+    float r = 0.0, a = altitude(p);
+    if (rainWorld > 0.0)
+        for (int i = 0; i < layerCount; ++i)
+            if (a < layerShape[i].x) r = max(r, rainWorld * smoothstep(0.35, 0.75, layerCoverage(p.xz, i)));
+    for (int b = 0; b < bankCount; ++b) {
+        if (bankForm[b].z <= 0.0 || p.y > bankBoxMax[b].y || any(lessThan(p.xz, bankBoxMin[b].xz)) || any(greaterThan(p.xz, bankBoxMax[b].xz))) continue;
+        float s = -1.0;
+        for (int i = int(bankBoxMin[b].w); i < int(bankBoxMax[b].w); ++i) { // across, ignoring height: its footprint
+            vec2 a2 = segA[i].xz, ab = segB[i].xz - a2;
+            float t = clamp(dot(p.xz - a2, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
+            float base = mix(segA[i].y, segB[i].y, t) - mix(segHeight[i].x, segHeight[i].y, t) * 0.55; // a little up into it: it fades out behind its base
+            float r2 = mix(segA[i].w, segB[i].w, t) * mix(0.9, 0.55, bankForm[b].y); // a storm rains from its tower
+            s = max(s, (1.0 - length(p.xz - (a2 + ab * t)) / max(r2, 1e-3)) * smoothstep(0.0, r2 * 0.5, base - p.y)); // below its base
+        }
+        r = max(r, bankForm[b].z * smoothstep(-0.15, 0.6, s)); // soft edges
+    }
+    return r;
 }
 
 float cloudDensity(vec3 p, bool detail, out float h) {

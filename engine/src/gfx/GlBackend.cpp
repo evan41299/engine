@@ -49,11 +49,12 @@ const Caps& caps() {
             getInteger(0x821C, &minor);
         }
         const int v = major * 10 + minor;
+        if (const auto getInteger = fn<void (*)(unsigned, int*)>("glGetIntegerv")) getInteger(0x8872 /* GL_MAX_TEXTURE_IMAGE_UNITS */, &r.textureUnits);
         r.uniformBuffers = rlGetVersion() >= RL_OPENGL_33; // GL 3.3 and GLES 3 both have them
         r.baseInstance = v >= 42 && glProc("glDrawElementsInstancedBaseInstance") && glProc("glDrawArraysInstancedBaseInstance") && !std::getenv("ENGINE_NO_BASE_INSTANCE");
         r.compute = v >= 43 && glProc("glDispatchCompute");
-        TraceLog(LOG_INFO, "GFX: GL %d.%d: base instance %s, uniform buffers %s, compute %s", major, minor, r.baseInstance ? "yes" : "no",
-                 r.uniformBuffers ? "yes" : "no", r.compute ? "yes" : "no");
+        TraceLog(LOG_INFO, "GFX: GL %d.%d: base instance %s, uniform buffers %s, compute %s, %d texture units", major, minor,
+                 r.baseInstance ? "yes" : "no", r.uniformBuffers ? "yes" : "no", r.compute ? "yes" : "no", r.textureUnits);
         return r;
     }();
     return c;

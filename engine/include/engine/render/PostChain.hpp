@@ -28,6 +28,7 @@ struct PostView {
     Matrix viewProj{};                  // the prepass's (world -> clip), for marching reflections
     Vector3 lightDir{0, -1, 0};         // the sun's light travels this way (light shafts)
     std::optional<lens::DepthOfField> dof;
+    unsigned clouds = 0; // the volumetric clouds this frame (CloudRenderer::result: a = transmittance): light shafts only from clear sky
 };
 
 /// Post processing for one view: owns its render targets and runs
@@ -114,7 +115,7 @@ private:
     Shader fxShader_{};
     bool fxTried_ = false;
     struct FxLocs {
-        int texel = -1, mode = -1, gbuffer = -1, reflectTex = -1, shaftTex = -1, viewProj = -1, cameraPos = -1, cameraForward = -1, cameraRight = -1,
+        int clouds = -1, cloudsOn = -1, texel = -1, mode = -1, gbuffer = -1, reflectTex = -1, shaftTex = -1, viewProj = -1, cameraPos = -1, cameraForward = -1, cameraRight = -1,
             cameraUp = -1, ssr = -1, ssrSteps = -1, shaft = -1, sun = -1, skyDistance = -1, ssrOn = -1, shaftsOn = -1;
     } fx_;
     Shader dofShader_{};

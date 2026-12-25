@@ -30,6 +30,12 @@ struct SkyState {
 
 /// Draws the procedural sky (content/shaders/sky.vs/.fs) behind everything: a cube around the
 /// camera with depth off. Recompiles when the shader files change.
+/// Fog over the sky (skyfog.glsl): color linear.
+struct SkyFog {
+    Vector3 color{};
+    float density = 0.0f, height = 0.0f;
+};
+
 class SkyRenderer {
 public:
     explicit SkyRenderer(MaterialLibrary& materials) noexcept : materials_(materials) {}
@@ -41,7 +47,7 @@ public:
     /// `hdr`: write linear HDR (a post chain tonemaps) instead of display colors.
     /// `bodies`: false leaves out the sun and moon (for GI, which adds them as lights).
     void draw(const Camera3D& camera, const SkySettings& settings, const SkyState& state, float exposure, float seconds, bool hdr = false,
-              bool bodies = true);
+              bool bodies = true, const SkyFog& fog = {});
 
 private:
     void compile();
@@ -51,7 +57,7 @@ private:
     bool valid_ = false, tried_ = false;
     Mesh cube_{};
     Material material_{};
-    std::array<int, 12> locs_{};
+    std::array<int, 15> locs_{}; // one per uniform (Sky.cpp kUniforms)
     std::vector<std::filesystem::path> files_;
     std::vector<std::filesystem::file_time_type> stamps_;
     double nextPoll_ = 0;

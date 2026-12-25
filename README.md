@@ -1124,6 +1124,24 @@ stretches of each ray inside the layer or the banks' boxes, stopping at the scen
 towards the sun with two phase lobes and three octaves of multiple scattering, plus the sky's light. The tiling
 3D noise (perlin-worley, worley) is generated once at startup. *Quality* picks 32 / 56 / 96 steps.
 
+## Weather: rain
+
+**World Settings > Weather** turns on rain, which works across the whole world:
+
+- **Rain particles.** One system follows the camera. Three LOD layers repeat around it: 8 m boxes of fine, dense streaks, 24 m boxes of medium ones and 70 m boxes of long, sparse ones. Splashes appear on whatever surface is highest. The drops are generated on the GPU from the instance index alone, so there are no buffers, no simulation and no compute shaders, and it runs on GL 3.3 / ES 3 (a Pi 5 can run it).
+- **Shelter.** A top-down height map covers 96 m around the camera. It records the highest shadow-casting surface over each spot. Rain stops there, and lit surfaces under cover stay dry. A height map is exact for anything falling from above and costs one small draw every half second.
+- **Wet surfaces.** Lit materials that include `engine:shaders/include/weather.glsl` (MasterLit does) get a **Weather** group of parameters: **Gets Wet**, **Porosity** (how much darker it gets) and **Wet Gloss**. Each material and each instance can set its own.
+- **Raining clouds.** With **Only Under Clouds** on, rain falls only where the cloud layers are thick. A **CloudBank** with **Rain** above 0 rains underneath itself even when the world's Rain is 0. **Create > Storm Cloud** rains at 0.8.
+- **Rain shafts.** Distant clouds that are raining get grey curtains of falling streaks below them. **Rain Shafts** sets how strong they are.
+
+Scripts: `world.setWeather(on)`, `world.setRain(0..1)` / `getRain()`, `world.setWetness(0..1)` / `getWetness()`.
+
+Snow, puddles and ripples, and drips on props are planned as further per-material Weather flags.
+
+**Fog over the sky.** **World Settings > Fog > Height** sets how deep the fog layer is above the camera. The sky and the clouds are fogged by the length of the path out through that layer, using the same exp² falloff as geometry. The horizon gets the most fog and straight up the least. A height of 0 leaves the sky unfogged.
+
+**Light shafts and clouds.** Light shafts come only from clear sky. Clouds block them in proportion to their opacity, so shafts break through the gaps and sunlit cloud tops don't produce shafts of their own.
+
 ## Terrain and world partition
 
 Terrain is a plugin (`plugins/Terrain`, on by default; Window > Plugins turns it off for a project).

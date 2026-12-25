@@ -1,0 +1,71 @@
+#version 450
+// Rain around the camera (Weather.cpp): no buffers and no simulation. Each instance is a drop at a fixed place in a
+// world-space box of rain that repeats and falls forever; the camera moves through it (real parallax), drops only
+// show where it's raining (the cloud rain mask, or the world's rain) and where nothing is over them (the shelter map).
+// Three of these at different box sizes are the LOD layers: dense fine streaks close, sparse long ones far.
+// mode 0: streaks; mode 1: splashes on the ground (the shelter map's top surface), each living a moment.
+uniform mat4 viewProj;
+uniform vec3 cameraPos;
+uniform float time;
+uniform int mode;
+uniform vec4 box;          // size (m), streak length (m), streak width (m), fall speed (m/s)
+uniform vec4 look;         // opacity, world rain 0..1, seed, -
+uniform vec2 slant;        // m/s sideways
+uniform sampler2D shelterMap;
+uniform vec4 shelterArea;  // xz corner, size (0: none)
+uniform sampler2D rainMask;
+uniform vec4 rainMaskArea; // xz corner, size (0: rain everywhere at look.y)
+layout(location = 0) out vec2 vQuad;  // x across -1..1, y along 0 (head) .. 1 (tail)
+layout(location = 1) out float vFade;
+
+float hash(uint x) {
+    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+    return float(x & 0xFFFFFFu) / 16777215.0;
+}
+
+float rainAt(vec3 p) {
+    if (rainMaskArea.z <= 0.0) return look.y;
+    vec2 uv = (p.xz - rainMaskArea.xy) / rainMaskArea.z;
+    return all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0))) ? texture(rainMask, uv).g : 0.0;
+}
+
+float shelterTop(vec3 p) { // the highest surface over p (very low: none / unknown)
+    if (shelterArea.z <= 0.0) return -1e9;
+    vec2 uv = (p.xz - shelterArea.xy) / shelterArea.z;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return -1e9;
+    float v = texture(shelterMap, uv).r;
+    return v > 0.0 ? v - 10000.0 : -1e9;
+}
+
+void main() {
+    uint id = uint(gl_InstanceIndex) * 4u + uint(look.z) * 7919u;
+    const vec2 corners[6] = vec2[](vec2(-1, 0), vec2(1, 0), vec2(1, 1), vec2(-1, 0), vec2(1, 1), vec2(-1, 1));
+    vec2 q = corners[gl_VertexIndex];
+    vQuad = q;
+    vec3 vel = vec3(slant.x, -box.w, slant.y);
+    vec3 p, w;
+    float alive;
+    if (mode == 0) {
+        vec3 r = vec3(hash(id), hash(id + 1u), hash(id + 2u));
+        p = cameraPos + (fract((r * box.x + vel * time - cameraPos) / box.x) - 0.5) * box.x; // the repeating box around the camera
+        alive = step(hash(id + 3u), rainAt(p)) * step(shelterTop(p), p.y);
+        vec3 dir = normalize(vel), side = normalize(cross(dir, cameraPos - p)) * box.z;
+        w = p + side * q.x - dir * box.y * q.y;
+        float d = length(p - cameraPos);
+        vFade = (1.0 - smoothstep(box.x * 0.3, box.x * 0.5, d)) * smoothstep(0.2, 0.6, d); // hide the box's edges, and drops in your face
+    } else {
+        // A splash: every 1/rate seconds a new spot (per instance), a moment's life on the surface there.
+        float rate = 2.5, t = time * rate + hash(id);
+        uint cycle = uint(floor(t));
+        float life = fract(t);
+        vec2 r = vec2(hash(id ^ (cycle * 2654435761u)), hash((id + 1u) ^ (cycle * 2246822519u)));
+        p = cameraPos + vec3(r.x - 0.5, 0.0, r.y - 0.5) * box.x;
+        p.y = shelterTop(p);
+        alive = step(-1e8, p.y) * step(hash(id + 3u), rainAt(p)) * step(life, 0.35);
+        float size = box.z * (0.3 + life * 2.0);
+        vec3 toCam = normalize(cameraPos - p), side = normalize(cross(vec3(0, 1, 0), toCam));
+        w = p + vec3(0.0, 0.01, 0.0) + side * q.x * size + vec3(0, 1, 0) * q.y * size * 0.7;
+        vFade = (1.0 - life / 0.35) * (1.0 - smoothstep(box.x * 0.3, box.x * 0.5, length(p.xz - cameraPos.xz)));
+    }
+    gl_Position = alive > 0.5 ? viewProj * vec4(w, 1.0) : vec4(2.0, 2.0, 2.0, 1.0); // dead: off screen
+}

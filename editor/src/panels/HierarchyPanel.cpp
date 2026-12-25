@@ -76,7 +76,7 @@ void createMenu(EditorContext& ctx) {
         const entt::entity e = scene.create("Storm Cloud");
         scene.registry().get<TransformComponent>(e).position = {0, 3000, -9000};
         scene.registry().emplace<CloudBank>(e, CloudBank{.width = 3500.0f, .height = 7000.0f, .density = 2.0f, .fill = 0.9f, .detail = 0.3f,
-                                                        .flatBase = 0.8f, .anvil = 0.85f});
+                                                        .flatBase = 0.8f, .anvil = 0.85f, .rain = 0.8f});
         if (!scene.world().clouds.enabled) scene.world().clouds.enabled = true, scene.world().clouds.layerCount = 0;
         ctx.selection.set(e);
     }

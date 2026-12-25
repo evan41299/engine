@@ -33,7 +33,7 @@ std::vector<std::string> events; // modules starting and stopping, in order
 struct Weather final : SceneSubsystem {
     using SceneSubsystem::SceneSubsystem;
     float rain = 0.0f;
-    const char* settingsKey() const override { return "weather"; }
+    const char* settingsKey() const override { return "climate"; } // "weather" is the engine's own (World Settings > Weather)
     void readSettings(const nlohmann::json& j) override { rain = j.value("rain", 0.0f); }
     void writeSettings(nlohmann::json& j) const override { j = {{"rain", rain}}; }
     void resetSettings() override { rain = 0.0f; }
@@ -121,7 +121,7 @@ void subsystems() {
     if (!w) return;
     w->rain = 0.75f;
     const std::string saved = scene_io::toJson(scene);
-    check(nlohmann::json::parse(saved)["world"]["weather"]["rain"] == 0.75f, "its settings save in the scene's world");
+    check(nlohmann::json::parse(saved)["world"]["climate"]["rain"] == 0.75f, "its settings save in the scene's world");
 
     m.load({}, {});
     check(scene.subsystem<Weather>() == nullptr && scene_io::toJson(scene) == saved, "plugin off: the subsystem goes, its settings stay in the level");

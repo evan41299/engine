@@ -1907,6 +1907,114 @@ void volumetricClouds(AssetManager& assets, MaterialLibrary& materials) {
     check(stormDiff > 1.0, "a CloudBank with an anvil (Create > Storm Cloud) shows");
 }
 
+/// World Settings > Weather: open ground goes wet (darker, glossier), the ground under a roof stays dry, rain falls
+/// around the camera; and fog reaches over the sky.
+void weatherAndFog(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const entt::entity floor = scene.create("Floor");
+    reg.get<TransformComponent>(floor).position = {0, -0.5f, 0};
+    reg.get<TransformComponent>(floor).scale = {40, 1, 40};
+    reg.emplace<MeshRenderer>(floor, MeshRenderer{assets.model("builtin:cube"), LIGHTGRAY, "", true});
+    const entt::entity roof = scene.create("Roof");
+    reg.get<TransformComponent>(roof).position = {3, 2.5f, 6};
+    reg.get<TransformComponent>(roof).scale = {4, 0.1f, 4};
+    reg.emplace<MeshRenderer>(roof, MeshRenderer{assets.model("builtin:cube"), GRAY, "", true});
+    ProjectSettings settings;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    const int kW = std::getenv("RENDER_TEST_PNG") ? 960 : 480, kH = kW * 9 / 16;
+    const Camera3D cam{{0, 1.7f, -4}, {0, 0.2f, 6}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE}; // under the roof's height: the ground below it shows
+    WeatherSettings& w = scene.world().weather;
+    const auto shot = [&](const char* name, int frames = 2) {
+        for (int i = 0; i < frames - 1; ++i) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        if (const char* dir = std::getenv("RENDER_TEST_PNG")) ExportImage(img, TextFormat("%s/weather_%s.png", dir, name));
+        const auto* p = static_cast<const unsigned char*>(img.data);
+        std::vector<unsigned char> px(p, p + kW * kH * 4);
+        UnloadImage(img);
+        return px;
+    };
+    // Mean brightness in a small square around where a world point lands (rows are bottom-up).
+    const auto at = [&](const std::vector<unsigned char>& px, Vector3 world) {
+        const Vector2 s = GetWorldToScreenEx(world, cam, kW, kH);
+        const int cx = static_cast<int>(s.x), cy = kH - 1 - static_cast<int>(s.y);
+        double sum = 0;
+        int n = 0;
+        for (int y = cy - 4; y <= cy + 4; ++y)
+            for (int x = cx - 4; x <= cx + 4; ++x, ++n)
+                for (int c = 0; c < 3; ++c) sum += px[static_cast<size_t>((y * kW + x) * 4 + c)];
+        return sum / (n * 3);
+    };
+    const Vector3 open{-3, 0, 6}, covered{3, 0, 6};
+    const auto dry = shot("dry");
+    w.enabled = true, w.rain = 0.0f, w.wetness = 1.0f;
+    const auto wet = shot("wet", 3);
+    std::printf("     open ground %.1f dry, %.1f wet; under the roof %.1f dry, %.1f wet\n", at(dry, open), at(wet, open), at(dry, covered), at(wet, covered));
+    check(at(wet, open) < at(dry, open) - 8.0, "rain wets open ground (darker)");
+    check(std::abs(at(wet, covered) - at(dry, covered)) < 3.0, "...but not the ground under a roof (the shelter map)");
+    w.wetness = 0.0f, w.rain = 1.0f;
+    const auto raining = shot("rain", 3);
+    double diff = 0;
+    for (size_t i = 0; i < dry.size(); i += 4)
+        for (int c = 0; c < 3; ++c) diff += std::abs(raining[i + c] - dry[i + c]);
+    diff /= kW * kH * 3.0;
+    std::printf("     rain: %d drops and splashes drawn, %.2f image change\n", pipeline.weather().instances(), diff);
+    check(pipeline.weather().instances() > 5000 && diff > 0.3, "rain falls around the camera");
+    Scene loaded(assets);
+    w.enabled = true, w.rain = 0.25f;
+    scene_io::fromJson(loaded, scene_io::toJson(scene));
+    check(loaded.world().weather.enabled && std::abs(loaded.world().weather.rain - 0.25f) < 1e-4f, "World Settings > Weather saves and loads");
+    w.enabled = false;
+
+    // Fog over the sky: looking up, the sky turns toward the fog color with a fog height, and not at height 0.
+    const Camera3D up{{0, 2, 0}, {0, 12, 10}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE};
+    const auto skyShot = [&](float height) {
+        scene.world().environment.fogDensity = 0.004f, scene.world().environment.fogHeight = height;
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, up, kW, kH));
+        if (const char* dir = std::getenv("RENDER_TEST_PNG")) ExportImage(img, TextFormat("%s/skyfog_%.0f.png", dir, height));
+        const auto* p = static_cast<const unsigned char*>(img.data);
+        std::vector<unsigned char> px(p, p + kW * kH * 4);
+        UnloadImage(img);
+        return px;
+    };
+    const auto clear = skyShot(0.0f), fogged = skyShot(600.0f);
+    double skyDiff = 0;
+    for (int y = kH * 3 / 4; y < kH; ++y)
+        for (int x = 0; x < kW; ++x)
+            for (int c = 0; c < 3; ++c) skyDiff += std::abs(fogged[(y * kW + x) * 4 + c] - clear[(y * kW + x) * 4 + c]);
+    skyDiff /= (kH / 4) * kW * 3.0;
+    std::printf("     fog 600 m deep changes the sky by %.1f\n", skyDiff);
+    check(skyDiff > 3.0, "fog reaches over the sky");
+    scene.world().environment.fogDensity = 0.0f;
+
+    // Rain shafts: a raining storm cloud on the horizon gets a curtain under it.
+    scene.world().clouds.enabled = true, scene.world().clouds.layerCount = 0, scene.world().clouds.shadows = false;
+    const entt::entity storm = scene.create("Storm");
+    reg.get<TransformComponent>(storm).position = {0, 3000, 9000};
+    reg.emplace<CloudBank>(storm, CloudBank{.width = 3500.0f, .height = 7000.0f, .density = 2.0f, .fill = 0.9f, .detail = 0.3f, .flatBase = 0.8f,
+                                            .anvil = 0.85f, .rain = 0.8f});
+    const Camera3D level{{0, 2, 0}, {0, 3, 10}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE};
+    const auto stormShot = [&](float shafts) {
+        w.enabled = true, w.rain = 0.0f, w.shafts = shafts;
+        for (int i = 0; i < 23; ++i) (void)pipeline.render(scene, 1.0f, level, kW, kH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, level, kW, kH));
+        if (const char* dir = std::getenv("RENDER_TEST_PNG")) ExportImage(img, TextFormat("%s/shafts_%.0f.png", dir, shafts));
+        const auto* p = static_cast<const unsigned char*>(img.data);
+        std::vector<unsigned char> px(p, p + kW * kH * 4);
+        UnloadImage(img);
+        return px;
+    };
+    const auto dryStorm = stormShot(0.0f), wetStorm = stormShot(2.0f);
+    double shaftDiff = 0; // just above the horizon, the middle third: under the storm
+    for (int y = kH / 2; y < kH * 3 / 5; ++y)
+        for (int x = kW / 3; x < kW * 2 / 3; ++x)
+            for (int c = 0; c < 3; ++c) shaftDiff += std::abs(wetStorm[(y * kW + x) * 4 + c] - dryStorm[(y * kW + x) * 4 + c]);
+    shaftDiff /= (kH / 10) * (kW / 3) * 3.0;
+    std::printf("     rain shafts change the sky under a storm by %.1f\n", shaftDiff);
+    check(shaftDiff > 1.0, "a raining CloudBank casts rain shafts");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -1936,6 +2044,7 @@ int main() {
         screenEffects(assets, materials);
         debugOverlay(assets, materials);
         volumetricClouds(assets, materials);
+        weatherAndFog(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

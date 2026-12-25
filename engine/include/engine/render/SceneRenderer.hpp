@@ -109,6 +109,8 @@ public:
     void setContactShadows(const AOFrame& ao) noexcept { ao_ = ao; }
     /// This frame's volumetric cloud shadow for the next draw() (CloudRenderer::shadow).
     void setCloudShadow(const CloudShadowFrame& s) noexcept { cloudShadow_ = s; }
+    /// World Settings > Weather for the next draw() (WeatherRenderer::prepare): wet surfaces, the shelter map.
+    void setWeather(const WeatherFrame& w) noexcept { weather_ = w; }
     /// This frame's prepass G-buffer for depth-aware materials in the next draw() (soft particles).
     void setSceneDepth(unsigned gbuffer) noexcept { sceneDepth_ = gbuffer; }
     /// Write linear HDR (for a post chain to tonemap) instead of display colors.
@@ -221,6 +223,7 @@ private:
     unsigned sceneDepth_ = 0;
     AOFrame ao_;
     CloudShadowFrame cloudShadow_;
+    WeatherFrame weather_;
     std::vector<Draw> draws_;                      // reused every frame
     std::unordered_map<const Model*, BoundingBox> bounds_; // model space, for culling
     uint64_t boundsRevision_ = 0;                          // AssetManager::modelRevision() they were made at

@@ -22,6 +22,7 @@ uniform int steps;             // primary samples across the layer
 uniform int lightSteps;        // samples towards the sun
 uniform int frameIndex;        // jitter pattern
 uniform int historyValid;      // 0: first frame or resized
+uniform float rainShafts;      // how visible the rain under the clouds is (World Settings > Weather > Rain Shafts; 0 off)
 out vec4 finalColor;
 
 // Bilinear over the half-resolution cloud texels, by hand: texels marked "behind geometry" (alpha < 0) don't
@@ -66,6 +67,42 @@ struct March {
     vec3 light;
     float T, depthSum, depthWeight;
 };
+
+// Rain under the clouds, as a thin grey medium with falling streaks in it: curtains under distant storms.
+void marchRainSpan(inout March m, vec3 ro, vec3 rd, float t0, float t1, int n) {
+    if (t1 <= t0) return;
+    float dt = (t1 - t0) / float(n), t = t0 + dt * jitter();
+    for (int i = 0; i < n; ++i, t += dt) {
+        vec3 p = ro + rd * t;
+        float r = rainAt(p), h;
+        if (r <= 0.0) continue;
+        if (bankCount > 0 && bankDensity(p, false, h) > 0.0) break; // into the cloud it falls from: hidden from here on
+        // Curtains: tall streaks (stretched noise, drifting down) and slower patches of heavier rain.
+        float streaks = textureLod(detailNoise, vec3(p.x * 0.0015, p.y * 0.00012 + wind.w * 0.02, p.z * 0.0015), 0.0).r;
+        float patches = textureLod(shapeNoise, vec3(p.xz * 0.00008, 0.53), 0.0).g;
+        streaks = smoothstep(0.2, 0.9, streaks) * (0.4 + 1.2 * patches);
+        float sigma = r * rainShafts * 0.0003 * streaks;
+        vec3 lum = (ambientBottom * 0.45 + sunColor * 0.01) * sigma; // in the storm's shade: greyer than the sky behind
+        float tr = exp(-sigma * dt);
+        m.light += m.T * (lum - lum * tr) / max(sigma, 1e-9);
+        m.T *= tr;
+    }
+}
+
+// Only where rain can be: through the CloudBanks' box (below them), and under the lowest layer with the world's rain.
+void marchRain(inout March m, vec3 ro, vec3 rd, float limit) {
+    float far = min(limit, 30000.0);
+    if (bankCount > 0) {
+        vec2 b = box(ro, rd, vec3(banksMin.x, -1e4, banksMin.z), banksMax);
+        marchRainSpan(m, ro, rd, max(b.x, 0.0), min(b.y, far), 16);
+    }
+    if (rainWorld > 0.0 && layerCount > 0) {
+        float base = layerShape[0].x;
+        for (int i = 1; i < layerCount; ++i) base = min(base, layerShape[i].x);
+        float up = rd.y > 1e-4 ? (base - altitude(ro)) / rd.y : far; // flat enough near the camera
+        marchRainSpan(m, ro, rd, 0.0, min(far, max(up, 0.0)), 12);
+    }
+}
 
 // One stretch of the ray, [t0, t1], in n steps.
 void marchSpan(inout March m, vec3 ro, vec3 rd, float t0, float t1, int n, vec3 phases, float reach) {
@@ -124,6 +161,7 @@ void main() {
         for (; j > 0 && span[j - 1].x > sp.x; --j) span[j] = span[j - 1], kind[j] = kind[j - 1]; // insertion: by entry
         span[j] = sp, kind[j] = i;
     }
+    if (rainShafts > 0.0) marchRain(m, ro, rd, limit); // nearer than the clouds it falls from
     float done = 0.0;
     for (int k = 0; k < count && m.T > 0.0; ++k) {
         vec2 sp = vec2(max(span[k].x, done), span[k].y);

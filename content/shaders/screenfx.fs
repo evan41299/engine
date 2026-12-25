@@ -24,6 +24,8 @@ uniform vec4 shaft;           // intensity, length, threshold, decay
 uniform vec4 sun;             // screen uv, visibility, this blur pass's step scale
 uniform float skyDistance;
 uniform int ssrOn, shaftsOn;
+uniform sampler2D clouds;     // 1: the volumetric clouds (a = transmittance, < 0 behind geometry)
+uniform int cloudsOn;
 
 vec3 viewRay(vec2 uv) { return cameraForward + (uv.x * 2.0 - 1.0) * cameraRight + (uv.y * 2.0 - 1.0) * cameraUp; }
 float depthAt(vec2 uv) { return gbufViewDepth(texture(gbuffer, uv)); }
@@ -86,6 +88,7 @@ void main() {
         vec3 c = (d <= 0.0 || d > skyDistance) ? max(min(texture(texture0, uv).rgb, vec3(32.0)) - shaft.z, 0.0) : vec3(0.0);
         vec2 to = (uv - sun.xy) * vec2(texel.y / texel.x, 1.0); // aspect-correct distance to the sun
         c *= pow(max(1.0 - length(to) / 0.9, 0.0), 2.0);
+        if (cloudsOn != 0) c *= clamp(texture(clouds, uv).a, 0.0, 1.0); // shafts come through the gaps, not from sunlit cloud tops
         finalColor = vec4(c, 1.0);
     } else if (mode == 2) {
         const int N = 24;

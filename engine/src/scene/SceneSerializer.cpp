@@ -24,6 +24,11 @@ using json = nlohmann::json;
 // raylib math types <-> JSON arrays.
 NLOHMANN_JSON_NAMESPACE_BEGIN
 template <>
+struct adl_serializer<Vector2> {
+    static void to_json(json& j, const Vector2& v) { j = {v.x, v.y}; }
+    static void from_json(const json& j, Vector2& v) { v = {j.at(0).get<float>(), j.at(1).get<float>()}; }
+};
+template <>
 struct adl_serializer<Vector3> {
     static void to_json(json& j, const Vector3& v) { j = {v.x, v.y, v.z}; }
     static void from_json(const json& j, Vector3& v) { v = {j.at(0).get<float>(), j.at(1).get<float>(), j.at(2).get<float>()}; }
@@ -561,18 +566,19 @@ template <class T> void readFields(const json& j, T& v) {
 
 /// Keys of "world" the engine itself writes; any other belongs to a plugin (Scene::pluginSettings).
 constexpr std::string_view kWorldKeys[] = {"sky",       "lightDir", "lightColor", "lightIntensity", "ambientSky", "ambientGround", "ambientIntensity",
-                                           "fogColor",  "fogDensity", "exposure", "background", "gravity",  "playerPrefab", "players", "partition", "clouds"};
+                                           "fogColor",  "fogDensity", "fogHeight", "exposure", "background", "gravity",  "playerPrefab", "players", "partition", "clouds", "weather"};
 
 json writeWorld(const Scene& scene) {
     const WorldSettings& w = scene.world();
     const Environment& e = w.environment;
     json j = {{"sky", writeSky(w.sky)},{"lightDir", e.lightDir},         {"lightColor", e.lightColor}, {"lightIntensity", e.lightIntensity},
             {"ambientSky", e.ambientSky},     {"ambientGround", e.ambientGround}, {"ambientIntensity", e.ambientIntensity},
-            {"fogColor", e.fogColor},         {"fogDensity", e.fogDensity}, {"exposure", e.exposure},
+            {"fogColor", e.fogColor},         {"fogDensity", e.fogDensity}, {"fogHeight", e.fogHeight}, {"exposure", e.exposure},
             {"background", w.background},     {"gravity", w.gravity}, {"playerPrefab", w.playerPrefab},
             {"partition", writeFields(w.partition)}};
     if (w.players.override) j["players"] = writeFields(w.players);
     if (w.clouds.enabled || w.clouds.layers[0].coverage != CloudSettings{}.layers[0].coverage) j["clouds"] = writeFields(w.clouds); // older files stay as they were
+    if (w.weather.enabled) j["weather"] = writeFields(w.weather);
     for (const auto& [key, text] : scene.pluginSettings())
         if (std::ranges::find(kWorldKeys, key) == std::end(kWorldKeys)) j[key] = json::parse(text);
     return j;
@@ -589,6 +595,7 @@ void readWorld(const json& j, Scene& scene) {
     e.ambientIntensity = j.value("ambientIntensity", e.ambientIntensity);
     e.fogColor = j.value("fogColor", e.fogColor);
     e.fogDensity = j.value("fogDensity", e.fogDensity);
+    e.fogHeight = j.value("fogHeight", e.fogHeight);
     e.exposure = j.value("exposure", e.exposure);
     w.background = j.value("background", w.background);
     w.gravity = j.value("gravity", w.gravity);
@@ -597,6 +604,8 @@ void readWorld(const json& j, Scene& scene) {
     if (const auto it = j.find("partition"); it != j.end()) readFields(*it, w.partition);
     w.clouds = {};
     if (const auto it = j.find("clouds"); it != j.end()) readFields(*it, w.clouds);
+    w.weather = {};
+    if (const auto it = j.find("weather"); it != j.end()) readFields(*it, w.weather);
     w.players = {};
     if (const auto it = j.find("players"); it != j.end()) {
         readFields(*it, w.players);

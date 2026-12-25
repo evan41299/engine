@@ -10,6 +10,7 @@
 #include "engine/render/PostSettings.hpp"
 #include "engine/render/SceneRenderer.hpp"
 #include "engine/render/ViewBuffers.hpp"
+#include "engine/render/Weather.hpp"
 
 namespace eng {
 
@@ -58,6 +59,7 @@ public:
 
     [[nodiscard]] const FrameStats& stats() const noexcept { return stats_; }
     [[nodiscard]] SceneRenderer& scene() noexcept { return renderer_; }
+    [[nodiscard]] const WeatherRenderer& weather() const noexcept { return weather_; }
     [[nodiscard]] const Resolution& resolution() const noexcept { return resolution_; }
 
 private:
@@ -65,6 +67,7 @@ private:
     PostChain post_;
     ViewBuffers buffers_;
     CloudRenderer clouds_;
+    WeatherRenderer weather_;
     Resolution resolution_;
     RenderTexture2D plain_{}; // when post processing is off
     LightingSettings lighting_; // the project's, before the view's show flags

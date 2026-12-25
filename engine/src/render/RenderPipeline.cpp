@@ -14,7 +14,7 @@
 
 namespace eng {
 
-RenderPipeline::RenderPipeline(MaterialLibrary& materials) : renderer_(materials), post_(materials), buffers_(materials), clouds_(materials) {}
+RenderPipeline::RenderPipeline(MaterialLibrary& materials) : renderer_(materials), post_(materials), buffers_(materials), clouds_(materials), weather_(materials) {}
 
 RenderPipeline::~RenderPipeline() {
     buffers_.release(); // before the targets whose depth it shares
@@ -69,7 +69,12 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
 
     // Volumetric clouds: their shadow first (the lit pass reads it), drawn over the scene after it.
     const bool cloudsOn = scene.world().clouds.enabled && renderer_.view().mode == ViewMode::Lit;
-    if (cloudsOn) renderer_.setCloudShadow(clouds_.shadow(scene, renderer_.environment(), camera, static_cast<float>(GetTime())));
+    CloudShadowFrame cloudShadow;
+    if (cloudsOn) renderer_.setCloudShadow(cloudShadow = clouds_.shadow(scene, renderer_.environment(), camera, static_cast<float>(GetTime())));
+    // Weather: the shelter map (what's dry under cover) before the scene reads it, the rain over it all afterwards.
+    const bool weatherOn = scene.world().weather.enabled && renderer_.view().mode == ViewMode::Lit;
+    if (weatherOn) renderer_.setWeather(weather_.prepare(scene, camera));
+    else weather_.release();
 
     RenderTexture2D* target = &plain_;
     if (post) {
@@ -139,6 +144,9 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     } else {
         clouds_.release();
     }
+    if (weatherOn)
+        weather_.render(scene, renderer_.environment(), camera, static_cast<float>(w) / static_cast<float>(h), *target, post && post_.hdr(),
+                        static_cast<float>(GetTime()), cloudShadow);
 
     RenderTexture2D* image = target;
     stats_.postPasses = 0;
@@ -149,7 +157,7 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
         const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, camera.up)), up = Vector3CrossProduct(right, fwd);
         const float ty = std::tan(camera.fovy * 0.5f * DEG2RAD), tx = ty * static_cast<float>(w) / static_cast<float>(std::max(h, 1));
         post_.setView({gbuffer, camera.position, fwd, Vector3Scale(right, tx), Vector3Scale(up, ty),
-                       MatrixMultiply(renderer_.prepassView(), renderer_.prepassProjection()), renderer_.environment().lightDir, dof_});
+                       MatrixMultiply(renderer_.prepassView(), renderer_.prepassProjection()), renderer_.environment().lightDir, dof_, cloudsOn ? clouds_.result() : 0u});
         image = &post_.runRender(static_cast<float>(GetTime()), volume && volume->overrides.exposure ? volume->exposure : renderer_.environment().exposure);
     }
     // Debug drawing goes in after post processing too: its colours stay exact (not tonemapped).

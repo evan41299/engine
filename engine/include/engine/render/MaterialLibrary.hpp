@@ -22,7 +22,7 @@
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 31;
+inline constexpr size_t kGlobalCount = 32;
 
 /// Unbinds the texture units materials keep their engine textures on (7..9, 12..15: GI, AO,
 /// reflections). Call before rendering into a target one of them may be: sampling a texture while
@@ -131,6 +131,8 @@ public:
     /// This view's global illumination probes (the texture must live until the view is drawn).
     void setGI(const GIFrame& frame) noexcept;
     /// This view's contact shadows: materials in the prepass darken their indirect light by them.
+    /// This view's weather (WeatherRenderer::prepare), until the next beginFrame.
+    void setWeather(const WeatherFrame& weather) noexcept;
     /// This view's cloud shadow on the ground (CloudRenderer::shadow), until the next beginFrame.
     void setCloudShadow(const CloudShadowFrame& shadow) noexcept;
     void setContactShadows(const AOFrame& ao) noexcept;
@@ -202,6 +204,7 @@ private:
     Environment env_;
     uint64_t frame_ = 1;
     void uploadFrame(); // the Frame uniform block, when frame_ moved on since the last upload
+    [[nodiscard]] std::string withParamIncludes(const std::string& source) const;
     unsigned frameBuffer_ = 0;
     uint64_t uploadedFrame_ = 0;
     static constexpr int kFrameBlockSlot = 0; // include/frame.glsl: binding = 0
@@ -212,6 +215,8 @@ private:
     unsigned sceneDepth_ = 0;
     AOFrame ao_;
     CloudShadowFrame cloudShadow_;
+    WeatherFrame weather_;
+    [[nodiscard]] bool shelterOn() const noexcept;
     ReflectionFrame reflection_;
     BlobFrame blobs_;
     float lodFade_ = 0.0f;

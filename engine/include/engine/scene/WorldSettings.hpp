@@ -83,6 +83,26 @@ void visitFields(T& c, F&& f) {
     f("shadows", c.shadows), f("shadowStrength", c.shadowStrength), f("shadowArea", c.shadowArea);
 }
 
+/// Weather, world-wide for now: rain (particles around the camera in three density layers, splashes, rain
+/// shafts under distant clouds) and how wet the ground is. Materials that include engine:shaders/include/
+/// weather.glsl (MasterLit does) get wet where the sky can reach them; roofs keep what's under them dry.
+struct WeatherSettings {
+    bool enabled = false;
+    float rain = 0.6f;          // 0 .. 1 (a downpour)
+    bool underClouds = true;    // only where there's cloud overhead (the volumetric layers; raining CloudBanks always rain)
+    float wetness = 0.7f;       // 0 dry .. 1 soaked: how wet surfaces look (global for now)
+    Vector2 slant{1.5f, 0.5f};  // m/s: wind pushing the rain sideways (x, z)
+    float dropSize = 1.0f;      // scales the streaks
+    float shafts = 1.0f;        // 0 .. 2: how visible rain curtains under distant clouds are
+};
+
+template <class T, class F>
+    requires std::is_same_v<std::remove_const_t<T>, WeatherSettings>
+void visitFields(T& w, F&& f) {
+    f("enabled", w.enabled), f("rain", w.rain), f("underClouds", w.underClouds), f("wetness", w.wetness), f("slant", w.slant);
+    f("dropSize", w.dropSize), f("shafts", w.shafts);
+}
+
 /// World partition: the level is a grid of cells (the terrain's tiles); during Play, entities in cells
 /// far from every player (or the camera, without players) are put away and come back when someone
 /// nears. In the editor everything stays loaded.
@@ -129,6 +149,7 @@ struct WorldSettings {
     PlayerSettings players;
     PartitionSettings partition;
     CloudSettings clouds;
+    WeatherSettings weather;
     // Plugins keep their own per-level settings (SceneSubsystem), saved beside these.
 };
 

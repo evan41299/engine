@@ -29,6 +29,7 @@ struct CloudBank {
     float flatBase = 0.6f;   // 0 round .. 1 flat bottoms
     float puffSize = 0.0f;   // m: the size of its billows (0: from the width)
     float anvil = 0.0f;      // 0 .. 1: the top spreads out flat (a cumulonimbus: Create > Storm Cloud)
+    float rain = 0.0f;       // 0 .. 1: how hard it rains under it (World Settings > Weather on)
     void fields(Fields& f) {
         f("width", width, {.min = 5.0f, .max = 2000.0f, .tip = "Metres across the bank (scaled by the spline points' width)"});
         f("height", height, {.min = 2.0f, .max = 1000.0f, .tip = "Metres from its base to its top"});
@@ -38,6 +39,7 @@ struct CloudBank {
         f("flatBase", flatBase, {.min = 0.0f, .max = 1.0f, .tip = "0: round, 1: flat bottoms (cumulus)"});
         f("puffSize", puffSize, {.min = 0.0f, .max = 5000.0f, .tip = "Metres: the size of its billows (0: from the width)"});
         f("anvil", anvil, {.min = 0.0f, .max = 1.0f, .tip = "0: rounded top, 1: the top spreads out flat like a thunderstorm's anvil"});
+        f("rain", rain, {.min = 0.0f, .max = 1.0f, .tip = "How hard it rains under it, with rain shafts below (needs World Settings > Weather on)"});
     }
 };
 
@@ -60,6 +62,8 @@ public:
     /// The shadow map for this frame (World Settings > Clouds > Shadows), or an inactive frame. Outside any render target.
     [[nodiscard]] CloudShadowFrame shadow(const Scene& scene, const Environment& env, const Camera3D& camera, float time);
     void release();
+    /// The clouds from the last render() (half resolution; a = transmittance, < 0 behind geometry): 0 when they drew nothing.
+    [[nodiscard]] unsigned result() const noexcept { return result_; }
     /// The cloud banks gathered this frame (segments, banks), for stats and tests.
     [[nodiscard]] std::pair<int, int> bankCounts() const noexcept { return {segCount_, bankCount_}; }
 
@@ -74,12 +78,15 @@ private:
     // CloudBank segments (include/clouds.glsl's arrays), gathered once per frame
     static constexpr int kMaxBanks = 16, kMaxSegments = 64;
     std::array<Vector4, kMaxBanks> boxMin_{}, boxMax_{}, bankLook_{};
-    std::array<Vector2, kMaxBanks> bankForm_{}; // flat base, anvil
+    std::array<Vector4, kMaxBanks> bankForm_{}; // flat base, anvil, rain, -
     std::array<Vector4, kMaxSegments> segA_{}, segB_{};
     std::array<Vector2, kMaxSegments> segHeight_{};
     Vector3 banksMin_{}, banksMax_{};
     int bankCount_ = 0, segCount_ = 0;
+    bool raining_ = false;   // a bank rains
+    float worldRain_ = 0.0f; // World Settings > Weather rain, 0 when off (set by shadow())
     uint64_t gatheredFrame_ = ~0ull;
+    unsigned result_ = 0; // last render()'s clouds (half res; a = transmittance)
     std::array<RenderTexture2D, 2> history_{}; // ping-pong: this frame's result, last frame's
     int current_ = 0;
     bool historyValid_ = false;

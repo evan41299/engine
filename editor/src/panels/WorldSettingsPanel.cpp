@@ -191,6 +191,25 @@ void worldSettings(EditorContext& ctx, bool* open) {
         }
         ImGui::EndDisabled();
     }
+    if (ImGui::CollapsingHeader("Weather", ImGuiTreeNodeFlags_DefaultOpen)) {
+        WeatherSettings& wt = w.weather;
+        done |= edit(changed, [&] { return ImGui::Checkbox("Enabled##weather", &wt.enabled); });
+        ImGui::SetItemTooltip("Rain around the camera, wet surfaces (materials with Weather > Wet on: MasterLit) and rain\n"
+                              "shafts under raining clouds. Roofs keep what's under them dry. CloudBanks rain by their Rain");
+        ImGui::BeginDisabled(!wt.enabled);
+        done |= edit(changed, [&] { return ui::SliderFloat("Rain", &wt.rain, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("How hard it rains everywhere (0: only under raining CloudBanks)");
+        done |= edit(changed, [&] { return ImGui::Checkbox("Only Under Clouds", &wt.underClouds); });
+        ImGui::SetItemTooltip("Rain falls only under the cloud layers where they're thick (needs Volumetric Clouds on)");
+        done |= edit(changed, [&] { return ui::SliderFloat("Wetness", &wt.wetness, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("How wet surfaces are: darker, glossier (dries only by turning it down, for now)");
+        done |= edit(changed, [&] { return ImGui::DragFloat2("Wind##rain", &wt.slant.x, 0.1f, -20.0f, 20.0f, "%.1f m/s"); });
+        ImGui::SetItemTooltip("How the rain slants: sideways speed (x, z)");
+        done |= edit(changed, [&] { return ui::SliderFloat("Drop Size", &wt.dropSize, 0.2f, 3.0f); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Rain Shafts", &wt.shafts, 0.0f, 3.0f); });
+        ImGui::SetItemTooltip("How visible the curtains of rain under distant clouds are (needs Volumetric Clouds on)");
+        ImGui::EndDisabled();
+    }
     const bool skyLights = sky.enabled && sky.drivesLight;
     if (skyLights) ImGui::TextDisabled("The sky sets the sun direction and the colors below, shown as they are now\n(turn off \"Sky lights the scene\" to set them by hand).");
 
@@ -236,6 +255,9 @@ void worldSettings(EditorContext& ctx, bool* open) {
         done |= color("Color##fog", env.fogColor, changed);
         ImGui::EndDisabled();
         done |= edit(changed, [&] { return ui::SliderFloat("Density", &env.fogDensity, 0.0f, 0.1f, "%.3f"); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Height##fog", &env.fogHeight, 0.0f, 5000.0f, "%.0f m"); });
+        ImGui::SetItemTooltip("How deep the fog is above the camera: the sky and clouds are fogged by the path\n"
+                              "out through it (the horizon most). 0: the sky and clouds aren't fogged.");
         if (ImGui::SmallButton("Background = fog color")) w.background = env.fogColor, changed = done = true;
     }
     if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {

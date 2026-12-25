@@ -22,9 +22,28 @@ namespace fs = std::filesystem;
 
 namespace {
 
+} // namespace
+
+/// The material's text with the files it includes that start with "// @params" spliced in, so their parameters
+/// (include/weather.glsl's Weather group) are the material's too.
+std::string MaterialLibrary::withParamIncludes(const std::string& source) const {
+    std::string out;
+    std::istringstream lines(source);
+    for (std::string line; std::getline(lines, line);) {
+        out += line, out += '\n';
+        const size_t inc = line.find("#include \""), end = inc == std::string::npos ? inc : line.find('"', inc + 10);
+        if (end == std::string::npos || line.find_first_not_of(" \t") != inc) continue;
+        if (const auto text = read(line.substr(inc + 10, end - inc - 10)); text && text->starts_with("// @params")) out += *text, out += '\n';
+    }
+    return out;
+}
+
+namespace {
+
 // Material map slots raylib binds as 2D textures (7..9 are cubemap slots); 10 is the clouds' shadow, 11 the shadow map.
 constexpr std::array<int, 7> kTextureSlots{0, 1, 2, 3, 4, 5, 6};
 constexpr int kCloudShadowUnit = 10;
+constexpr int kShelterUnit = 16; // past GL 3.3's promised 16: only where the driver has more (caps().textureUnits)
 constexpr int kShadowSlot = 11;
 // The GI probe atlas: a texture unit past raylib's material maps (0..11), so DrawMesh never touches it.
 constexpr int kGIUnit = 12;
@@ -41,12 +60,12 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin",
     "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus", "sceneDepthEnabled",
     "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce",
-    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane", "lodFade", "lodLevel", "cloudShadowMap"};
+    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane", "lodFade", "lodLevel", "cloudShadowMap", "shelterMap"};
 enum Global {
     ShadowMap, GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
     SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, SceneDepthEnabled,
     AOEnabled, AOBuffer, AOScale, AOMultiBounce, ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
-    LodFade, LodLevel, CloudShadowMap, GlobalEnd
+    LodFade, LodLevel, CloudShadowMap, ShelterMap, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -73,6 +92,7 @@ void unloadProgram(MaterialProgram& p) {
 void releaseEngineTextureUnits() {
     for (const int unit : {kGIBufferUnits[0], kGIBufferUnits[1], kGIBufferUnits[2], kGIUnit, kGINormalUnit, kAOUnit, kReflectionUnit, kCloudShadowUnit})
         gfx::unbindTexture(unit);
+    if (gfx::caps().textureUnits > kShelterUnit) gfx::unbindTexture(kShelterUnit);
 }
 
 MaterialLibrary::MaterialLibrary(AssetManager& assets) : assets_(assets), generation_(assets.generation()) {}
@@ -194,7 +214,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     if (p.valid) gfx::unloadProgram(p.shader);
     p.shader = sh;
     p.valid = true;
-    p.params = source ? material::parse(*source) : std::vector<material::ParamDesc>{};
+    p.params = source ? material::parse(withParamIncludes(*source)) : std::vector<material::ParamDesc>{};
     // Kept out of the depth prepass: what it draws isn't the mesh's own shape (cut-outs, or vertices the
     // material moves: the prepass would draw where the mesh was).
     p.clips = source && (source->find("alphaClip") != std::string::npos || source->find("discard") != std::string::npos ||
@@ -363,12 +383,20 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     sceneDepth_ = 0;
     ao_ = {};
     cloudShadow_ = {};
+    weather_ = {};
     reflection_ = {};
     blobs_.count = 0;
     lodFade_ = lodLevel_ = 0.0f;
     ++reflectionSerial_;
     pointCount_ = 0;
     hdr_ = false;
+    ++frame_;
+}
+
+bool MaterialLibrary::shelterOn() const noexcept { return weather_.shelter != 0 && gfx::caps().textureUnits > kShelterUnit; }
+
+void MaterialLibrary::setWeather(const WeatherFrame& weather) noexcept {
+    weather_ = weather;
     ++frame_;
 }
 
@@ -563,6 +591,10 @@ void MaterialLibrary::uploadFrame() {
             f.pointLightPos[i] = v4(pointPos_[i]), f.pointLightColor[i] = v4(pointColor_[i]), f.pointLightSpot[i] = v4(pointSpot_[i]), f.pointLightFn[i] = v4(pointFn_[i]);
         if (cloudShadow_.active())
             f.cloudShadowArea = v4(cloudShadow_.area), f.cloudShadowParams = {cloudShadow_.strength, 0.0f, 0.0f, 0.0f};
+        if (weather_.active()) {
+            f.weather = {weather_.wetness, weather_.rain, 0.0f, 0.0f};
+            if (shelterOn()) f.shelterArea = v4(weather_.shelterArea);
+        }
         gfx::updateUniformBuffer(frameBuffer_, &f, sizeof f);
         uploadedFrame_ = frame_;
     }
@@ -591,6 +623,7 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
             if (p->globals[g] >= 0) gfx::setUniform(p->shader, p->globals[g], v, type);
         };
         if (cloudShadow_.active()) set(CloudShadowMap, &kCloudShadowUnit, gfx::Uniform::Int);
+        if (shelterOn()) set(ShelterMap, &kShelterUnit, gfx::Uniform::Int);
         const int gi = gi_.active() ? 1 : 0;
         set(GIEnabled, &gi, gfx::Uniform::Int);
         if (gi) {
@@ -658,6 +691,7 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
     if (reflection_.active()) gfx::bindTexture(kReflectionUnit, reflection_.texture);
     if (ao_.active()) gfx::bindTexture(kAOUnit, ao_.texture);
     if (cloudShadow_.active()) gfx::bindTexture(kCloudShadowUnit, cloudShadow_.texture);
+    if (shelterOn()) gfx::bindTexture(kShelterUnit, weather_.shelter);
     if (gi_.active()) { // raylib's DrawMesh binds units 0..11 only: put the atlas on its own unit
         gfx::bindTexture(kGIUnit, gi_.texture);
         if (giBuffer_.active())

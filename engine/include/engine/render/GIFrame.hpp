@@ -19,10 +19,19 @@ struct GIFrame {
 
 /// The clouds' shadow on the ground this frame (CloudRenderer::shadow), for the lit shaders.
 struct CloudShadowFrame {
-    unsigned texture = 0; // transmittance in r
+    unsigned texture = 0; // transmittance in r; rain amount 0..1 in g (when rainMask)
     Vector4 area{};       // world xz of the corner, size, the plane's height
-    float strength = 0.0f;
+    float strength = 0.0f; // 0: no shadows (the map may still carry the rain mask)
+    bool rainMask = false;
     [[nodiscard]] bool active() const noexcept { return texture != 0 && strength > 0.0f; }
+};
+
+/// The weather this frame (WeatherRenderer::prepare), for the lit shaders: how wet, and what's sheltered.
+struct WeatherFrame {
+    float wetness = 0.0f, rain = 0.0f;
+    unsigned shelter = 0; // height of the highest surface over each spot (r, world y), around the camera
+    Vector4 shelterArea{}; // world xz of its corner, size
+    [[nodiscard]] bool active() const noexcept { return wetness > 0.0f || rain > 0.0f; }
 };
 
 /// Contact shadows (ViewBuffers::resolveContactShadows): what the lit shader multiplies indirect light by.

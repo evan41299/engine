@@ -34,7 +34,8 @@ struct Caps {
     bool baseInstance = false;  // glDrawElementsInstancedBaseInstance (GL 4.2+): per-draw data by instance offset
     bool uniformBuffers = false; // UBOs (GL 3.1+, GLES 3)
     bool compute = false;       // compute shaders + storage buffers (GL 4.3+, GLES 3.1)
-    int textureUnits = 16;      // per fragment shader (GL 3.3 / GLES 3 promise 16; desktop drivers 32)
+    int textureUnits = 16;      // samplers one fragment shader may use (GL 3.3 / GLES 3 promise 16; desktop drivers 32)
+    int boundUnits = 32;        // texture units there are to bind to, all stages (GLES 3 promises 32, GL 3.3 48)
 };
 [[nodiscard]] const Caps& caps();
 /// A GL entry point the backend doesn't wrap, or null (headless builds, GLES, a driver without it). For

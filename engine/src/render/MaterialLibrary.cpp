@@ -45,7 +45,9 @@ namespace {
 // Material map slots raylib binds as 2D textures (7..9 are cubemap slots); 10 is the clouds' shadow, 11 the shadow map.
 constexpr std::array<int, 7> kTextureSlots{0, 1, 2, 3, 4, 5, 6};
 constexpr int kCloudShadowUnit = 10;
-constexpr int kShelterUnit = 16; // past GL 3.3's promised 16: only where the driver has more (caps().textureUnits)
+// Units 16, 17 are past the 16 samplers a shader may use, but that limit counts samplers, not unit numbers: any unit
+// below caps().boundUnits (32+ everywhere) binds. A lit shader uses about 11.
+constexpr int kShelterUnit = 16;
 constexpr int kWeatherTexUnit = 17; // the rain's surface textures (ripples, drops, drips, puddle noise): same
 constexpr int kWeatherTexSize = 512;
 constexpr std::array<const char*, 4> kWeatherTextures{"ripples", "drops", "drips", "distortion"}; // its layers, in weather.glsl's order
@@ -94,11 +96,21 @@ void unloadProgram(MaterialProgram& p) {
     if (p.instanced) unloadProgram(*p.instanced);
 }
 
+/// Samplers a shader declares (outside #ifdef'd parts too: an upper bound on what it uses).
+int samplerCount(std::string_view code) {
+    int n = 0;
+    for (size_t at = code.find("sampler"); at != std::string_view::npos; at = code.find("sampler", at + 7)) {
+        const size_t line = code.rfind('\n', at) + 1; // npos + 1 == 0: the first line
+        n += code.substr(line, at - line).find("uniform") != std::string_view::npos;
+    }
+    return n;
+}
+
 void releaseEngineTextureUnits() {
     for (const int unit : {kGIBufferUnits[0], kGIBufferUnits[1], kGIBufferUnits[2], kGIUnit, kGINormalUnit, kAOUnit, kReflectionUnit, kCloudShadowUnit})
         gfx::unbindTexture(unit);
-    if (gfx::caps().textureUnits > kShelterUnit) gfx::unbindTexture(kShelterUnit);
-    if (gfx::caps().textureUnits > kWeatherTexUnit) gfx::bindTextureArray(kWeatherTexUnit, 0);
+    if (gfx::caps().boundUnits > kShelterUnit) gfx::unbindTexture(kShelterUnit);
+    if (gfx::caps().boundUnits > kWeatherTexUnit) gfx::bindTextureArray(kWeatherTexUnit, 0);
 }
 
 MaterialLibrary::MaterialLibrary(AssetManager& assets) : assets_(assets), generation_(assets.generation()) {}
@@ -181,7 +193,9 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     if (p.instancedVariant) vs.code = withDefine(std::move(vs.code), "INSTANCED"), fsb.code = withDefine(std::move(fsb.code), "INSTANCED");
     // The rain's surface textures (an array sampler) only where there's a unit for them: an array sampler left on unit 0
     // beside 2D ones would fail every draw.
-    if (gfx::caps().textureUnits > kWeatherTexUnit) fsb.code = withDefine(std::move(fsb.code), "WEATHER_TEXTURES");
+    // ...and only if the shader stays within the samplers a shader may use (a material with many maps of its own may not).
+    if (gfx::caps().boundUnits > kWeatherTexUnit && samplerCount(fsb.code) <= gfx::caps().textureUnits) // weatherTex is counted already
+        fsb.code = withDefine(std::move(fsb.code), "WEATHER_TEXTURES");
 
     p.diagnostics = vs.problems;
     p.diagnostics.insert(p.diagnostics.end(), fsb.problems.begin(), fsb.problems.end());
@@ -403,10 +417,10 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     ++frame_;
 }
 
-bool MaterialLibrary::shelterOn() const noexcept { return weather_.shelter != 0 && gfx::caps().textureUnits > kShelterUnit; }
+bool MaterialLibrary::shelterOn() const noexcept { return weather_.shelter != 0 && gfx::caps().boundUnits > kShelterUnit; }
 
 bool MaterialLibrary::weatherTexOn() {
-    if (!weather_.active() || gfx::caps().textureUnits <= kWeatherTexUnit) return false;
+    if (!weather_.active() || gfx::caps().boundUnits <= kWeatherTexUnit) return false;
     if (!weatherTexTried_) { // loaded the first time it rains, never when weather stays off
         weatherTexTried_ = true;
         std::vector<unsigned char> layers;
@@ -658,7 +672,7 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
         };
         if (cloudShadow_.active()) set(CloudShadowMap, &kCloudShadowUnit, gfx::Uniform::Int);
         if (shelterOn()) set(ShelterMap, &kShelterUnit, gfx::Uniform::Int);
-        if (gfx::caps().textureUnits > kWeatherTexUnit) set(WeatherTex, &kWeatherTexUnit, gfx::Uniform::Int); // always: never left on a 2D unit
+        if (gfx::caps().boundUnits > kWeatherTexUnit) set(WeatherTex, &kWeatherTexUnit, gfx::Uniform::Int); // always: never left on a 2D unit
         const int gi = gi_.active() ? 1 : 0;
         set(GIEnabled, &gi, gfx::Uniform::Int);
         if (gi) {

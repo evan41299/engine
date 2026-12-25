@@ -9,7 +9,6 @@
     "roughness": 0.45,
     "weatherPorosity": 0.15,
     "weatherDrops": true,
-    "weatherDrips": true,
-    "weatherEffectScale": 0.6
+    "weatherDrips": true
   }
 }

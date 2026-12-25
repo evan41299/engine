@@ -12,9 +12,8 @@ uniform bool weatherRipples = true;    // @label(Ripples) rings where drops land
 uniform bool weatherPuddles = false;   // @label(Puddles) water pools on flat open ground as it gets wet (floors, roads)
 uniform float weatherPuddleAmount = 0.5; // @range(0,1) @label(Puddle Amount) how much of the ground they cover when soaked
 uniform float weatherPuddleSize = 3.0; // @range(0.5,20) @label(Puddle Size) about how far across, in metres
-uniform bool weatherDrops = false;     // @label(Drops) beads of water that land, sit and dry on it (props)
+uniform bool weatherDrops = false;     // @label(Drops) beads of water landing on it, staying while it's wet (props)
 uniform bool weatherDrips = false;     // @label(Drips) water running down its sides
-uniform float weatherEffectScale = 1.0; // @range(0.1,4) @label(Effect Scale) how big ripples, drops and drips are (smaller for small props)
 
 #include "weather_maps.glsl"
 #define WEATHER 1
@@ -70,11 +69,10 @@ void applyWeather(inout Surface s, SurfaceInput i) {
     if (weather.z > 0.0) wet *= smoothstep(0.0, 0.3, weatherRain(p)); // under clouds: dry where it isn't raining
     wet *= mix(0.45, 1.0, facing) * open;
 #ifdef WEATHER_TEXTURES
-    bool fx = weather.w > 0.0;                        // the textures are bound (18+ texture units)
+    bool fx = weather.w > 0.0;                        // the textures are bound
 #else
     const bool fx = false;
 #endif
-    float scale = 1.0 / max(weatherEffectScale, 0.01);
 
     // Puddles: noise thresholded by how soaked it is, on flat open ground.
     float puddle = 0.0;
@@ -105,28 +103,33 @@ void applyWeather(inout Surface s, SurfaceInput i) {
         s.normal = normalize(mix(s.normal, n, puddle));
     }
 #ifdef WEATHER_TEXTURES
-    if (!fx || rain <= 0.0) return;
+    if (!fx) return;
     float t = i.time;
+    // Ripples, drops and drips are real water: the same size on a pebble as on a building (world space, no scale).
 
-    if (weatherRipples && up > 0.0) { // on puddles full strength, on wet ground they read as splash marks
-        vec2 slope = weatherRipple(p.xz * 0.5 * scale, rain, t);
+    if (weatherRipples && up > 0.0 && rain > 0.0) { // on puddles full strength, on wet ground they read as splash marks
+        vec2 slope = weatherRipple(p.xz * 0.5, rain, t);
         s.normal = weatherBend(s.normal, vec3(1, 0, 0), vec3(0, 0, 1), slope * up * mix(0.25, 0.9, puddle));
     }
-    if (weatherDrops && n.y > -0.3) { // beads: each lands (its time offset), sits, and shrinks away; faster in light rain
+    if (weatherDrops && n.y > -0.3 && wet > 0.0) { // beads: whole drops, never shrinking
         vec3 a = abs(n);
         bool top = a.y >= a.x && a.y >= a.z;
-        vec2 uv = (top ? p.xz : a.x > a.z ? p.zy : p.xy) * 1.2 * scale;
+        vec2 uv = (top ? p.xz : a.x > a.z ? p.zy : p.xy) * 1.2;
         vec3 tx = top ? vec3(1, 0, 0) : a.x > a.z ? vec3(0, 0, 1) : vec3(1, 0, 0), ty = top ? vec3(0, 0, 1) : vec3(0, 1, 0);
         vec4 d = texture(weatherTex, vec3(uv, 1.0));
+        // Raining: each spot gets a drop for a stretch of its cycle (its time offset), a new one landing as the old one
+        // runs off; heavier rain, more of them at once. Stopped: the ones there stay, the last fewer as it dries.
         float life = fract(t * 0.12 + d.b);
-        float bead = d.a * clamp(1.0 - life / (0.25 + 0.75 * rain), 0.0, 1.0) * (top ? 1.0 : 0.6);
+        float raining = smoothstep(1.0, 0.95, life / mix(0.35, 0.9, rain)) * smoothstep(0.0, 0.02, life);
+        float lingering = step(d.b, wet * 0.6);
+        float bead = d.a * mix(lingering, raining, smoothstep(0.0, 0.1, rain)) * (top ? 1.0 : 0.6);
         s.normal = weatherBend(s.normal, tx, ty, (d.rg * 2.0 - 1.0) * bead * 3.0);
         s.roughness = mix(s.roughness, 0.02, bead);
         s.albedo *= mix(1.0, 0.55, bead); // a bead's lens: darker in the middle, its rim catching the light
     }
-    if (weatherDrips && abs(n.y) < 0.7) { // down the sides: streaks whose heads run down, each column at its own pace
+    if (weatherDrips && abs(n.y) < 0.7 && rain > 0.0) { // down the sides: streaks whose heads run down, each column at its own pace
         vec3 tx = normalize(vec3(-n.z, 0.0, n.x));
-        vec2 uv = vec2(dot(p, tx), p.y) * 0.6 * scale;
+        vec2 uv = vec2(dot(p, tx), p.y) * 0.6;
         vec4 d = texture(weatherTex, vec3(uv, 2.0));
         float f = fract(uv.y * 0.5 + t * (0.25 + 0.3 * d.a) + d.a * 7.0);
         float drip = d.b * pow(1.0 - f, 5.0) * smoothstep(0.0, 0.3, rain) * (1.0 - abs(n.y) / 0.7);

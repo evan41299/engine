@@ -1142,9 +1142,8 @@ Scripts: `world.setWeather(on)`, `world.setRain(0..1)` / `getRain()`, `world.set
 |---|---|---|
 | **Ripples** (on by default) | Animated rings where drops land on flat ground. They're strongest in puddles and look like splash marks on wet ground. | Floors, roads |
 | **Puddles**, **Puddle Amount**, **Puddle Size** | Flat mirror water pools on open, level ground and grows as **Wetness** rises, with a soaked ring around each puddle. | Roads, pavers, courtyards |
-| **Drops** | Beads of water land, sit, then shrink away. They last longer in heavier rain. | Small and medium props |
+| **Drops** | Whole beads of water land and run off, with new ones landing all the time; heavier rain means more at once. When the rain stops, the beads already there stay and thin out as the surface dries. | Small and medium props |
 | **Drips** | Glossy rivulets run down vertical faces, each column at its own pace. | Walls, props |
-| **Effect Scale** | The size of the ripples, drops and drips. Use smaller values on small props. | |
 
 These effects only appear in the open, where rain reaches. Under a roof, under the awning, or under clouds that aren't raining (with **Only Under Clouds**), surfaces stay dry. The textures come from Ben Cloward's rain-shader series and live in `content/textures/weather/`:
 
@@ -1153,7 +1152,7 @@ These effects only appear in the open, where rain reaches. Under a roof, under t
 - `drips`: RG normal, B streak, A column offset.
 - `distortion`: noise used for the puddle shapes.
 
-They're packed into one texture array, loaded the first time it rains, on texture unit 17. A GPU with only 16 texture units (such as a Pi 5) still gets wet surfaces, but not these four effects. The Demo project has ready-made materials: `WetAsphalt`, `WetPavers`, `WetConcrete`, `WetWood`, `WetMetal` and `WetPaint`.
+Ripples, drops and drips are in world space, so they're the same real size on every object. The textures are packed into one texture array, loaded the first time it rains, on texture unit 17. That works on 16-sampler GPUs (such as a Pi 5) too: the limit of 16 counts the samplers one shader uses (a lit shader uses about 11), not unit numbers, and every GPU has 32 or more units to bind to. A material that declares so many maps of its own that it would go over gets plain wetness instead. The Demo project has ready-made materials: `WetAsphalt`, `WetPavers`, `WetConcrete`, `WetWood`, `WetMetal` and `WetPaint`.
 
 **Cost when it's off.** With Weather off there's no shelter pass, no rain draw, and the textures are never loaded. Lit materials run a single uniform branch. With Volumetric Clouds off, none of the cloud passes run.
 

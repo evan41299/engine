@@ -22,7 +22,6 @@
     "occlusionFromPattern": 0.2,
     "weatherPorosity": 0.7,
     "weatherDrops": true,
-    "weatherDrips": true,
-    "weatherEffectScale": 0.7
+    "weatherDrips": true
   }
 }

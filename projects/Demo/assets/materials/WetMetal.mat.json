@@ -17,7 +17,6 @@
     "metallic": 0.9,
     "weatherPorosity": 0.05,
     "weatherDrops": true,
-    "weatherDrips": true,
-    "weatherEffectScale": 0.5
+    "weatherDrips": true
   }
 }

@@ -67,9 +67,10 @@ const Caps& caps() {
 void flush() { rlDrawRenderBatchActive(); }
 void setBlending(bool on) { on ? rlEnableColorBlend() : rlDisableColorBlend(); }
 void setBlend(Blend mode) {
-    if (mode == Blend::Transmit) {
-        rlSetBlendFactors(1 /* GL_ONE */, 0x0302 /* GL_SRC_ALPHA */, 0x8006 /* GL_FUNC_ADD */);
-        return rlSetBlendMode(RL_BLEND_CUSTOM);
+    if (mode == Blend::Transmit) { // colour: src + dst * src.a; the target's own alpha left as it was
+        rlSetBlendFactorsSeparate(1 /* GL_ONE */, 0x0302 /* GL_SRC_ALPHA */, 0 /* GL_ZERO */, 1 /* GL_ONE */, 0x8006 /* GL_FUNC_ADD */,
+                                  0x8006);
+        return rlSetBlendMode(RL_BLEND_CUSTOM_SEPARATE);
     }
     rlSetBlendMode(static_cast<int>(mode)); // the others: same order as rlBlendMode
 }
@@ -77,6 +78,16 @@ void setDepthTest(bool on) { on ? rlEnableDepthTest() : rlDisableDepthTest(); }
 void setDepthWrite(bool on) { on ? rlEnableDepthMask() : rlDisableDepthMask(); }
 void setCulling(bool backFaces) { backFaces ? rlEnableBackfaceCulling() : rlDisableBackfaceCulling(); }
 void setColorWrite(bool r, bool g, bool b, bool a) { rlColorMask(r, g, b, a); }
+void fillAlpha() {
+    static const auto clearColor = fn<void (*)(float, float, float, float)>("glClearColor");
+    static const auto clear = fn<void (*)(unsigned)>("glClear");
+    if (!clearColor || !clear) return;
+    rlDrawRenderBatchActive();
+    rlColorMask(false, false, false, true);
+    clearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    clear(0x4000 /* GL_COLOR_BUFFER_BIT: colour only, the depth stays */);
+    rlColorMask(true, true, true, true);
+}
 void setWireframe(bool on) { on ? rlEnableWireMode() : rlDisableWireMode(); }
 void setScissor(bool on, int x, int y, int w, int h) {
     if (!on) return rlDisableScissorTest();

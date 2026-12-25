@@ -1,4 +1,5 @@
 #include "engine/render/RenderPipeline.hpp"
+#include "engine/gfx/Gfx.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -177,6 +178,11 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
         if (overlays.screen) overlays.screen();
         EndTextureMode();
     }
+    // Opaque: blended passes (rain, particles, transparent surfaces) leave alpha below 1, and the editor shows this
+    // image with blending, so its panel would show through (dark clouds, dark rain haze).
+    BeginTextureMode(*image);
+    gfx::fillAlpha();
+    EndTextureMode();
     const Texture2D* out = &image->texture;
     if (post) out = &post_.runOutput(*image, outW, outH, static_cast<float>(GetTime()), resolution_.pixelated);
     else SetTextureFilter(image->texture, resolution_.pixelated ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_BILINEAR);

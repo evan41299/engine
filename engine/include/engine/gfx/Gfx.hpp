@@ -53,6 +53,9 @@ void setDepthTest(bool on);
 void setDepthWrite(bool on);
 void setCulling(bool backFaces);
 void setColorWrite(bool r, bool g, bool b, bool a);
+/// The bound target's alpha set to 1 everywhere, its colour and depth untouched: an image shown with blending (the
+/// editor's viewport, an ImGui image) must not let what's behind it through where blended effects lowered alpha.
+void fillAlpha();
 inline void setColorWrite(bool on) { setColorWrite(on, on, on, on); }
 void setWireframe(bool on);
 void setScissor(bool on, int x = 0, int y = 0, int w = 0, int h = 0);

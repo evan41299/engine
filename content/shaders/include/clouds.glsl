@@ -92,10 +92,10 @@ float carve(vec3 q, float tile, float profile, float coverage, float erosion, fl
 // How much of layer i covers the sky over xz (0..1): a slow worley field of clumps and gaps, thinned by the breakup.
 float layerCoverage(vec2 xz, int i) {
     vec2 off = vec2(float(i) * 0.37, float(i) * 0.61); // each layer its own part of the noise
-    float n = texture(shapeNoise, vec3(xz / (layerLook[i].y * 6.0) + off, 0.37 + off.x)).g;
+    float n = textureLod(shapeNoise, vec3(xz / (layerLook[i].y * 6.0) + off, 0.37 + off.x), 0.0).g; // explicit LOD: a ray march's neighbours aren't neighbours
     float coverage = clamp(remap(n, 1.0 - layerShape[i].z * 1.35, 1.0, 0.0, 1.0) + layerShape[i].z * 0.25, 0.0, 1.0);
     if (sky.z > 0.0) { // the breakup: whole regions clear, at a scale no tile repeats at
-        float m = texture(shapeNoise, vec3(xz / sky.w + off * 3.0, 0.71)).r;
+        float m = textureLod(shapeNoise, vec3(xz / sky.w + off * 3.0, 0.71), 0.0).r;
         coverage *= mix(1.0, smoothstep(0.3, 0.7, m), sky.z);
     }
     return coverage * step(0.001, layerShape[i].z);

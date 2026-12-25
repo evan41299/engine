@@ -69,7 +69,7 @@ struct March {
 };
 
 // Rain under the clouds, as a thin grey medium with falling streaks in it: curtains under distant storms.
-void marchRainSpan(inout March m, vec3 ro, vec3 rd, float t0, float t1, int n) {
+void marchRainSpan(inout March m, vec3 ro, vec3 rd, float t0, float t1, int n, float kRainSigma, float bankShade) {
     if (t1 <= t0) return;
     float dt = (t1 - t0) / float(n), t = t0 + dt * jitter();
     for (int i = 0; i < n; ++i, t += dt) {
@@ -81,8 +81,9 @@ void marchRainSpan(inout March m, vec3 ro, vec3 rd, float t0, float t1, int n) {
         float streaks = textureLod(detailNoise, vec3(p.x * 0.0015, p.y * 0.00012 + wind.w * 0.02, p.z * 0.0015), 0.0).r;
         float patches = textureLod(shapeNoise, vec3(p.xz * 0.00008, 0.53), 0.0).g;
         streaks = smoothstep(0.2, 0.9, streaks) * (0.4 + 1.2 * patches);
-        float sigma = r * rainShafts * 0.0003 * streaks;
-        vec3 lum = (ambientBottom * 0.45 + sunColor * 0.01) * sigma; // in the storm's shade: greyer than the sky behind
+        float sigma = r * rainShafts * kRainSigma * streaks;
+        // Lit by the sky like haze (a raining bank's own shade makes its curtain a little darker), never black.
+        vec3 lum = (mix(ambientBottom, ambientTop, 0.5) * mix(0.9, 0.6, bankShade) + sunColor * 0.03) * sigma;
         float tr = exp(-sigma * dt);
         m.light += m.T * (lum - lum * tr) / max(sigma, 1e-9);
         m.T *= tr;
@@ -91,16 +92,18 @@ void marchRainSpan(inout March m, vec3 ro, vec3 rd, float t0, float t1, int n) {
 
 // Only where rain can be: through the CloudBanks' box (below them), and under the lowest layer with the world's rain.
 void marchRain(inout March m, vec3 ro, vec3 rd, float limit) {
-    float far = min(limit, 30000.0);
+    const float kNear = 300.0; // nearer, the rain particles show it
+    float far = min(limit, 20000.0);
+    if (rd.y < 0.0) far = min(far, max(altitude(ro), 0.0) / -rd.y); // it lands on the ground: none below the horizon
     if (bankCount > 0) {
         vec2 b = box(ro, rd, vec3(banksMin.x, -1e4, banksMin.z), banksMax);
-        marchRainSpan(m, ro, rd, max(b.x, 0.0), min(b.y, far), 16);
+        marchRainSpan(m, ro, rd, max(b.x, kNear), min(b.y, far), 16, 0.0006, 1.0); // curtains under storms
     }
     if (rainWorld > 0.0 && layerCount > 0) {
         float base = layerShape[0].x;
         for (int i = 1; i < layerCount; ++i) base = min(base, layerShape[i].x);
         float up = rd.y > 1e-4 ? (base - altitude(ro)) / rd.y : far; // flat enough near the camera
-        marchRainSpan(m, ro, rd, 0.0, min(far, max(up, 0.0)), 12);
+        marchRainSpan(m, ro, rd, kNear, min(far, max(up, 0.0)), 12, 0.00005, 0.0); // the world's rain: a light veil, greyer far off
     }
 }
 
@@ -147,41 +150,48 @@ void main() {
     March m = March(vec3(0.0), 1.0, 0.0, 0.0);
 
     // The stretches to march: each layer's and the banks' box, nearest first, none marched twice where they overlap.
-    vec2 span[MAX_LAYERS + 1];
-    int kind[MAX_LAYERS + 1]; // layer index, or MAX_LAYERS for the banks
-    int count = 0;
+    // The stretches to march: each layer's and the banks' box. Where they overlap, the overlap is marched once, at the
+    // finest step of those covering it (a bank inside a layer at the layer's coarse step bands into rings).
+    const int SPANS = MAX_LAYERS + 1;
+    vec2 span[SPANS];
+    float spanDt[SPANS], spanReach[SPANS];
+    float bound[SPANS * 2];
+    int count = 0, nb = 0;
     float firstLayer = 1e9;
-    for (int i = 0; i <= MAX_LAYERS; ++i) {
+    for (int i = 0; i < SPANS; ++i) {
         vec2 sp = i < MAX_LAYERS ? (i < layerCount ? layerSpan(ro, rd, i) : vec2(1.0, 0.0))
                                  : (bankCount > 0 ? box(ro, rd, banksMin, banksMax) : vec2(1.0, 0.0));
         sp = vec2(max(sp.x, 0.0), min(sp.y, limit));
         if (sp.y <= sp.x) continue;
-        if (i < MAX_LAYERS) firstLayer = min(firstLayer, sp.x);
-        int j = count++;
-        for (; j > 0 && span[j - 1].x > sp.x; --j) span[j] = span[j - 1], kind[j] = kind[j - 1]; // insertion: by entry
-        span[j] = sp, kind[j] = i;
+        float len = sp.y - sp.x, dt, reach;
+        if (i < MAX_LAYERS) {
+            firstLayer = min(firstLayer, sp.x);
+            float thickness = layerShape[i].y - layerShape[i].x;
+            float n = mix(float(steps), float(steps) * 2.0, clamp(len / thickness / 8.0, 0.0, 1.0)) * clamp(thickness / 2500.0, 0.35, 1.0); // thin layers: fewer
+            dt = len / max(n, 6.0), reach = thickness * 0.6;
+        } else {
+            dt = max(25.0, len / float(steps)), reach = 400.0; // banks: ~25 m apart
+        }
+        span[count] = sp, spanDt[count] = dt, spanReach[count] = reach, ++count;
+        for (int e = 0; e < 2; ++e) { // the boundaries, sorted
+            float b = e == 0 ? sp.x : sp.y;
+            int j = nb++;
+            for (; j > 0 && bound[j - 1] > b; --j) bound[j] = bound[j - 1];
+            bound[j] = b;
+        }
     }
     if (rainShafts > 0.0) marchRain(m, ro, rd, limit); // nearer than the clouds it falls from
-    float done = 0.0;
-    for (int k = 0; k < count && m.T > 0.0; ++k) {
-        vec2 sp = vec2(max(span[k].x, done), span[k].y);
-        if (sp.y <= sp.x) continue;
-        done = sp.y;
-        float len = sp.y - sp.x;
-        int n;
-        float reach;
-        if (kind[k] < MAX_LAYERS) {
-            float thickness = layerShape[kind[k]].y - layerShape[kind[k]].x;
-            n = int(mix(float(steps), float(steps) * 2.0, clamp(len / thickness / 8.0, 0.0, 1.0)) * clamp(thickness / 2500.0, 0.35, 1.0)); // thin layers: fewer
-            reach = thickness * 0.6;
-        } else {
-            n = int(clamp(len / 25.0, 8.0, float(steps))); // banks: ~25 m apart
-            reach = 400.0;
-        }
-        marchSpan(m, ro, rd, sp.x, sp.y, max(n, 6), phases, reach);
+    for (int k = 0; k + 1 < nb && m.T > 0.0; ++k) {
+        float t0 = bound[k], t1 = bound[k + 1], mid = (t0 + t1) * 0.5;
+        if (t1 - t0 < 1.0) continue;
+        float dt = 1e9, reach = 0.0;
+        for (int i = 0; i < count; ++i)
+            if (mid > span[i].x && mid < span[i].y) dt = min(dt, spanDt[i]), reach = max(reach, spanReach[i]);
+        if (dt > 1e8) continue; // a gap between them
+        marchSpan(m, ro, rd, t0, t1, clamp(int((t1 - t0) / dt), 4, steps * 2), phases, reach);
     }
     // Distant clouds sink into the haze.
-    float dist = m.depthWeight > 0.0 ? m.depthSum / m.depthWeight : (count > 0 ? span[0].x : 0.0);
+    float dist = m.depthWeight > 0.0 ? m.depthSum / m.depthWeight : (nb > 0 ? bound[0] : 0.0);
     float fade = exp(-max(dist - sky.y * 0.4, 0.0) / (sky.y * 0.25));
     vec4 result = vec4(m.light * fade, mix(1.0, m.T, fade));
 

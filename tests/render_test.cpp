@@ -1837,6 +1837,19 @@ void volumetricClouds(AssetManager& assets, MaterialLibrary& materials) {
     const double sky = region(off, on, kH * 2 / 3, kH), ground = region(off, on, 0, kH / 6), flicker = region(on, again, kH * 2 / 3, kH);
     std::printf("     sky changed by %.1f, ground by %.1f, frame to frame %.2f (0..255 per channel)\n", sky, ground, flicker);
     check(sky > 4.0, "clouds show in the sky");
+    // The editor shows the image blended: anywhere below 255, its dark panel shows through (black clouds). Without
+    // post processing the scene target itself is the image.
+    ProjectSettings raw = settings;
+    raw.post.enabled = false;
+    RenderPipeline plain(materials);
+    plain.configure(raw);
+    for (int i = 0; i < 23; ++i) (void)plain.render(scene, 1.0f, cam, kW, kH);
+    Image rawImg = LoadImageFromTexture(plain.render(scene, 1.0f, cam, kW, kH));
+    int minAlpha = 255;
+    for (int i = 0; i < kW * kH; ++i) minAlpha = std::min<int>(minAlpha, static_cast<const unsigned char*>(rawImg.data)[i * 4 + 3]);
+    UnloadImage(rawImg);
+    std::printf("     lowest alpha in the image with clouds: %d\n", minAlpha);
+    check(minAlpha == 255, "the image stays opaque under the clouds (they blend into colour, not alpha)");
     check(ground < 0.5, "...not over the ground in front of them");
     check(flicker < 1.5, "...and hold still from frame to frame (temporal accumulation)");
 

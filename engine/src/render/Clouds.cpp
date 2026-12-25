@@ -360,7 +360,9 @@ void CloudRenderer::render(const Scene& scene, const Environment& env, const Cam
         gfx::flush();
         gfx::setBlend(gfx::Blend::Transmit);
         gfx::bindTexture(kHistoryUnit, out.texture.id);
+        gfx::bindTexture(kDepthUnit, target.depth.id); // read only: nothing writes depth here (no depth test)
         uniformInt(composite_, "clouds", kHistoryUnit), uniformInt(composite_, "hdrOutput", hdr ? 1 : 0);
+        uniformInt(composite_, "sceneDepth", kDepthUnit);
         uniform(composite_, "resolution", Vector2{static_cast<float>(w), static_cast<float>(h)}, gfx::Uniform::Vec2);
         uniform(composite_, "exposure", env.exposure, gfx::Uniform::Float);
         gfx::setUniform(composite_, gfx::uniformLocation(composite_, "invViewProj"), MatrixInvert(viewProj));
@@ -372,7 +374,7 @@ void CloudRenderer::render(const Scene& scene, const Environment& env, const Cam
         DrawRectangle(0, 0, w, h, WHITE);
         EndShaderMode();
         gfx::setBlend(gfx::Blend::Alpha);
-        gfx::unbindTexture(kHistoryUnit);
+        gfx::unbindTexture(kHistoryUnit), gfx::unbindTexture(kDepthUnit);
         EndTextureMode();
     }
     prevViewProj_ = viewProj;

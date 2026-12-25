@@ -24,6 +24,22 @@ uniform int frameIndex;        // jitter pattern
 uniform int historyValid;      // 0: first frame or resized
 out vec4 finalColor;
 
+// Bilinear over the half-resolution cloud texels, by hand: texels marked "behind geometry" (alpha < 0) don't
+// blend in; all of them marked: alpha -1.
+vec4 cloudSample(sampler2D t, vec2 uv) {
+    vec2 size = vec2(textureSize(t, 0)), p = uv * size - 0.5, f = fract(p);
+    ivec2 base = ivec2(floor(p));
+    vec4 sum = vec4(0.0);
+    float wsum = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        ivec2 o = ivec2(k & 1, k >> 1);
+        vec4 c = texelFetch(t, clamp(base + o, ivec2(0), ivec2(size) - 1), 0);
+        float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+        if (c.a >= 0.0) sum += c * w, wsum += w;
+    }
+    return wsum > 1e-4 ? sum / wsum : vec4(0.0, 0.0, 0.0, -1.0);
+}
+
 float hg(float c, float g) {
     float g2 = g * g;
     return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * c, 1.5));
@@ -131,14 +147,26 @@ void main() {
     float fade = exp(-max(dist - sky.y * 0.4, 0.0) / (sky.y * 0.25));
     vec4 result = vec4(m.light * fade, mix(1.0, m.T, fade));
 
+    // Geometry in front of every cloud on this ray: marked (alpha -1, "no cloud here"), never blended with history,
+    // so nothing trails behind objects moving across the sky, and later frames won't take it as cloud data.
+    bool occluded = z < 0.9999 && m.depthWeight <= 0.0;
+    if (occluded) result = vec4(0.0, 0.0, 0.0, -1.0);
+
     // Temporal: blend with last frame's result where these clouds were (their coverage-weighted depth; the
-    // layer's entry when there are none), unless that's off screen.
-    if (historyValid != 0) {
+    // layer's entry when there are none), unless that's off screen or was behind geometry then (disocclusion).
+    if (historyValid != 0 && !occluded) {
         float d = m.depthWeight > 0.0 ? dist : (firstLayer < 1e8 ? max(firstLayer, 1.0) : 1e5);
         vec4 prev = prevViewProj * vec4(ro + rd * d, 1.0);
         vec2 puv = prev.xy / prev.w * 0.5 + 0.5;
-        if (prev.w > 0.0 && all(greaterThanEqual(puv, vec2(0.0))) && all(lessThanEqual(puv, vec2(1.0))))
-            result = mix(result, texture(history, puv), 0.88);
+        if (prev.w > 0.0 && all(greaterThanEqual(puv, vec2(0.0))) && all(lessThanEqual(puv, vec2(1.0)))) {
+            vec4 h = cloudSample(history, puv);
+            if (h.a >= 0.0) {
+                // Clamp the history's transmittance near this frame's (a loose box: the jitter is noisy) so a
+                // change it missed fades in fast instead of smearing.
+                h.a = clamp(h.a, result.a - 0.35, result.a + 0.35);
+                result = mix(result, h, 0.88);
+            }
+        }
     }
     finalColor = result;
 }

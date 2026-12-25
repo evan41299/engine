@@ -1840,6 +1840,27 @@ void volumetricClouds(AssetManager& assets, MaterialLibrary& materials) {
     check(ground < 0.5, "...not over the ground in front of them");
     check(flicker < 1.5, "...and hold still from frame to frame (temporal accumulation)");
 
+    // No ghosts: a box in front of the clouds, then moved away; three frames later the sky where it was is close
+    // to the settled sky (before: the history kept the box's outline, the clouds fading back in over dozens of frames).
+    scene.world().clouds.layers[0].coverage = 0.85f; // plenty of cloud behind it
+    const entt::entity blocker = scene.create("Blocker");
+    reg.get<TransformComponent>(blocker).position = {0, 12, 30};
+    reg.get<TransformComponent>(blocker).scale = {12, 8, 1};
+    reg.emplace<MeshRenderer>(blocker, MeshRenderer{assets.model("builtin:cube"), DARKGRAY, "", false});
+    (void)shot(true, 30);
+    reg.get<TransformComponent>(blocker).position = {0, -50, 30}; // gone (under the floor)
+    const auto after = shot(true, 3), settled = shot(true, 30);
+    // Where the box was: the middle of the view (rows are bottom-up), its middle third across.
+    double ghost = 0;
+    for (int y = kH * 2 / 5; y < kH * 3 / 5; ++y)
+        for (int x = kW / 3; x < kW * 2 / 3; ++x)
+            for (int c = 0; c < 3; ++c) ghost += std::abs(after[(y * kW + x) * 4 + c] - settled[(y * kW + x) * 4 + c]);
+    ghost /= (kH / 5) * (kW / 3) * 3.0;
+    std::printf("     where a box left the sky, 3 frames on: %.2f from settled (0..255 per channel)\n", ghost);
+    check(ghost < 3.0, "objects moving in front of the clouds leave no ghost");
+    scene.destroy(blocker);
+    scene.world().clouds.layers[0].coverage = 0.45f;
+
     // A cloud bank along a spline, low over the level, with the sky layer off: only it.
     scene.world().clouds.layerCount = 0;
     const entt::entity bank = scene.create("Bank");

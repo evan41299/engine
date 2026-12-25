@@ -2083,6 +2083,32 @@ void weatherAndFog(AssetManager& assets, MaterialLibrary& materials) {
     check(shaftDiff > 1.0, "a raining CloudBank casts rain shafts");
 }
 
+/// Culling uses the mesh's own box: a stretched cylinder (whose model carries a -0.5 offset in model.transform) seen
+/// only at its top is drawn. (Its box was offset twice, half its height too low, and culled.)
+void cullingStretched(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const entt::entity post = scene.create("Post");
+    reg.get<TransformComponent>(post).position = {0, 2.5f, 5};
+    reg.get<TransformComponent>(post).scale = {0.6f, 5.0f, 0.6f};
+    reg.emplace<MeshRenderer>(post, MeshRenderer{assets.model("builtin:cylinder"), RED, "", true});
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    const int kW = 320, kH = 180;
+    const Camera3D cam{{0, 6, 0}, {0, 8, 5}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE}; // looking up: only the post's top 15 cm in view
+    Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+    int red = 0;
+    for (int i = 0; i < kW * kH; ++i) {
+        const auto* p = static_cast<const unsigned char*>(img.data) + i * 4;
+        red += p[0] > 100 && p[1] < 60 && p[2] < 60;
+    }
+    UnloadImage(img);
+    std::printf("     a 5 m cylinder seen only at its top: %d red pixels\n", red);
+    check(red > 5, "culling: a stretched cylinder whose top alone is in view is still drawn");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -2113,6 +2139,7 @@ int main() {
         debugOverlay(assets, materials);
         volumetricClouds(assets, materials);
         weatherAndFog(assets, materials);
+        cullingStretched(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

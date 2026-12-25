@@ -45,6 +45,7 @@ Window::Window(const AppConfig& cfg) {
     InitWindow(cfg.width, cfg.height, cfg.title.c_str());
     SetTargetFPS(cfg.targetFps);
     SetExitKey(KEY_NULL); // Esc is for gameplay/UI, not quitting
+    gfx::useClipPlanes();
     // Controller layouts newer than GLFW's own list: without one a pad is "connected" but sends nothing.
     if (char* db = LoadFileText((engineContentDir() / "input" / "gamecontrollerdb.txt").string().c_str())) {
         const int n = SetGamepadMappings(db);

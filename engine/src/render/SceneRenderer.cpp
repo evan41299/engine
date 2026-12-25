@@ -385,7 +385,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
                 continue;
             }
             auto [it, fresh] = bounds_.try_emplace(d.base);
-            if (fresh) it->second = GetModelBoundingBox(*d.base);
+            if (fresh) it->second = meshBounds(*d.base);
             const BoundingBox& b = it->second;
             const Vector3 c = Vector3Scale(Vector3Add(b.min, b.max), 0.5f), e = Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f);
             const Matrix& m = d.transform; // world box: centre + |matrix| * extent

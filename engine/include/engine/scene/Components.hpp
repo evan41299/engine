@@ -65,6 +65,17 @@ struct MeshRenderer {
 [[nodiscard]] inline Matrix meshMatrix(const Model& model, const MeshRenderer& mr, const Matrix& world) {
     return MatrixMultiply(MatrixMultiply(model.transform, MatrixTranslate(-mr.pivot.x, -mr.pivot.y, -mr.pivot.z)), world);
 }
+/// The model's meshes' box in their own space: what meshMatrix() places. (raylib's GetModelBoundingBox already applies
+/// model.transform, which meshMatrix applies too: a centred cylinder's box would sit half its height too low.)
+[[nodiscard]] inline BoundingBox meshBounds(const Model& model) {
+    if (model.meshCount <= 0) return {};
+    BoundingBox b = GetMeshBoundingBox(model.meshes[0]);
+    for (int i = 1; i < model.meshCount; ++i) {
+        const BoundingBox m = GetMeshBoundingBox(model.meshes[i]);
+        b = {Vector3Min(b.min, m.min), Vector3Max(b.max, m.max)};
+    }
+    return b;
+}
 
 struct RigidBody {
     static constexpr const char* kName = "RigidBody";

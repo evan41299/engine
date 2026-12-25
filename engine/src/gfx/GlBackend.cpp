@@ -78,6 +78,7 @@ void setDepthTest(bool on) { on ? rlEnableDepthTest() : rlDisableDepthTest(); }
 void setDepthWrite(bool on) { on ? rlEnableDepthMask() : rlDisableDepthMask(); }
 void setCulling(bool backFaces) { backFaces ? rlEnableBackfaceCulling() : rlDisableBackfaceCulling(); }
 void setColorWrite(bool r, bool g, bool b, bool a) { rlColorMask(r, g, b, a); }
+void useClipPlanes() { rlSetClipPlanes(kCullNear, kCullFar); }
 void fillAlpha() {
     static const auto clearColor = fn<void (*)(float, float, float, float)>("glClearColor");
     static const auto clear = fn<void (*)(unsigned)>("glClear");

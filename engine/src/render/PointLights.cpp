@@ -35,7 +35,7 @@ const std::vector<PointLight>& EmitterLights::collect(const Scene& scene, float 
         const Model* model = assets.get(mr.model);
         if (!model) continue;
         auto [it, fresh] = bounds_.try_emplace(model);
-        if (fresh) it->second = GetModelBoundingBox(*model);
+        if (fresh) it->second = meshBounds(*model);
         const BoundingBox b = it->second;
         const Matrix world = meshMatrix(*model, mr, hierarchy::worldMatrix(reg, e));
         Vector3 mn{1e30f, 1e30f, 1e30f}, mx{-1e30f, -1e30f, -1e30f};

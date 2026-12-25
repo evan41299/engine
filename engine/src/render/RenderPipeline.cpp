@@ -15,7 +15,9 @@
 
 namespace eng {
 
-RenderPipeline::RenderPipeline(MaterialLibrary& materials) : renderer_(materials), post_(materials), buffers_(materials), clouds_(materials), weather_(materials) {}
+RenderPipeline::RenderPipeline(MaterialLibrary& materials) : renderer_(materials), post_(materials), buffers_(materials), clouds_(materials), weather_(materials) {
+    gfx::useClipPlanes(); // also where there's no Application (tests, tools)
+}
 
 RenderPipeline::~RenderPipeline() {
     buffers_.release(); // before the targets whose depth it shares

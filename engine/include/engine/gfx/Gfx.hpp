@@ -63,8 +63,11 @@ void scissorRect(int x, int y, int w, int h); // the rectangle only (scissoring 
 void viewport(int x, int y, int w, int h);
 void clearColorAndDepth(); // with the clear colour ClearBackground last set
 
-/// The default projection's near and far planes (rlgl's RL_CULL_DISTANCE_*): culling must use the same.
-inline constexpr float kCullNear = 0.01f, kCullFar = 1000.0f;
+/// The 3D projection's near and far planes (set on rlgl by useClipPlanes()): culling and the passes that rebuild
+/// positions from depth use the same. 10 cm, not raylib's 1 cm: a 24-bit depth buffer's precision goes as near / d^2,
+/// so at 1 cm surfaces a couple of cm apart (a road on a big ground) fight beyond ~35 m; at 10 cm, beyond ~110 m.
+inline constexpr float kCullNear = 0.1f, kCullFar = 1000.0f;
+void useClipPlanes(); // rlgl's projection near/far := kCullNear/kCullFar (once a GL context exists)
 
 // ---- matrices (rlgl's: the 3D camera BeginMode3D set, and the current transform stack) ----
 [[nodiscard]] Matrix viewMatrix();

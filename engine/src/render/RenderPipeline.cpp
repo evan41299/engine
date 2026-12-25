@@ -33,6 +33,7 @@ void RenderPipeline::configure(const ProjectSettings& s) {
     post_.setSettings(s.post);
     projectPost_ = s.post;
     resolution_ = s.resolution;
+    gfx::setClipPlanes(s.nearPlane, s.farPlane);
 }
 
 void RenderPipeline::setView(const ViewOptions& view) {

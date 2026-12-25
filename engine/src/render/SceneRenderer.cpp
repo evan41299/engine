@@ -376,7 +376,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     // Frustum culling: a mesh whose world box is outside any plane of the view isn't drawn (or prepassed).
     {
         const Frustum planes = frustumOf(MatrixMultiply(MatrixLookAt(view.position, view.target, view.up),
-                                                        MatrixPerspective(view.fovy * DEG2RAD, aspect, gfx::kCullNear, gfx::kCullFar)));
+                                                        MatrixPerspective(view.fovy * DEG2RAD, aspect, gfx::clipNear(), gfx::clipFar())));
         culled_ = 0;
         for (Draw& d : draws_) {
             if (d.ownBounds) {
@@ -623,7 +623,7 @@ void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, siz
     const Camera3D mirror = mirrorCamera(view, r.plane);
     const float aspect = static_cast<float>(target.texture.width) / static_cast<float>(target.texture.height);
     const Matrix v = MatrixLookAt(mirror.position, mirror.target, mirror.up);
-    const Matrix p = MatrixPerspective(view.fovy * DEG2RAD, aspect, gfx::kCullNear, gfx::kCullFar);
+    const Matrix p = MatrixPerspective(view.fovy * DEG2RAD, aspect, gfx::clipNear(), gfx::clipFar());
     // Cut everything under the surface (a hair below it, so what stands on it keeps its feet).
     const Matrix oblique = obliqueProjection(p, planeInView({r.plane.n, r.plane.d + 0.02f}, v));
     const Frustum planes = frustumOf(MatrixMultiply(v, p));

@@ -78,7 +78,15 @@ void setDepthTest(bool on) { on ? rlEnableDepthTest() : rlDisableDepthTest(); }
 void setDepthWrite(bool on) { on ? rlEnableDepthMask() : rlDisableDepthMask(); }
 void setCulling(bool backFaces) { backFaces ? rlEnableBackfaceCulling() : rlDisableBackfaceCulling(); }
 void setColorWrite(bool r, bool g, bool b, bool a) { rlColorMask(r, g, b, a); }
-void useClipPlanes() { rlSetClipPlanes(kCullNear, kCullFar); }
+namespace {
+float gNear = kDefaultNear, gFar = kDefaultFar;
+}
+void setClipPlanes(float nearPlane, float farPlane) {
+    gNear = std::clamp(nearPlane, 0.001f, 100.0f), gFar = std::clamp(farPlane, gNear * 2.0f, 1.0e6f);
+    rlSetClipPlanes(gNear, gFar);
+}
+float clipNear() noexcept { return gNear; }
+float clipFar() noexcept { return gFar; }
 void fillAlpha() {
     static const auto clearColor = fn<void (*)(float, float, float, float)>("glClearColor");
     static const auto clear = fn<void (*)(unsigned)>("glClear");

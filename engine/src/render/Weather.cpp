@@ -149,7 +149,7 @@ void WeatherRenderer::render(const Scene& scene, const Environment& env, const C
     if (!w.enabled || (rain <= 0.0f && !clouds.rainMask) || !ready()) return;
     ENG_PROFILE_GPU("Rain");
     const Matrix viewProj = MatrixMultiply(MatrixLookAt(camera.position, camera.target, camera.up),
-                                           MatrixPerspective(camera.fovy * DEG2RAD, aspect, gfx::kCullNear, gfx::kCullFar));
+                                           MatrixPerspective(camera.fovy * DEG2RAD, aspect, gfx::clipNear(), gfx::clipFar()));
     BeginTextureMode(target);
     gfx::flush();
     gfx::setDepthTest(true);

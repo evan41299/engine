@@ -317,7 +317,7 @@ void CloudRenderer::render(const Scene& scene, const Environment& env, const Cam
         historyValid_ = false;
     }
     const Matrix viewProj = MatrixMultiply(MatrixLookAt(camera.position, camera.target, camera.up),
-                                           MatrixPerspective(camera.fovy * DEG2RAD, aspect, gfx::kCullNear, gfx::kCullFar));
+                                           MatrixPerspective(camera.fovy * DEG2RAD, aspect, gfx::clipNear(), gfx::clipFar()));
     const RenderTexture2D& out = history_[static_cast<size_t>(current_)];
     const RenderTexture2D& prev = history_[static_cast<size_t>(current_ ^ 1)];
 

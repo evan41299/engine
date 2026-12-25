@@ -63,11 +63,15 @@ void scissorRect(int x, int y, int w, int h); // the rectangle only (scissoring 
 void viewport(int x, int y, int w, int h);
 void clearColorAndDepth(); // with the clear colour ClearBackground last set
 
-/// The 3D projection's near and far planes (set on rlgl by useClipPlanes()): culling and the passes that rebuild
-/// positions from depth use the same. 10 cm, not raylib's 1 cm: a 24-bit depth buffer's precision goes as near / d^2,
-/// so at 1 cm surfaces a couple of cm apart (a road on a big ground) fight beyond ~35 m; at 10 cm, beyond ~110 m.
-inline constexpr float kCullNear = 0.1f, kCullFar = 1000.0f;
-void useClipPlanes(); // rlgl's projection near/far := kCullNear/kCullFar (once a GL context exists)
+/// The 3D projection's near and far planes (Project Settings > Rendering > Near / Far Plane): rlgl's projection,
+/// culling and the passes that rebuild positions from depth all use these. Defaults: 10 cm, not raylib's 1 cm (a
+/// 24-bit depth buffer's precision goes as near / d^2: at 1 cm, surfaces a couple of cm apart fight beyond ~35 m; at
+/// 10 cm, beyond ~110 m) and 1 km (nothing farther is drawn or culled in).
+inline constexpr float kDefaultNear = 0.1f, kDefaultFar = 1000.0f;
+void setClipPlanes(float nearPlane, float farPlane); // sets rlgl's too (once a GL context exists)
+[[nodiscard]] float clipNear() noexcept;
+[[nodiscard]] float clipFar() noexcept;
+inline void useClipPlanes() { setClipPlanes(clipNear(), clipFar()); }
 
 // ---- matrices (rlgl's: the 3D camera BeginMode3D set, and the current transform stack) ----
 [[nodiscard]] Matrix viewMatrix();

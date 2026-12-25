@@ -308,6 +308,8 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             s.resolution.scale = std::clamp(it->value("renderScale", s.resolution.scale), 0.1f, 2.0f);
             s.resolution.height = std::clamp(it->value("renderHeight", s.resolution.height), 0, 4320);
             s.resolution.pixelated = it->value("pixelated", s.resolution.pixelated);
+            s.nearPlane = std::clamp(it->value("nearPlane", s.nearPlane), 0.001f, 100.0f);
+            s.farPlane = std::clamp(it->value("farPlane", s.farPlane), s.nearPlane * 2.0f, 1.0e6f);
             s.maxFps = std::max(0, it->value("maxFps", s.maxFps));
             s.vsync = it->value("vsync", s.vsync);
             s.windowWidth = std::max(320, it->value("windowWidth", s.windowWidth));
@@ -375,7 +377,7 @@ bool Project::save(std::string* error) const {
                  {"settings",
                   {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate}, {"keepPlayChanges", s.keepPlayChanges}, {"workerThreads", s.workerThreads}, {"localPlayers", s.localPlayers}, {"maxPlayers", s.maxPlayers},
                    {"splitScreen", s.splitScreen}, {"allowLeaving", s.allowLeaving}, {"splitScreenGI", s.splitScreenGI}, {"splitLayout", s.splitLayout == SplitLayout::Stacked ? "stacked" : "sideBySide"},
-                   {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated},
+                   {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated}, {"nearPlane", s.nearPlane}, {"farPlane", s.farPlane},
                    {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
                    {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen},
                    {"antiAliasing", kAntiAliasingNames[static_cast<size_t>(s.antiAliasing)]}, {"depthPrepass", s.depthPrepass},

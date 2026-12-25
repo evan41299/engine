@@ -87,6 +87,17 @@ bool RenderSettingsUI::resolution(ProjectSettings& s) {
 
 bool RenderSettingsUI::meshes(ProjectSettings& s) {
     bool done = false;
+    ImGui::SeparatorText("Camera Clipping");
+    ui::DragFloat("Near Plane", &s.nearPlane, 0.005f, 0.001f, 10.0f, "%.3f m");
+    done |= ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::SetItemTooltip("Nothing nearer the camera than this is drawn. Larger = much more depth precision far away\n"
+                          "(distant surfaces a few cm apart flicker when it's too small): 0.1 m suits most games;\n"
+                          "lower it only if the camera must get closer to things (first-person hands, tiny scenes).");
+    ui::DragFloat("Far Plane", &s.farPlane, 10.0f, 10.0f, 100000.0f, "%.0f m");
+    done |= ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::SetItemTooltip("Nothing farther than this is drawn (meshes past it are culled). The sky and clouds aren't\n"
+                          "affected. Smaller = cheaper big worlds and a little more precision.");
+    s.farPlane = std::max(s.farPlane, s.nearPlane * 2.0f);
     ImGui::SeparatorText("Level of Detail");
     done |= ImGui::Checkbox("Enabled##lod", &s.lod.enabled);
     ImGui::SetItemTooltip("Models get simplified copies (about 1/2, 1/4, 1/8 of the triangles, made automatically and cached),\n"

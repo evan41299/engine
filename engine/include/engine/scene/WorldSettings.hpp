@@ -93,6 +93,7 @@ struct WeatherSettings {
     float wetness = 0.7f;       // 0 dry .. 1 soaked: how wet surfaces look (global for now)
     Vector2 slant{1.5f, 0.5f};  // m/s: wind pushing the rain sideways (x, z)
     float dropSize = 1.0f;      // scales the streaks
+    float gravity = 1.0f;       // how fast it falls: 1 a raindrop's real ~9 m/s (lower: floaty, heavier: a hammering downpour)
     float shafts = 1.0f;        // 0 .. 2: how visible rain curtains under distant clouds are
 };
 
@@ -100,7 +101,7 @@ template <class T, class F>
     requires std::is_same_v<std::remove_const_t<T>, WeatherSettings>
 void visitFields(T& w, F&& f) {
     f("enabled", w.enabled), f("rain", w.rain), f("underClouds", w.underClouds), f("wetness", w.wetness), f("slant", w.slant);
-    f("dropSize", w.dropSize), f("shafts", w.shafts);
+    f("dropSize", w.dropSize), f("shafts", w.shafts), f("gravity", w.gravity);
 }
 
 /// World partition: the level is a grid of cells (the terrain's tiles); during Play, entities in cells

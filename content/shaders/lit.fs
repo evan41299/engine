@@ -10,6 +10,8 @@ in vec3 vWorldPos;
 in vec3 vLocalPos;
 in vec3 vNormal;
 in vec3 vLocalNormal;
+in vec3 vObjectPos;
+flat in vec3 vObjectUp;
 in vec2 vUV;
 in vec4 vColor;
 
@@ -30,6 +32,8 @@ void main() {
     i.localPos = vLocalPos;
     i.normal = normalize(gl_FrontFacing ? vNormal : -vNormal);
     i.localNormal = normalize(vLocalNormal);
+    i.objectPos = vObjectPos;
+    i.objectUp = vObjectUp;
     i.viewDir = normalize(viewPos - vWorldPos);
     i.uv = vUV;
     i.vertexColor = vColor;

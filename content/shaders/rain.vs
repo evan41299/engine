@@ -29,13 +29,19 @@ float rainAt(vec3 p) {
     return all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0))) ? texture(rainMask, uv).g : 0.0;
 }
 
-float shelterTop(vec3 p) { // the highest surface over p (very low: none / unknown)
+// The shelter map is drawn along the rain (Weather.cpp): a point's texel is where its rain path lands, x + slope y.
+vec2 rainSlope() { return slant / box.w; }
+float shelterTopAt(vec2 q) { // the first surface the rain on the path through q (projected) hits (very low: none)
     if (shelterArea.z <= 0.0) return -1e9;
-    vec2 uv = (p.xz - shelterArea.xy) / shelterArea.z;
+    vec2 uv = (q - shelterArea.xy) / shelterArea.z;
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return -1e9;
     float v = texture(shelterMap, uv).r;
     return v > 0.0 ? v - 10000.0 : -1e9;
 }
+float shelterTop(vec3 p) { return shelterTopAt(p.xz + rainSlope() * p.y); }
+
+// Whether rain reaches p: nothing on its path above p (with wind that path slants, so a wall upwind keeps it off).
+float openSky(vec3 p) { return step(shelterTop(p), p.y + 0.02); }
 
 void main() {
     uint id = uint(gl_InstanceIndex) * 4u + uint(look.z) * 7919u;
@@ -48,8 +54,9 @@ void main() {
     if (mode == 0) {
         vec3 r = vec3(hash(id), hash(id + 1u), hash(id + 2u));
         p = cameraPos + (fract((r * box.x + vel * time - cameraPos) / box.x) - 0.5) * box.x; // the repeating box around the camera
-        alive = step(hash(id + 3u), rainAt(p)) * step(shelterTop(p), p.y);
-        vec3 dir = normalize(vel), side = normalize(cross(dir, cameraPos - p)) * box.z;
+        vec3 dir = normalize(vel);
+        alive = step(hash(id + 3u), rainAt(p)) * openSky(p);
+        vec3 side = normalize(cross(dir, cameraPos - p)) * box.z;
         w = p + side * q.x - dir * box.y * q.y;
         float d = length(p - cameraPos);
         vFade = (1.0 - smoothstep(box.x * 0.3, box.x * 0.5, d)) * smoothstep(box.x * 0.06, box.x * 0.18, d); // each layer only past its own near distance, hide the box's edges, and drops in your face
@@ -59,9 +66,13 @@ void main() {
         uint cycle = uint(floor(t));
         float life = fract(t);
         vec2 r = vec2(hash(id ^ (cycle * 2654435761u)), hash((id + 1u) ^ (cycle * 2246822519u)));
-        p = cameraPos + vec3(r.x - 0.5, 0.0, r.y - 0.5) * box.x;
-        p.y = shelterTop(p);
-        alive = step(-1e8, p.y) * step(hash(id + 3u), rainAt(p)) * step(life, 0.35);
+        // Pinned to the world like the drops (the box repeats around the camera; it doesn't carry them along).
+        // A spot in the shelter map's space (where rain paths land), the splash where that path hits the first surface.
+        vec2 at = cameraPos.xz + rainSlope() * cameraPos.y;
+        vec2 q2 = at + (fract((r * box.x - at) / box.x) - 0.5) * box.x;
+        float top = shelterTopAt(q2);
+        p = vec3(q2.x - rainSlope().x * top, top, q2.y - rainSlope().y * top);
+        alive = step(-1e8, top) * step(hash(id + 3u), rainAt(p)) * step(life, 0.35);
         float size = box.z * (0.3 + life * 2.0);
         vec3 toCam = normalize(cameraPos - p), side = normalize(cross(vec3(0, 1, 0), toCam));
         w = p + vec3(0.0, 0.01, 0.0) + side * q.x * size + vec3(0, 1, 0) * q.y * size * 0.7;

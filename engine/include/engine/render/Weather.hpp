@@ -34,13 +34,14 @@ public:
 
 private:
     bool ready();
-    void drawShelter(const Scene& scene, Vector2 corner, float baseY);
+    void drawShelter(const Scene& scene, Vector2 corner, float baseY, Vector2 slope);
     MaterialLibrary& materials_;
     Shader shelter_{}, rain_{};
     bool tried_ = false;
     RenderTexture2D shelterMap_{};
     Vector4 shelterArea_{};
     Vector3 shelterAt_{};
+    Vector2 shelterSlope_{}; // the rain's sideways drift per metre fallen, the map was drawn along
     double shelterTime_ = -1.0;
     unsigned emptyVao_ = 0;
     int instances_ = 0;

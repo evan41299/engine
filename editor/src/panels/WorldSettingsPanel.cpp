@@ -206,6 +206,9 @@ void worldSettings(EditorContext& ctx, bool* open) {
         done |= edit(changed, [&] { return ImGui::DragFloat2("Wind##rain", &wt.slant.x, 0.1f, -20.0f, 20.0f, "%.1f m/s"); });
         ImGui::SetItemTooltip("How the rain slants: sideways speed (x, z)");
         done |= edit(changed, [&] { return ui::SliderFloat("Drop Size", &wt.dropSize, 0.2f, 3.0f); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Gravity##rain", &wt.gravity, 0.1f, 3.0f); });
+        ImGui::SetItemTooltip("How fast the rain falls: 1 is real rain (~9 m/s); lower floats, higher hammers down.\n"
+                              "With Wind it sets the slant: roofs and walls shelter along it");
         done |= edit(changed, [&] { return ui::SliderFloat("Rain Shafts", &wt.shafts, 0.0f, 3.0f); });
         ImGui::SetItemTooltip("How visible the curtains of rain under distant clouds are (needs Volumetric Clouds on)");
         ImGui::EndDisabled();

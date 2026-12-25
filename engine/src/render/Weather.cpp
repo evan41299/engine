@@ -33,6 +33,9 @@ struct Layer {
 constexpr std::array<Layer, 3> kLayers{{{8.0f, 0.4f, 0.005f, 0.4f, 3500}, {24.0f, 1.0f, 0.012f, 0.26f, 3500}, {70.0f, 2.4f, 0.04f, 0.14f, 3000}}};
 constexpr int kSplashes = 900;
 
+// m/s: a raindrop's terminal speed (~9) times World Settings > Weather > Gravity.
+float fallSpeed(const WeatherSettings& w) { return 9.0f * std::max(w.gravity, 0.05f); }
+
 template <class T> void uniform(const Shader& s, const char* name, const T& v, gfx::Uniform type) {
     gfx::setUniform(s, gfx::uniformLocation(s, name), &v, type);
 }
@@ -75,7 +78,7 @@ bool WeatherRenderer::ready() {
     return true;
 }
 
-void WeatherRenderer::drawShelter(const Scene& scene, Vector2 corner, float baseY) {
+void WeatherRenderer::drawShelter(const Scene& scene, Vector2 corner, float baseY, Vector2 slope) {
     ENG_PROFILE_GPU("Weather Shelter");
     if (!shelterMap_.id) {
         shelterMap_ = makeTarget(kShelterRes, kShelterRes, PIXELFORMAT_UNCOMPRESSED_R32, true);
@@ -84,9 +87,11 @@ void WeatherRenderer::drawShelter(const Scene& scene, Vector2 corner, float base
     BeginTextureMode(shelterMap_);
     ClearBackground(BLANK); // 0: nothing over this spot
     gfx::flush();
-    // Looking straight down: eye x = world x, eye y = world z, eye z = world y - top (higher is nearer, wins the depth test).
+    // Looking along the rain, like a shadow map cast by it: eye x = x + slope.x y, eye y = z + slope.z y (constant along
+    // a falling drop's path: everything on one path lands on one texel), eye z = y - top (higher is nearer, wins the
+    // depth test). So a texel holds the first surface the rain on that path hits: a roof, or with wind a wall upwind.
     const float top = baseY + kShelterAbove;
-    const Matrix view{1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, -top, 0, 0, 0, 1}; // raylib's field order: row by row
+    const Matrix view{1, slope.x, 0, 0, 0, slope.y, 1, 0, 0, 1, 0, -top, 0, 0, 0, 1}; // raylib's field order: row by row
     gfx::setProjectionMatrix(MatrixOrtho(corner.x, corner.x + kShelterSize, corner.y, corner.y + kShelterSize, 0.0, kShelterAbove * 2.0));
     gfx::setViewMatrix(view);
     gfx::setBlending(false);
@@ -101,7 +106,8 @@ void WeatherRenderer::drawShelter(const Scene& scene, Vector2 corner, float base
         const Model* model = scene.assets().get(mr.model);
         if (!model) continue;
         const Matrix world = hierarchy::worldMatrix(reg, e);
-        if (std::abs(world.m12 - mid.x) > kShelterSize || std::abs(world.m14 - mid.y) > kShelterSize) continue; // far outside
+        if (std::abs(world.m12 + slope.x * world.m13 - mid.x) > kShelterSize || std::abs(world.m14 + slope.y * world.m13 - mid.y) > kShelterSize)
+            continue; // far outside
         const Matrix m = meshMatrix(*model, mr, world);
         for (int i = 0; i < model->meshCount; ++i) gfx::drawMesh(model->meshes[i], mat, m);
     }
@@ -115,16 +121,19 @@ WeatherFrame WeatherRenderer::prepare(const Scene& scene, const Camera3D& camera
     const WeatherSettings& w = scene.world().weather;
     if (!w.enabled || !ready()) return {};
     WeatherFrame f{std::clamp(w.wetness, 0.0f, 1.0f), std::clamp(w.rain, 0.0f, 1.0f)};
+    f.rainDir = Vector3Normalize({w.slant.x, -fallSpeed(w), w.slant.y});
     if (shelter_.id) {
         const double now = GetTime();
         const float texel = kShelterSize / kShelterRes;
-        if (shelterTime_ < 0.0 || now - shelterTime_ > 0.5 || Vector3Distance(camera.position, shelterAt_) > kShelterSize / 16.0f) {
-            // Snapped to whole texels, so roofs' edges don't crawl as the camera moves.
-            const Vector2 corner{std::floor((camera.position.x - kShelterSize * 0.5f) / texel) * texel,
-                                 std::floor((camera.position.z - kShelterSize * 0.5f) / texel) * texel};
-            drawShelter(scene, corner, camera.position.y);
+        const Vector2 slope{f.rainDir.x / -f.rainDir.y, f.rainDir.z / -f.rainDir.y}; // drift per metre fallen
+        if (shelterTime_ < 0.0 || now - shelterTime_ > 0.5 || Vector3Distance(camera.position, shelterAt_) > kShelterSize / 16.0f ||
+            Vector2Distance(slope, shelterSlope_) > 0.01f) {
+            // Around where the camera's own rain path lands, snapped to whole texels so edges don't crawl as it moves.
+            const Vector2 at{camera.position.x + slope.x * camera.position.y, camera.position.z + slope.y * camera.position.y};
+            const Vector2 corner{std::floor((at.x - kShelterSize * 0.5f) / texel) * texel, std::floor((at.y - kShelterSize * 0.5f) / texel) * texel};
+            drawShelter(scene, corner, camera.position.y, slope);
             shelterArea_ = {corner.x, corner.y, kShelterSize, 0.0f};
-            shelterAt_ = camera.position, shelterTime_ = now;
+            shelterAt_ = camera.position, shelterSlope_ = slope, shelterTime_ = now;
         }
         f.shelter = shelterMap_.texture.id, f.shelterArea = shelterArea_;
     }
@@ -166,7 +175,7 @@ void WeatherRenderer::render(const Scene& scene, const Environment& env, const C
     uniformInt(s, "rainMask", kMaskUnit);
     uniform(s, "rainMaskArea", clouds.rainMask ? clouds.area : Vector4{}, gfx::Uniform::Vec4);
     gfx::bindVertexArray(emptyVao_);
-    const float size = std::max(w.dropSize, 0.1f), fall = 9.0f; // m/s: a raindrop's terminal speed
+    const float size = std::max(w.dropSize, 0.1f), fall = fallSpeed(w);
     for (size_t i = 0; i < kLayers.size(); ++i) { // every drop drawn; each lives only where it rains enough (rain.vs)
         const Layer& l = kLayers[i];
         const int count = l.drops;

@@ -31,6 +31,8 @@ out vec3 vWorldPos;
 out vec3 vLocalPos;
 out vec3 vNormal;
 out vec3 vLocalNormal;
+out vec3 vObjectPos;     // object space in metres (the model's scale applied, not its rotation or position)
+flat out vec3 vObjectUp; // world up, in object space
 out vec2 vUV;
 out vec4 vColor;
 
@@ -38,6 +40,12 @@ void main() {
     passInstance();
     vLocalPos = vertexPosition;
     vLocalNormal = vertexNormal;
+    {
+        mat4 m = modelMatrix();
+        vec3 scale = max(vec3(length(m[0].xyz), length(m[1].xyz), length(m[2].xyz)), vec3(1e-6));
+        vObjectPos = vertexPosition * scale;
+        vObjectUp = normalize(transpose(mat3(m[0].xyz / scale.x, m[1].xyz / scale.y, m[2].xyz / scale.z)) * vec3(0.0, 1.0, 0.0));
+    }
 #ifdef MATERIAL_VERTEX
     Vertex v;
     v.position = vertexPosition;

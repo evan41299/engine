@@ -31,6 +31,7 @@ struct WeatherFrame {
     float wetness = 0.0f, rain = 0.0f;
     unsigned shelter = 0; // height of the highest surface over each spot (r, world y), around the camera
     Vector4 shelterArea{}; // world xz of its corner, size
+    Vector3 rainDir{0.0f, -1.0f, 0.0f}; // the way the rain falls (wind and gravity): roofs and walls shelter along it
     [[nodiscard]] bool active() const noexcept { return wetness > 0.0f || rain > 0.0f; }
 };
 

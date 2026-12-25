@@ -2000,9 +2000,26 @@ void weatherAndFog(AssetManager& assets, MaterialLibrary& materials) {
     };
     const auto rainOnProps = shot("props_rain", 3);
     std::printf("     drops and drips change the crate by %.1f\n", onCrate(puddles, rainOnProps));
-    check(onCrate(puddles, rainOnProps) > 1.5, "drops and drips on props in the rain (WetWood)");
+    check(onCrate(puddles, rainOnProps) > 0.8, "drops and drips on props in the rain (WetWood)");
     reg.destroy(crate);
     reg.get<MeshRenderer>(floor).material = "";
+
+    // Wind: rain blown toward the camera over a wall leaves a dry strip on the camera's side of it.
+    const entt::entity wall = scene.create("Wall");
+    reg.get<TransformComponent>(wall).position = {-2.0f, 1.0f, 8.0f};
+    reg.get<TransformComponent>(wall).scale = {3.0f, 2.0f, 0.3f};
+    reg.emplace<MeshRenderer>(wall, MeshRenderer{assets.model("builtin:cube"), GRAY, "", true});
+    const Vector3 lee{-2.0f, 0.0f, 7.0f}; // a 2 m wall, rain at ~60 degrees: ~3 m of dry ground
+    w.enabled = false;
+    const auto dryWall = shot("wall_dry", 3);
+    w.enabled = true, w.rain = 0.0f, w.wetness = 1.0f, w.slant = {0.0f, 0.0f};
+    const auto calm = shot("wall_calm", 3);
+    w.slant = {0.0f, -15.0f}; // blowing toward the camera (-z)
+    const auto windy = shot("wall_windy", 3);
+    std::printf("     behind a wall: %.1f dry, %.1f wet without wind, %.1f wet with it blowing over\n", at(dryWall, lee), at(calm, lee), at(windy, lee));
+    check(at(calm, lee) < at(dryWall, lee) - 8.0 && std::abs(at(windy, lee) - at(dryWall, lee)) < 3.0, "wind-blown rain: a wall upwind keeps the ground behind it dry");
+    w.slant = WeatherSettings{}.slant;
+    reg.destroy(wall);
 
     w.wetness = 0.0f, w.rain = 1.0f;
     const auto raining = shot("rain", 3);

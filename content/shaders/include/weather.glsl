@@ -18,16 +18,20 @@ uniform bool weatherDrips = false;     // @label(Drips) water running down its s
 #include "weather_maps.glsl"
 #define WEATHER 1
 
-// 0 open sky .. 1 under cover. Tested a little out from the surface along its normal, so walls stay open to the sky
-// (straight down from them would find their own top) while floors under a roof don't.
+float weatherTop(vec2 uv) { float v = texture(shelterMap, uv).r; return v > 0.0 ? v - 10000.0 : -1e9; } // stored + 10000 (0: nothing)
+
+// 0 open sky .. 1 under cover. The shelter map is drawn along the rain like a shadow map (Weather.cpp), so one
+// lookup covers a roof overhead and, with wind, a wall upwind. Tested a little out from the surface along its normal:
+// a wall's windward face stays open, its lee and the floor under a roof don't.
 float weatherShelter(vec3 p, vec3 n) {
     if (shelterArea.z <= 0.0) return 0.0;
     vec3 q = p + n * 0.35;
-    vec2 uv = (q.xz - shelterArea.xy) / shelterArea.z;
+    vec2 slope = rainDir.xz / max(-rainDir.y, 0.05);
+    vec2 uv = (q.xz + slope * q.y - shelterArea.xy) / shelterArea.z;
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
     vec2 t = 0.5 / vec2(textureSize(shelterMap, 0));
     float cover = 0.0; // four taps: soft drip lines
-    for (int k = 0; k < 4; ++k) cover += smoothstep(0.05, 0.35, texture(shelterMap, uv + t * vec2((k & 1) != 0 ? 1.0 : -1.0, k > 1 ? 1.0 : -1.0)).r - 10000.0 - q.y); // stored + 10000 (0: nothing)
+    for (int j = 0; j < 4; ++j) cover += smoothstep(0.05, 0.35, weatherTop(uv + t * vec2((j & 1) != 0 ? 1.0 : -1.0, j > 1 ? 1.0 : -1.0)) - q.y);
     return cover * 0.25;
 }
 
@@ -112,10 +116,12 @@ void applyWeather(inout Surface s, SurfaceInput i) {
         s.normal = weatherBend(s.normal, vec3(1, 0, 0), vec3(0, 0, 1), slope * up * mix(0.25, 0.9, puddle));
     }
     if (weatherDrops && n.y > -0.3 && wet > 0.0) { // beads: whole drops, never shrinking
-        vec3 a = abs(n);
+        // In the object's own space at real size: the beads ride along on something that moves, none bigger on a
+        // scaled-up prop. (Which face: the object's axes; the slope goes on the world-space surface.)
+        vec3 o = i.objectPos, a = abs(i.localNormal);
         bool top = a.y >= a.x && a.y >= a.z;
-        vec2 uv = (top ? p.xz : a.x > a.z ? p.zy : p.xy) * 1.2;
-        vec3 tx = top ? vec3(1, 0, 0) : a.x > a.z ? vec3(0, 0, 1) : vec3(1, 0, 0), ty = top ? vec3(0, 0, 1) : vec3(0, 1, 0);
+        vec2 uv = (top ? o.xz : a.x > a.z ? o.zy : o.xy) * 1.2;
+        vec3 tx = abs(n.y) > 0.9 ? vec3(1, 0, 0) : normalize(vec3(-n.z, 0.0, n.x)), ty = normalize(cross(n, tx));
         vec4 d = texture(weatherTex, vec3(uv, 1.0));
         // Raining: each spot gets a drop for a stretch of its cycle (its time offset), a new one landing as the old one
         // runs off; heavier rain, more of them at once. Stopped: the ones there stay, the last fewer as it dries.
@@ -129,7 +135,10 @@ void applyWeather(inout Surface s, SurfaceInput i) {
     }
     if (weatherDrips && abs(n.y) < 0.7 && rain > 0.0) { // down the sides: streaks whose heads run down, each column at its own pace
         vec3 tx = normalize(vec3(-n.z, 0.0, n.x));
-        vec2 uv = vec2(dot(p, tx), p.y) * 0.6;
+        // Object space at real size, so they ride along on moving props; down is the world's (objectUp).
+        vec3 up = i.objectUp, across = cross(i.localNormal, up);
+        across = dot(across, across) > 1e-4 ? normalize(across) : vec3(1.0, 0.0, 0.0);
+        vec2 uv = vec2(dot(i.objectPos, across), dot(i.objectPos, up)) * 0.6;
         vec4 d = texture(weatherTex, vec3(uv, 2.0));
         float f = fract(uv.y * 0.5 + t * (0.25 + 0.3 * d.a) + d.a * 7.0);
         float drip = d.b * pow(1.0 - f, 5.0) * smoothstep(0.0, 0.3, rain) * (1.0 - abs(n.y) / 0.7);

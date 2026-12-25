@@ -1850,6 +1850,11 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
         c.sys.scene->world().weather.rain = std::clamp(c.num(0), 0.0f, 1.0f);
         return c.ok();
     });
+    W.add("getRainGravity", {}, "float", "How fast the rain falls: 1 real (~9 m/s)", [](Call& c) { return c.retFloat(c.sys.scene->world().weather.gravity); });
+    W.add("setRainGravity", {Param("gravity", F)}, "", "", [](Call& c) {
+        c.sys.scene->world().weather.gravity = std::clamp(c.num(0), 0.05f, 5.0f);
+        return c.ok();
+    });
     W.add("getWetness", {}, "float", "How wet surfaces are, 0..1", [](Call& c) { return c.retFloat(c.sys.scene->world().weather.wetness); });
     W.add("setWetness", {Param("amount", F)}, "", "", [](Call& c) {
         c.sys.scene->world().weather.wetness = std::clamp(c.num(0), 0.0f, 1.0f);

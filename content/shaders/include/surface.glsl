@@ -7,6 +7,8 @@ struct SurfaceInput {
     vec3 localPos;    // object space: patterns that stick to a moving object
     vec3 normal;      // world space, facing the camera
     vec3 localNormal;
+    vec3 objectPos;   // object space at real size (metres): sticks to a moving object, scale doesn't stretch it
+    vec3 objectUp;    // world up in object space
     vec3 viewDir;     // surface -> camera
     vec2 uv;
     vec4 vertexColor;

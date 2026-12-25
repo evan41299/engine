@@ -25,6 +25,29 @@ struct SnowCapOptions {
     size_t maxTriangles = 20000; // bigger meshes are skipped (imported detail models: their faces are tiny anyway)
 };
 
-[[nodiscard]] SnowCap buildSnowCap(const Mesh& mesh, const Matrix& world, const SnowCapOptions& options);
+/// What both builders start from (CPU, quick: one pass over the triangles): the faces that hold snow, in world space,
+/// which of their edges are outer ones, and the grid size. buildSnowCap() expands it on the CPU; the compute shader
+/// content/shaders/snowcaps.comp the same on the GPU (WeatherRenderer), into a fixed-size slot per face.
+struct SnowCapInput {
+    std::vector<float> faces;          // 3 corners per face, as vec4s (std430: xyz, w unused)
+    std::vector<uint32_t> faceOuter;   // per face: bit e set when edge e (corner e to e+1) is an outer edge
+    std::vector<float> outer;          // 2 ends per outer edge, as vec4s
+    int divisions = 1;                 // L: grid steps along each face edge
+    float depth = 0.0f, rim = 0.3f;
+    BoundingBox bounds{{0, 0, 0}, {0, 0, 0}}; // of the faces, raised by the most the snow can stand
+    [[nodiscard]] size_t faceCount() const noexcept { return faceOuter.size(); }
+    /// Triangles per face in the fixed layout: L^2 on top, 2 per skirt segment on each of 3 edges (degenerate where
+    /// an edge isn't outer).
+    [[nodiscard]] size_t slotsPerFace() const noexcept { return static_cast<size_t>(divisions * divisions + 6 * divisions); }
+    [[nodiscard]] size_t vertexCount() const noexcept { return faceCount() * slotsPerFace() * 3; }
+};
+
+[[nodiscard]] SnowCapInput prepareSnowCap(const Mesh& mesh, const Matrix& world, const SnowCapOptions& options);
+[[nodiscard]] SnowCap buildSnowCap(const SnowCapInput& input);
+[[nodiscard]] inline SnowCap buildSnowCap(const Mesh& mesh, const Matrix& world, const SnowCapOptions& options) {
+    return buildSnowCap(prepareSnowCap(mesh, world, options));
+}
+/// The jitter both builders use (and snowcaps.comp mirrors): 0..1 from a point quantized to the millimetre.
+[[nodiscard]] float snowCapNoise(float x, float y, float z) noexcept;
 
 } // namespace eng

@@ -56,7 +56,7 @@ bool isPragma(std::string_view line, std::string_view word) {
     return line.starts_with(word) && (line.size() == word.size() || line[word.size()] == ' ' || line[word.size()] == '\t' || line[word.size()] == '/');
 }
 
-bool isGl(Dialect d) { return d != Dialect::Vulkan450; }
+bool isGl(Dialect d) { return d == Dialect::Glsl330 || d == Dialect::Es300; } // the downlevelled ones
 
 void replaceWord(std::string& line, std::string_view from, std::string_view to) {
     const auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
@@ -199,6 +199,13 @@ struct Expander {
     void emitVersion() {
         if (dialect == Dialect::Es300) out.code += "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n";
         else if (dialect == Dialect::Vulkan450) out.code += "#version 450\n";
+        else if (dialect == Dialect::Compute) {
+#if defined(PLATFORM_WEB) || defined(GRAPHICS_API_OPENGL_ES3)
+            out.code += "#version 310 es\nprecision highp float;\nprecision highp int;\n";
+#else
+            out.code += "#version 430\n";
+#endif
+        }
         else out.code += "#version 330\n";
     }
 };

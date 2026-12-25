@@ -100,6 +100,21 @@ void updateIndexBuffer(unsigned buffer, const void* data, size_t bytes, size_t o
 bool respecifyVertexBuffer(unsigned buffer, const void* data, size_t bytes);
 void destroyBuffer(unsigned buffer);
 /// Uniform buffers: std140 blocks shared by every program that declares them (binding = slot).
+// ---- compute (caps().compute: GL 4.3 / GLES 3.1) ----
+/// A compute program from preprocessed source (shader::Dialect::Compute); 0 if it doesn't compile (the log is traced).
+[[nodiscard]] unsigned loadComputeProgram(const char* source);
+void unloadComputeProgram(unsigned program);
+/// Storage buffers (`layout(std430, binding = n) buffer`). Any buffer can be one: a mesh's vertex buffer too, so a
+/// compute shader can write vertices straight into what's drawn (no read back).
+[[nodiscard]] unsigned createStorageBuffer(const void* data, size_t bytes);
+void bindStorageBuffer(int binding, unsigned buffer); // 0 unbinds
+void readStorageBuffer(unsigned buffer, void* out, size_t bytes, size_t offset = 0);
+void dispatchCompute(unsigned groupsX, unsigned groupsY = 1, unsigned groupsZ = 1);
+enum class Barrier : unsigned { VertexAttributes = 0x1, Storage = 0x2000, BufferUpdate = 0x200, All = 0xFFFFFFFF };
+void memoryBarrier(Barrier what); // before reading what compute wrote (as vertices, or by another dispatch)
+void setUniformInt(unsigned program, int location, int value);
+void setUniformFloat(unsigned program, int location, float value);
+
 [[nodiscard]] unsigned createUniformBuffer(size_t bytes);
 void updateUniformBuffer(unsigned buffer, const void* data, size_t bytes); // whole buffer, orphaning the old storage
 void bindUniformBuffer(int slot, unsigned buffer);

@@ -1,6 +1,7 @@
 #include "engine/render/Weather.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <cmath>
 
@@ -59,6 +60,68 @@ void WeatherRenderer::releaseSnow() {
     snowKey_ = 0;
 }
 
+namespace {
+/// A drawable mesh of `vertexCount` vertices: `positions` uploaded, or (null) a vertex buffer allocated with nothing
+/// copied in, for a compute shader to fill (mesh.vboId[0]). Positions only: the Snow material shades each facet flat
+/// from the surface's slope, facing the camera. No CPU copy kept: nothing reads it (the draw has its own bounds).
+Model snowModel(int vertexCount, const float* positions) {
+    Mesh mesh{};
+    mesh.vertexCount = vertexCount, mesh.triangleCount = vertexCount / 3;
+    mesh.vertices = const_cast<float*>(positions); // UploadMesh only reads it (null: an uninitialised buffer)
+    UploadMesh(&mesh, false);
+    mesh.vertices = nullptr;
+    return LoadModelFromMesh(mesh);
+}
+} // namespace
+
+void WeatherRenderer::setSnowBuilder(SnowBuilder b) noexcept {
+    if (b != snowBuilder_) snowBuilder_ = b, snowKey_ = 0; // rebuilt the next prepare()
+}
+
+bool WeatherRenderer::computeReady() {
+    if (snowComputeTried_) return snowCompute_ != 0;
+    snowComputeTried_ = true;
+    if (!gfx::caps().compute) return false;
+    const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
+    const auto cs = shader::preprocess("engine:shaders/snowcaps.comp", read, shader::Dialect::Compute);
+    if (cs.problems.empty()) snowCompute_ = gfx::loadComputeProgram(cs.code.c_str());
+    if (!snowCompute_) TraceLog(LOG_WARNING, "WEATHER: snowcaps.comp didn't build: snow caps on the CPU");
+    return snowCompute_ != 0;
+}
+
+bool WeatherRenderer::buildOnGpu(const SnowCapInput& in, Model& out) {
+    if (!computeReady()) return false;
+    out = snowModel(static_cast<int>(in.vertexCount()), nullptr);
+    const unsigned faces = gfx::createStorageBuffer(in.faces.data(), in.faces.size() * sizeof(float));
+    const unsigned outerBits = gfx::createStorageBuffer(in.faceOuter.data(), in.faceOuter.size() * sizeof(uint32_t));
+    const unsigned outer = gfx::createStorageBuffer(in.outer.data(), in.outer.size() * sizeof(float));
+    const unsigned p = snowCompute_;
+    gfx::setUniformInt(p, gfx::uniformLocation(p, "faceCount"), static_cast<int>(in.faceCount()));
+    gfx::setUniformInt(p, gfx::uniformLocation(p, "outerCount"), static_cast<int>(in.outer.size() / 8));
+    gfx::setUniformInt(p, gfx::uniformLocation(p, "divisions"), in.divisions);
+    gfx::setUniformFloat(p, gfx::uniformLocation(p, "depth"), in.depth);
+    gfx::setUniformFloat(p, gfx::uniformLocation(p, "rim"), in.rim);
+    gfx::bindStorageBuffer(0, faces), gfx::bindStorageBuffer(1, outerBits), gfx::bindStorageBuffer(2, outer);
+    gfx::bindStorageBuffer(3, out.meshes[0].vboId[0]); // straight into what's drawn
+    gfx::useProgram(p);
+    const size_t triangles = in.faceCount() * in.slotsPerFace();
+    gfx::dispatchCompute(static_cast<unsigned>((triangles + 63) / 64));
+    gfx::useProgram(0);
+    for (int b = 0; b < 4; ++b) gfx::bindStorageBuffer(b, 0);
+    gfx::memoryBarrier(gfx::Barrier::VertexAttributes); // drawn as vertices next
+    for (const unsigned b : {faces, outerBits, outer}) gfx::destroyBuffer(b); // freed once the dispatch is done with them
+    return true;
+}
+
+std::vector<float> WeatherRenderer::readSnowVertices(size_t cap) const {
+    if (cap >= snowModels_.size()) return {};
+    const Mesh& m = snowModels_[cap].meshes[0];
+    std::vector<float> v(static_cast<size_t>(m.vertexCount) * 3);
+    gfx::memoryBarrier(gfx::Barrier::BufferUpdate);
+    gfx::readStorageBuffer(m.vboId[0], v.data(), v.size() * sizeof(float));
+    return v;
+}
+
 void WeatherRenderer::updateSnow(const Scene& scene, float height) {
     if (height < 0.005f) return releaseSnow();
     // What it stands on: every static mesh that casts a shadow (what doesn't, doesn't hold snow either), where it is.
@@ -83,27 +146,38 @@ void WeatherRenderer::updateSnow(const Scene& scene, float height) {
     snowRenderer_.tint = WHITE, snowRenderer_.castShadow = true, snowRenderer_.isStatic = true;
     SnowCapOptions options;
     options.depth = height;
+    const bool gpu = snowBuilder_ != SnowBuilder::Cpu && computeReady();
+    const auto start = std::chrono::steady_clock::now();
+    SnowBuild build{gpu};
     for (const auto& [model, m] : sources)
         for (int i = 0; i < model->meshCount; ++i) {
-            SnowCap cap = buildSnowCap(model->meshes[i], m, options);
-            if (cap.empty()) continue;
-            Mesh mesh{};
-            mesh.vertexCount = static_cast<int>(cap.positions.size() / 3), mesh.triangleCount = mesh.vertexCount / 3;
-            mesh.vertices = static_cast<float*>(MemAlloc(static_cast<unsigned>(cap.positions.size() * sizeof(float))));
-            std::copy(cap.positions.begin(), cap.positions.end(), mesh.vertices);
-            mesh.normals = static_cast<float*>(MemAlloc(static_cast<unsigned>(cap.positions.size() * sizeof(float))));
-            for (int v = 0; v < mesh.vertexCount; ++v) mesh.normals[v * 3] = 0.0f, mesh.normals[v * 3 + 1] = 1.0f, mesh.normals[v * 3 + 2] = 0.0f;
-            mesh.texcoords = static_cast<float*>(MemAlloc(static_cast<unsigned>(mesh.vertexCount * 2 * sizeof(float)))); // zeroed
-            UploadMesh(&mesh, false);
-            snowModels_.push_back(LoadModelFromMesh(mesh));
-            const Vector3 c = Vector3Scale(Vector3Add(cap.bounds.min, cap.bounds.max), 0.5f), x = Vector3Scale(Vector3Subtract(cap.bounds.max, cap.bounds.min), 0.5f);
+            const auto t0 = std::chrono::steady_clock::now();
+            const SnowCapInput input = prepareSnowCap(model->meshes[i], m, options);
+            build.prepareMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            if (input.faceCount() == 0) continue;
+            Model built{};
+            if (!gpu || !buildOnGpu(input, built)) {
+                const SnowCap cap = buildSnowCap(input);
+                if (cap.empty()) continue;
+                built = snowModel(static_cast<int>(cap.positions.size() / 3), cap.positions.data());
+            }
+            snowModels_.push_back(built);
+            build.meshes += 1, build.triangles += static_cast<size_t>(built.meshes[0].triangleCount);
+            const Vector3 c = Vector3Scale(Vector3Add(input.bounds.min, input.bounds.max), 0.5f), x = Vector3Scale(Vector3Subtract(input.bounds.max, input.bounds.min), 0.5f);
             snowDraws_.push_back({&snowRenderer_, nullptr, MatrixIdentity(), c, x, snowRevision_});
         }
     for (size_t i = 0; i < snowDraws_.size(); ++i) snowDraws_[i].model = &snowModels_[i]; // after the vector stopped growing
+    if (gpu) gfx::finish(); // honest timing (a rebuild is rare: only when the static meshes or the snow's height change)
+    build.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    build.buildMs = build.ms - build.prepareMs;
+    lastSnowBuild_ = build;
+    TraceLog(LOG_INFO, "WEATHER: snow caps on %d meshes (%zu triangles) built on the %s in %.2f ms (%.2f ms picking faces, %.2f ms building)",
+             build.meshes, build.triangles, gpu ? "GPU" : "CPU", build.ms, build.prepareMs, build.buildMs);
 }
 
 void WeatherRenderer::release() {
     releaseSnow();
+    gfx::unloadComputeProgram(snowCompute_), snowCompute_ = 0, snowComputeTried_ = false;
     freeTarget(shelterMap_, true);
     gfx::unloadProgram(shelter_), gfx::unloadProgram(rain_);
     shelter_ = rain_ = {};

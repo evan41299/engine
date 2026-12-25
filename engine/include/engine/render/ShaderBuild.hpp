@@ -19,7 +19,9 @@ namespace eng::shader {
 ///  - Vulkan450 (Vulkan, and WebGPU through SPIR-V): the source as written (330 files get the Vulkan
 ///    built-ins), for glslang with relaxed Vulkan rules: loose uniforms are packed into one default
 ///    uniform block, unbound samplers and varyings get bindings and locations by name (tests/spirv_test.cpp).
-enum class Dialect { Glsl330, Es300, Vulkan450 };
+///  - Compute (GL 4.3 / GLES 3.1 compute shaders): the source as written, layouts and all (storage buffers need
+///    their bindings), under `#version 430` (`310 es` on GLES).
+enum class Dialect { Glsl330, Es300, Vulkan450, Compute };
 
 /// The dialect for the current build (WebGL2 when compiled for the web).
 [[nodiscard]] constexpr Dialect native() {

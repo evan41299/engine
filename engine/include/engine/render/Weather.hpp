@@ -12,6 +12,20 @@
 namespace eng {
 
 class MaterialLibrary;
+struct SnowCapInput;
+
+/// Where the snow caps are built (Project Settings > Rendering > Snow Caps Built On).
+enum class SnowBuilder : uint8_t { Auto, Cpu, Gpu }; // Auto: the GPU where there are compute shaders
+
+/// The last snow cap build: where, how long (ms, the GPU's included: it's waited for), what.
+struct SnowBuild {
+    bool gpu = false;
+    double ms = 0.0;        // all of it
+    double prepareMs = 0.0; // of which picking the faces and their outer edges (on the CPU, either way)
+    double buildMs = 0.0;   // and building the caps: the CPU's grid and upload, or the GPU's dispatch (waited for)
+    int meshes = 0;
+    size_t triangles = 0;
+};
 class Scene;
 
 /// World Settings > Weather for one view: the shelter map (from straight above, the height of the highest surface
@@ -40,11 +54,18 @@ public:
     /// its own meshes: culled, shadowed, lit by the Snow material. Rebuilt by prepare() when the static meshes or the
     /// snow's height change; empty with no snow cover or depth.
     [[nodiscard]] const std::vector<SubsystemDraw>& snowDraws() const noexcept { return snowDraws_; }
+    /// CPU or GPU (compute: GL 4.3 / GLES 3.1) for the snow caps; changing it rebuilds them.
+    void setSnowBuilder(SnowBuilder b) noexcept;
+    [[nodiscard]] const SnowBuild& lastSnowBuild() const noexcept { return lastSnowBuild_; }
+    /// The snow caps' vertices, read back (tests: the GPU's against the CPU's). Slow; empty if there are none.
+    [[nodiscard]] std::vector<float> readSnowVertices(size_t cap) const;
 
 private:
     bool ready();
     void updateSnow(const Scene& scene, float height);
     void releaseSnow();
+    bool computeReady();
+    [[nodiscard]] bool buildOnGpu(const SnowCapInput& input, Model& out);
     void drawShelter(const Scene& scene, Vector2 corner, float baseY, Vector2 slope);
     MaterialLibrary& materials_;
     Shader shelter_{}, rain_{};
@@ -60,6 +81,10 @@ private:
     std::vector<SubsystemDraw> snowDraws_;
     MeshRenderer snowRenderer_{};
     uint64_t snowKey_ = 0, snowRevision_ = 0;
+    SnowBuilder snowBuilder_ = SnowBuilder::Auto;
+    SnowBuild lastSnowBuild_;
+    unsigned snowCompute_ = 0;
+    bool snowComputeTried_ = false;
 };
 
 } // namespace eng

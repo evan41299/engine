@@ -29,6 +29,7 @@ struct ProjectSettings {
     int physicsRate = 60;    // physics steps per second
     // The camera's near and far planes (gfx::setClipPlanes): what's nearer or farther isn't drawn (culled).
     float nearPlane = 0.1f, farPlane = 1000.0f; // gfx::kDefaultNear, kDefaultFar
+    int snowCaps = 0; // where the snow caps are built: 0 auto (the GPU if it has compute shaders), 1 CPU, 2 GPU (SnowBuilder)
     int physicsSubSteps = 4; // solver sub-steps per physics step (more = stiffer stacks, slower)
     int scriptRate = 60;     // script ticks per second (`when tick`, deltaTime)
     bool keepPlayChanges = true; // editor: what Enter answers when Play stops after edits made during it

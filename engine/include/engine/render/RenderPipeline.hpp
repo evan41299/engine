@@ -60,6 +60,7 @@ public:
     [[nodiscard]] const FrameStats& stats() const noexcept { return stats_; }
     [[nodiscard]] SceneRenderer& scene() noexcept { return renderer_; }
     [[nodiscard]] const WeatherRenderer& weather() const noexcept { return weather_; }
+    [[nodiscard]] WeatherRenderer& weather() noexcept { return weather_; }
     [[nodiscard]] const Resolution& resolution() const noexcept { return resolution_; }
 
 private:

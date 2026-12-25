@@ -9,6 +9,7 @@
 #include <imgui.h>
 #include <raylib.h>
 
+#include <engine/gfx/Gfx.hpp>
 #include <engine/render/MaterialLibrary.hpp>
 
 #include "ParamWidgets.hpp"
@@ -98,6 +99,13 @@ bool RenderSettingsUI::meshes(ProjectSettings& s) {
     ImGui::SetItemTooltip("Nothing farther than this is drawn (meshes past it are culled). The sky and clouds aren't\n"
                           "affected. Smaller = cheaper big worlds and a little more precision.");
     s.farPlane = std::max(s.farPlane, s.nearPlane * 2.0f);
+    ImGui::SeparatorText("Snow");
+    static constexpr const char* kBuilders[] = {"Auto", "CPU", "GPU (compute)"};
+    done |= ImGui::Combo("Snow Caps Built On", &s.snowCaps, kBuilders, 3);
+    ImGui::SetItemTooltip("Where the low-poly snow caps (World Settings > Weather > Snow Depth) are built: Auto uses the GPU\n"
+                          "when it has compute shaders (GL 4.3 / GLES 3.1), else the CPU. Both give the same snow; the\n"
+                          "GPU writes it straight into the vertex buffer. Each rebuild's time is in the Log (WEATHER:).%s",
+                          gfx::caps().compute ? "" : "\nThis GPU has no compute shaders: always the CPU.");
     ImGui::SeparatorText("Level of Detail");
     done |= ImGui::Checkbox("Enabled##lod", &s.lod.enabled);
     ImGui::SetItemTooltip("Models get simplified copies (about 1/2, 1/4, 1/8 of the triangles, made automatically and cached),\n"

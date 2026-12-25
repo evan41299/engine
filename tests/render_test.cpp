@@ -2128,6 +2128,68 @@ void cullingStretched(AssetManager& assets, MaterialLibrary& materials) {
     check(red > 5, "culling: a stretched cylinder whose top alone is in view is still drawn");
 }
 
+/// Snow caps built by the compute shader match the CPU's (same maths, same hash: the GPU's degenerate skirt slots
+/// aside, triangle for triangle), and how long each takes on a bigger scene.
+void snowCapsCompute(AssetManager& assets, MaterialLibrary& materials) {
+    if (!gfx::caps().compute) {
+        std::printf("     (no compute shaders here: skipped)\n");
+        return;
+    }
+    const auto build = [&](int boxes, SnowBuilder builder, float cover, std::vector<std::vector<float>>* out) {
+        Scene scene(assets);
+        auto& reg = scene.registry();
+        const entt::entity floor = scene.create("Floor");
+        reg.get<TransformComponent>(floor).position = {0, -0.5f, 0};
+        reg.get<TransformComponent>(floor).scale = {60, 1, 60};
+        reg.emplace<MeshRenderer>(floor, MeshRenderer{assets.model("builtin:cube"), WHITE, "", true});
+        for (int i = 0; i < boxes; ++i) {
+            const entt::entity b = scene.create("Box");
+            auto& t = reg.get<TransformComponent>(b);
+            t.position = {static_cast<float>(i % 20) * 2.5f - 25.0f, 0.5f + static_cast<float>(i % 3), static_cast<float>(i / 20) * 2.5f - 25.0f};
+            t.scale = {1.0f + static_cast<float>(i % 4) * 0.5f, 1.0f, 1.0f + static_cast<float>(i % 5) * 0.4f};
+            t.rotation = QuaternionFromEuler(0.0f, static_cast<float>(i) * 0.37f, 0.0f);
+            reg.emplace<MeshRenderer>(b, MeshRenderer{assets.model(i % 2 ? "builtin:cube" : "builtin:cylinder"), WHITE, "", true});
+        }
+        scene.world().weather.enabled = true, scene.world().weather.rain = 0.0f;
+        scene.world().weather.snowCover = cover, scene.world().weather.snowDepth = 0.2f;
+        ProjectSettings settings;
+        settings.snowCaps = static_cast<int>(builder);
+        RenderPipeline pipeline(materials);
+        pipeline.configure(settings);
+        const Camera3D cam{{0, 3, -10}, {0, 0, 0}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE};
+        (void)pipeline.render(scene, 1.0f, cam, 160, 90);
+        if (out)
+            for (size_t i = 0; i < pipeline.weather().snowDraws().size(); ++i) out->push_back(pipeline.weather().readSnowVertices(i));
+        return pipeline.weather().lastSnowBuild();
+    };
+    std::vector<std::vector<float>> cpu, gpu;
+    const SnowBuild c = build(12, SnowBuilder::Cpu, 1.0f, &cpu), g = build(12, SnowBuilder::Gpu, 1.0f, &gpu);
+    // The GPU's triangles without its degenerate (unused skirt) slots, against the CPU's, in order.
+    size_t compared = 0;
+    float worst = 0.0f;
+    bool same = cpu.size() == gpu.size() && !cpu.empty();
+    for (size_t m = 0; same && m < cpu.size(); ++m) {
+        std::vector<float> real;
+        for (size_t t = 0; t + 9 <= gpu[m].size(); t += 9) {
+            const float* v = &gpu[m][t];
+            const bool degenerate = v[0] == v[3] && v[1] == v[4] && v[2] == v[5] && v[0] == v[6] && v[1] == v[7] && v[2] == v[8];
+            if (!degenerate) real.insert(real.end(), v, v + 9);
+        }
+        same = real.size() == cpu[m].size();
+        for (size_t k = 0; same && k < real.size(); ++k) worst = std::max(worst, std::abs(real[k] - cpu[m][k]));
+        compared += real.size() / 9;
+    }
+    std::printf("     snow caps: %zu meshes, %zu triangles compared, CPU vs GPU differ by at most %.5f m\n", cpu.size(), compared, worst);
+    check(c.gpu == false && g.gpu == true, "Snow Caps Built On: CPU builds on the CPU, GPU on the GPU");
+    check(same && worst < 0.002f, "the compute shader builds the same snow caps as the CPU");
+    // Timing, on a bigger scene (a second GPU build too: the first pays for the driver's warm-up).
+    const SnowBuild bc = build(400, SnowBuilder::Cpu, 1.0f, nullptr);
+    (void)build(400, SnowBuilder::Gpu, 0.9f, nullptr);
+    const SnowBuild bg = build(400, SnowBuilder::Gpu, 1.0f, nullptr);
+    std::printf("     snow caps on %d meshes: CPU %.2f ms (%.2f building), GPU %.2f ms (%.2f building); the same %.2f ms picking faces on the CPU first\n",
+                bc.meshes, bc.ms, bc.buildMs, bg.ms, bg.buildMs, bc.prepareMs);
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -2159,6 +2221,7 @@ int main() {
         volumetricClouds(assets, materials);
         weatherAndFog(assets, materials);
         cullingStretched(assets, materials);
+        snowCapsCompute(assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

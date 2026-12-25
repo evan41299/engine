@@ -14,7 +14,7 @@ void surface(SurfaceInput i, inout Surface s) {
     if (snowCoverage(i.worldPos - vec3(0.0, snow.z * snow.y, 0.0), vec3(0.0, 1.0, 0.0), noise) < 0.5) discard;
 
     vec3 n = normalize(cross(dFdx(i.worldPos), dFdy(i.worldPos)));
-    if (dot(n, i.normal) < 0.0) n = -n;
+    if (dot(n, i.viewDir) < 0.0) n = -n; // toward the camera (the caps carry no normals)
     SurfaceInput faceted = i;
     faceted.normal = n;
     s.normal = n;

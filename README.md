@@ -1172,7 +1172,16 @@ Keys: **1** drizzle, **2** rain, **3** downpour, **4** snow, **0** clear (the gr
 
 - **Snowfall:** flakes around the camera in the same three boxes as the rain. Each flake is a solid square a few pixels across, snapped to the pixel grid, so it stays crisp at low render resolutions (Project Settings > Rendering > Resolution). Flakes fall about 1 m/s (times Gravity), flutter, and drift with Wind.
 - **Snow Cover:** how much lies on what faces the sky, not under roofs. It creeps in patchily (flat tops first, then slopes; never vertical walls) with a Bayer-dithered edge, so its boundary is crisp pixels instead of a blur. The snow is white and matte, with the odd single-pixel sparkle where the sun glints. Materials turn it off with **Weather > Gets Snow**.
-- **Snow Depth:** low-poly snow caps standing on every static, shadow-casting mesh's upward faces. Each face is split into a coarse grid, raised with per-vertex jitter so it reads as facets once flat shaded, rounded down toward outer edges, with a skirt to the surface. They're real geometry, so they cast shadows, are culled and depth-test like any mesh, and have no collision. The caps are patchy exactly where the painted snow is, and are rebuilt (on the CPU, in `engine/render/SnowCaps.cpp`) only when the static meshes change or the height changes by a centimetre.
+- **Snow Depth:** low-poly snow caps standing on every static, shadow-casting mesh's upward faces. Each face is split into a coarse grid, raised with per-vertex jitter so it reads as facets once flat shaded, rounded down toward outer edges, with a skirt to the surface. They're real geometry, so they cast shadows, are culled and depth-test like any mesh, and have no collision. The caps are patchy exactly where the painted snow is, and are rebuilt only when the static meshes change or the height changes by a centimetre.
+
+**Snow caps on the CPU or the GPU** (Project Settings > Rendering > Snow Caps Built On: Auto / CPU / GPU). Both start the same way: the CPU picks each mesh's upward faces and their outer edges, which is quick. Then either:
+
+- **CPU:** `buildSnowCap` (`engine/render/SnowCaps.cpp`) builds the grid and skirts, and the result is uploaded.
+- **GPU:** the compute shader `content/shaders/snowcaps.comp` writes the caps straight into the vertex buffer they're drawn from, with no read-back. It runs one invocation per triangle, in a fixed number of slots per face.
+
+Both use the same arithmetic and the same 32-bit hash, so they produce identical meshes; a test compares them triangle for triangle. Auto uses the GPU wherever there are compute shaders (GL 4.3 / GLES 3.1), and the CPU otherwise. Every rebuild logs where it ran and how long it took, split into picking faces and building (`WEATHER: snow caps ...`).
+
+The graphics layer now has general compute support: `gfx::loadComputeProgram`, storage buffers (any buffer, including a mesh's vertex buffer), `dispatchCompute` and `memoryBarrier`. Shaders compile with the new `shader::Dialect::Compute`.
 
 Snow settles from every side, so the shelter from walls is taken at no more than about 20° off vertical, however hard the wind blows. Scripts: `world.setSnow`, `world.setSnowCover` (pile it up while it snows, melt it after), and their getters. In the weather demo level, **4** makes it snow: it piles up over about 40 s and melts slowly once it stops (faster in rain).
 

@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstddef>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 #include <raymath.h>
@@ -154,6 +156,95 @@ void uboData(unsigned buffer, const void* data, size_t bytes) {
     bindBuffer(kUniformBuffer, 0);
 }
 } // namespace
+// ---- compute ----
+unsigned loadComputeProgram(const char* source) {
+    static const auto createShader = fn<unsigned (*)(unsigned)>("glCreateShader");
+    static const auto shaderSource = fn<void (*)(unsigned, int, const char* const*, const int*)>("glShaderSource");
+    static const auto compile = fn<void (*)(unsigned)>("glCompileShader");
+    static const auto getShaderiv = fn<void (*)(unsigned, unsigned, int*)>("glGetShaderiv");
+    static const auto shaderLog = fn<void (*)(unsigned, int, int*, char*)>("glGetShaderInfoLog");
+    static const auto createProgram = fn<unsigned (*)()>("glCreateProgram");
+    static const auto attach = fn<void (*)(unsigned, unsigned)>("glAttachShader");
+    static const auto link = fn<void (*)(unsigned)>("glLinkProgram");
+    static const auto getProgramiv = fn<void (*)(unsigned, unsigned, int*)>("glGetProgramiv");
+    static const auto programLog = fn<void (*)(unsigned, int, int*, char*)>("glGetProgramInfoLog");
+    static const auto deleteShader = fn<void (*)(unsigned)>("glDeleteShader");
+    static const auto deleteProgram = fn<void (*)(unsigned)>("glDeleteProgram");
+    if (!caps().compute || !createShader || !createProgram || !source) return 0;
+    const unsigned sh = createShader(0x91B9 /* GL_COMPUTE_SHADER */);
+    shaderSource(sh, 1, &source, nullptr);
+    compile(sh);
+    int ok = 0;
+    char log[2048] = {};
+    getShaderiv(sh, 0x8B81 /* GL_COMPILE_STATUS */, &ok);
+    if (!ok) {
+        shaderLog(sh, sizeof(log), nullptr, log);
+        TraceLog(LOG_WARNING, "GFX: compute shader didn't compile:\n%s", log);
+        deleteShader(sh);
+        return 0;
+    }
+    const unsigned program = createProgram();
+    attach(program, sh);
+    link(program);
+    deleteShader(sh);
+    getProgramiv(program, 0x8B82 /* GL_LINK_STATUS */, &ok);
+    if (!ok) {
+        programLog(program, sizeof(log), nullptr, log);
+        TraceLog(LOG_WARNING, "GFX: compute program didn't link:\n%s", log);
+        deleteProgram(program);
+        return 0;
+    }
+    return program;
+}
+void unloadComputeProgram(unsigned program) {
+    static const auto deleteProgram = fn<void (*)(unsigned)>("glDeleteProgram");
+    if (program && deleteProgram) deleteProgram(program);
+}
+unsigned createStorageBuffer(const void* data, size_t bytes) {
+    static const auto genBuffers = fn<void (*)(int, unsigned*)>("glGenBuffers");
+    static const auto bindBuffer = fn<void (*)(unsigned, unsigned)>("glBindBuffer");
+    static const auto bufferData = fn<void (*)(unsigned, std::ptrdiff_t, const void*, unsigned)>("glBufferData");
+    if (!genBuffers || !bindBuffer || !bufferData) return 0;
+    unsigned id = 0;
+    genBuffers(1, &id);
+    bindBuffer(0x90D2 /* GL_SHADER_STORAGE_BUFFER */, id);
+    bufferData(0x90D2, static_cast<std::ptrdiff_t>(std::max<size_t>(bytes, 4)), data, 0x88E4 /* GL_STATIC_DRAW */);
+    bindBuffer(0x90D2, 0);
+    return id;
+}
+void bindStorageBuffer(int binding, unsigned buffer) {
+    static const auto bindBase = fn<void (*)(unsigned, unsigned, unsigned)>("glBindBufferBase");
+    if (bindBase) bindBase(0x90D2 /* GL_SHADER_STORAGE_BUFFER */, static_cast<unsigned>(binding), buffer);
+}
+void readStorageBuffer(unsigned buffer, void* out, size_t bytes, size_t offset) {
+    static const auto bindBuffer = fn<void (*)(unsigned, unsigned)>("glBindBuffer");
+    static const auto mapRange = fn<void* (*)(unsigned, std::ptrdiff_t, std::ptrdiff_t, unsigned)>("glMapBufferRange");
+    static const auto unmap = fn<unsigned char (*)(unsigned)>("glUnmapBuffer");
+    if (!bindBuffer || !mapRange || !unmap || bytes == 0) return;
+    bindBuffer(0x90D2, buffer);
+    if (const void* p = mapRange(0x90D2, static_cast<std::ptrdiff_t>(offset), static_cast<std::ptrdiff_t>(bytes), 0x0001 /* GL_MAP_READ_BIT */)) {
+        std::memcpy(out, p, bytes);
+        unmap(0x90D2);
+    }
+    bindBuffer(0x90D2, 0);
+}
+void dispatchCompute(unsigned x, unsigned y, unsigned z) {
+    static const auto dispatch = fn<void (*)(unsigned, unsigned, unsigned)>("glDispatchCompute");
+    if (dispatch) dispatch(x, y, z);
+}
+void memoryBarrier(Barrier what) {
+    static const auto barrier = fn<void (*)(unsigned)>("glMemoryBarrier");
+    if (barrier) barrier(static_cast<unsigned>(what));
+}
+void setUniformInt(unsigned program, int location, int value) {
+    static const auto set = fn<void (*)(unsigned, int, int)>("glProgramUniform1i");
+    if (set && location >= 0) set(program, location, value);
+}
+void setUniformFloat(unsigned program, int location, float value) {
+    static const auto set = fn<void (*)(unsigned, int, float)>("glProgramUniform1f");
+    if (set && location >= 0) set(program, location, value);
+}
+
 unsigned createUniformBuffer(size_t bytes) {
     static const auto genBuffers = fn<void (*)(int, unsigned*)>("glGenBuffers");
     unsigned id = 0;

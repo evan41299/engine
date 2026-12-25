@@ -643,6 +643,7 @@ void MaterialLibrary::uploadFrame() {
             f.weather = {weather_.wetness, weather_.rain, cloudShadow_.texture && cloudShadow_.rainMask ? 1.0f : 0.0f, weatherTexOn() ? 1.0f : 0.0f};
             if (shelterOn()) f.shelterArea = v4(weather_.shelterArea);
             f.rainDir = {weather_.rainDir.x, weather_.rainDir.y, weather_.rainDir.z, 0.0f};
+            f.snow = {weather_.snow, weather_.snowCover, weather_.snowDepth, 0.0f};
         }
         gfx::updateUniformBuffer(frameBuffer_, &f, sizeof f);
         uploadedFrame_ = frame_;

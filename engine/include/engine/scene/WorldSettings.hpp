@@ -94,6 +94,9 @@ struct WeatherSettings {
     Vector2 slant{1.5f, 0.5f};  // m/s: wind pushing the rain sideways (x, z)
     float dropSize = 1.0f;      // scales the streaks
     float gravity = 1.0f;       // how fast it falls: 1 a raindrop's real ~9 m/s (lower: floaty, heavier: a hammering downpour)
+    float snow = 0.0f;          // 0 .. 1: snowfall (flakes around the camera; they fall ~8x slower than rain)
+    float snowCover = 0.0f;     // 0 .. 1: how much snow lies on what faces the sky (scripts can pile it up while it snows)
+    float snowDepth = 0.15f;    // m: how high it stands at full cover (low-poly caps on static meshes)
     float shafts = 1.0f;        // 0 .. 2: how visible rain curtains under distant clouds are
 };
 
@@ -102,6 +105,7 @@ template <class T, class F>
 void visitFields(T& w, F&& f) {
     f("enabled", w.enabled), f("rain", w.rain), f("underClouds", w.underClouds), f("wetness", w.wetness), f("slant", w.slant);
     f("dropSize", w.dropSize), f("shafts", w.shafts), f("gravity", w.gravity);
+    f("snow", w.snow), f("snowCover", w.snowCover), f("snowDepth", w.snowDepth);
 }
 
 /// World partition: the level is a grid of cells (the terrain's tiles); during Play, entities in cells

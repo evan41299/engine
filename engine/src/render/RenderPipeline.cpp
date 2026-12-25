@@ -79,6 +79,7 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     const bool weatherOn = scene.world().weather.enabled && renderer_.view().mode == ViewMode::Lit;
     if (weatherOn) renderer_.setWeather(weather_.prepare(scene, camera));
     else weather_.release();
+    renderer_.setEngineDraws(weatherOn ? &weather_.snowDraws() : nullptr);
 
     RenderTexture2D* target = &plain_;
     if (post) {

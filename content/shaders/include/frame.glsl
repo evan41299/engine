@@ -31,4 +31,5 @@ layout(std140, binding = 0) uniform Frame {
     vec4 weather;           // wetness 0..1, rain 0..1, -, -
     vec4 shelterArea;       // the shelter map: world xz of its corner, size (0: none), -
     vec4 rainDir;           // the way the rain falls (normalized: wind and gravity), -
+    vec4 snow;              // snowfall 0..1, snow cover 0..1, snow depth (m), -
 };

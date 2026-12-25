@@ -1,24 +1,39 @@
-// Weather demo controls: 1 drizzle, 2 rain, 3 downpour, 0 clear (the rain eases off, the ground dries slowly),
-// C cycles the cloud cover, H hides the help. Put it on any entity in a scene with World Settings > Weather on.
+// Weather demo controls: 1 drizzle, 2 rain, 3 downpour, 4 snow, 0 clear (it eases off; the ground dries and the snow
+// melts slowly), C cycles the cloud cover, H hides the help. Put it on any entity in a scene with World Settings > Weather on.
 arg wetSeconds = 8.0     // @range(1,120) How long the ground takes to soak through
 arg drySeconds = 40.0    // @range(1,600) ...and to dry out again once it stops
+arg pileSeconds = 40.0   // @range(1,600) How long snow takes to cover everything
+arg meltSeconds = 90.0   // @range(1,600) ...and to melt away once it stops (rain melts it 3x faster)
 
 targetRain is 0.0
+targetSnow is 0.0
 showHelp is true
 covers is [0.25, 0.55, 0.85]
 coverIndex is 2
 
 on begin
-    input.bind("clear", "0"); input.bind("drizzle", "1"); input.bind("rain", "2"); input.bind("downpour", "3")
+    input.bind("clear", "0"); input.bind("drizzle", "1"); input.bind("rain", "2"); input.bind("downpour", "3"); input.bind("snowing", "4")
     input.bind("clouds", "c"); input.bind("help", "h")
     world.setWeather(true)
     targetRain = world.getRain()
+    targetSnow = world.getSnow()
 
 when tick
-    if input.pressed("clear") then targetRain = 0.0
-    if input.pressed("drizzle") then targetRain = 0.25
-    if input.pressed("rain") then targetRain = 0.6
-    if input.pressed("downpour") then targetRain = 1.0
+    if input.pressed("clear")
+        targetRain = 0.0
+        targetSnow = 0.0
+    if input.pressed("drizzle")
+        targetRain = 0.25
+        targetSnow = 0.0
+    if input.pressed("rain")
+        targetRain = 0.6
+        targetSnow = 0.0
+    if input.pressed("downpour")
+        targetRain = 1.0
+        targetSnow = 0.0
+    if input.pressed("snowing")
+        targetRain = 0.0
+        targetSnow = 0.8
     if input.pressed("help") then showHelp = not showHelp
     if input.pressed("clouds")
         coverIndex = (coverIndex + 1) % covers.count
@@ -27,6 +42,14 @@ when tick
     // Rain changes over a few seconds; wetness follows it, soaking fast and drying slow.
     rain is world.getRain()
     world.setRain(rain + clamp(targetRain - rain, -deltaTime * 0.25, deltaTime * 0.25))
+    snow is world.getSnow()
+    world.setSnow(snow + clamp(targetSnow - snow, -deltaTime * 0.25, deltaTime * 0.25))
+    // Snow piles up while it falls and melts once it stops, faster in the rain.
+    cover is world.getSnowCover()
+    if world.getSnow() > 0.05
+        world.setSnowCover(min(1.0, cover + deltaTime * world.getSnow() / pileSeconds))
+    else
+        world.setSnowCover(max(0.0, cover - deltaTime * (1.0 + 2.0 * world.getRain()) / meltSeconds))
     wet is world.getWetness()
     goal is min(1.0, targetRain * 1.4)
     if goal > wet
@@ -35,8 +58,9 @@ when tick
         world.setWetness(max(goal, wet - deltaTime / drySeconds))
 
     if showHelp
-        hud.rect(16, 16, 330, 118, rgb(0, 0, 0, 140))
-        hud.text("1 drizzle  2 rain  3 downpour  0 clear", 26, 26, 18, white)
+        hud.rect(16, 16, 400, 142, rgb(0, 0, 0, 140))
+        hud.text("1 drizzle  2 rain  3 downpour  4 snow  0 clear", 26, 26, 18, white)
         hud.text("C clouds   H hide this", 26, 50, 18, white)
         hud.text("rain {round(world.getRain() * 100)}%   wet {round(world.getWetness() * 100)}%", 26, 80, 18, rgb(170, 210, 255))
-        hud.text("WASD walk, mouse look, shift run", 26, 104, 16, rgb(200, 200, 200))
+        hud.text("snow {round(world.getSnow() * 100)}%   cover {round(world.getSnowCover() * 100)}%", 26, 104, 18, rgb(230, 240, 255))
+        hud.text("WASD walk, mouse look, shift run", 26, 128, 16, rgb(200, 200, 200))

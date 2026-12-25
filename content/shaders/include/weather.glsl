@@ -5,6 +5,7 @@
 #include "frame.glsl"
 
 // @group(Weather)
+uniform bool weatherSnow = true;       // @label(Gets Snow) white where it lies (World Settings > Weather > Snow Cover), facing the sky
 uniform bool weatherWet = true;        // @label(Gets Wet) darker and glossier in the rain, where the sky reaches it
 uniform float weatherPorosity = 0.6;   // @range(0,1) @label(Porosity) how much darker it gets: soil, cloth, concrete 1 .. metal, glass, plastic 0
 uniform float weatherGloss = 1.0;      // @range(0,1) @label(Wet Gloss) how glossy the water film makes it
@@ -17,23 +18,6 @@ uniform bool weatherDrips = false;     // @label(Drips) water running down its s
 
 #include "weather_maps.glsl"
 #define WEATHER 1
-
-float weatherTop(vec2 uv) { float v = texture(shelterMap, uv).r; return v > 0.0 ? v - 10000.0 : -1e9; } // stored + 10000 (0: nothing)
-
-// 0 open sky .. 1 under cover. The shelter map is drawn along the rain like a shadow map (Weather.cpp), so one
-// lookup covers a roof overhead and, with wind, a wall upwind. Tested a little out from the surface along its normal:
-// a wall's windward face stays open, its lee and the floor under a roof don't.
-float weatherShelter(vec3 p, vec3 n) {
-    if (shelterArea.z <= 0.0) return 0.0;
-    vec3 q = p + n * 0.35;
-    vec2 slope = rainDir.xz / max(-rainDir.y, 0.05);
-    vec2 uv = (q.xz + slope * q.y - shelterArea.xy) / shelterArea.z;
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
-    vec2 t = 0.5 / vec2(textureSize(shelterMap, 0));
-    float cover = 0.0; // four taps: soft drip lines
-    for (int j = 0; j < 4; ++j) cover += smoothstep(0.05, 0.35, weatherTop(uv + t * vec2((j & 1) != 0 ? 1.0 : -1.0, j > 1 ? 1.0 : -1.0)) - q.y);
-    return cover * 0.25;
-}
 
 // How hard it rains here, 0..1: the world's rain, or the clouds' rain mask (Only Under Clouds, raining CloudBanks).
 float weatherRain(vec3 p) {
@@ -62,7 +46,19 @@ vec2 weatherRipple(vec2 uv, float rain, float t) {
 vec3 weatherBend(vec3 n, vec3 t, vec3 b, vec2 slope) { return normalize(n + t * slope.x + b * slope.y); }
 
 void applyWeather(inout Surface s, SurfaceInput i) {
-    float wet = weather.x, rainNow = weather.y;
+    // Snow first: where it lies, nothing below it gets wet.
+    float snowed = 0.0;
+    if (weatherSnow && snow.y > 0.0) {
+#ifdef WEATHER_TEXTURES
+        float noise = weather.w > 0.0 ? texture(weatherTex, vec3(i.worldPos.xz * 0.35, 3.0)).r : weatherHash(floor(i.worldPos * 3.0));
+#else
+        float noise = weatherHash(floor(i.worldPos * 3.0));
+#endif
+        snowed = snowCoverage(i.worldPos, i.normal, noise);
+        snowLook(s, i, snowed);
+        if (snowed >= 1.0) return;
+    }
+    float wet = weather.x * (1.0 - snowed), rainNow = weather.y * (1.0 - snowed);
     if (!weatherWet || (wet <= 0.0 && rainNow <= 0.0 && weather.z <= 0.0)) return; // weather off: one uniform branch
     float open = 1.0 - weatherShelter(i.worldPos, i.normal);
     if (open <= 0.0) return;

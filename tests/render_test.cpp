@@ -2035,6 +2035,25 @@ void weatherAndFog(AssetManager& assets, MaterialLibrary& materials) {
     check(loaded.world().weather.enabled && std::abs(loaded.world().weather.rain - 0.25f) < 1e-4f, "World Settings > Weather saves and loads");
     w.enabled = false;
 
+    // Snow: open ground turns white, the ground under the roof doesn't; caps stand on the static meshes; flakes fall.
+    const entt::entity crate2 = scene.create("Crate");
+    reg.get<TransformComponent>(crate2).position = {0.8f, 0.5f, 2.0f}; // clear of the lines to both test spots
+    reg.emplace<MeshRenderer>(crate2, MeshRenderer{assets.model("builtin:cube"), Color{120, 90, 60, 255}, "", true});
+    w.enabled = false;
+    const auto bare = shot("snow_bare", 3);
+    w.enabled = true, w.rain = 0.0f, w.wetness = 0.0f, w.snow = 1.0f, w.snowCover = 1.0f, w.snowDepth = 0.2f, w.slant = {0.0f, 0.0f};
+    const auto snowy = shot("snow", 3);
+    std::printf("     snow: open ground %.1f -> %.1f, under the roof %.1f -> %.1f; %zu snow caps, %d flakes and drops\n", at(bare, open), at(snowy, open),
+                at(bare, covered), at(snowy, covered), pipeline.weather().snowDraws().size(), pipeline.weather().instances());
+    check(at(snowy, open) > at(bare, open) + 15.0, "snow lies on open ground (white)");
+    check(std::abs(at(snowy, covered) - at(bare, covered)) < 6.0, "...not under the roof");
+    check(!pipeline.weather().snowDraws().empty() && pipeline.weather().instances() > 3000, "snow caps stand on the static meshes, and flakes fall");
+    Scene snowLoaded(assets);
+    scene_io::fromJson(snowLoaded, scene_io::toJson(scene));
+    check(std::abs(snowLoaded.world().weather.snowCover - 1.0f) < 1e-4f && std::abs(snowLoaded.world().weather.snowDepth - 0.2f) < 1e-4f, "snow settings save and load");
+    w = WeatherSettings{};
+    reg.destroy(crate2);
+
     // Fog over the sky: looking up, the sky turns toward the fog color with a fog height, and not at height 0.
     const Camera3D up{{0, 2, 0}, {0, 12, 10}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE};
     const auto skyShot = [&](float height) {

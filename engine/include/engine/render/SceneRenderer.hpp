@@ -111,6 +111,8 @@ public:
     void setCloudShadow(const CloudShadowFrame& s) noexcept { cloudShadow_ = s; }
     /// World Settings > Weather for the next draw() (WeatherRenderer::prepare): wet surfaces, the shelter map.
     void setWeather(const WeatherFrame& w) noexcept { weather_ = w; }
+    /// The engine's own meshes that aren't entities (the snow caps), drawn like plugins' draws next draw(); kept by the caller.
+    void setEngineDraws(const std::vector<SubsystemDraw>* draws) noexcept { engineDraws_ = draws; }
     /// This frame's prepass G-buffer for depth-aware materials in the next draw() (soft particles).
     void setSceneDepth(unsigned gbuffer) noexcept { sceneDepth_ = gbuffer; }
     /// Write linear HDR (for a post chain to tonemap) instead of display colors.
@@ -224,6 +226,7 @@ private:
     AOFrame ao_;
     CloudShadowFrame cloudShadow_;
     WeatherFrame weather_;
+    const std::vector<SubsystemDraw>* engineDraws_ = nullptr;
     std::vector<Draw> draws_;                      // reused every frame
     std::unordered_map<const Model*, BoundingBox> bounds_; // model space, for culling
     uint64_t boundsRevision_ = 0;                          // AssetManager::modelRevision() they were made at

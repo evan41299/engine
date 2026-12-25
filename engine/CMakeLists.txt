@@ -76,6 +76,7 @@ add_library(engine STATIC
     src/render/Sky.cpp
     src/render/Clouds.cpp
     src/render/Weather.cpp
+    src/render/SnowCaps.cpp
     src/render/SceneRenderer.cpp
     src/render/Cascades.cpp
     src/render/Shadows.cpp

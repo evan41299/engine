@@ -1,8 +1,13 @@
 #pragma once
+#include <cstdint>
+#include <vector>
+
 #include <raylib.h>
 
 #include "engine/render/Environment.hpp"
 #include "engine/render/GIFrame.hpp"
+#include "engine/scene/Components.hpp"
+#include "engine/scene/SceneSubsystem.hpp"
 
 namespace eng {
 
@@ -31,9 +36,15 @@ public:
     void release();
     /// Drops and splashes drawn last frame (stats, tests).
     [[nodiscard]] int instances() const noexcept { return instances_; }
+    /// The raised snow (low-poly caps on the static meshes' upward faces, SnowCaps.hpp) for the scene to draw like
+    /// its own meshes: culled, shadowed, lit by the Snow material. Rebuilt by prepare() when the static meshes or the
+    /// snow's height change; empty with no snow cover or depth.
+    [[nodiscard]] const std::vector<SubsystemDraw>& snowDraws() const noexcept { return snowDraws_; }
 
 private:
     bool ready();
+    void updateSnow(const Scene& scene, float height);
+    void releaseSnow();
     void drawShelter(const Scene& scene, Vector2 corner, float baseY, Vector2 slope);
     MaterialLibrary& materials_;
     Shader shelter_{}, rain_{};
@@ -45,6 +56,10 @@ private:
     double shelterTime_ = -1.0;
     unsigned emptyVao_ = 0;
     int instances_ = 0;
+    std::vector<Model> snowModels_;
+    std::vector<SubsystemDraw> snowDraws_;
+    MeshRenderer snowRenderer_{};
+    uint64_t snowKey_ = 0, snowRevision_ = 0;
 };
 
 } // namespace eng

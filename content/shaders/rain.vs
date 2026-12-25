@@ -3,7 +3,8 @@
 // world-space box of rain that repeats and falls forever; the camera moves through it (real parallax), drops only
 // show where it's raining (the cloud rain mask, or the world's rain) and where nothing is over them (the shelter map).
 // Three of these at different box sizes are the LOD layers: dense fine streaks close, sparse long ones far.
-// mode 0: streaks; mode 1: splashes on the ground (the shelter map's top surface), each living a moment.
+// mode 0: streaks; mode 1: splashes on the ground (the shelter map's top surface), each living a moment;
+// mode 2: snowflakes, squares box.z pixels across snapped to the pixel grid (crisp at low render resolutions).
 uniform mat4 viewProj;
 uniform vec3 cameraPos;
 uniform float time;
@@ -13,8 +14,10 @@ uniform vec4 look;         // opacity, world rain 0..1, seed, -
 uniform vec2 slant;        // m/s sideways
 uniform sampler2D shelterMap;
 uniform vec4 shelterArea;  // xz corner, size (0: none)
+uniform vec2 shelterSlope; // sideways drift per metre fallen the shelter map was drawn along (Weather.cpp)
 uniform sampler2D rainMask;
 uniform vec4 rainMaskArea; // xz corner, size (0: rain everywhere at look.y)
+uniform vec2 resolution;   // the target's pixels (snowflakes are sized and snapped in them)
 layout(location = 0) out vec2 vQuad;  // x across -1..1, y along 0 (head) .. 1 (tail)
 layout(location = 1) out float vFade;
 
@@ -30,7 +33,7 @@ float rainAt(vec3 p) {
 }
 
 // The shelter map is drawn along the rain (Weather.cpp): a point's texel is where its rain path lands, x + slope y.
-vec2 rainSlope() { return slant / box.w; }
+vec2 rainSlope() { return shelterSlope; }
 float shelterTopAt(vec2 q) { // the first surface the rain on the path through q (projected) hits (very low: none)
     if (shelterArea.z <= 0.0) return -1e9;
     vec2 uv = (q - shelterArea.xy) / shelterArea.z;
@@ -51,6 +54,23 @@ void main() {
     vec3 vel = vec3(slant.x, -box.w, slant.y);
     vec3 p, w;
     float alive;
+    if (mode == 2) { // a snowflake: drifting down through the repeating box, a few pixels square
+        vec3 r = vec3(hash(id), hash(id + 1u), hash(id + 2u));
+        p = cameraPos + (fract((r * box.x + vel * time - cameraPos) / box.x) - 0.5) * box.x;
+        float ph = hash(id + 5u) * 6.2832;
+        p += vec3(sin(time * 1.3 + ph), 0.0, cos(time * 1.1 + ph * 1.7)) * 0.3; // fluttering
+        alive = step(hash(id + 3u), rainAt(p)) * openSky(p);
+        float d = length(p - cameraPos);
+        vFade = (1.0 - smoothstep(box.x * 0.3, box.x * 0.5, d)) * smoothstep(box.x * 0.03, box.x * 0.08, d);
+        vec4 clip = viewProj * vec4(p, 1.0);
+        vec2 px = (clip.xy / clip.w * 0.5 + 0.5) * resolution;
+        float n = max(box.z, 1.0);
+        px = floor(px) + (mod(n, 2.0) > 0.5 ? 0.5 : 0.0); // odd sizes on a pixel's centre, even on its corner
+        vQuad = vec2(q.x, q.y * 2.0 - 1.0);
+        px += vQuad * n * 0.5;
+        gl_Position = alive > 0.5 && clip.w > 0.0 ? vec4((px / resolution * 2.0 - 1.0) * clip.w, clip.z, clip.w) : vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
     if (mode == 0) {
         vec3 r = vec3(hash(id), hash(id + 1u), hash(id + 2u));
         p = cameraPos + (fract((r * box.x + vel * time - cameraPos) / box.x) - 0.5) * box.x; // the repeating box around the camera

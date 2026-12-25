@@ -1166,9 +1166,15 @@ Ripples are in world space, so a floor made of several pieces has no seams. Drop
 - street lamps reflecting in the puddles;
 - an overcast sky with a raining storm cloud far down the street.
 
-Keys: **1** drizzle, **2** rain, **3** downpour, **0** clear (the ground dries slowly), **C** cloud cover, **H** hide the help (`scripts/weather_control.swag`).
+Keys: **1** drizzle, **2** rain, **3** downpour, **4** snow, **0** clear (the ground dries and the snow melts slowly), **C** cloud cover, **H** hide the help (`scripts/weather_control.swag`).
 
-Snow, with surfaces building up, is next.
+**Snow.** World Settings > Weather > Snow has three settings:
+
+- **Snowfall:** flakes around the camera in the same three boxes as the rain. Each flake is a solid square a few pixels across, snapped to the pixel grid, so it stays crisp at low render resolutions (Project Settings > Rendering > Resolution). Flakes fall about 1 m/s (times Gravity), flutter, and drift with Wind.
+- **Snow Cover:** how much lies on what faces the sky, not under roofs. It creeps in patchily (flat tops first, then slopes; never vertical walls) with a Bayer-dithered edge, so its boundary is crisp pixels instead of a blur. The snow is white and matte, with the odd single-pixel sparkle where the sun glints. Materials turn it off with **Weather > Gets Snow**.
+- **Snow Depth:** low-poly snow caps standing on every static, shadow-casting mesh's upward faces. Each face is split into a coarse grid, raised with per-vertex jitter so it reads as facets once flat shaded, rounded down toward outer edges, with a skirt to the surface. They're real geometry, so they cast shadows, are culled and depth-test like any mesh, and have no collision. The caps are patchy exactly where the painted snow is, and are rebuilt (on the CPU, in `engine/render/SnowCaps.cpp`) only when the static meshes change or the height changes by a centimetre.
+
+Snow settles from every side, so the shelter from walls is taken at no more than about 20° off vertical, however hard the wind blows. Scripts: `world.setSnow`, `world.setSnowCover` (pile it up while it snows, melt it after), and their getters. In the weather demo level, **4** makes it snow: it piles up over about 40 s and melts slowly once it stops (faster in rain).
 
 **Fog over the sky.** **World Settings > Fog > Height** sets how deep the fog layer is above the camera. The sky and the clouds are fogged by the length of the path out through that layer, using the same exp² falloff as geometry. The horizon gets the most fog and straight up the least. A height of 0 leaves the sky unfogged.
 

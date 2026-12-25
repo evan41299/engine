@@ -210,6 +210,14 @@ void worldSettings(EditorContext& ctx, bool* open) {
         ImGui::SetItemTooltip("How fast the rain falls: 1 is real rain (~9 m/s); lower floats, higher hammers down.\n"
                               "With Wind it sets the slant: roofs and walls shelter along it");
         done |= edit(changed, [&] { return ui::SliderFloat("Rain Shafts", &wt.shafts, 0.0f, 3.0f); });
+        ImGui::SeparatorText("Snow");
+        done |= edit(changed, [&] { return ui::SliderFloat("Snowfall", &wt.snow, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("Flakes around the camera: square, a few pixels each (crisp at low render resolutions)");
+        done |= edit(changed, [&] { return ui::SliderFloat("Snow Cover", &wt.snowCover, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("How much snow lies on what faces the sky (materials with Weather > Gets Snow), not under roofs.\n"
+                              "Scripts can pile it up while it snows (world.setSnowCover)");
+        done |= edit(changed, [&] { return ui::SliderFloat("Snow Depth", &wt.snowDepth, 0.0f, 1.0f, "%.2f m"); });
+        ImGui::SetItemTooltip("How high it stands at full cover: low-poly snow caps on static meshes (0: flat, painted on only)");
         ImGui::SetItemTooltip("How visible the curtains of rain under distant clouds are (needs Volumetric Clouds on)");
         ImGui::EndDisabled();
     }

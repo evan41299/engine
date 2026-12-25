@@ -12,6 +12,7 @@
 #include "engine/render/MaterialLibrary.hpp"
 #include "engine/render/MaterialParams.hpp"
 #include "engine/render/PostChain.hpp"
+#include "engine/render/SnowCaps.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
@@ -32,9 +33,13 @@ struct Layer {
 };
 constexpr std::array<Layer, 3> kLayers{{{8.0f, 0.4f, 0.005f, 0.4f, 3500}, {24.0f, 1.0f, 0.012f, 0.26f, 3500}, {70.0f, 2.4f, 0.04f, 0.14f, 3000}}};
 constexpr int kSplashes = 900;
+// Snowflakes: the same three boxes, fewer, a size in pixels each (dense small near ones read as big flakes close by).
+struct FlakeLayer { float box, pixels; int flakes; };
+constexpr std::array<FlakeLayer, 3> kFlakes{{{8.0f, 3.0f, 1500}, {24.0f, 2.0f, 3000}, {60.0f, 1.0f, 4000}}};
 
 // m/s: a raindrop's terminal speed (~9) times World Settings > Weather > Gravity.
 float fallSpeed(const WeatherSettings& w) { return 9.0f * std::max(w.gravity, 0.05f); }
+float snowFallSpeed(const WeatherSettings& w) { return 1.1f * std::max(w.gravity, 0.05f); } // a flake: ~1 m/s
 
 template <class T> void uniform(const Shader& s, const char* name, const T& v, gfx::Uniform type) {
     gfx::setUniform(s, gfx::uniformLocation(s, name), &v, type);
@@ -48,7 +53,57 @@ Vector3 linear(Color c, float k) {
 
 WeatherRenderer::~WeatherRenderer() { release(); }
 
+void WeatherRenderer::releaseSnow() {
+    for (Model& m : snowModels_) UnloadModel(m);
+    snowModels_.clear(), snowDraws_.clear();
+    snowKey_ = 0;
+}
+
+void WeatherRenderer::updateSnow(const Scene& scene, float height) {
+    if (height < 0.005f) return releaseSnow();
+    // What it stands on: every static mesh that casts a shadow (what doesn't, doesn't hold snow either), where it is.
+    const auto& reg = scene.registry();
+    uint64_t key = std::hash<int>{}(static_cast<int>(std::lround(height * 1000.0f)));
+    const auto fold = [&key](uint64_t v) { key = (key ^ v) * 0x100000001b3ull; };
+    std::vector<std::pair<const Model*, Matrix>> sources;
+    for (auto [e, mr, t] : reg.view<const MeshRenderer, const TransformComponent>(entt::exclude<Inactive, Hidden>).each()) {
+        if (!mr.isStatic || !mr.castShadow) continue;
+        const Model* model = scene.assets().get(mr.model);
+        if (!model) continue;
+        const Matrix m = meshMatrix(*model, mr, hierarchy::worldMatrix(reg, e));
+        fold(reinterpret_cast<uintptr_t>(model));
+        for (const float f : {m.m0, m.m1, m.m2, m.m4, m.m5, m.m6, m.m8, m.m9, m.m10, m.m12, m.m13, m.m14}) fold(std::hash<float>{}(f));
+        sources.emplace_back(model, m);
+    }
+    if (key == snowKey_ && !snowModels_.empty()) return;
+    ENG_PROFILE("Snow Caps");
+    releaseSnow();
+    snowKey_ = key, ++snowRevision_;
+    snowRenderer_.material = "engine:materials/Snow.material.glsl";
+    snowRenderer_.tint = WHITE, snowRenderer_.castShadow = true, snowRenderer_.isStatic = true;
+    SnowCapOptions options;
+    options.depth = height;
+    for (const auto& [model, m] : sources)
+        for (int i = 0; i < model->meshCount; ++i) {
+            SnowCap cap = buildSnowCap(model->meshes[i], m, options);
+            if (cap.empty()) continue;
+            Mesh mesh{};
+            mesh.vertexCount = static_cast<int>(cap.positions.size() / 3), mesh.triangleCount = mesh.vertexCount / 3;
+            mesh.vertices = static_cast<float*>(MemAlloc(static_cast<unsigned>(cap.positions.size() * sizeof(float))));
+            std::copy(cap.positions.begin(), cap.positions.end(), mesh.vertices);
+            mesh.normals = static_cast<float*>(MemAlloc(static_cast<unsigned>(cap.positions.size() * sizeof(float))));
+            for (int v = 0; v < mesh.vertexCount; ++v) mesh.normals[v * 3] = 0.0f, mesh.normals[v * 3 + 1] = 1.0f, mesh.normals[v * 3 + 2] = 0.0f;
+            mesh.texcoords = static_cast<float*>(MemAlloc(static_cast<unsigned>(mesh.vertexCount * 2 * sizeof(float)))); // zeroed
+            UploadMesh(&mesh, false);
+            snowModels_.push_back(LoadModelFromMesh(mesh));
+            const Vector3 c = Vector3Scale(Vector3Add(cap.bounds.min, cap.bounds.max), 0.5f), x = Vector3Scale(Vector3Subtract(cap.bounds.max, cap.bounds.min), 0.5f);
+            snowDraws_.push_back({&snowRenderer_, nullptr, MatrixIdentity(), c, x, snowRevision_});
+        }
+    for (size_t i = 0; i < snowDraws_.size(); ++i) snowDraws_[i].model = &snowModels_[i]; // after the vector stopped growing
+}
+
 void WeatherRenderer::release() {
+    releaseSnow();
     freeTarget(shelterMap_, true);
     gfx::unloadProgram(shelter_), gfx::unloadProgram(rain_);
     shelter_ = rain_ = {};
@@ -121,7 +176,17 @@ WeatherFrame WeatherRenderer::prepare(const Scene& scene, const Camera3D& camera
     const WeatherSettings& w = scene.world().weather;
     if (!w.enabled || !ready()) return {};
     WeatherFrame f{std::clamp(w.wetness, 0.0f, 1.0f), std::clamp(w.rain, 0.0f, 1.0f)};
-    f.rainDir = Vector3Normalize({w.slant.x, -fallSpeed(w), w.slant.y});
+    // Caps rebuilt in 1 cm steps of height as the cover piles up, not every frame of it.
+    updateSnow(scene, std::round(std::clamp(w.snowCover, 0.0f, 1.0f) * std::max(w.snowDepth, 0.0f) * 100.0f) / 100.0f);
+    f.snow = std::clamp(w.snow, 0.0f, 1.0f), f.snowCover = std::clamp(w.snowCover, 0.0f, 1.0f), f.snowDepth = std::max(w.snowDepth, 0.0f);
+    // The shelter map follows the heavier of the two. Snow falls ~8x slower, so wind would slant it nearly flat, but
+    // flakes flutter and settle from every side: what shelters it is taken at no more than ~20 degrees off vertical.
+    if (f.snow > f.rain) {
+        const float drift = Vector2Length(w.slant), fall = std::max(snowFallSpeed(w), drift / 0.35f);
+        f.rainDir = Vector3Normalize({w.slant.x, -fall, w.slant.y});
+    } else {
+        f.rainDir = Vector3Normalize({w.slant.x, -fallSpeed(w), w.slant.y});
+    }
     if (shelter_.id) {
         const double now = GetTime();
         const float texel = kShelterSize / kShelterRes;
@@ -145,8 +210,10 @@ void WeatherRenderer::render(const Scene& scene, const Environment& env, const C
     instances_ = 0;
     const WeatherSettings& w = scene.world().weather;
     const float rain = std::clamp(w.rain, 0.0f, 1.0f);
+    const float snow = std::clamp(w.snow, 0.0f, 1.0f);
     // Raining CloudBanks rain with the world's rain at 0: the mask knows (it's 1 at full rain there).
-    if (!w.enabled || (rain <= 0.0f && !clouds.rainMask) || !ready()) return;
+    const bool raining = rain > 0.0f || clouds.rainMask;
+    if (!w.enabled || (!raining && snow <= 0.0f) || !ready()) return;
     ENG_PROFILE_GPU("Rain");
     const Matrix viewProj = MatrixMultiply(MatrixLookAt(camera.position, camera.target, camera.up),
                                            MatrixPerspective(camera.fovy * DEG2RAD, aspect, gfx::clipNear(), gfx::clipFar()));
@@ -167,16 +234,20 @@ void WeatherRenderer::render(const Scene& scene, const Environment& env, const C
     // Water lit by the sky mostly (it refracts what's behind it), a touch of sun.
     const Vector3 color = Vector3Add(Vector3Scale(linear(env.ambientSky, env.ambientIntensity), 1.1f), Vector3Scale(linear(env.lightColor, env.lightIntensity), 0.08f));
     uniform(s, "rainColor", color, gfx::Uniform::Vec3);
+    const Vector3 snowColor = Vector3Add(linear(env.ambientSky, env.ambientIntensity), Vector3Scale(linear(env.lightColor, env.lightIntensity), 0.35f));
+    uniform(s, "snowColor", snowColor, gfx::Uniform::Vec3);
+    uniform(s, "resolution", Vector2{static_cast<float>(target.texture.width), static_cast<float>(target.texture.height)}, gfx::Uniform::Vec2);
     const bool shelterOn = shelter_.id && shelterMap_.id;
     gfx::bindTexture(kShelterUnit, shelterOn ? shelterMap_.texture.id : 0);
     uniformInt(s, "shelterMap", kShelterUnit);
     uniform(s, "shelterArea", shelterOn ? shelterArea_ : Vector4{}, gfx::Uniform::Vec4);
+    uniform(s, "shelterSlope", shelterSlope_, gfx::Uniform::Vec2); // the slant the map was drawn at (snow's is capped)
     gfx::bindTexture(kMaskUnit, clouds.rainMask ? clouds.texture : 0);
     uniformInt(s, "rainMask", kMaskUnit);
     uniform(s, "rainMaskArea", clouds.rainMask ? clouds.area : Vector4{}, gfx::Uniform::Vec4);
     gfx::bindVertexArray(emptyVao_);
     const float size = std::max(w.dropSize, 0.1f), fall = fallSpeed(w);
-    for (size_t i = 0; i < kLayers.size(); ++i) { // every drop drawn; each lives only where it rains enough (rain.vs)
+    for (size_t i = 0; i < kLayers.size() && raining; ++i) { // every drop drawn; each lives only where it rains enough (rain.vs)
         const Layer& l = kLayers[i];
         const int count = l.drops;
         uniformInt(s, "mode", 0);
@@ -185,12 +256,24 @@ void WeatherRenderer::render(const Scene& scene, const Environment& env, const C
         gfx::drawArrays(0, 6, count);
         instances_ += count;
     }
-    if (shelterOn) { // splashes need to know where the ground is
+    if (shelterOn && raining) { // splashes need to know where the ground is
         uniformInt(s, "mode", 1);
         uniform(s, "box", Vector4{16.0f, 0.0f, 0.06f * size, fall}, gfx::Uniform::Vec4);
         uniform(s, "look", Vector4{0.45f, rain, 7.0f, 0.0f}, gfx::Uniform::Vec4);
         gfx::drawArrays(0, 6, kSplashes);
         instances_ += kSplashes;
+    }
+    if (snow > 0.0f) { // flakes: everywhere it snows (not only under thick cloud), sheltered like the rain
+        uniform(s, "rainMaskArea", Vector4{}, gfx::Uniform::Vec4);
+        uniformInt(s, "mode", 2);
+        const float snowFall = snowFallSpeed(w);
+        for (size_t i = 0; i < kFlakes.size(); ++i) {
+            const FlakeLayer& l = kFlakes[i];
+            uniform(s, "box", Vector4{l.box, 0.0f, std::max(std::round(l.pixels * size), 1.0f), snowFall}, gfx::Uniform::Vec4);
+            uniform(s, "look", Vector4{0.95f, snow, static_cast<float>(i) + 11.0f, 0.0f}, gfx::Uniform::Vec4);
+            gfx::drawArrays(0, 6, l.flakes);
+            instances_ += l.flakes;
+        }
     }
     gfx::bindVertexArray(0);
     gfx::useProgram(0);

@@ -196,9 +196,11 @@ void CloudRenderer::gather(const Scene& scene) {
             segA_[static_cast<size_t>(segCount_)] = {pts[i].position.x, pts[i].position.y, pts[i].position.z, ra};
             segB_[static_cast<size_t>(segCount_)] = {pts[i + 1].position.x, pts[i + 1].position.y, pts[i + 1].position.z, rb};
             segHeight_[static_cast<size_t>(segCount_)] = {ha, hb};
-            for (const auto& [p, r, h] : {std::tuple{pts[i].position, ra, ha}, std::tuple{pts[i + 1].position, rb, hb}}) {
-                lo = Vector3Min(lo, Vector3Subtract(p, {r * 1.35f, h * 1.35f, r * 1.35f})); // + where the billows reach
-                hi = Vector3Max(hi, Vector3Add(p, {r * 1.35f, h * 1.35f, r * 1.35f}));
+            const float spread = 1.0f + std::clamp(bank.anvil, 0.0f, 1.0f) * 1.3f; // an anvil's shelf reaches further out
+            for (const auto& [p, r0, h] : {std::tuple{pts[i].position, ra, ha}, std::tuple{pts[i + 1].position, rb, hb}}) {
+                const float r = r0 * spread;
+                lo = Vector3Min(lo, Vector3Subtract(p, {r * 1.25f, h * 1.25f, r * 1.25f})); // + where the billows reach
+                hi = Vector3Max(hi, Vector3Add(p, {r * 1.25f, h * 1.25f, r * 1.25f}));
             }
         }
         if (segCount_ == first) continue;
@@ -209,26 +211,38 @@ void CloudRenderer::gather(const Scene& scene) {
         // Density 1 reads as a cloud at any size: smaller banks get thicker inside (the layer is tuned for km-high clouds).
         const float thick = std::clamp(300.0f / std::max(bank.height * scale, 1.0f), 1.0f, 30.0f);
         bankLook_[b] = {std::max(bank.density, 0.0f) * thick, std::clamp(bank.fill, 0.0f, 1.0f), std::clamp(bank.detail, 0.0f, 1.0f), puff};
-        bankBase_[b] = std::clamp(bank.flatBase, 0.0f, 1.0f);
+        bankForm_[b] = {std::clamp(bank.flatBase, 0.0f, 1.0f), std::clamp(bank.anvil, 0.0f, 1.0f)};
         banksMin_ = Vector3Min(banksMin_, lo), banksMax_ = Vector3Max(banksMax_, hi);
     }
 }
 
 void CloudRenderer::setCommon(const Shader& sh, const CloudSettings& s, float time) const {
     uniformInt(sh, "shapeNoise", kShapeUnit), uniformInt(sh, "detailNoise", kDetailUnit);
-    const float bottom = std::max(s.bottom, 0.0f), top = bottom + std::max(s.thickness, 10.0f);
-    uniform(sh, "layer", Vector4{bottom, top, 6360000.0f, std::max(s.distance, 1000.0f)}, gfx::Uniform::Vec4);
-    uniform(sh, "shape", Vector4{s.layer ? std::clamp(s.coverage, 0.0f, 1.0f) : 0.0f, std::max(s.density, 0.0f), std::max(s.shapeSize, 100.0f),
-                                 std::max(s.detailSize, 10.0f)}, gfx::Uniform::Vec4);
-    uniform(sh, "look", Vector4{std::clamp(s.detail, 0.0f, 1.0f), std::clamp(s.type, 0.0f, 1.0f), std::max(s.ambient, 0.0f), std::clamp(s.powder, 0.0f, 1.0f)},
+    uniform(sh, "sky", Vector4{6360000.0f, std::max(s.distance, 1000.0f), std::clamp(s.breakup, 0.0f, 1.0f), std::max(s.breakupSize, 1000.0f)},
             gfx::Uniform::Vec4);
+    const float baseSize = std::max(s.layers[0].size, 100.0f);
+    uniform(sh, "shape", Vector4{0.0f, std::max(s.density, 0.0f), std::max(s.detailSize, 10.0f) / baseSize, 0.0f}, gfx::Uniform::Vec4);
+    uniform(sh, "look", Vector4{std::clamp(s.detail, 0.0f, 1.0f), 0.0f, std::max(s.ambient, 0.0f), std::clamp(s.powder, 0.0f, 1.0f)}, gfx::Uniform::Vec4);
+    const int layers = std::clamp(s.layerCount, 0, CloudSettings::kMaxLayers);
+    uniformInt(sh, "layerCount", layers);
+    std::array<Vector4, CloudSettings::kMaxLayers> layerShape{}, layerLook{};
+    for (size_t i = 0; i < s.layers.size(); ++i) {
+        const CloudLayer& l = s.layers[i];
+        const float bottom = std::max(l.bottom, 0.0f);
+        layerShape[i] = {bottom, bottom + std::max(l.thickness, 10.0f), std::clamp(l.coverage, 0.0f, 1.0f), std::clamp(l.type, 0.0f, 1.0f)};
+        layerLook[i] = {std::max(l.density, 0.0f), std::max(l.size, 100.0f), std::clamp(l.anvil, 0.0f, 1.0f), 0.0f};
+    }
+    if (layers > 0) {
+        gfx::setUniform(sh, gfx::uniformLocation(sh, "layerShape"), layerShape.data(), gfx::Uniform::Vec4, layers);
+        gfx::setUniform(sh, gfx::uniformLocation(sh, "layerLook"), layerLook.data(), gfx::Uniform::Vec4, layers);
+    }
     uniform(sh, "wind", Vector4{s.wind.x, s.wind.y, s.wind.z, time}, gfx::Uniform::Vec4);
     uniformInt(sh, "bankCount", bankCount_);
     if (bankCount_ > 0) {
         gfx::setUniform(sh, gfx::uniformLocation(sh, "bankBoxMin"), boxMin_.data(), gfx::Uniform::Vec4, bankCount_);
         gfx::setUniform(sh, gfx::uniformLocation(sh, "bankBoxMax"), boxMax_.data(), gfx::Uniform::Vec4, bankCount_);
         gfx::setUniform(sh, gfx::uniformLocation(sh, "bankLook"), bankLook_.data(), gfx::Uniform::Vec4, bankCount_);
-        gfx::setUniform(sh, gfx::uniformLocation(sh, "bankBase"), bankBase_.data(), gfx::Uniform::Float, bankCount_);
+        gfx::setUniform(sh, gfx::uniformLocation(sh, "bankForm"), bankForm_.data(), gfx::Uniform::Vec2, bankCount_);
         gfx::setUniform(sh, gfx::uniformLocation(sh, "segA"), segA_.data(), gfx::Uniform::Vec4, segCount_);
         gfx::setUniform(sh, gfx::uniformLocation(sh, "segB"), segB_.data(), gfx::Uniform::Vec4, segCount_);
         gfx::setUniform(sh, gfx::uniformLocation(sh, "segHeight"), segHeight_.data(), gfx::Uniform::Vec2, segCount_);
@@ -242,7 +256,7 @@ CloudShadowFrame CloudRenderer::shadow(const Scene& scene, const Environment& en
     const Vector3 sun = Vector3Negate(Vector3Normalize(env.lightDir));
     if (!s.enabled || !s.shadows || s.shadowStrength <= 0.0f || sun.y < 0.02f || env.lightIntensity <= 0.0f || !ready()) return {};
     gather(scene);
-    if (!s.layer && bankCount_ == 0) return {};
+    if (s.layerCount <= 0 && bankCount_ == 0) return {};
     ENG_PROFILE_GPU("Cloud Shadows");
     constexpr int kSize = 256;
     if (!shadowMap_.id) {
@@ -276,7 +290,7 @@ void CloudRenderer::render(const Scene& scene, const Environment& env, const Cam
     const CloudSettings& s = scene.world().clouds;
     if (!s.enabled || !target.depth.id || !ready()) return;
     gather(scene);
-    if (!s.layer && bankCount_ == 0) return;
+    if (s.layerCount <= 0 && bankCount_ == 0) return;
     const int w = target.texture.width, h = target.texture.height, hw = std::max(w / 2, 1), hh = std::max(h / 2, 1);
     if (history_[0].texture.width != hw || history_[0].texture.height != hh) {
         for (RenderTexture2D& t : history_) {

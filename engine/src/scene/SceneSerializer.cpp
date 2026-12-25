@@ -572,7 +572,7 @@ json writeWorld(const Scene& scene) {
             {"background", w.background},     {"gravity", w.gravity}, {"playerPrefab", w.playerPrefab},
             {"partition", writeFields(w.partition)}};
     if (w.players.override) j["players"] = writeFields(w.players);
-    if (w.clouds.enabled || w.clouds.coverage != CloudSettings{}.coverage) j["clouds"] = writeFields(w.clouds); // older files stay as they were
+    if (w.clouds.enabled || w.clouds.layers[0].coverage != CloudSettings{}.layers[0].coverage) j["clouds"] = writeFields(w.clouds); // older files stay as they were
     for (const auto& [key, text] : scene.pluginSettings())
         if (std::ranges::find(kWorldKeys, key) == std::end(kWorldKeys)) j[key] = json::parse(text);
     return j;

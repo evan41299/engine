@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <string>
 #include <raylib.h>
 
@@ -25,18 +26,32 @@ struct SkySettings {
     float moonBrightness = 1.0f;          // moonlight, the moon disk and the sky and clouds it lights
 };
 
-/// Volumetric clouds: a ray-marched layer between two altitudes (content/shaders/clouds.fs), lit by the sun
-/// and the sky. The shape is tiling noise broken up by the coverage; CloudShape entities add their own.
+/// One layer of the volumetric sky: cloud between two altitudes over a curved planet.
+struct CloudLayer {
+    float bottom = 1500.0f;    // m: base altitude
+    float thickness = 2500.0f; // m: from base to the highest tops
+    float coverage = 0.45f;    // 0 clear .. 1 overcast
+    float type = 0.6f;         // 0 flat, layered .. 1 towering cumulus
+    float density = 1.0f;      // how opaque, times the clouds' Density
+    float size = 4500.0f;      // m: the size the shapes repeat at
+    float anvil = 0.0f;        // 0 .. 1: towering tops spread out flat (cumulonimbus)
+};
+
+/// Volumetric clouds: up to three ray-marched layers (content/shaders/clouds.fs), lit by the sun and the sky,
+/// plus CloudBank entities. The shapes are tiling noise broken up by coverage and a very large breakup noise.
 struct CloudSettings {
-    bool enabled = false;         // volumetric clouds at all (the layer and CloudBank entities)
-    bool layer = true;            // the sky layer (off: only CloudBank entities)
-    float bottom = 1500.0f;       // m: the layer's base altitude
-    float thickness = 2500.0f;    // m: from base to the highest tops
-    float coverage = 0.45f;       // 0 clear .. 1 overcast
+    static constexpr int kMaxLayers = 3;
+    bool enabled = false;         // volumetric clouds at all (the layers and CloudBank entities)
+    int layerCount = 1;           // 0 (only CloudBank entities) .. 3
+    std::array<CloudLayer, kMaxLayers> layers{
+        CloudLayer{},                                                   // low: cumulus
+        CloudLayer{5500.0f, 900.0f, 0.3f, 0.2f, 0.6f, 8000.0f, 0.0f},  // middle: altocumulus
+        CloudLayer{9000.0f, 400.0f, 0.3f, 0.0f, 0.35f, 16000.0f, 0.0f} // high: thin sheets
+    };
+    float breakup = 0.5f;         // 0 .. 1: a vast noise clearing whole regions, so the shapes don't read as tiles
+    float breakupSize = 40000.0f; // m: how big those regions are
     float density = 1.0f;         // how opaque the clouds are inside
-    float type = 0.6f;            // 0 flat, layered .. 1 towering cumulus
-    float shapeSize = 4500.0f;    // m: the size the big shapes repeat at
-    float detailSize = 1100.0f;   // m: the wisps eroding their edges
+    float detailSize = 1100.0f;   // m: the wisps eroding their edges (on the lowest layer; others in proportion)
     float detail = 0.55f;         // 0 smooth blobs .. 1 ragged edges
     Vector3 wind{10.0f, 0.0f, 4.0f}; // m/s: how they drift
     float ambient = 1.0f;         // sky light inside them
@@ -51,8 +66,19 @@ struct CloudSettings {
 template <class T, class F>
     requires std::is_same_v<std::remove_const_t<T>, CloudSettings>
 void visitFields(T& c, F&& f) {
-    f("enabled", c.enabled), f("layer", c.layer), f("bottom", c.bottom), f("thickness", c.thickness), f("coverage", c.coverage);
-    f("density", c.density), f("type", c.type), f("shapeSize", c.shapeSize), f("detailSize", c.detailSize), f("detail", c.detail);
+    f("enabled", c.enabled), f("layers", c.layerCount);
+    // Layer 1 keeps the names it had before there were three.
+    static constexpr const char* kNames[CloudSettings::kMaxLayers][7] = {
+        {"bottom", "thickness", "coverage", "type", "layerDensity", "shapeSize", "anvil"},
+        {"layer2Bottom", "layer2Thickness", "layer2Coverage", "layer2Type", "layer2Density", "layer2Size", "layer2Anvil"},
+        {"layer3Bottom", "layer3Thickness", "layer3Coverage", "layer3Type", "layer3Density", "layer3Size", "layer3Anvil"}};
+    for (size_t i = 0; i < c.layers.size(); ++i) {
+        auto& l = c.layers[i];
+        const auto* n = kNames[i];
+        f(n[0], l.bottom), f(n[1], l.thickness), f(n[2], l.coverage), f(n[3], l.type), f(n[4], l.density), f(n[5], l.size), f(n[6], l.anvil);
+    }
+    f("breakup", c.breakup), f("breakupSize", c.breakupSize);
+    f("density", c.density), f("detailSize", c.detailSize), f("detail", c.detail);
     f("wind", c.wind), f("ambient", c.ambient), f("powder", c.powder), f("distance", c.distance), f("quality", c.quality);
     f("shadows", c.shadows), f("shadowStrength", c.shadowStrength), f("shadowArea", c.shadowArea);
 }

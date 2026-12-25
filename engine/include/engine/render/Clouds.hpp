@@ -28,6 +28,7 @@ struct CloudBank {
     float detail = 0.55f;    // 0 smooth .. 1 ragged, wispy edges
     float flatBase = 0.6f;   // 0 round .. 1 flat bottoms
     float puffSize = 0.0f;   // m: the size of its billows (0: from the width)
+    float anvil = 0.0f;      // 0 .. 1: the top spreads out flat (a cumulonimbus: Create > Storm Cloud)
     void fields(Fields& f) {
         f("width", width, {.min = 5.0f, .max = 2000.0f, .tip = "Metres across the bank (scaled by the spline points' width)"});
         f("height", height, {.min = 2.0f, .max = 1000.0f, .tip = "Metres from its base to its top"});
@@ -36,6 +37,7 @@ struct CloudBank {
         f("detail", detail, {.min = 0.0f, .max = 1.0f, .tip = "0: smooth, 1: ragged, wispy edges"});
         f("flatBase", flatBase, {.min = 0.0f, .max = 1.0f, .tip = "0: round, 1: flat bottoms (cumulus)"});
         f("puffSize", puffSize, {.min = 0.0f, .max = 5000.0f, .tip = "Metres: the size of its billows (0: from the width)"});
+        f("anvil", anvil, {.min = 0.0f, .max = 1.0f, .tip = "0: rounded top, 1: the top spreads out flat like a thunderstorm's anvil"});
     }
 };
 
@@ -72,7 +74,7 @@ private:
     // CloudBank segments (include/clouds.glsl's arrays), gathered once per frame
     static constexpr int kMaxBanks = 16, kMaxSegments = 64;
     std::array<Vector4, kMaxBanks> boxMin_{}, boxMax_{}, bankLook_{};
-    std::array<float, kMaxBanks> bankBase_{};
+    std::array<Vector2, kMaxBanks> bankForm_{}; // flat base, anvil
     std::array<Vector4, kMaxSegments> segA_{}, segB_{};
     std::array<Vector2, kMaxSegments> segHeight_{};
     Vector3 banksMin_{}, banksMax_{};

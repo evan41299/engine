@@ -139,18 +139,34 @@ void worldSettings(EditorContext& ctx, bool* open) {
         ImGui::SetItemTooltip("Ray-marched 3D clouds lit by the sun and sky (they replace the sky's painted clouds), plus\n"
                               "CloudBank entities: add one to an entity with a Spline to lay a bank of cloud along it");
         ImGui::BeginDisabled(!c.enabled);
-        done |= edit(changed, [&] { return ImGui::Checkbox("Sky Layer", &c.layer); });
-        ImGui::SetItemTooltip("The layer of cloud covering the sky. Off: only CloudBank entities");
-        ImGui::BeginDisabled(!c.layer);
-        done |= edit(changed, [&] { return ui::SliderFloat("Coverage", &c.coverage, 0.0f, 1.0f); });
-        ImGui::SetItemTooltip("0 clear .. 1 overcast");
-        done |= edit(changed, [&] { return ui::SliderFloat("Type", &c.type, 0.0f, 1.0f); });
-        ImGui::SetItemTooltip("0 flat, layered clouds .. 1 towering cumulus");
-        done |= edit(changed, [&] { return ui::SliderFloat("Base", &c.bottom, 0.0f, 8000.0f, "%.0f m"); });
-        ImGui::SetItemTooltip("Altitude of the layer's base");
-        done |= edit(changed, [&] { return ui::SliderFloat("Thickness", &c.thickness, 100.0f, 8000.0f, "%.0f m"); });
-        done |= edit(changed, [&] { return ui::SliderFloat("Cloud Size", &c.shapeSize, 500.0f, 30000.0f, "%.0f m", ImGuiSliderFlags_Logarithmic); });
-        ImGui::SetItemTooltip("How big the cloud shapes are (the noise repeats at this size)");
+        done |= edit(changed, [&] { return ImGui::SliderInt("Layers", &c.layerCount, 0, CloudSettings::kMaxLayers); });
+        ImGui::SetItemTooltip("Sky layers at their own altitudes (low cumulus, middle, high thin sheets). 0: only CloudBank entities");
+        static constexpr const char* kLayerNames[] = {"Layer 1 (low)", "Layer 2 (middle)", "Layer 3 (high)"};
+        for (int i = 0; i < std::clamp(c.layerCount, 0, CloudSettings::kMaxLayers); ++i) {
+            CloudLayer& l = c.layers[static_cast<size_t>(i)];
+            ImGui::PushID(i);
+            if (ImGui::TreeNodeEx(kLayerNames[i], i == 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
+                done |= edit(changed, [&] { return ui::SliderFloat("Coverage", &l.coverage, 0.0f, 1.0f); });
+                ImGui::SetItemTooltip("0 clear .. 1 overcast");
+                done |= edit(changed, [&] { return ui::SliderFloat("Type", &l.type, 0.0f, 1.0f); });
+                ImGui::SetItemTooltip("0 flat, layered clouds .. 1 towering cumulus");
+                done |= edit(changed, [&] { return ui::SliderFloat("Anvil", &l.anvil, 0.0f, 1.0f); });
+                ImGui::SetItemTooltip("Towering clouds' tops spread out flat (cumulonimbus). Best with Type near 1 and a thick layer;\n"
+                                      "for one hero thunderstorm, use Create > Storm Cloud instead");
+                done |= edit(changed, [&] { return ui::SliderFloat("Base", &l.bottom, 0.0f, 12000.0f, "%.0f m"); });
+                ImGui::SetItemTooltip("Altitude of the layer's base");
+                done |= edit(changed, [&] { return ui::SliderFloat("Thickness", &l.thickness, 100.0f, 10000.0f, "%.0f m"); });
+                done |= edit(changed, [&] { return ui::SliderFloat("Density", &l.density, 0.0f, 4.0f); });
+                done |= edit(changed, [&] { return ui::SliderFloat("Cloud Size", &l.size, 500.0f, 40000.0f, "%.0f m", ImGuiSliderFlags_Logarithmic); });
+                ImGui::SetItemTooltip("How big the cloud shapes are (the noise repeats at this size)");
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+        }
+        ImGui::BeginDisabled(c.layerCount <= 0);
+        done |= edit(changed, [&] { return ui::SliderFloat("Breakup", &c.breakup, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("A vast noise that clears whole regions of the layers, so their shapes never read as a repeating tile");
+        done |= edit(changed, [&] { return ui::SliderFloat("Breakup Size", &c.breakupSize, 5000.0f, 200000.0f, "%.0f m", ImGuiSliderFlags_Logarithmic); });
         ImGui::EndDisabled();
         done |= edit(changed, [&] { return ui::SliderFloat("Density##clouds", &c.density, 0.0f, 4.0f); });
         done |= edit(changed, [&] { return ui::SliderFloat("Detail", &c.detail, 0.0f, 1.0f); });

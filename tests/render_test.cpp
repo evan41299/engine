@@ -1841,7 +1841,7 @@ void volumetricClouds(AssetManager& assets, MaterialLibrary& materials) {
     check(flicker < 1.5, "...and hold still from frame to frame (temporal accumulation)");
 
     // A cloud bank along a spline, low over the level, with the sky layer off: only it.
-    scene.world().clouds.layer = false;
+    scene.world().clouds.layerCount = 0;
     const entt::entity bank = scene.create("Bank");
     reg.get<TransformComponent>(bank).position = {0, 40, 160};
     reg.emplace<Spline>(bank, Spline{{{{-80, 0, 0}, 1.0f}, {{0, 10, -10}, 1.4f}, {{80, 0, 0}, 1.0f}}, false});
@@ -1853,7 +1853,7 @@ void volumetricClouds(AssetManager& assets, MaterialLibrary& materials) {
     check(bankDiff > 1.0, "a CloudBank along a spline shows, with the sky layer off");
 
     // Their shadow on the ground: an overcast layer darkens the floor, less with shadows off.
-    scene.world().clouds.layer = true, scene.world().clouds.coverage = 0.9f;
+    scene.world().clouds.layerCount = 1, scene.world().clouds.layers[0].coverage = 0.9f;
     const auto brightness = [&](const std::vector<unsigned char>& a) {
         double sum = 0;
         for (int y = 0; y < kH / 6; ++y)
@@ -1866,6 +1866,24 @@ void volumetricClouds(AssetManager& assets, MaterialLibrary& materials) {
     const double shaded = brightness(shot(true, 4));
     std::printf("     floor %.1f without cloud shadows, %.1f with\n", lit, shaded);
     check(shaded < lit - 2.0, "the clouds shade the ground");
+
+    // Three layers (low, middle, high) and the breakup; then a storm cloud with an anvil, on its own.
+    scene.world().clouds.shadows = false, scene.world().clouds.layers[0].coverage = 0.45f;
+    reg.remove<CloudBank>(bank);
+    const auto oneLayer = shot(true, 12);
+    scene.world().clouds.layerCount = 3;
+    const auto threeLayers = shot(true, 24);
+    const double layered = region(oneLayer, threeLayers, kH * 2 / 3, kH);
+    std::printf("     three layers change the sky by %.1f over one\n", layered);
+    check(layered > 1.0, "the middle and high layers show");
+    scene.world().clouds.layerCount = 0;
+    const entt::entity storm = scene.create("Storm");
+    reg.get<TransformComponent>(storm).position = {0, 4200, 12000};
+    reg.emplace<CloudBank>(storm, CloudBank{.width = 3500.0f, .height = 7000.0f, .density = 2.0f, .fill = 0.9f, .detail = 0.3f, .flatBase = 0.8f, .anvil = 0.85f});
+    const auto stormy = shot(true, 24);
+    const double stormDiff = region(none, stormy, kH / 3, kH);
+    std::printf("     a storm cloud changes the sky by %.1f\n", stormDiff);
+    check(stormDiff > 1.0, "a CloudBank with an anvil (Create > Storm Cloud) shows");
 }
 
 int main() {

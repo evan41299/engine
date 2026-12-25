@@ -1824,11 +1824,11 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     });
     W.add("getClouds", {}, "float", "Cloud cover: 0 clear .. 1 overcast (the volumetric layer's when they're on)", [](Call& c) {
         const WorldSettings& w = c.sys.scene->world();
-        return c.retFloat(w.clouds.enabled ? w.clouds.coverage : w.sky.cloudCover);
+        return c.retFloat(w.clouds.enabled ? w.clouds.layers[0].coverage : w.sky.cloudCover);
     });
     W.add("setClouds", {Param("cover", F)}, "", "The sky's cloud cover, painted and volumetric", [](Call& c) {
         WorldSettings& w = c.sys.scene->world();
-        w.sky.cloudCover = w.clouds.coverage = std::clamp(c.num(0), 0.0f, 1.0f);
+        w.sky.cloudCover = w.clouds.layers[0].coverage = std::clamp(c.num(0), 0.0f, 1.0f);
         return c.ok();
     });
     W.add("getVolumetricClouds", {}, "true/false", "Are World Settings > Volumetric Clouds on", [](Call& c) { return c.retBool(c.sys.scene->world().clouds.enabled); });

@@ -2144,7 +2144,7 @@ void splinesAndClouds() {
 
     AssetManager assets{{}};
     Scene scene(assets);
-    scene.world().clouds.enabled = true, scene.world().clouds.coverage = 0.7f, scene.world().clouds.wind = {1, 2, 3};
+    scene.world().clouds.enabled = true, scene.world().clouds.layers[0].coverage = 0.7f, scene.world().clouds.layerCount = 3, scene.world().clouds.layers[2].anvil = 0.5f, scene.world().clouds.wind = {1, 2, 3};
     const entt::entity e = scene.create("Bank");
     scene.registry().emplace<Spline>(e, sp);
     scene.registry().emplace<CloudBank>(e, CloudBank{.width = 321.0f, .fill = 0.4f});
@@ -2156,7 +2156,7 @@ void splinesAndClouds() {
     const auto* bank = back.registry().try_get<CloudBank>(b);
     check(bsp && bsp->closed && bsp->points.size() == 3 && bsp->points[1].width == 2.0f && bsp->points[2].position.z == 10.0f, "a Spline saves and loads");
     check(bank && bank->width == 321.0f && bank->fill == 0.4f, "a CloudBank saves and loads");
-    check(back.world().clouds.enabled && back.world().clouds.coverage == 0.7f && back.world().clouds.wind.z == 3.0f, "World Settings > Volumetric Clouds save and load");
+    check(back.world().clouds.enabled && back.world().clouds.layers[0].coverage == 0.7f && back.world().clouds.layerCount == 3 && back.world().clouds.layers[2].anvil == 0.5f && back.world().clouds.wind.z == 3.0f, "World Settings > Volumetric Clouds save and load");
     check(scene_io::toJson(back) == text, "...byte-identical the second time");
 }
 

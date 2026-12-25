@@ -13,11 +13,19 @@ void main() {
     vec2 uv = gl_FragCoord.xy / resolution;
     vec3 ro = vec3(area.x + uv.x * area.z, area.w, area.y + uv.y * area.z);
     float od = 0.0, h;
-    for (int k = 0; k < 2; ++k) {
-        vec2 s = k == 0 ? layerSpan(ro, sunDir) : (bankCount > 0 ? box(ro, sunDir, banksMin, banksMax) : vec2(1.0, 0.0));
-        s = vec2(max(s.x, 0.0), min(s.y, k == 0 ? s.x + (layer.y - layer.x) * 3.0 : s.y));
+    for (int k = 0; k <= MAX_LAYERS; ++k) {
+        vec2 s;
+        if (k < MAX_LAYERS) {
+            if (k >= layerCount) continue;
+            s = layerSpan(ro, sunDir, k);
+            s.y = min(s.y, s.x + (layerShape[k].y - layerShape[k].x) * 3.0); // slanting sun: enough of it
+        } else {
+            if (bankCount == 0) continue;
+            s = box(ro, sunDir, banksMin, banksMax);
+        }
+        s.x = max(s.x, 0.0);
         if (s.y <= s.x) continue;
-        const int n = 16;
+        const int n = 12;
         float dt = (s.y - s.x) / float(n);
         for (int i = 0; i < n; ++i) od += cloudDensity(ro + sunDir * (s.x + (float(i) + 0.5) * dt), false, h) * dt;
     }

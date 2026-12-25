@@ -1095,12 +1095,16 @@ barrels; press Play for the scripted ones.
 **World Settings > Volumetric Clouds** turns on ray-marched 3D clouds (like Unreal's Volumetric Cloud), lit by the
 sun and sky; they replace the sky's painted clouds. Two kinds:
 
-- **The sky layer**: a layer between *Base* and *Base + Thickness* over a curved planet, broken up by noise.
-  *Coverage* (clear .. overcast), *Type* (flat .. towering cumulus), *Cloud Size*, *Detail* (wispy edges), *Wind*.
+- **Sky layers** (*Layers* 0-3): each between its *Base* and *Base + Thickness* over a curved planet, with its own
+  *Coverage* (clear .. overcast), *Type* (flat .. towering cumulus), *Anvil* (towering tops spread out flat, a
+  cumulonimbus deck), *Density* and *Cloud Size*. The defaults stack low cumulus, a middle layer and thin high
+  sheets. *Breakup* is a vast noise (*Breakup Size*, 40 km) clearing whole regions of every layer so the shapes
+  never read as a repeating tile; each layer also reads the noise at its own offset so they don't line up.
 - **Cloud banks**: Create > **Cloud Bank** makes an entity with a **Spline** and a **CloudBank** following it,
   anywhere and at any height: a front across the sky, a ring round a mountain, fog in a valley, a cloud to fly
   through. *Width* and *Height* set its size (each spline point's *width* scales it there), *Fill* how solid,
-  *Detail* how wispy, *Flat Base* for cumulus bottoms. A CloudBank without a spline is one cloud.
+  *Detail* how wispy, *Flat Base* for cumulus bottoms, *Anvil* for a thunderstorm's spreading top. A CloudBank
+  without a spline is one cloud: Create > **Storm Cloud** makes a hero cumulonimbus 9 km out.
 
 **Splines** (any entity, Add Component > Spline) are smooth curves through points (centripetal Catmull-Rom). Select
 the entity: its curve and points show in the viewport. Click a point and the gizmo moves it; **Ctrl+click**

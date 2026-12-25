@@ -83,7 +83,7 @@ void main() {
     vec3 rd = normalize(far.xyz / far.w - cameraPos), ro = cameraPos;
 
     // How far the scene lets us see: its depth, unless nothing was drawn there.
-    float limit = layer.w;
+    float limit = sky.y;
     float z = texture(sceneDepth, uv).r;
     if (z < 0.9999) {
         vec4 wp = invViewProj * vec4(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
@@ -93,31 +93,48 @@ void main() {
     vec3 phases = vec3(mix(hg(mu, 0.8), hg(mu, -0.3), 0.3), mix(hg(mu, 0.4), hg(mu, -0.15), 0.3), 1.0 / (4.0 * PI));
     March m = March(vec3(0.0), 1.0, 0.0, 0.0);
 
-    // The banks' box and the layer: nearer stretch first, the other after it (each with its own step size).
-    vec2 sl = layerSpan(ro, rd);
-    sl = vec2(max(sl.x, 0.0), min(sl.y, limit));
-    vec2 sb = bankCount > 0 ? box(ro, rd, banksMin, banksMax) : vec2(1.0, 0.0);
-    sb = vec2(max(sb.x, 0.0), min(sb.y, limit));
-    float thickness = layer.y - layer.x;
-    bool layerFirst = sl.x < sb.x;
-    for (int k = 0; k < 2; ++k) {
-        bool isLayer = (k == 0) == layerFirst;
-        vec2 s = isLayer ? sl : sb;
-        if (s.y <= s.x) continue;
-        float span = s.y - s.x;
-        int n = isLayer ? int(mix(float(steps), float(steps) * 2.0, clamp(span / thickness / 8.0, 0.0, 1.0))) // grazing rays: more
-                        : int(clamp(span / 25.0, 8.0, float(steps)));                                            // banks: ~25 m apart
-        marchSpan(m, ro, rd, s.x, s.y, n, phases, isLayer ? thickness * 0.6 : 400.0);
+    // The stretches to march: each layer's and the banks' box, nearest first, none marched twice where they overlap.
+    vec2 span[MAX_LAYERS + 1];
+    int kind[MAX_LAYERS + 1]; // layer index, or MAX_LAYERS for the banks
+    int count = 0;
+    float firstLayer = 1e9;
+    for (int i = 0; i <= MAX_LAYERS; ++i) {
+        vec2 sp = i < MAX_LAYERS ? (i < layerCount ? layerSpan(ro, rd, i) : vec2(1.0, 0.0))
+                                 : (bankCount > 0 ? box(ro, rd, banksMin, banksMax) : vec2(1.0, 0.0));
+        sp = vec2(max(sp.x, 0.0), min(sp.y, limit));
+        if (sp.y <= sp.x) continue;
+        if (i < MAX_LAYERS) firstLayer = min(firstLayer, sp.x);
+        int j = count++;
+        for (; j > 0 && span[j - 1].x > sp.x; --j) span[j] = span[j - 1], kind[j] = kind[j - 1]; // insertion: by entry
+        span[j] = sp, kind[j] = i;
+    }
+    float done = 0.0;
+    for (int k = 0; k < count && m.T > 0.0; ++k) {
+        vec2 sp = vec2(max(span[k].x, done), span[k].y);
+        if (sp.y <= sp.x) continue;
+        done = sp.y;
+        float len = sp.y - sp.x;
+        int n;
+        float reach;
+        if (kind[k] < MAX_LAYERS) {
+            float thickness = layerShape[kind[k]].y - layerShape[kind[k]].x;
+            n = int(mix(float(steps), float(steps) * 2.0, clamp(len / thickness / 8.0, 0.0, 1.0)) * clamp(thickness / 2500.0, 0.35, 1.0)); // thin layers: fewer
+            reach = thickness * 0.6;
+        } else {
+            n = int(clamp(len / 25.0, 8.0, float(steps))); // banks: ~25 m apart
+            reach = 400.0;
+        }
+        marchSpan(m, ro, rd, sp.x, sp.y, max(n, 6), phases, reach);
     }
     // Distant clouds sink into the haze.
-    float dist = m.depthWeight > 0.0 ? m.depthSum / m.depthWeight : max(sl.x, 0.0);
-    float fade = exp(-max(dist - layer.w * 0.4, 0.0) / (layer.w * 0.25));
+    float dist = m.depthWeight > 0.0 ? m.depthSum / m.depthWeight : (count > 0 ? span[0].x : 0.0);
+    float fade = exp(-max(dist - sky.y * 0.4, 0.0) / (sky.y * 0.25));
     vec4 result = vec4(m.light * fade, mix(1.0, m.T, fade));
 
     // Temporal: blend with last frame's result where these clouds were (their coverage-weighted depth; the
     // layer's entry when there are none), unless that's off screen.
     if (historyValid != 0) {
-        float d = m.depthWeight > 0.0 ? dist : (sl.y > sl.x ? max(sl.x, 1.0) : 1e5);
+        float d = m.depthWeight > 0.0 ? dist : (firstLayer < 1e8 ? max(firstLayer, 1.0) : 1e5);
         vec4 prev = prevViewProj * vec4(ro + rd * d, 1.0);
         vec2 puv = prev.xy / prev.w * 0.5 + 0.5;
         if (prev.w > 0.0 && all(greaterThanEqual(puv, vec2(0.0))) && all(lessThanEqual(puv, vec2(1.0))))

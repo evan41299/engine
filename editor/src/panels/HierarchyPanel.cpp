@@ -67,11 +67,21 @@ void createMenu(EditorContext& ctx) {
         scene.registry().get<TransformComponent>(e).position = {0, 60, 0};
         scene.registry().emplace<Spline>(e);
         scene.registry().emplace<CloudBank>(e);
-        if (!scene.world().clouds.enabled) scene.world().clouds.enabled = true, scene.world().clouds.layer = false; // banks need the clouds on
+        if (!scene.world().clouds.enabled) scene.world().clouds.enabled = true, scene.world().clouds.layerCount = 0; // banks need the clouds on
         ctx.selection.set(e);
     }
     ImGui::SetItemTooltip("A bank of volumetric cloud along a spline: click its points to move them, Ctrl+click to add one.\n"
                           "Turns on World Settings > Volumetric Clouds (without the sky layer) if they were off");
+    if (ImGui::MenuItem("Storm Cloud")) { // a hero cumulonimbus: one tall CloudBank with an anvil, out in the distance
+        const entt::entity e = scene.create("Storm Cloud");
+        scene.registry().get<TransformComponent>(e).position = {0, 3000, -9000};
+        scene.registry().emplace<CloudBank>(e, CloudBank{.width = 3500.0f, .height = 7000.0f, .density = 2.0f, .fill = 0.9f, .detail = 0.3f,
+                                                        .flatBase = 0.8f, .anvil = 0.85f});
+        if (!scene.world().clouds.enabled) scene.world().clouds.enabled = true, scene.world().clouds.layerCount = 0;
+        ctx.selection.set(e);
+    }
+    ImGui::SetItemTooltip("A towering thunderstorm with a spreading anvil top, 9 km out (a CloudBank: move it, scale it,\n"
+                          "or add a Spline for a whole squall line). Turns on Volumetric Clouds if they were off");
     if (ImGui::MenuItem("Camera")) {
         ctx.selection.set(scene.create("Camera"));
         auto& t = scene.registry().get<TransformComponent>(ctx.selection.primary());

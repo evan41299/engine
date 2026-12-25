@@ -1822,9 +1822,23 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
         c.sys.scene->setSkyClock(0.0);
         return c.ok();
     });
-    W.add("getClouds", {}, "float", "Cloud cover: 0 clear .. 1 overcast", [](Call& c) { return c.retFloat(c.sys.scene->world().sky.cloudCover); });
-    W.add("setClouds", {Param("cover", F)}, "", "", [](Call& c) {
-        c.sys.scene->world().sky.cloudCover = std::clamp(c.num(0), 0.0f, 1.0f);
+    W.add("getClouds", {}, "float", "Cloud cover: 0 clear .. 1 overcast (the volumetric layer's when they're on)", [](Call& c) {
+        const WorldSettings& w = c.sys.scene->world();
+        return c.retFloat(w.clouds.enabled ? w.clouds.coverage : w.sky.cloudCover);
+    });
+    W.add("setClouds", {Param("cover", F)}, "", "The sky's cloud cover, painted and volumetric", [](Call& c) {
+        WorldSettings& w = c.sys.scene->world();
+        w.sky.cloudCover = w.clouds.coverage = std::clamp(c.num(0), 0.0f, 1.0f);
+        return c.ok();
+    });
+    W.add("getVolumetricClouds", {}, "true/false", "Are World Settings > Volumetric Clouds on", [](Call& c) { return c.retBool(c.sys.scene->world().clouds.enabled); });
+    W.add("setVolumetricClouds", {Param("on", EType::Bool)}, "", "Turn the volumetric clouds (the layer and CloudBank entities) on or off", [](Call& c) {
+        c.sys.scene->world().clouds.enabled = c.args[0].B;
+        return c.ok();
+    });
+    W.add("getCloudDensity", {}, "float", "How opaque the volumetric clouds are inside", [](Call& c) { return c.retFloat(c.sys.scene->world().clouds.density); });
+    W.add("setCloudDensity", {Param("density", F)}, "", "", [](Call& c) {
+        c.sys.scene->world().clouds.density = std::clamp(c.num(0), 0.0f, 10.0f);
         return c.ok();
     });
     W.add("getFog", {}, "float", "Fog density (0: none)", [](Call& c) { return c.retFloat(c.sys.scene->world().environment.fogDensity); });

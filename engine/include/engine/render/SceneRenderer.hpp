@@ -107,6 +107,8 @@ public:
     void setGIBuffer(const GIBuffer& buffer) noexcept { giBuffer_ = buffer; }
     /// This frame's contact shadows for the next draw() (ViewBuffers::resolveContactShadows).
     void setContactShadows(const AOFrame& ao) noexcept { ao_ = ao; }
+    /// This frame's volumetric cloud shadow for the next draw() (CloudRenderer::shadow).
+    void setCloudShadow(const CloudShadowFrame& s) noexcept { cloudShadow_ = s; }
     /// This frame's prepass G-buffer for depth-aware materials in the next draw() (soft particles).
     void setSceneDepth(unsigned gbuffer) noexcept { sceneDepth_ = gbuffer; }
     /// Write linear HDR (for a post chain to tonemap) instead of display colors.
@@ -218,6 +220,7 @@ private:
     GIBuffer giBuffer_;
     unsigned sceneDepth_ = 0;
     AOFrame ao_;
+    CloudShadowFrame cloudShadow_;
     std::vector<Draw> draws_;                      // reused every frame
     std::unordered_map<const Model*, BoundingBox> bounds_; // model space, for culling
     uint64_t boundsRevision_ = 0;                          // AssetManager::modelRevision() they were made at

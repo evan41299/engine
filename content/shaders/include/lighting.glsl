@@ -13,6 +13,20 @@
 // SwaGI's point lights (so the bounce agrees): inverse square, fading to 0 at the range.
 // (pointLight* in frame.glsl)
 
+// Volumetric clouds' shadow (engine/render/Clouds.cpp): where the sun's ray through this point crosses the
+// shadow map's plane, how much light the clouds let through; faded out towards the map's edges.
+uniform sampler2D cloudShadowMap;
+float cloudShadow(vec3 p) {
+    vec3 s = -lightDir;
+    if (cloudShadowArea.z <= 0.0 || s.y < 0.02) return 1.0;
+    vec3 q = p + s * ((cloudShadowArea.w - p.y) / s.y);
+    vec2 uv = (q.xz - cloudShadowArea.xy) / cloudShadowArea.z;
+    vec2 edge = min(uv, 1.0 - uv);
+    float fade = clamp(min(edge.x, edge.y) * 10.0, 0.0, 1.0);
+    if (fade <= 0.0) return 1.0;
+    return mix(1.0, texture(cloudShadowMap, uv).r, cloudShadowParams.x * fade);
+}
+
 float lfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float lfNoise(vec2 p) {
     vec2 f = fract(p), u = f * f * (3.0 - 2.0 * f), c = floor(p);
@@ -181,7 +195,7 @@ ShadeTerms shadeTerms(Surface s, SurfaceInput i) {
     vec3 F = fresnelSchlick(f0, VoH);
     vec3 specular = distributionGgx(NoH, a) * visibilitySmithGgx(NoV, NoL, a) * F;
     float blob = blobCount > 0 ? blobShade(i.worldPos) : 0.0;
-    float shadow = NoL > 0.0 ? shadowFactor(i.worldPos, i.normal) * (1.0 - blob) : 1.0; // no lookups where it's unlit anyway
+    float shadow = NoL > 0.0 ? shadowFactor(i.worldPos, i.normal) * (1.0 - blob) * cloudShadow(i.worldPos) : 1.0; // no lookups where it's unlit anyway
     vec3 direct = (diffuseColor / PI * (vec3(1.0) - F) + specular) * lightColor * (NoL * shadow);
 
     for (int k = 0; k < pointLightCount; ++k) {

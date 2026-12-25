@@ -1090,6 +1090,36 @@ per particle a position + size, color with fade, rotation and age. The demo leve
 fountain, a magic orb and an orbiting trail, dust motes, a confetti cannon with a plate and explosive
 barrels; press Play for the scripted ones.
 
+## Volumetric clouds and splines
+
+**World Settings > Volumetric Clouds** turns on ray-marched 3D clouds (like Unreal's Volumetric Cloud), lit by the
+sun and sky; they replace the sky's painted clouds. Two kinds:
+
+- **The sky layer**: a layer between *Base* and *Base + Thickness* over a curved planet, broken up by noise.
+  *Coverage* (clear .. overcast), *Type* (flat .. towering cumulus), *Cloud Size*, *Detail* (wispy edges), *Wind*.
+- **Cloud banks**: Create > **Cloud Bank** makes an entity with a **Spline** and a **CloudBank** following it,
+  anywhere and at any height: a front across the sky, a ring round a mountain, fog in a valley, a cloud to fly
+  through. *Width* and *Height* set its size (each spline point's *width* scales it there), *Fill* how solid,
+  *Detail* how wispy, *Flat Base* for cumulus bottoms. A CloudBank without a spline is one cloud.
+
+**Splines** (any entity, Add Component > Spline) are smooth curves through points (centripetal Catmull-Rom). Select
+the entity: its curve and points show in the viewport. Click a point and the gizmo moves it; **Ctrl+click**
+anywhere adds a point there (after the selected one; on the curve's height unless Shift); **Delete** removes the
+selected point; **Esc** goes back to moving the entity. *Closed* makes a ring. They're plain components, so other
+features can follow them later (roads, rails, camera paths).
+
+Clouds cast **shadows** on the ground (a map around the camera; *Shadow Strength*, *Shadow Area*). Animate them
+in the **Sequencer** (key a CloudBank's width, density, fill... like any component property) or from **scripts**:
+`world.setClouds(0.8)`, `world.setCloudDensity(1.5)`, `world.setVolumetricClouds(true)`, and
+`me.writeField("CloudBank", "fill", 0.3)` on a bank.
+
+How it's drawn (`content/shaders/clouds.fs`, `include/clouds.glsl`, `engine/render/Clouds.*`): half resolution,
+a jittered start that changes every frame blended with the last frame's result reprojected (so ~56 steps look
+like many more), empty air skipped at double steps with cheap density, detail noise only inside clouds, only the
+stretches of each ray inside the layer or the banks' boxes, stopping at the scene's depth. Light: a short march
+towards the sun with two phase lobes and three octaves of multiple scattering, plus the sky's light. The tiling
+3D noise (perlin-worley, worley) is generated once at startup. *Quality* picks 32 / 56 / 96 steps.
+
 ## Terrain and world partition
 
 Terrain is a plugin (`plugins/Terrain`, on by default; Window > Plugins turns it off for a project).

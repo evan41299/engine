@@ -67,6 +67,10 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
         renderer_.renderReflections(scene, camera, w, h);
     }
 
+    // Volumetric clouds: their shadow first (the lit pass reads it), drawn over the scene after it.
+    const bool cloudsOn = scene.world().clouds.enabled && renderer_.view().mode == ViewMode::Lit;
+    if (cloudsOn) renderer_.setCloudShadow(clouds_.shadow(scene, renderer_.environment(), camera, static_cast<float>(GetTime())));
+
     RenderTexture2D* target = &plain_;
     if (post) {
         if (plain_.id) buffers_.release(), freeTarget(plain_);
@@ -128,9 +132,9 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
         EndMode3D();
         EndTextureMode();
     }
-    if (const CloudSettings& clouds = scene.world().clouds; clouds.enabled && renderer_.view().mode == ViewMode::Lit) {
+    if (cloudsOn) {
         ENG_PROFILE_GPU("Clouds");
-        clouds_.render(clouds, renderer_.environment(), camera, static_cast<float>(w) / static_cast<float>(h), *target, post && post_.hdr(),
+        clouds_.render(scene, renderer_.environment(), camera, static_cast<float>(w) / static_cast<float>(h), *target, post && post_.hdr(),
                        static_cast<float>(GetTime()));
     } else {
         clouds_.release();

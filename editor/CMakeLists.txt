@@ -17,6 +17,7 @@ add_executable(editor
     src/ViewportTools.cpp
     src/TransformModal.cpp
     src/SelectionMode.cpp
+    src/SplineEditing.cpp
     src/Hiding.cpp
     src/sequencer/Sequencer.cpp
     src/DockTabs.cpp

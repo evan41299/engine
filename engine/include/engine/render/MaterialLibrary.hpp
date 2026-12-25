@@ -22,7 +22,7 @@
 
 namespace eng {
 
-inline constexpr size_t kGlobalCount = 30;
+inline constexpr size_t kGlobalCount = 31;
 
 /// Unbinds the texture units materials keep their engine textures on (7..9, 12..15: GI, AO,
 /// reflections). Call before rendering into a target one of them may be: sampling a texture while
@@ -131,6 +131,8 @@ public:
     /// This view's global illumination probes (the texture must live until the view is drawn).
     void setGI(const GIFrame& frame) noexcept;
     /// This view's contact shadows: materials in the prepass darken their indirect light by them.
+    /// This view's cloud shadow on the ground (CloudRenderer::shadow), until the next beginFrame.
+    void setCloudShadow(const CloudShadowFrame& shadow) noexcept;
     void setContactShadows(const AOFrame& ao) noexcept;
     /// This view's half-resolution GI (needs setGI too): materials in the prepass upsample it.
     void setGIBuffer(const GIBuffer& buffer) noexcept;
@@ -209,6 +211,7 @@ private:
     GIBuffer giBuffer_;
     unsigned sceneDepth_ = 0;
     AOFrame ao_;
+    CloudShadowFrame cloudShadow_;
     ReflectionFrame reflection_;
     BlobFrame blobs_;
     float lodFade_ = 0.0f;

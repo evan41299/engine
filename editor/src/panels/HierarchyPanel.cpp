@@ -18,7 +18,9 @@
 #include <engine/core/Platform.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
+#include <engine/render/Clouds.hpp>
 #include <engine/scene/Scene.hpp>
+#include <engine/scene/Spline.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 
 namespace panels {
@@ -60,6 +62,16 @@ void createMenu(EditorContext& ctx) {
         ctx.selection.set(e);
     }
     ImGui::SetItemTooltip("Sprays glowing particles upward; everything is set on its ParticleEmitter component");
+    if (ImGui::MenuItem("Cloud Bank")) { // a spline with a CloudBank following it, up where clouds go
+        const entt::entity e = scene.create("Cloud Bank");
+        scene.registry().get<TransformComponent>(e).position = {0, 60, 0};
+        scene.registry().emplace<Spline>(e);
+        scene.registry().emplace<CloudBank>(e);
+        if (!scene.world().clouds.enabled) scene.world().clouds.enabled = true, scene.world().clouds.layer = false; // banks need the clouds on
+        ctx.selection.set(e);
+    }
+    ImGui::SetItemTooltip("A bank of volumetric cloud along a spline: click its points to move them, Ctrl+click to add one.\n"
+                          "Turns on World Settings > Volumetric Clouds (without the sky layer) if they were off");
     if (ImGui::MenuItem("Camera")) {
         ctx.selection.set(scene.create("Camera"));
         auto& t = scene.registry().get<TransformComponent>(ctx.selection.primary());

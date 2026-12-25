@@ -25,11 +25,12 @@ struct FrameBlock {
     std::array<Vec4, kShadowTiles> shadowAtlas{};
     std::array<Vec4, kMaxPointLights> pointLightPos{}, pointLightColor{}, pointLightSpot{}, pointLightFn{};
     std::array<Vec4, kMaxBlobs> blobCenter{}, blobSize{};
+    Vec4 cloudShadowArea{}, cloudShadowParams{};
 };
 // std140 offsets, as a GL driver reports them for frame.glsl
 static_assert(offsetof(FrameBlock, shadowMatrix) == 64 && offsetof(FrameBlock, viewPos) == 384 && offsetof(FrameBlock, time) == 396);
 static_assert(offsetof(FrameBlock, fogColor) == 480 && offsetof(FrameBlock, blobCount) == 508 && offsetof(FrameBlock, blobParams) == 512);
 static_assert(offsetof(FrameBlock, shadowAtlas) == 592 && offsetof(FrameBlock, pointLightPos) == 672 && offsetof(FrameBlock, blobCenter) == 1696);
-static_assert(sizeof(FrameBlock) == 2720);
+static_assert(offsetof(FrameBlock, cloudShadowArea) == 2720 && sizeof(FrameBlock) == 2752);
 
 } // namespace eng

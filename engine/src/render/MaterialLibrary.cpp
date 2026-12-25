@@ -22,8 +22,9 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// Material map slots raylib binds as 2D textures (7..9 are cubemap slots); 11 is the shadow map.
-constexpr std::array<int, 8> kTextureSlots{0, 1, 2, 3, 4, 5, 6, 10};
+// Material map slots raylib binds as 2D textures (7..9 are cubemap slots); 10 is the clouds' shadow, 11 the shadow map.
+constexpr std::array<int, 7> kTextureSlots{0, 1, 2, 3, 4, 5, 6};
+constexpr int kCloudShadowUnit = 10;
 constexpr int kShadowSlot = 11;
 // The GI probe atlas: a texture unit past raylib's material maps (0..11), so DrawMesh never touches it.
 constexpr int kGIUnit = 12;
@@ -40,12 +41,12 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin",
     "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus", "sceneDepthEnabled",
     "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce",
-    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane", "lodFade", "lodLevel"};
+    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane", "lodFade", "lodLevel", "cloudShadowMap"};
 enum Global {
     ShadowMap, GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
     SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, SceneDepthEnabled,
     AOEnabled, AOBuffer, AOScale, AOMultiBounce, ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
-    LodFade, LodLevel, GlobalEnd
+    LodFade, LodLevel, CloudShadowMap, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -70,7 +71,8 @@ void unloadProgram(MaterialProgram& p) {
 }
 
 void releaseEngineTextureUnits() {
-    for (const int unit : {kGIBufferUnits[0], kGIBufferUnits[1], kGIBufferUnits[2], kGIUnit, kGINormalUnit, kAOUnit, kReflectionUnit}) gfx::unbindTexture(unit);
+    for (const int unit : {kGIBufferUnits[0], kGIBufferUnits[1], kGIBufferUnits[2], kGIUnit, kGINormalUnit, kAOUnit, kReflectionUnit, kCloudShadowUnit})
+        gfx::unbindTexture(unit);
 }
 
 MaterialLibrary::MaterialLibrary(AssetManager& assets) : assets_(assets), generation_(assets.generation()) {}
@@ -360,12 +362,18 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
     giBuffer_ = {};
     sceneDepth_ = 0;
     ao_ = {};
+    cloudShadow_ = {};
     reflection_ = {};
     blobs_.count = 0;
     lodFade_ = lodLevel_ = 0.0f;
     ++reflectionSerial_;
     pointCount_ = 0;
     hdr_ = false;
+    ++frame_;
+}
+
+void MaterialLibrary::setCloudShadow(const CloudShadowFrame& shadow) noexcept {
+    cloudShadow_ = shadow;
     ++frame_;
 }
 
@@ -553,6 +561,8 @@ void MaterialLibrary::uploadFrame() {
         }
         for (int i = 0; i < pointCount_; ++i)
             f.pointLightPos[i] = v4(pointPos_[i]), f.pointLightColor[i] = v4(pointColor_[i]), f.pointLightSpot[i] = v4(pointSpot_[i]), f.pointLightFn[i] = v4(pointFn_[i]);
+        if (cloudShadow_.active())
+            f.cloudShadowArea = v4(cloudShadow_.area), f.cloudShadowParams = {cloudShadow_.strength, 0.0f, 0.0f, 0.0f};
         gfx::updateUniformBuffer(frameBuffer_, &f, sizeof f);
         uploadedFrame_ = frame_;
     }
@@ -580,6 +590,7 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
         const auto set = [&](Global g, const void* v, gfx::Uniform type) {
             if (p->globals[g] >= 0) gfx::setUniform(p->shader, p->globals[g], v, type);
         };
+        if (cloudShadow_.active()) set(CloudShadowMap, &kCloudShadowUnit, gfx::Uniform::Int);
         const int gi = gi_.active() ? 1 : 0;
         set(GIEnabled, &gi, gfx::Uniform::Int);
         if (gi) {
@@ -646,6 +657,7 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
     if (shadows_.count > 0) scratch_.maps[kShadowSlot].texture = shadows_.map;
     if (reflection_.active()) gfx::bindTexture(kReflectionUnit, reflection_.texture);
     if (ao_.active()) gfx::bindTexture(kAOUnit, ao_.texture);
+    if (cloudShadow_.active()) gfx::bindTexture(kCloudShadowUnit, cloudShadow_.texture);
     if (gi_.active()) { // raylib's DrawMesh binds units 0..11 only: put the atlas on its own unit
         gfx::bindTexture(kGIUnit, gi_.texture);
         if (giBuffer_.active())

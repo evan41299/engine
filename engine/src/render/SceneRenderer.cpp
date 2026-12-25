@@ -690,6 +690,8 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     giBuffer_ = {};
     if (ao_.active()) materials_.setContactShadows(ao_);
     ao_ = {};
+    if (cloudShadow_.active()) materials_.setCloudShadow(cloudShadow_);
+    cloudShadow_ = {};
     if (sceneDepth_) materials_.setSceneDepth(sceneDepth_);
     sceneDepth_ = 0;
     materials_.setViewMode(static_cast<int>(view_.mode));

@@ -60,6 +60,7 @@ add_library(engine STATIC
     src/scene/Scene.cpp
     src/scene/SceneSerializer.cpp
     src/scene/Sequence.cpp
+    src/scene/Spline.cpp
     src/scene/SceneSubsystem.cpp
     src/plugin/Plugins.cpp
     src/scene/WorldPartition.cpp

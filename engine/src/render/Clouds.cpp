@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <thread>
+#include <tuple>
 
 #include <raymath.h>
 
@@ -11,6 +12,11 @@
 #include "engine/render/MaterialLibrary.hpp"
 #include "engine/render/MaterialParams.hpp"
 #include "engine/render/PostChain.hpp"
+#include "engine/game/Registry.hpp"
+#include "engine/scene/Components.hpp"
+#include "engine/scene/Hierarchy.hpp"
+#include "engine/scene/Scene.hpp"
+#include "engine/scene/Spline.hpp"
 
 namespace eng {
 
@@ -100,18 +106,15 @@ Vector3 linear(Color c, float k) {
     return {material::toLinear(c.r / 255.0f) * k, material::toLinear(c.g / 255.0f) * k, material::toLinear(c.b / 255.0f) * k};
 }
 
-enum Loc {
-    LShapeNoise, LDetailNoise, LSceneDepth, LHistory, LWeatherMap, LInvViewProj, LPrevViewProj, LCameraPos, LResolution, LLayer, LShape, LLook, LWind,
-    LWeatherRect, LSunDir, LSunColor, LAmbientTop, LAmbientBottom, LSteps, LLightSteps, LFrameIndex, LHistoryValid, LLocCount
-};
-constexpr std::array<const char*, LLocCount> kLocs{"shapeNoise", "detailNoise", "sceneDepth", "history",   "weatherMap",  "invViewProj",
-                                                  "prevViewProj", "cameraPos", "resolution", "layer",     "shape",       "look",
-                                                  "wind",         "weatherRect", "sunDir",   "sunColor",  "ambientTop",  "ambientBottom",
-                                                  "steps",        "lightSteps", "frameIndex", "historyValid"};
 // Texture units (above the ones raylib's batch uses for its own textures).
-constexpr int kShapeUnit = 8, kDetailUnit = 9, kDepthUnit = 10, kHistoryUnit = 11, kWeatherUnit = 12;
+constexpr int kShapeUnit = 8, kDetailUnit = 9, kDepthUnit = 10, kHistoryUnit = 11;
 
 unsigned shapeTexture = 0, detailTexture = 0; // shared by every view, made once
+
+template <class T> void uniform(const Shader& s, const char* name, const T& v, gfx::Uniform type, int count = 1) {
+    gfx::setUniform(s, gfx::uniformLocation(s, name), &v, type, count);
+}
+void uniformInt(const Shader& s, const char* name, int v) { gfx::setUniform(s, gfx::uniformLocation(s, name), &v, gfx::Uniform::Int); }
 
 } // namespace
 
@@ -136,8 +139,8 @@ CloudRenderer::~CloudRenderer() { release(); }
 
 void CloudRenderer::release() {
     for (RenderTexture2D& t : history_) freeTarget(t);
-    gfx::unloadProgram(march_), gfx::unloadProgram(composite_);
-    march_ = composite_ = {};
+    freeTarget(shadowMap_);
+    for (Shader* sh : {&march_, &composite_, &shadowPass_}) gfx::unloadProgram(*sh), *sh = {};
     tried_ = historyValid_ = false;
 }
 
@@ -154,15 +157,12 @@ bool CloudRenderer::ready() {
     };
     march_ = load("engine:shaders/clouds.fs");
     composite_ = load("engine:shaders/clouds_composite.fs");
-    if (!march_.id || !composite_.id) {
-        TraceLog(LOG_WARNING, "CLOUDS: clouds.fs / clouds_composite.fs didn't build (see above): no clouds");
-        gfx::unloadProgram(march_), gfx::unloadProgram(composite_);
-        march_ = composite_ = {};
+    shadowPass_ = load("engine:shaders/cloud_shadow.fs");
+    if (!march_.id || !composite_.id || !shadowPass_.id) {
+        TraceLog(LOG_WARNING, "CLOUDS: clouds.fs / clouds_composite.fs / cloud_shadow.fs didn't build (see above): no clouds");
+        for (Shader* sh : {&march_, &composite_, &shadowPass_}) gfx::unloadProgram(*sh), *sh = {};
         return false;
     }
-    for (size_t i = 0; i < kLocs.size(); ++i) locs_[i] = gfx::uniformLocation(march_, kLocs[i]);
-    for (const auto& [i, name] : {std::pair{0, "clouds"}, {1, "resolution"}, {2, "exposure"}, {3, "hdrOutput"}})
-        compositeLocs_[static_cast<size_t>(i)] = gfx::uniformLocation(composite_, name);
     if (!shapeTexture) {
         const CloudNoise& n = cloudNoise();
         shapeTexture = gfx::createTexture3D(n.shape.data(), n.shapeSize, n.shapeSize, n.shapeSize);
@@ -171,9 +171,112 @@ bool CloudRenderer::ready() {
     return true;
 }
 
-void CloudRenderer::render(const CloudSettings& s, const Environment& env, const Camera3D& camera, float aspect, RenderTexture2D& target,
-                           bool hdr, float time) {
+void CloudRenderer::gather(const Scene& scene) {
+    const auto& reg = scene.registry();
+    bankCount_ = segCount_ = 0;
+    banksMin_ = {1e9f, 1e9f, 1e9f}, banksMax_ = {-1e9f, -1e9f, -1e9f};
+    for (auto [e, bank] : reg.view<const CloudBank>(entt::exclude<Inactive, Hidden>).each()) {
+        if (bankCount_ == kMaxBanks || segCount_ == kMaxSegments || !reg.all_of<TransformComponent>(e)) break;
+        const Matrix world = hierarchy::worldMatrix(reg, e);
+        const float scale = std::max({Vector3Length({world.m0, world.m1, world.m2}), Vector3Length({world.m4, world.m5, world.m6}),
+                                      Vector3Length({world.m8, world.m9, world.m10})});
+        std::vector<spline::Sample> pts;
+        if (const auto* sp = reg.try_get<Spline>(e); sp && spline::spans(*sp) > 0) {
+            const int room = kMaxSegments - segCount_, spans = spline::spans(*sp);
+            pts = spline::sample(*sp, world, std::clamp(room / spans, 1, 6)); // finer where there's room
+        } else {
+            pts.push_back({{world.m12, world.m13, world.m14}, 1.0f});
+        }
+        if (pts.size() == 1) pts.push_back(pts[0]); // one point: a capsule of no length (a ball)
+        const int first = segCount_;
+        Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+        for (size_t i = 0; i + 1 < pts.size() && segCount_ < kMaxSegments; ++i, ++segCount_) {
+            const float ra = 0.5f * bank.width * scale * pts[i].width, rb = 0.5f * bank.width * scale * pts[i + 1].width;
+            const float ha = 0.5f * bank.height * scale * pts[i].width, hb = 0.5f * bank.height * scale * pts[i + 1].width;
+            segA_[static_cast<size_t>(segCount_)] = {pts[i].position.x, pts[i].position.y, pts[i].position.z, ra};
+            segB_[static_cast<size_t>(segCount_)] = {pts[i + 1].position.x, pts[i + 1].position.y, pts[i + 1].position.z, rb};
+            segHeight_[static_cast<size_t>(segCount_)] = {ha, hb};
+            for (const auto& [p, r, h] : {std::tuple{pts[i].position, ra, ha}, std::tuple{pts[i + 1].position, rb, hb}}) {
+                lo = Vector3Min(lo, Vector3Subtract(p, {r * 1.35f, h * 1.35f, r * 1.35f})); // + where the billows reach
+                hi = Vector3Max(hi, Vector3Add(p, {r * 1.35f, h * 1.35f, r * 1.35f}));
+            }
+        }
+        if (segCount_ == first) continue;
+        const size_t b = static_cast<size_t>(bankCount_++);
+        boxMin_[b] = {lo.x, lo.y, lo.z, static_cast<float>(first)};
+        boxMax_[b] = {hi.x, hi.y, hi.z, static_cast<float>(segCount_)};
+        const float puff = bank.puffSize > 0.0f ? bank.puffSize : std::max(bank.width * scale * 2.0f, 20.0f);
+        // Density 1 reads as a cloud at any size: smaller banks get thicker inside (the layer is tuned for km-high clouds).
+        const float thick = std::clamp(300.0f / std::max(bank.height * scale, 1.0f), 1.0f, 30.0f);
+        bankLook_[b] = {std::max(bank.density, 0.0f) * thick, std::clamp(bank.fill, 0.0f, 1.0f), std::clamp(bank.detail, 0.0f, 1.0f), puff};
+        bankBase_[b] = std::clamp(bank.flatBase, 0.0f, 1.0f);
+        banksMin_ = Vector3Min(banksMin_, lo), banksMax_ = Vector3Max(banksMax_, hi);
+    }
+}
+
+void CloudRenderer::setCommon(const Shader& sh, const CloudSettings& s, float time) const {
+    uniformInt(sh, "shapeNoise", kShapeUnit), uniformInt(sh, "detailNoise", kDetailUnit);
+    const float bottom = std::max(s.bottom, 0.0f), top = bottom + std::max(s.thickness, 10.0f);
+    uniform(sh, "layer", Vector4{bottom, top, 6360000.0f, std::max(s.distance, 1000.0f)}, gfx::Uniform::Vec4);
+    uniform(sh, "shape", Vector4{s.layer ? std::clamp(s.coverage, 0.0f, 1.0f) : 0.0f, std::max(s.density, 0.0f), std::max(s.shapeSize, 100.0f),
+                                 std::max(s.detailSize, 10.0f)}, gfx::Uniform::Vec4);
+    uniform(sh, "look", Vector4{std::clamp(s.detail, 0.0f, 1.0f), std::clamp(s.type, 0.0f, 1.0f), std::max(s.ambient, 0.0f), std::clamp(s.powder, 0.0f, 1.0f)},
+            gfx::Uniform::Vec4);
+    uniform(sh, "wind", Vector4{s.wind.x, s.wind.y, s.wind.z, time}, gfx::Uniform::Vec4);
+    uniformInt(sh, "bankCount", bankCount_);
+    if (bankCount_ > 0) {
+        gfx::setUniform(sh, gfx::uniformLocation(sh, "bankBoxMin"), boxMin_.data(), gfx::Uniform::Vec4, bankCount_);
+        gfx::setUniform(sh, gfx::uniformLocation(sh, "bankBoxMax"), boxMax_.data(), gfx::Uniform::Vec4, bankCount_);
+        gfx::setUniform(sh, gfx::uniformLocation(sh, "bankLook"), bankLook_.data(), gfx::Uniform::Vec4, bankCount_);
+        gfx::setUniform(sh, gfx::uniformLocation(sh, "bankBase"), bankBase_.data(), gfx::Uniform::Float, bankCount_);
+        gfx::setUniform(sh, gfx::uniformLocation(sh, "segA"), segA_.data(), gfx::Uniform::Vec4, segCount_);
+        gfx::setUniform(sh, gfx::uniformLocation(sh, "segB"), segB_.data(), gfx::Uniform::Vec4, segCount_);
+        gfx::setUniform(sh, gfx::uniformLocation(sh, "segHeight"), segHeight_.data(), gfx::Uniform::Vec2, segCount_);
+        uniform(sh, "banksMin", banksMin_, gfx::Uniform::Vec3);
+        uniform(sh, "banksMax", banksMax_, gfx::Uniform::Vec3);
+    }
+}
+
+CloudShadowFrame CloudRenderer::shadow(const Scene& scene, const Environment& env, const Camera3D& camera, float time) {
+    const CloudSettings& s = scene.world().clouds;
+    const Vector3 sun = Vector3Negate(Vector3Normalize(env.lightDir));
+    if (!s.enabled || !s.shadows || s.shadowStrength <= 0.0f || sun.y < 0.02f || env.lightIntensity <= 0.0f || !ready()) return {};
+    gather(scene);
+    if (!s.layer && bankCount_ == 0) return {};
+    ENG_PROFILE_GPU("Cloud Shadows");
+    constexpr int kSize = 256;
+    if (!shadowMap_.id) {
+        shadowMap_ = makeTarget(kSize, kSize, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, false);
+        SetTextureFilter(shadowMap_.texture, TEXTURE_FILTER_BILINEAR);
+    }
+    const float size = std::max(s.shadowArea, 100.0f), texel = size / kSize;
+    // Snapped to whole texels so the shadows don't crawl as the camera moves; the plane a little below the camera.
+    const float x0 = std::floor((camera.position.x - size * 0.5f) / texel) * texel, z0 = std::floor((camera.position.z - size * 0.5f) / texel) * texel;
+    const Vector4 area{x0, z0, size, camera.position.y - 50.0f};
+    BeginTextureMode(shadowMap_);
+    gfx::flush();
+    gfx::setBlending(false);
+    gfx::bindTexture3D(kShapeUnit, shapeTexture), gfx::bindTexture3D(kDetailUnit, detailTexture);
+    uniform(shadowPass_, "cameraPos", camera.position, gfx::Uniform::Vec3);
+    setCommon(shadowPass_, s, time);
+    uniform(shadowPass_, "area", area, gfx::Uniform::Vec4);
+    uniform(shadowPass_, "sunDir", sun, gfx::Uniform::Vec3);
+    uniform(shadowPass_, "resolution", Vector2{kSize, kSize}, gfx::Uniform::Vec2);
+    BeginShaderMode(shadowPass_);
+    DrawRectangle(0, 0, kSize, kSize, WHITE);
+    EndShaderMode();
+    gfx::setBlending(true);
+    gfx::bindTexture3D(kShapeUnit, 0), gfx::bindTexture3D(kDetailUnit, 0);
+    EndTextureMode();
+    return {shadowMap_.texture.id, area, std::clamp(s.shadowStrength, 0.0f, 1.0f)};
+}
+
+void CloudRenderer::render(const Scene& scene, const Environment& env, const Camera3D& camera, float aspect, RenderTexture2D& target, bool hdr,
+                           float time) {
+    const CloudSettings& s = scene.world().clouds;
     if (!s.enabled || !target.depth.id || !ready()) return;
+    gather(scene);
+    if (!s.layer && bankCount_ == 0) return;
     const int w = target.texture.width, h = target.texture.height, hw = std::max(w / 2, 1), hh = std::max(h / 2, 1);
     if (history_[0].texture.width != hw || history_[0].texture.height != hh) {
         for (RenderTexture2D& t : history_) {
@@ -193,39 +296,30 @@ void CloudRenderer::render(const CloudSettings& s, const Environment& env, const
         BeginTextureMode(out);
         gfx::flush();
         gfx::setBlending(false); // alpha is transmittance, not coverage
-        gfx::bindTexture3D(kShapeUnit, shapeTexture);
-        gfx::bindTexture3D(kDetailUnit, detailTexture);
+        gfx::bindTexture3D(kShapeUnit, shapeTexture), gfx::bindTexture3D(kDetailUnit, detailTexture);
         gfx::bindTexture(kDepthUnit, target.depth.id);
         gfx::bindTexture(kHistoryUnit, prev.texture.id);
-        gfx::bindTexture(kWeatherUnit, weather_ ? weather_ : gfx::whiteTexture());
-        const auto i = [&](Loc l, int v) { gfx::setUniform(march_, locs_[l], &v, gfx::Uniform::Int); };
-        const auto f = [&](Loc l, const auto& v, gfx::Uniform t) { gfx::setUniform(march_, locs_[l], &v, t); };
-        i(LShapeNoise, kShapeUnit), i(LDetailNoise, kDetailUnit), i(LSceneDepth, kDepthUnit), i(LHistory, kHistoryUnit), i(LWeatherMap, kWeatherUnit);
-        gfx::setUniform(march_, locs_[LInvViewProj], MatrixInvert(viewProj));
-        gfx::setUniform(march_, locs_[LPrevViewProj], prevViewProj_);
-        f(LCameraPos, camera.position, gfx::Uniform::Vec3);
-        f(LResolution, Vector2{static_cast<float>(hw), static_cast<float>(hh)}, gfx::Uniform::Vec2);
-        const float bottom = std::max(s.bottom, 0.0f), top = bottom + std::max(s.thickness, 10.0f);
-        f(LLayer, Vector4{bottom, top, 6360000.0f, std::max(s.distance, 1000.0f)}, gfx::Uniform::Vec4);
-        f(LShape, Vector4{std::clamp(s.coverage, 0.0f, 1.0f), std::max(s.density, 0.0f), std::max(s.shapeSize, 100.0f), std::max(s.detailSize, 10.0f)},
-          gfx::Uniform::Vec4);
-        f(LLook, Vector4{std::clamp(s.detail, 0.0f, 1.0f), std::clamp(s.type, 0.0f, 1.0f), std::max(s.ambient, 0.0f), std::clamp(s.powder, 0.0f, 1.0f)},
-          gfx::Uniform::Vec4);
-        f(LWind, Vector4{s.wind.x, s.wind.y, s.wind.z, time}, gfx::Uniform::Vec4);
-        f(LWeatherRect, weather_ ? weatherRect_ : Vector4{}, gfx::Uniform::Vec4);
-        f(LSunDir, Vector3Negate(Vector3Normalize(env.lightDir)), gfx::Uniform::Vec3);
-        f(LSunColor, linear(env.lightColor, env.lightIntensity), gfx::Uniform::Vec3);
+        const Shader& m = march_;
+        uniform(m, "cameraPos", camera.position, gfx::Uniform::Vec3);
+        setCommon(m, s, time);
+        uniformInt(m, "sceneDepth", kDepthUnit), uniformInt(m, "history", kHistoryUnit);
+        gfx::setUniform(m, gfx::uniformLocation(m, "invViewProj"), MatrixInvert(viewProj));
+        gfx::setUniform(m, gfx::uniformLocation(m, "prevViewProj"), prevViewProj_);
+        uniform(m, "resolution", Vector2{static_cast<float>(hw), static_cast<float>(hh)}, gfx::Uniform::Vec2);
+        uniform(m, "sunDir", Vector3Negate(Vector3Normalize(env.lightDir)), gfx::Uniform::Vec3);
+        uniform(m, "sunColor", linear(env.lightColor, env.lightIntensity), gfx::Uniform::Vec3);
         const Vector3 sky = linear(env.ambientSky, env.ambientIntensity), ground = linear(env.ambientGround, env.ambientIntensity);
-        f(LAmbientTop, sky, gfx::Uniform::Vec3);
-        f(LAmbientBottom, Vector3Scale(Vector3Lerp(ground, sky, 0.5f), 0.7f), gfx::Uniform::Vec3);
+        uniform(m, "ambientTop", sky, gfx::Uniform::Vec3);
+        uniform(m, "ambientBottom", Vector3Scale(Vector3Lerp(ground, sky, 0.5f), 0.7f), gfx::Uniform::Vec3);
         constexpr int kSteps[] = {32, 56, 96}, kLightSteps[] = {4, 6, 8};
         const int q = std::clamp(s.quality, 0, 2);
-        i(LSteps, kSteps[q]), i(LLightSteps, kLightSteps[q]), i(LFrameIndex, static_cast<int>(frame_)), i(LHistoryValid, historyValid_ ? 1 : 0);
-        BeginShaderMode(march_);
+        uniformInt(m, "steps", kSteps[q]), uniformInt(m, "lightSteps", kLightSteps[q]);
+        uniformInt(m, "frameIndex", static_cast<int>(frame_)), uniformInt(m, "historyValid", historyValid_ ? 1 : 0);
+        BeginShaderMode(m);
         DrawRectangle(0, 0, hw, hh, WHITE); // every texel: the shader reads gl_FragCoord
         EndShaderMode();
         gfx::setBlending(true);
-        for (const int unit : {kDepthUnit, kHistoryUnit, kWeatherUnit}) gfx::unbindTexture(unit);
+        gfx::unbindTexture(kDepthUnit), gfx::unbindTexture(kHistoryUnit);
         gfx::bindTexture3D(kShapeUnit, 0), gfx::bindTexture3D(kDetailUnit, 0);
         EndTextureMode();
     }
@@ -235,12 +329,9 @@ void CloudRenderer::render(const CloudSettings& s, const Environment& env, const
         gfx::flush();
         gfx::setBlend(gfx::Blend::Transmit);
         gfx::bindTexture(kHistoryUnit, out.texture.id);
-        const int unit = kHistoryUnit, hdrOut = hdr ? 1 : 0;
-        gfx::setUniform(composite_, compositeLocs_[0], &unit, gfx::Uniform::Int);
-        const Vector2 res{static_cast<float>(w), static_cast<float>(h)};
-        gfx::setUniform(composite_, compositeLocs_[1], &res, gfx::Uniform::Vec2);
-        gfx::setUniform(composite_, compositeLocs_[2], &env.exposure, gfx::Uniform::Float);
-        gfx::setUniform(composite_, compositeLocs_[3], &hdrOut, gfx::Uniform::Int);
+        uniformInt(composite_, "clouds", kHistoryUnit), uniformInt(composite_, "hdrOutput", hdr ? 1 : 0);
+        uniform(composite_, "resolution", Vector2{static_cast<float>(w), static_cast<float>(h)}, gfx::Uniform::Vec2);
+        uniform(composite_, "exposure", env.exposure, gfx::Uniform::Float);
         BeginShaderMode(composite_);
         DrawRectangle(0, 0, w, h, WHITE);
         EndShaderMode();
@@ -253,5 +344,7 @@ void CloudRenderer::render(const CloudSettings& s, const Environment& env, const
     current_ ^= 1;
     ++frame_;
 }
+
+ENGINE_COMPONENT(CloudBank);
 
 } // namespace eng

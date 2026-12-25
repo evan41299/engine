@@ -133,6 +133,48 @@ void worldSettings(EditorContext& ctx, bool* open) {
                             st.sun.azimuth * RAD2DEG, st.moon.altitude * RAD2DEG, astro::phaseName(st.moonPhase.phase),
                             st.moonPhase.fraction * 100.0f);
     }
+    if (ImGui::CollapsingHeader("Volumetric Clouds", ImGuiTreeNodeFlags_DefaultOpen)) {
+        CloudSettings& c = w.clouds;
+        done |= edit(changed, [&] { return ImGui::Checkbox("Enabled##clouds", &c.enabled); });
+        ImGui::SetItemTooltip("Ray-marched 3D clouds lit by the sun and sky (they replace the sky's painted clouds), plus\n"
+                              "CloudBank entities: add one to an entity with a Spline to lay a bank of cloud along it");
+        ImGui::BeginDisabled(!c.enabled);
+        done |= edit(changed, [&] { return ImGui::Checkbox("Sky Layer", &c.layer); });
+        ImGui::SetItemTooltip("The layer of cloud covering the sky. Off: only CloudBank entities");
+        ImGui::BeginDisabled(!c.layer);
+        done |= edit(changed, [&] { return ui::SliderFloat("Coverage", &c.coverage, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("0 clear .. 1 overcast");
+        done |= edit(changed, [&] { return ui::SliderFloat("Type", &c.type, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("0 flat, layered clouds .. 1 towering cumulus");
+        done |= edit(changed, [&] { return ui::SliderFloat("Base", &c.bottom, 0.0f, 8000.0f, "%.0f m"); });
+        ImGui::SetItemTooltip("Altitude of the layer's base");
+        done |= edit(changed, [&] { return ui::SliderFloat("Thickness", &c.thickness, 100.0f, 8000.0f, "%.0f m"); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Cloud Size", &c.shapeSize, 500.0f, 30000.0f, "%.0f m", ImGuiSliderFlags_Logarithmic); });
+        ImGui::SetItemTooltip("How big the cloud shapes are (the noise repeats at this size)");
+        ImGui::EndDisabled();
+        done |= edit(changed, [&] { return ui::SliderFloat("Density##clouds", &c.density, 0.0f, 4.0f); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Detail", &c.detail, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("0 smooth blobs .. 1 ragged, wispy edges");
+        done |= edit(changed, [&] { return ui::SliderFloat("Wisp Size", &c.detailSize, 50.0f, 5000.0f, "%.0f m", ImGuiSliderFlags_Logarithmic); });
+        done |= edit(changed, [&] { return ImGui::DragFloat3("Wind", &c.wind.x, 0.1f, -100.0f, 100.0f, "%.1f m/s"); });
+        ImGui::SetItemTooltip("How the clouds drift (x, up, z)");
+        done |= edit(changed, [&] { return ui::SliderFloat("Sky Light##clouds", &c.ambient, 0.0f, 3.0f); });
+        ImGui::SetItemTooltip("How much the sky lights them from all round (brighter undersides)");
+        done |= edit(changed, [&] { return ui::SliderFloat("Dark Edges", &c.powder, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("The darker rims of clouds lit from behind you");
+        done |= edit(changed, [&] { return ui::SliderFloat("Fade Distance", &c.distance, 5000.0f, 200000.0f, "%.0f m", ImGuiSliderFlags_Logarithmic); });
+        static constexpr const char* kQuality[] = {"Low", "Medium", "High"};
+        done |= edit(changed, [&] { return ImGui::Combo("Quality##clouds", &c.quality, kQuality, 3); });
+        ImGui::SetItemTooltip("Ray-march steps: Low 32, Medium 56, High 96 (at half resolution, smoothed over frames)");
+        done |= edit(changed, [&] { return ImGui::Checkbox("Shadows##clouds", &c.shadows); });
+        ImGui::SetItemTooltip("The clouds shade the ground (a map around the camera)");
+        if (c.shadows) {
+            done |= edit(changed, [&] { return ui::SliderFloat("Shadow Strength", &c.shadowStrength, 0.0f, 1.0f); });
+            done |= edit(changed, [&] { return ui::SliderFloat("Shadow Area", &c.shadowArea, 200.0f, 20000.0f, "%.0f m", ImGuiSliderFlags_Logarithmic); });
+            ImGui::SetItemTooltip("The square around the camera the shadows fall in");
+        }
+        ImGui::EndDisabled();
+    }
     const bool skyLights = sky.enabled && sky.drivesLight;
     if (skyLights) ImGui::TextDisabled("The sky sets the sun direction and the colors below, shown as they are now\n(turn off \"Sky lights the scene\" to set them by hand).");
 

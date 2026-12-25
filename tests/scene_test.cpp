@@ -26,7 +26,9 @@
 #include <engine/game/Registry.hpp>
 #include <engine/project/Project.hpp>
 #include <engine/project/QuickMenu.hpp>
+#include <engine/render/Clouds.hpp>
 #include <engine/render/GameView.hpp>
+#include <engine/scene/Spline.hpp>
 #include <engine/render/MaterialLibrary.hpp>
 #include <engine/render/SceneRenderer.hpp>
 #include <engine/script/Hud.hpp>
@@ -2128,7 +2130,38 @@ void particleEmitters() {
     }
 }
 
+/// Splines and cloud banks: the curve passes through its points, and both components (and the world's cloud
+/// settings) save and load.
+void splinesAndClouds() {
+    Spline sp{{{{0, 0, 0}, 1.0f}, {{10, 0, 0}, 2.0f}, {{10, 0, 10}, 1.0f}}, false};
+    check(spline::spans(sp) == 2 && Vector3Distance(spline::at(sp, 1.0f), {10, 0, 0}) < 1e-3f && Vector3Distance(spline::at(sp, 2.0f), {10, 0, 10}) < 1e-3f,
+          "a spline passes through its points");
+    check(std::abs(spline::widthAt(sp, 1.0f) - 2.0f) < 1e-4f && spline::widthAt(sp, 0.5f) > 1.0f && spline::widthAt(sp, 0.5f) < 2.0f, "...widths blend between them");
+    sp.closed = true;
+    check(spline::spans(sp) == 3 && Vector3Distance(spline::at(sp, 3.0f), {0, 0, 0}) < 1e-3f, "a closed one comes back to the start");
+    const auto samples = spline::sample(sp, MatrixTranslate(0, 50, 0), 4);
+    check(samples.size() == 13 && std::abs(samples[4].position.y - 50.0f) < 1e-3f, "samples come out in world space");
+
+    AssetManager assets{{}};
+    Scene scene(assets);
+    scene.world().clouds.enabled = true, scene.world().clouds.coverage = 0.7f, scene.world().clouds.wind = {1, 2, 3};
+    const entt::entity e = scene.create("Bank");
+    scene.registry().emplace<Spline>(e, sp);
+    scene.registry().emplace<CloudBank>(e, CloudBank{.width = 321.0f, .fill = 0.4f});
+    const std::string text = scene_io::toJson(scene);
+    Scene back(assets);
+    scene_io::fromJson(back, text);
+    const entt::entity b = back.find(scene.idOf(e));
+    const auto* bsp = back.registry().try_get<Spline>(b);
+    const auto* bank = back.registry().try_get<CloudBank>(b);
+    check(bsp && bsp->closed && bsp->points.size() == 3 && bsp->points[1].width == 2.0f && bsp->points[2].position.z == 10.0f, "a Spline saves and loads");
+    check(bank && bank->width == 321.0f && bank->fill == 0.4f, "a CloudBank saves and loads");
+    check(back.world().clouds.enabled && back.world().clouds.coverage == 0.7f && back.world().clouds.wind.z == 3.0f, "World Settings > Volumetric Clouds save and load");
+    check(scene_io::toJson(back) == text, "...byte-identical the second time");
+}
+
 int main() {
+    splinesAndClouds();
     ids();
     scriptDevices();
     commands();

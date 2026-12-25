@@ -26,4 +26,6 @@ layout(std140, binding = 0) uniform Frame {
     vec4 pointLightFn[MAX_POINT_LIGHTS];    // cos inner, light function pattern (0 none) + intensity * 0.9, its scale, speed
     vec4 blobCenter[BLOB_MAX];              // centre
     vec4 blobSize[BLOB_MAX];                // radii, bottom y
+    vec4 cloudShadowArea;   // the cloud shadow map: world xz of its corner, size (0: none), the plane's height
+    vec4 cloudShadowParams; // strength, -, -, -
 };

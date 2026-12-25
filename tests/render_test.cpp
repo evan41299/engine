@@ -3,6 +3,8 @@
 // Built with -DENGINE_RENDER_TESTS=ON.
 #include <cmath>
 #include "engine/gfx/Gfx.hpp"
+#include "engine/render/Clouds.hpp"
+#include "engine/scene/Spline.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -1811,11 +1813,13 @@ void volumetricClouds(AssetManager& assets, MaterialLibrary& materials) {
     pipeline.configure(settings);
     const int kW = std::getenv("RENDER_TEST_PNG") ? 960 : 480, kH = kW * 9 / 16; // bigger when looking at it
     const Camera3D cam{{0, 2, 0}, {0, 9, 20}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE}; // ground at the bottom, sky above
+    scene.world().clouds.shadows = false; // first just the clouds themselves (their shadow comes last)
     const auto shot = [&](bool on, int frames) {
         scene.world().clouds.enabled = on;
         for (int i = 0; i < frames - 1; ++i) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
         Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
-        if (const char* dir = std::getenv("RENDER_TEST_PNG")) ExportImage(img, TextFormat("%s/clouds_%s.png", dir, on ? "on" : "off"));
+        static int shotNumber = 0;
+        if (const char* dir = std::getenv("RENDER_TEST_PNG")) ExportImage(img, TextFormat("%s/clouds_%d_%s.png", dir, shotNumber++, on ? "on" : "off"));
         const auto* p = static_cast<const unsigned char*>(img.data);
         std::vector<unsigned char> px(p, p + kW * kH * 4);
         UnloadImage(img);
@@ -1835,6 +1839,33 @@ void volumetricClouds(AssetManager& assets, MaterialLibrary& materials) {
     check(sky > 4.0, "clouds show in the sky");
     check(ground < 0.5, "...not over the ground in front of them");
     check(flicker < 1.5, "...and hold still from frame to frame (temporal accumulation)");
+
+    // A cloud bank along a spline, low over the level, with the sky layer off: only it.
+    scene.world().clouds.layer = false;
+    const entt::entity bank = scene.create("Bank");
+    reg.get<TransformComponent>(bank).position = {0, 40, 160};
+    reg.emplace<Spline>(bank, Spline{{{{-80, 0, 0}, 1.0f}, {{0, 10, -10}, 1.4f}, {{80, 0, 0}, 1.0f}}, false});
+    reg.emplace<CloudBank>(bank, CloudBank{.width = 60.0f, .height = 40.0f});
+    const auto none = [&] { reg.remove<CloudBank>(bank); auto px = shot(true, 2); reg.emplace<CloudBank>(bank, CloudBank{.width = 60.0f, .height = 40.0f}); return px; }();
+    const auto banked = shot(true, 24);
+    const double bankDiff = region(none, banked, kH / 3, kH);
+    std::printf("     a spline cloud bank changes the sky by %.1f\n", bankDiff);
+    check(bankDiff > 1.0, "a CloudBank along a spline shows, with the sky layer off");
+
+    // Their shadow on the ground: an overcast layer darkens the floor, less with shadows off.
+    scene.world().clouds.layer = true, scene.world().clouds.coverage = 0.9f;
+    const auto brightness = [&](const std::vector<unsigned char>& a) {
+        double sum = 0;
+        for (int y = 0; y < kH / 6; ++y)
+            for (int x = 0; x < kW; ++x) sum += a[(y * kW + x) * 4] + a[(y * kW + x) * 4 + 1] + a[(y * kW + x) * 4 + 2];
+        return sum / (kH / 6 * kW * 3);
+    };
+    scene.world().clouds.shadows = false;
+    const double lit = brightness(shot(true, 4));
+    scene.world().clouds.shadows = true;
+    const double shaded = brightness(shot(true, 4));
+    std::printf("     floor %.1f without cloud shadows, %.1f with\n", lit, shaded);
+    check(shaded < lit - 2.0, "the clouds shade the ground");
 }
 
 int main() {

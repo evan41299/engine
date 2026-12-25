@@ -26,6 +26,7 @@
 #include "CoopHistory.hpp"
 #include "EditorGamepad.hpp"
 #include <engine/ui/ConsoleWindow.hpp>
+#include "SplineEditing.hpp"
 #include "ViewportTools.hpp"
 #include "WindowChrome.hpp"
 #include "Workspace.hpp"
@@ -107,6 +108,7 @@ private:
     void drawGizmo(Vector2 origin, Vector2 size);
     [[nodiscard]] entt::entity hitTest(Vector2 local) const; // entity under a viewport point
     viewport::Picker picker_;
+    SplineEditing splines_; // the selected entity's spline points in the viewport
 
     // ---- editor modes (EditorMode.hpp): the toolbar's Mode menu, Shift+1..9 ----
     void setMode(std::string_view name);

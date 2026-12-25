@@ -701,6 +701,7 @@ void EditorLayer::shortcuts() {
     if (ctrl && IsKeyPressed(KEY_X)) actions_->cut();
     if (ctrl && IsKeyPressed(KEY_V)) actions_->paste();
     if (ctrl && IsKeyPressed(KEY_D)) actions_->duplicate();
+    if (!playing() && splines_.keys(*scene_)) return actions_->commit(); // Delete / Esc on a selected spline point
     if (IsKeyPressed(KEY_DELETE)) actions_->remove();
     if (IsKeyPressed(KEY_ESCAPE)) ctx_->selection.clear();
     if (ctrl && IsKeyPressed(KEY_G)) actions_->group();
@@ -921,7 +922,7 @@ void EditorLayer::onRender(float alpha) {
             viewport::OverlayFlags shown = flags;
             if (!playing() && !mode().selectionBoxes()) shown.selection = false; // the mode shows it its own way
             viewport::drawHelpers(*scene_, ctx_->selection, shown);
-            if (!playing()) mode().drawWorld(*ctx_, renderCam_);
+            if (!playing()) mode().drawWorld(*ctx_, renderCam_), splines_.draw(*scene_, ctx_->selection, renderCam_);
         };
     if (playing())
         overlays.screen = [this] {
@@ -1026,7 +1027,14 @@ void EditorLayer::drawViewport() {
                     dl.AddLine({c.x, c.y - 9}, {c.x, c.y - 3}, col, w), dl.AddLine({c.x, c.y + 3}, {c.x, c.y + 9}, col, w);
                 }
             }
-            if (!placement_.active() && (playing() || mode().gizmo())) drawGizmo({min.x, min.y}, {size.x, size.y});
+            // Spline points first (Selection mode): a click on one, or Ctrl+click to add one, isn't the picker's.
+            bool splineUsed = false;
+            if (!playing() && !placement_.active() && mode().gizmo() && mode().picking()) {
+                const Workspace::Prefs& sp = workspace_->prefs();
+                const bool splineKeys = !camera_.capturingMouse() && !ImGui::GetIO().WantTextInput;
+                splineUsed = splines_.frame(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered, splineKeys, sp.snap, sp.snapMove);
+            }
+            if (!placement_.active() && (playing() || mode().gizmo()) && (playing() || !splines_.pointSelected())) drawGizmo({min.x, min.y}, {size.x, size.y});
 
             // Time of day, top-right of the viewport (when the level has a sky).
             bool overOverlay = false;
@@ -1075,7 +1083,8 @@ void EditorLayer::drawViewport() {
             }
             materialPicker();
             if (editingView() && (playing() || mode().picking())) {
-                boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !overOverlay && !quick && !mode().busy());
+                boxSelecting_ = picker_.update(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y},
+                                               imageHovered && !overOverlay && !quick && !mode().busy() && !splineUsed);
                 // Picking something brings hidden gizmos back (also in Play); clicking nothing / the sky
                 // hides them again if that's how they came back. G (by hand) keeps them either way.
                 bool& shown = workspace_->prefs().showGizmos;

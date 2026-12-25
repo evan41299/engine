@@ -561,7 +561,7 @@ template <class T> void readFields(const json& j, T& v) {
 
 /// Keys of "world" the engine itself writes; any other belongs to a plugin (Scene::pluginSettings).
 constexpr std::string_view kWorldKeys[] = {"sky",       "lightDir", "lightColor", "lightIntensity", "ambientSky", "ambientGround", "ambientIntensity",
-                                           "fogColor",  "fogDensity", "exposure", "background", "gravity",  "playerPrefab", "players", "partition"};
+                                           "fogColor",  "fogDensity", "exposure", "background", "gravity",  "playerPrefab", "players", "partition", "clouds"};
 
 json writeWorld(const Scene& scene) {
     const WorldSettings& w = scene.world();
@@ -572,6 +572,7 @@ json writeWorld(const Scene& scene) {
             {"background", w.background},     {"gravity", w.gravity}, {"playerPrefab", w.playerPrefab},
             {"partition", writeFields(w.partition)}};
     if (w.players.override) j["players"] = writeFields(w.players);
+    if (w.clouds.enabled || w.clouds.coverage != CloudSettings{}.coverage) j["clouds"] = writeFields(w.clouds); // older files stay as they were
     for (const auto& [key, text] : scene.pluginSettings())
         if (std::ranges::find(kWorldKeys, key) == std::end(kWorldKeys)) j[key] = json::parse(text);
     return j;
@@ -594,6 +595,8 @@ void readWorld(const json& j, Scene& scene) {
     w.playerPrefab = j.value("playerPrefab", w.playerPrefab);
     if (const auto it = j.find("sky"); it != j.end() && it->is_object()) readSky(*it, w.sky);
     if (const auto it = j.find("partition"); it != j.end()) readFields(*it, w.partition);
+    w.clouds = {};
+    if (const auto it = j.find("clouds"); it != j.end()) readFields(*it, w.clouds);
     w.players = {};
     if (const auto it = j.find("players"); it != j.end()) {
         readFields(*it, w.players);

@@ -1,6 +1,8 @@
 #pragma once
 #include <array>
 
+#include <raylib.h>
+
 #include <swaggi/atlas.h>
 
 namespace eng {
@@ -13,6 +15,14 @@ struct GIFrame {
     float normalBias = 0.25f, visMargin = 0.0f, intensity = 1.0f;
     std::array<float, 3> focus{}; // where the windows were centred (gi.glsl's giFocus)
     [[nodiscard]] bool active() const noexcept { return texture != 0 && levels.count > 0; }
+};
+
+/// The clouds' shadow on the ground this frame (CloudRenderer::shadow), for the lit shaders.
+struct CloudShadowFrame {
+    unsigned texture = 0; // transmittance in r
+    Vector4 area{};       // world xz of the corner, size, the plane's height
+    float strength = 0.0f;
+    [[nodiscard]] bool active() const noexcept { return texture != 0 && strength > 0.0f; }
 };
 
 /// Contact shadows (ViewBuffers::resolveContactShadows): what the lit shader multiplies indirect light by.

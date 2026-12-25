@@ -28,7 +28,8 @@ struct SkySettings {
 /// Volumetric clouds: a ray-marched layer between two altitudes (content/shaders/clouds.fs), lit by the sun
 /// and the sky. The shape is tiling noise broken up by the coverage; CloudShape entities add their own.
 struct CloudSettings {
-    bool enabled = false;
+    bool enabled = false;         // volumetric clouds at all (the layer and CloudBank entities)
+    bool layer = true;            // the sky layer (off: only CloudBank entities)
     float bottom = 1500.0f;       // m: the layer's base altitude
     float thickness = 2500.0f;    // m: from base to the highest tops
     float coverage = 0.45f;       // 0 clear .. 1 overcast
@@ -42,7 +43,19 @@ struct CloudSettings {
     float powder = 0.6f;          // darker edges towards the sun
     float distance = 60000.0f;    // m: where they've faded into the haze
     int quality = 1;              // 0 low, 1 medium, 2 high (ray-march steps)
+    bool shadows = true;          // shadows on the ground (the sun through the clouds)
+    float shadowStrength = 0.85f; // 0..1
+    float shadowArea = 3000.0f;   // m: the square around the camera they fall in
 };
+
+template <class T, class F>
+    requires std::is_same_v<std::remove_const_t<T>, CloudSettings>
+void visitFields(T& c, F&& f) {
+    f("enabled", c.enabled), f("layer", c.layer), f("bottom", c.bottom), f("thickness", c.thickness), f("coverage", c.coverage);
+    f("density", c.density), f("type", c.type), f("shapeSize", c.shapeSize), f("detailSize", c.detailSize), f("detail", c.detail);
+    f("wind", c.wind), f("ambient", c.ambient), f("powder", c.powder), f("distance", c.distance), f("quality", c.quality);
+    f("shadows", c.shadows), f("shadowStrength", c.shadowStrength), f("shadowArea", c.shadowArea);
+}
 
 /// World partition: the level is a grid of cells (the terrain's tiles); during Play, entities in cells
 /// far from every player (or the camera, without players) are put away and come back when someone

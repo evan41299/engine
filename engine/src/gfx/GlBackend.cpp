@@ -255,33 +255,40 @@ void unbindTexture(int unit, bool cubemap) {
     if (unit) rlActiveTextureSlot(0);
 }
 void setMinFilterMipmapped(unsigned texture) { rlTextureParameters(texture, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_MIP_LINEAR); }
-unsigned createTexture3D(const void* rgba8, int w, int h, int d) {
+namespace {
+constexpr unsigned k3D = 0x806F, k2DArray = 0x8C1A;
+// A 3D texture or a 2D array: RGBA8, repeating, trilinear (an array's mips stay per layer; a 3D texture's shrink in depth too).
+unsigned createVolume(unsigned target, const void* rgba8, int w, int h, int d) {
     static const auto genTextures = fn<void (*)(int, unsigned*)>("glGenTextures");
     static const auto bindTexture = fn<void (*)(unsigned, unsigned)>("glBindTexture");
     static const auto texImage3D = fn<void (*)(unsigned, int, int, int, int, int, int, unsigned, unsigned, const void*)>("glTexImage3D");
     static const auto texParameteri = fn<void (*)(unsigned, unsigned, int)>("glTexParameteri");
     static const auto generateMipmap = fn<void (*)(unsigned)>("glGenerateMipmap");
     if (!genTextures || !bindTexture || !texImage3D || !texParameteri) return 0;
-    constexpr unsigned k3D = 0x806F;
     unsigned id = 0;
     genTextures(1, &id);
     rlActiveTextureSlot(0);
-    bindTexture(k3D, id);
-    texImage3D(k3D, 0, 0x8058 /* GL_RGBA8 */, w, h, d, 0, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, rgba8);
-    for (const unsigned wrap : {0x2802u, 0x2803u, 0x8072u}) texParameteri(k3D, wrap, 0x2901 /* GL_REPEAT */);
-    texParameteri(k3D, 0x2800 /* MAG */, 0x2601 /* LINEAR */);
-    texParameteri(k3D, 0x2801 /* MIN */, generateMipmap ? 0x2703 /* LINEAR_MIPMAP_LINEAR */ : 0x2601);
-    if (generateMipmap) generateMipmap(k3D);
-    bindTexture(k3D, 0);
+    bindTexture(target, id);
+    texImage3D(target, 0, 0x8058 /* GL_RGBA8 */, w, h, d, 0, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, rgba8);
+    for (const unsigned wrap : {0x2802u, 0x2803u, 0x8072u}) texParameteri(target, wrap, 0x2901 /* GL_REPEAT */);
+    texParameteri(target, 0x2800 /* MAG */, 0x2601 /* LINEAR */);
+    texParameteri(target, 0x2801 /* MIN */, generateMipmap ? 0x2703 /* LINEAR_MIPMAP_LINEAR */ : 0x2601);
+    if (generateMipmap) generateMipmap(target);
+    bindTexture(target, 0);
     return id;
 }
-void bindTexture3D(int unit, unsigned texture) {
+void bindVolume(unsigned target, int unit, unsigned texture) {
     static const auto bindTexture = fn<void (*)(unsigned, unsigned)>("glBindTexture");
     if (!bindTexture) return;
     rlActiveTextureSlot(unit);
-    bindTexture(0x806F, texture);
+    bindTexture(target, texture);
     rlActiveTextureSlot(0);
 }
+} // namespace
+unsigned createTexture3D(const void* rgba8, int w, int h, int d) { return createVolume(k3D, rgba8, w, h, d); }
+unsigned createTextureArray(const void* rgba8, int w, int h, int layers) { return createVolume(k2DArray, rgba8, w, h, layers); }
+void bindTexture3D(int unit, unsigned texture) { bindVolume(k3D, unit, texture); }
+void bindTextureArray(int unit, unsigned texture) { bindVolume(k2DArray, unit, texture); }
 int generateMipmaps(unsigned texture, int width, int height, int format) {
     using GenerateMipmap = void (*)(unsigned target);
     static const auto generate = rlGetVersion() >= RL_OPENGL_33 ? fn<GenerateMipmap>("glGenerateMipmap") : nullptr;

@@ -1,0 +1,23 @@
+{
+  "material": "engine:materials/MasterLit.material.glsl",
+  "params": {
+    "baseColor": [
+      0.55,
+      0.57,
+      0.6
+    ],
+    "secondColor": [
+      0.4,
+      0.42,
+      0.45
+    ],
+    "colorVariation": 0.3,
+    "patternScale": 4.0,
+    "roughness": 0.35,
+    "metallic": 0.9,
+    "weatherPorosity": 0.05,
+    "weatherDrops": true,
+    "weatherDrips": true,
+    "weatherEffectScale": 0.5
+  }
+}

@@ -1136,7 +1136,38 @@ towards the sun with two phase lobes and three octaves of multiple scattering, p
 
 Scripts: `world.setWeather(on)`, `world.setRain(0..1)` / `getRain()`, `world.setWetness(0..1)` / `getWetness()`.
 
-Snow, puddles and ripples, and drips on props are planned as further per-material Weather flags.
+**Rain on surfaces (per material).** MasterLit's **Weather** group has these toggles. Every toggle is a uniform branch, so an effect that's off costs nothing:
+
+| Flag | What it does | Use it on |
+|---|---|---|
+| **Ripples** (on by default) | Animated rings where drops land on flat ground. They're strongest in puddles and look like splash marks on wet ground. | Floors, roads |
+| **Puddles**, **Puddle Amount**, **Puddle Size** | Flat mirror water pools on open, level ground and grows as **Wetness** rises, with a soaked ring around each puddle. | Roads, pavers, courtyards |
+| **Drops** | Beads of water land, sit, then shrink away. They last longer in heavier rain. | Small and medium props |
+| **Drips** | Glossy rivulets run down vertical faces, each column at its own pace. | Walls, props |
+| **Effect Scale** | The size of the ripples, drops and drips. Use smaller values on small props. | |
+
+These effects only appear in the open, where rain reaches. Under a roof, under the awning, or under clouds that aren't raining (with **Only Under Clouds**), surfaces stay dry. The textures come from Ben Cloward's rain-shader series and live in `content/textures/weather/`:
+
+- `ripples`: R ring gradient, GB normal, A time offset.
+- `drops`: RG normal, B time offset, A mask.
+- `drips`: RG normal, B streak, A column offset.
+- `distortion`: noise used for the puddle shapes.
+
+They're packed into one texture array, loaded the first time it rains, on texture unit 17. A GPU with only 16 texture units (such as a Pi 5) still gets wet surfaces, but not these four effects. The Demo project has ready-made materials: `WetAsphalt`, `WetPavers`, `WetConcrete`, `WetWood`, `WetMetal` and `WetPaint`.
+
+**Cost when it's off.** With Weather off there's no shelter pass, no rain draw, and the textures are never loaded. Lit materials run a single uniform branch. With Volumetric Clouds off, none of the cloud passes run.
+
+**Demo level.** `projects/Demo/assets/scenes/Weather.scene.json` is a rainy street:
+
+- puddled asphalt and pavers, and walls with drips;
+- a bus shelter and a shop awning that keep the ground under them dry;
+- crates, barrels, a car and a bench with drops and drips;
+- street lamps reflecting in the puddles;
+- an overcast sky with a raining storm cloud far down the street.
+
+Keys: **1** drizzle, **2** rain, **3** downpour, **0** clear (the ground dries slowly), **C** cloud cover, **H** hide the help (`scripts/weather_control.swag`).
+
+Snow, with surfaces building up, is next.
 
 **Fog over the sky.** **World Settings > Fog > Height** sets how deep the fog layer is above the camera. The sky and the clouds are fogged by the length of the path out through that layer, using the same exp² falloff as geometry. The horizon gets the most fog and straight up the least. A height of 0 leaves the sky unfogged.
 

@@ -2,6 +2,7 @@
 #include "engine/gfx/Gfx.hpp"
 
 #include <algorithm>
+#include <array>
 #include <fstream>
 #include <sstream>
 
@@ -9,6 +10,7 @@
 #include <raymath.h>
 
 #include "engine/core/Log.hpp"
+#include "engine/core/Platform.hpp"
 #include "engine/render/FrameBlock.hpp"
 #include "engine/render/Instancing.hpp"
 #include "engine/render/ParamJson.hpp"
@@ -44,6 +46,9 @@ namespace {
 constexpr std::array<int, 7> kTextureSlots{0, 1, 2, 3, 4, 5, 6};
 constexpr int kCloudShadowUnit = 10;
 constexpr int kShelterUnit = 16; // past GL 3.3's promised 16: only where the driver has more (caps().textureUnits)
+constexpr int kWeatherTexUnit = 17; // the rain's surface textures (ripples, drops, drips, puddle noise): same
+constexpr int kWeatherTexSize = 512;
+constexpr std::array<const char*, 4> kWeatherTextures{"ripples", "drops", "drips", "distortion"}; // its layers, in weather.glsl's order
 constexpr int kShadowSlot = 11;
 // The GI probe atlas: a texture unit past raylib's material maps (0..11), so DrawMesh never touches it.
 constexpr int kGIUnit = 12;
@@ -60,12 +65,12 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin",
     "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus", "sceneDepthEnabled",
     "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce",
-    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane", "lodFade", "lodLevel", "cloudShadowMap", "shelterMap"};
+    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane", "lodFade", "lodLevel", "cloudShadowMap", "shelterMap", "weatherTex"};
 enum Global {
     ShadowMap, GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
     SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, SceneDepthEnabled,
     AOEnabled, AOBuffer, AOScale, AOMultiBounce, ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
-    LodFade, LodLevel, CloudShadowMap, ShelterMap, GlobalEnd
+    LodFade, LodLevel, CloudShadowMap, ShelterMap, WeatherTex, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -93,12 +98,14 @@ void releaseEngineTextureUnits() {
     for (const int unit : {kGIBufferUnits[0], kGIBufferUnits[1], kGIBufferUnits[2], kGIUnit, kGINormalUnit, kAOUnit, kReflectionUnit, kCloudShadowUnit})
         gfx::unbindTexture(unit);
     if (gfx::caps().textureUnits > kShelterUnit) gfx::unbindTexture(kShelterUnit);
+    if (gfx::caps().textureUnits > kWeatherTexUnit) gfx::bindTextureArray(kWeatherTexUnit, 0);
 }
 
 MaterialLibrary::MaterialLibrary(AssetManager& assets) : assets_(assets), generation_(assets.generation()) {}
 
 MaterialLibrary::~MaterialLibrary() {
     if (frameBuffer_) gfx::destroyBuffer(frameBuffer_);
+    if (weatherTex_) gfx::destroyTexture(weatherTex_);
     for (auto& [key, p] : programs_) unloadProgram(*p);
     for (auto& [name, t] : fallbacks_) UnloadTexture(t);
     if (scratch_.maps) MemFree(scratch_.maps); // textures/shader belong to others
@@ -172,6 +179,9 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     auto vs = shader::preprocess(std::string(post ? kPostVertexTemplate : kVertexTemplate), reader, dialect, post ? std::string() : p.key);
     auto fsb = shader::preprocess(std::string(post ? kPostFragmentTemplate : kFragmentTemplate), reader, dialect, p.key);
     if (p.instancedVariant) vs.code = withDefine(std::move(vs.code), "INSTANCED"), fsb.code = withDefine(std::move(fsb.code), "INSTANCED");
+    // The rain's surface textures (an array sampler) only where there's a unit for them: an array sampler left on unit 0
+    // beside 2D ones would fail every draw.
+    if (gfx::caps().textureUnits > kWeatherTexUnit) fsb.code = withDefine(std::move(fsb.code), "WEATHER_TEXTURES");
 
     p.diagnostics = vs.problems;
     p.diagnostics.insert(p.diagnostics.end(), fsb.problems.begin(), fsb.problems.end());
@@ -395,6 +405,30 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
 
 bool MaterialLibrary::shelterOn() const noexcept { return weather_.shelter != 0 && gfx::caps().textureUnits > kShelterUnit; }
 
+bool MaterialLibrary::weatherTexOn() {
+    if (!weather_.active() || gfx::caps().textureUnits <= kWeatherTexUnit) return false;
+    if (!weatherTexTried_) { // loaded the first time it rains, never when weather stays off
+        weatherTexTried_ = true;
+        std::vector<unsigned char> layers;
+        layers.reserve(static_cast<size_t>(kWeatherTexSize) * kWeatherTexSize * 4 * kWeatherTextures.size());
+        for (const char* name : kWeatherTextures) {
+            const auto file = assets_.path(std::string("engine:textures/weather/") + name + ".png");
+            Image img = LoadImage(utf8Generic(file).c_str());
+            if (!img.data) {
+                TraceLog(LOG_WARNING, "WEATHER: %s is missing: no ripples, puddles, drops or drips", utf8Generic(file).c_str());
+                return false;
+            }
+            ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+            ImageResize(&img, kWeatherTexSize, kWeatherTexSize);
+            const auto* p = static_cast<const unsigned char*>(img.data);
+            layers.insert(layers.end(), p, p + static_cast<size_t>(kWeatherTexSize) * kWeatherTexSize * 4);
+            UnloadImage(img);
+        }
+        weatherTex_ = gfx::createTextureArray(layers.data(), kWeatherTexSize, kWeatherTexSize, static_cast<int>(kWeatherTextures.size()));
+    }
+    return weatherTex_ != 0;
+}
+
 void MaterialLibrary::setWeather(const WeatherFrame& weather) noexcept {
     weather_ = weather;
     ++frame_;
@@ -592,7 +626,7 @@ void MaterialLibrary::uploadFrame() {
         if (cloudShadow_.active())
             f.cloudShadowArea = v4(cloudShadow_.area), f.cloudShadowParams = {cloudShadow_.strength, 0.0f, 0.0f, 0.0f};
         if (weather_.active()) {
-            f.weather = {weather_.wetness, weather_.rain, 0.0f, 0.0f};
+            f.weather = {weather_.wetness, weather_.rain, cloudShadow_.texture && cloudShadow_.rainMask ? 1.0f : 0.0f, weatherTexOn() ? 1.0f : 0.0f};
             if (shelterOn()) f.shelterArea = v4(weather_.shelterArea);
         }
         gfx::updateUniformBuffer(frameBuffer_, &f, sizeof f);
@@ -624,6 +658,7 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
         };
         if (cloudShadow_.active()) set(CloudShadowMap, &kCloudShadowUnit, gfx::Uniform::Int);
         if (shelterOn()) set(ShelterMap, &kShelterUnit, gfx::Uniform::Int);
+        if (gfx::caps().textureUnits > kWeatherTexUnit) set(WeatherTex, &kWeatherTexUnit, gfx::Uniform::Int); // always: never left on a 2D unit
         const int gi = gi_.active() ? 1 : 0;
         set(GIEnabled, &gi, gfx::Uniform::Int);
         if (gi) {
@@ -692,6 +727,7 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
     if (ao_.active()) gfx::bindTexture(kAOUnit, ao_.texture);
     if (cloudShadow_.active()) gfx::bindTexture(kCloudShadowUnit, cloudShadow_.texture);
     if (shelterOn()) gfx::bindTexture(kShelterUnit, weather_.shelter);
+    if (weatherTexOn()) gfx::bindTextureArray(kWeatherTexUnit, weatherTex_);
     if (gi_.active()) { // raylib's DrawMesh binds units 0..11 only: put the atlas on its own unit
         gfx::bindTexture(kGIUnit, gi_.texture);
         if (giBuffer_.active())

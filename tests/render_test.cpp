@@ -1953,6 +1953,44 @@ void weatherAndFog(AssetManager& assets, MaterialLibrary& materials) {
     std::printf("     open ground %.1f dry, %.1f wet; under the roof %.1f dry, %.1f wet\n", at(dry, open), at(wet, open), at(dry, covered), at(wet, covered));
     check(at(wet, open) < at(dry, open) - 8.0, "rain wets open ground (darker)");
     check(std::abs(at(wet, covered) - at(dry, covered)) < 3.0, "...but not the ground under a roof (the shelter map)");
+    // Puddles (WetAsphalt): flat mirrors among the darkened ground, so some of the floor gets brighter when wet.
+    const auto brighter = [&](const std::vector<unsigned char>& a, const std::vector<unsigned char>& b) {
+        int n = 0, up = 0; // the open floor in the lower third (rows are bottom-up)
+        for (int y = 0; y < kH / 3; ++y)
+            for (int x = 0; x < kW / 2; ++x, ++n) {
+                const size_t i = static_cast<size_t>((y * kW + x) * 4);
+                up += b[i] + b[i + 1] + b[i + 2] > a[i] + a[i + 1] + a[i + 2] + 30;
+            }
+        return static_cast<double>(up) / n;
+    };
+    reg.get<MeshRenderer>(floor).material = "materials/WetAsphalt.mat.json";
+    const entt::entity crate = scene.create("Crate");
+    reg.get<TransformComponent>(crate).position = {-1.2f, 0.5f, 2.5f};
+    reg.emplace<MeshRenderer>(crate, MeshRenderer{assets.model("builtin:cube"), WHITE, "materials/WetWood.mat.json", false});
+    w.enabled = false;
+    const auto dryAsphalt = shot("asphalt_dry", 3);
+    w.enabled = true, w.rain = 0.0f, w.wetness = 1.0f;
+    const auto puddles = shot("puddles", 3);
+    std::printf("     puddles: %.1f%% of the open floor brighter when wet (plain material: %.1f%%)\n", brighter(dryAsphalt, puddles) * 100.0,
+                brighter(dry, wet) * 100.0);
+    check(brighter(dryAsphalt, puddles) > 0.03 && brighter(dryAsphalt, puddles) > brighter(dry, wet) * 3.0, "puddles pool on the ground (WetAsphalt)");
+    // Drops and drips (WetWood): the crate's faces change as it rains on them (not just the streaks in front).
+    w.rain = 1.0f;
+    const auto onCrate = [&](const std::vector<unsigned char>& a, const std::vector<unsigned char>& b) {
+        const Vector2 c = GetWorldToScreenEx({-1.2f, 0.5f, 2.5f}, cam, kW, kH);
+        double d = 0;
+        int n = 0;
+        for (int y = kH - 1 - static_cast<int>(c.y) - 12; y < kH - 1 - static_cast<int>(c.y) + 12; ++y)
+            for (int x = static_cast<int>(c.x) - 12; x < static_cast<int>(c.x) + 12; ++x, ++n)
+                for (int k = 0; k < 3; ++k) d += std::abs(a[static_cast<size_t>((y * kW + x) * 4 + k)] - b[static_cast<size_t>((y * kW + x) * 4 + k)]);
+        return d / (n * 3);
+    };
+    const auto rainOnProps = shot("props_rain", 3);
+    std::printf("     drops and drips change the crate by %.1f\n", onCrate(puddles, rainOnProps));
+    check(onCrate(puddles, rainOnProps) > 1.5, "drops and drips on props in the rain (WetWood)");
+    reg.destroy(crate);
+    reg.get<MeshRenderer>(floor).material = "";
+
     w.wetness = 0.0f, w.rain = 1.0f;
     const auto raining = shot("rain", 3);
     double diff = 0;

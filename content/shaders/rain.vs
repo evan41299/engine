@@ -52,7 +52,7 @@ void main() {
         vec3 dir = normalize(vel), side = normalize(cross(dir, cameraPos - p)) * box.z;
         w = p + side * q.x - dir * box.y * q.y;
         float d = length(p - cameraPos);
-        vFade = (1.0 - smoothstep(box.x * 0.3, box.x * 0.5, d)) * smoothstep(0.2, 0.6, d); // hide the box's edges, and drops in your face
+        vFade = (1.0 - smoothstep(box.x * 0.3, box.x * 0.5, d)) * smoothstep(box.x * 0.06, box.x * 0.18, d); // each layer only past its own near distance, hide the box's edges, and drops in your face
     } else {
         // A splash: every 1/rate seconds a new spot (per instance), a moment's life on the surface there.
         float rate = 2.5, t = time * rate + hash(id);

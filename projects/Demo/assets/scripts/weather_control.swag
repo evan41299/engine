@@ -1,0 +1,42 @@
+// Weather demo controls: 1 drizzle, 2 rain, 3 downpour, 0 clear (the rain eases off, the ground dries slowly),
+// C cycles the cloud cover, H hides the help. Put it on any entity in a scene with World Settings > Weather on.
+arg wetSeconds = 8.0     // @range(1,120) How long the ground takes to soak through
+arg drySeconds = 40.0    // @range(1,600) ...and to dry out again once it stops
+
+targetRain is 0.0
+showHelp is true
+covers is [0.25, 0.55, 0.85]
+coverIndex is 2
+
+on begin
+    input.bind("clear", "0"); input.bind("drizzle", "1"); input.bind("rain", "2"); input.bind("downpour", "3")
+    input.bind("clouds", "c"); input.bind("help", "h")
+    world.setWeather(true)
+    targetRain = world.getRain()
+
+when tick
+    if input.pressed("clear") then targetRain = 0.0
+    if input.pressed("drizzle") then targetRain = 0.25
+    if input.pressed("rain") then targetRain = 0.6
+    if input.pressed("downpour") then targetRain = 1.0
+    if input.pressed("help") then showHelp = not showHelp
+    if input.pressed("clouds")
+        coverIndex = (coverIndex + 1) % covers.count
+        world.setClouds(covers[coverIndex])
+
+    // Rain changes over a few seconds; wetness follows it, soaking fast and drying slow.
+    rain is world.getRain()
+    world.setRain(rain + clamp(targetRain - rain, -deltaTime * 0.25, deltaTime * 0.25))
+    wet is world.getWetness()
+    goal is min(1.0, targetRain * 1.4)
+    if goal > wet
+        world.setWetness(min(goal, wet + deltaTime / wetSeconds))
+    else
+        world.setWetness(max(goal, wet - deltaTime / drySeconds))
+
+    if showHelp
+        hud.rect(16, 16, 330, 118, rgb(0, 0, 0, 140))
+        hud.text("1 drizzle  2 rain  3 downpour  0 clear", 26, 26, 18, white)
+        hud.text("C clouds   H hide this", 26, 50, 18, white)
+        hud.text("rain {round(world.getRain() * 100)}%   wet {round(world.getWetness() * 100)}%", 26, 80, 18, rgb(170, 210, 255))
+        hud.text("WASD walk, mouse look, shift run", 26, 104, 16, rgb(200, 200, 200))

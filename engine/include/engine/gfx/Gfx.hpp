@@ -148,6 +148,12 @@ void unbindTexture(int unit, bool cubemap = false);
 void setMinFilterMipmapped(unsigned texture);
 /// A tiling 3D texture (RGBA8, trilinear with mips, repeating): volume noise.
 [[nodiscard]] unsigned createTexture3D(const void* rgba8, int w, int h, int d);
+/// RGBA8 layers stacked (w x h each, `layers` of them, mipmapped, repeating): a sampler2DArray.
+[[nodiscard]] unsigned createTextureArray(const void* rgba8, int w, int h, int layers);
+void bindTextureArray(int unit, unsigned texture); // 0 unbinds; leaves unit 0 active
+/// RGBA8 layers stacked (w x h each, `layers` of them, mipmapped, repeating): a sampler2DArray.
+[[nodiscard]] unsigned createTextureArray(const void* rgba8, int w, int h, int layers);
+void bindTextureArray(int unit, unsigned texture); // 0 unbinds; leaves unit 0 active
 void bindTexture3D(int unit, unsigned texture); // 0 unbinds; leaves unit 0 active // trilinear minification (a blur that reads higher mips)
 /// Rebuilds all mip levels from level 0 and returns how many there are (quiet, unlike rlGenTextureMipmaps).
 int generateMipmaps(unsigned texture, int width, int height, int format);

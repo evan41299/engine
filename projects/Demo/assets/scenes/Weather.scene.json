@@ -1,0 +1,3858 @@
+{
+ "version": 2,
+ "world": {
+  "sky": {
+   "cloudCover": 0.85,
+   "cloudSpeed": 1.0,
+   "date": [
+    2026,
+    10,
+    21
+   ],
+   "drivesLight": true,
+   "enabled": true,
+   "latitude": 47.6,
+   "longitude": -122.3,
+   "sunSize": 1.0,
+   "timeOfDay": 17.6,
+   "timeRunning": false,
+   "timeScale": 60.0,
+   "utcOffset": -7.0
+  },
+  "fogColor": [
+   150,
+   158,
+   170,
+   255
+  ],
+  "fogDensity": 0.0025,
+  "fogHeight": 60,
+  "clouds": {
+   "enabled": true,
+   "layers": 2,
+   "bottom": 900,
+   "thickness": 1800,
+   "coverage": 0.85,
+   "type": 0.3,
+   "layerDensity": 1.1,
+   "shapeSize": 4000,
+   "layer2Bottom": 4500,
+   "layer2Thickness": 800,
+   "layer2Coverage": 0.7,
+   "layer2Type": 0.2,
+   "layer2Density": 0.7,
+   "layer2Size": 8000,
+   "breakup": 0.4,
+   "density": 1.2,
+   "shadows": true,
+   "shadowStrength": 0.8,
+   "quality": 1
+  },
+  "weather": {
+   "enabled": true,
+   "rain": 0.6,
+   "underClouds": false,
+   "wetness": 0.85,
+   "slant": [
+    1.5,
+    0.5
+   ],
+   "dropSize": 1.0,
+   "shafts": 1.5
+  }
+ },
+ "entities": [
+  {
+   "Tag": "Ground",
+   "Transform": {
+    "position": [
+     0,
+     -0.25,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     220,
+     0.5,
+     220
+    ]
+   },
+   "Id": "3e00000000003e00",
+   "MeshRenderer": {
+    "material": "materials/WetAsphalt.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Road",
+   "Transform": {
+    "position": [
+     0,
+     0.01,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     10,
+     0.02,
+     90
+    ]
+   },
+   "Id": "3e00000000003e01",
+   "MeshRenderer": {
+    "material": "materials/WetAsphalt.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     235,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Sidewalk",
+   "Transform": {
+    "position": [
+     -7,
+     0.08,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     4,
+     0.16,
+     90
+    ]
+   },
+   "Id": "3e00000000003e02",
+   "MeshRenderer": {
+    "material": "materials/WetPavers.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Curb",
+   "Transform": {
+    "position": [
+     -5.07,
+     0.09,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.14,
+     0.18,
+     90
+    ]
+   },
+   "Id": "3e00000000003e03",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Sidewalk",
+   "Transform": {
+    "position": [
+     7,
+     0.08,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     4,
+     0.16,
+     90
+    ]
+   },
+   "Id": "3e00000000003e04",
+   "MeshRenderer": {
+    "material": "materials/WetPavers.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Curb",
+   "Transform": {
+    "position": [
+     5.07,
+     0.09,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.14,
+     0.18,
+     90
+    ]
+   },
+   "Id": "3e00000000003e05",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Building",
+   "Transform": {
+    "position": [
+     -14,
+     5.5,
+     -33.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     10,
+     11,
+     14
+    ]
+   },
+   "Id": "3e00000000003e06",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     225,
+     228,
+     235,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Parapet",
+   "Transform": {
+    "position": [
+     -9.2,
+     11.3,
+     -33.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     14
+    ]
+   },
+   "Id": "3e00000000003e07",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Building",
+   "Transform": {
+    "position": [
+     -14,
+     3.5,
+     -16.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     10,
+     7,
+     14
+    ]
+   },
+   "Id": "3e00000000003e08",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Parapet",
+   "Transform": {
+    "position": [
+     -9.2,
+     7.3,
+     -16.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     14
+    ]
+   },
+   "Id": "3e00000000003e09",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Building",
+   "Transform": {
+    "position": [
+     -14,
+     7.0,
+     -1.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     10,
+     14,
+     12
+    ]
+   },
+   "Id": "3e00000000003e0a",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     225,
+     228,
+     235,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Parapet",
+   "Transform": {
+    "position": [
+     -9.2,
+     14.3,
+     -1.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     12
+    ]
+   },
+   "Id": "3e00000000003e0b",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Building",
+   "Transform": {
+    "position": [
+     -14,
+     4.5,
+     14.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     10,
+     9,
+     14
+    ]
+   },
+   "Id": "3e00000000003e0c",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Parapet",
+   "Transform": {
+    "position": [
+     -9.2,
+     9.3,
+     14.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     14
+    ]
+   },
+   "Id": "3e00000000003e0d",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Building",
+   "Transform": {
+    "position": [
+     -14,
+     6.0,
+     31.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     10,
+     12,
+     14
+    ]
+   },
+   "Id": "3e00000000003e0e",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     225,
+     228,
+     235,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Parapet",
+   "Transform": {
+    "position": [
+     -9.2,
+     12.3,
+     31.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     14
+    ]
+   },
+   "Id": "3e00000000003e0f",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Building",
+   "Transform": {
+    "position": [
+     14,
+     4.0,
+     -33.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     10,
+     8,
+     14
+    ]
+   },
+   "Id": "3e00000000003e10",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     225,
+     228,
+     235,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Parapet",
+   "Transform": {
+    "position": [
+     9.2,
+     8.3,
+     -33.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     14
+    ]
+   },
+   "Id": "3e00000000003e11",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Building",
+   "Transform": {
+    "position": [
+     14,
+     6.5,
+     -16.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     10,
+     13,
+     14
+    ]
+   },
+   "Id": "3e00000000003e12",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Parapet",
+   "Transform": {
+    "position": [
+     9.2,
+     13.3,
+     -16.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     14
+    ]
+   },
+   "Id": "3e00000000003e13",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Building",
+   "Transform": {
+    "position": [
+     14,
+     5.0,
+     -1.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     10,
+     10,
+     12
+    ]
+   },
+   "Id": "3e00000000003e14",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     225,
+     228,
+     235,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Parapet",
+   "Transform": {
+    "position": [
+     9.2,
+     10.3,
+     -1.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     12
+    ]
+   },
+   "Id": "3e00000000003e15",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Building",
+   "Transform": {
+    "position": [
+     14,
+     7.5,
+     14.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     10,
+     15,
+     14
+    ]
+   },
+   "Id": "3e00000000003e16",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     250,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Parapet",
+   "Transform": {
+    "position": [
+     9.2,
+     15.3,
+     14.5
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     14
+    ]
+   },
+   "Id": "3e00000000003e17",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Building",
+   "Transform": {
+    "position": [
+     14,
+     3.5,
+     31.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     10,
+     7,
+     14
+    ]
+   },
+   "Id": "3e00000000003e18",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     225,
+     228,
+     235,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Parapet",
+   "Transform": {
+    "position": [
+     9.2,
+     7.3,
+     31.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     14
+    ]
+   },
+   "Id": "3e00000000003e19",
+   "MeshRenderer": {
+    "material": "materials/WetConcrete.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Shelter Post",
+   "Transform": {
+    "position": [
+     6.97,
+     1.3,
+     2.3
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.08,
+     2.6,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e1a",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Shelter Post",
+   "Transform": {
+    "position": [
+     8.23,
+     1.3,
+     2.3
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.08,
+     2.6,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e1b",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Shelter Post",
+   "Transform": {
+    "position": [
+     6.97,
+     1.3,
+     5.7
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.08,
+     2.6,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e1c",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Shelter Post",
+   "Transform": {
+    "position": [
+     8.23,
+     1.3,
+     5.7
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.08,
+     2.6,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e1d",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Shelter Roof",
+   "Transform": {
+    "position": [
+     7.6,
+     2.65,
+     4
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     2.1,
+     0.08,
+     4.2
+    ]
+   },
+   "Id": "3e00000000003e1e",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Shelter Back",
+   "Transform": {
+    "position": [
+     8.4,
+     1.4,
+     4
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.05,
+     1.9,
+     3.8
+    ]
+   },
+   "Id": "3e00000000003e1f",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     180,
+     200,
+     215,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Shelter Bench",
+   "Transform": {
+    "position": [
+     8.0,
+     0.45,
+     4
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.45,
+     0.08,
+     3.0
+    ]
+   },
+   "Id": "3e00000000003e20",
+   "MeshRenderer": {
+    "material": "materials/WetWood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Shop Door",
+   "Transform": {
+    "position": [
+     -9.05,
+     1.2,
+     -6
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.12,
+     2.4,
+     1.6
+    ]
+   },
+   "Id": "3e00000000003e21",
+   "MeshRenderer": {
+    "material": "materials/WetWood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     70,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Awning",
+   "Transform": {
+    "position": [
+     -8.2,
+     3.0,
+     -6
+    ],
+    "rotation": [
+     0,
+     0,
+     -0.13917310096006544,
+     0.9902680687415704
+    ],
+    "scale": [
+     1.6,
+     0.06,
+     3.4
+    ]
+   },
+   "Id": "3e00000000003e22",
+   "MeshRenderer": {
+    "material": "materials/WetPaint.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     -7.6,
+     0.66,
+     8
+    ],
+    "rotation": [
+     0,
+     0.0,
+     0,
+     1.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Id": "3e00000000003e23",
+   "MeshRenderer": {
+    "material": "materials/WetWood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     -6.7,
+     0.66,
+     8.4
+    ],
+    "rotation": [
+     0,
+     0.11320321376790672,
+     0,
+     0.9935718556765875
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Id": "3e00000000003e24",
+   "MeshRenderer": {
+    "material": "materials/WetWood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     -7.2,
+     1.66,
+     8.2
+    ],
+    "rotation": [
+     0,
+     0.224951054343865,
+     0,
+     0.9743700647852352
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Id": "3e00000000003e25",
+   "MeshRenderer": {
+    "material": "materials/WetWood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     -7.4,
+     0.66,
+     9.3
+    ],
+    "rotation": [
+     0,
+     0.3338068592337709,
+     0,
+     0.9426414910921784
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Id": "3e00000000003e26",
+   "MeshRenderer": {
+    "material": "materials/WetWood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Barrel",
+   "Transform": {
+    "position": [
+     -6.2,
+     0.61,
+     10.6
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.9,
+     0.6
+    ]
+   },
+   "Id": "3e00000000003e27",
+   "MeshRenderer": {
+    "material": "materials/WetPaint.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Barrel",
+   "Transform": {
+    "position": [
+     -6.9,
+     0.61,
+     11.2
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.9,
+     0.6
+    ]
+   },
+   "Id": "3e00000000003e28",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Barrel",
+   "Transform": {
+    "position": [
+     6.3,
+     0.61,
+     -8
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.9,
+     0.6
+    ]
+   },
+   "Id": "3e00000000003e29",
+   "MeshRenderer": {
+    "material": "materials/WetPaint.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Barrel",
+   "Transform": {
+    "position": [
+     6.4,
+     0.61,
+     -9
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.6,
+     0.9,
+     0.6
+    ]
+   },
+   "Id": "3e00000000003e2a",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Bench",
+   "Transform": {
+    "position": [
+     6.2,
+     0.48,
+     14
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.08,
+     2.2
+    ]
+   },
+   "Id": "3e00000000003e2b",
+   "MeshRenderer": {
+    "material": "materials/WetWood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Bench Back",
+   "Transform": {
+    "position": [
+     6.45,
+     0.85,
+     14
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.06,
+     0.5,
+     2.2
+    ]
+   },
+   "Id": "3e00000000003e2c",
+   "MeshRenderer": {
+    "material": "materials/WetWood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Bench Leg",
+   "Transform": {
+    "position": [
+     6.25,
+     0.3,
+     13.2
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.45,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e2d",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Bench Leg",
+   "Transform": {
+    "position": [
+     6.25,
+     0.3,
+     14.8
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.5,
+     0.45,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e2e",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Car",
+   "Transform": {
+    "position": [
+     3.4,
+     0.6,
+     -14
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.8,
+     0.7,
+     4.2
+    ]
+   },
+   "Id": "3e00000000003e2f",
+   "MeshRenderer": {
+    "material": "materials/WetPaint.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     60,
+     90,
+     160,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Car Cabin",
+   "Transform": {
+    "position": [
+     3.4,
+     1.2,
+     -14.3
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.6,
+     0.55,
+     2.2
+    ]
+   },
+   "Id": "3e00000000003e30",
+   "MeshRenderer": {
+    "material": "materials/WetPaint.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     60,
+     90,
+     160,
+     255
+    ],
+    "static": true
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   }
+  },
+  {
+   "Tag": "Car Glass",
+   "Transform": {
+    "position": [
+     3.4,
+     1.22,
+     -13.15
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.5,
+     0.45,
+     0.05
+    ]
+   },
+   "Id": "3e00000000003e31",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     60,
+     70,
+     80,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Wheel",
+   "Transform": {
+    "position": [
+     2.5999999999999996,
+     0.33,
+     -15.4
+    ],
+    "rotation": [
+     0,
+     0,
+     0.7071067811865475,
+     0.7071067811865476
+    ],
+    "scale": [
+     0.6,
+     0.25,
+     0.6
+    ]
+   },
+   "Id": "3e00000000003e32",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     40,
+     40,
+     40,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Wheel",
+   "Transform": {
+    "position": [
+     2.5999999999999996,
+     0.33,
+     -12.6
+    ],
+    "rotation": [
+     0,
+     0,
+     0.7071067811865475,
+     0.7071067811865476
+    ],
+    "scale": [
+     0.6,
+     0.25,
+     0.6
+    ]
+   },
+   "Id": "3e00000000003e33",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     40,
+     40,
+     40,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Wheel",
+   "Transform": {
+    "position": [
+     4.2,
+     0.33,
+     -15.4
+    ],
+    "rotation": [
+     0,
+     0,
+     0.7071067811865475,
+     0.7071067811865476
+    ],
+    "scale": [
+     0.6,
+     0.25,
+     0.6
+    ]
+   },
+   "Id": "3e00000000003e34",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     40,
+     40,
+     40,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Wheel",
+   "Transform": {
+    "position": [
+     4.2,
+     0.33,
+     -12.6
+    ],
+    "rotation": [
+     0,
+     0,
+     0.7071067811865475,
+     0.7071067811865476
+    ],
+    "scale": [
+     0.6,
+     0.25,
+     0.6
+    ]
+   },
+   "Id": "3e00000000003e35",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     40,
+     40,
+     40,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp Post",
+   "Transform": {
+    "position": [
+     -5.6,
+     2.5,
+     -30
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.14,
+     5,
+     0.14
+    ]
+   },
+   "Id": "3e00000000003e36",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp Arm",
+   "Transform": {
+    "position": [
+     -5.1,
+     4.95,
+     -30
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.0,
+     0.08,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e37",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp",
+   "Transform": {
+    "position": [
+     -4.65,
+     4.8,
+     -30
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.12,
+     0.25
+    ]
+   },
+   "Id": "3e00000000003e38",
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Light": {
+    "color": [
+     255,
+     200,
+     140,
+     255
+    ],
+    "intensity": 16,
+    "range": 16,
+    "radius": 0.12,
+    "flicker": 0
+   }
+  },
+  {
+   "Tag": "Lamp Post",
+   "Transform": {
+    "position": [
+     -5.6,
+     2.5,
+     -15
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.14,
+     5,
+     0.14
+    ]
+   },
+   "Id": "3e00000000003e39",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp Arm",
+   "Transform": {
+    "position": [
+     -5.1,
+     4.95,
+     -15
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.0,
+     0.08,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e3a",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp",
+   "Transform": {
+    "position": [
+     -4.65,
+     4.8,
+     -15
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.12,
+     0.25
+    ]
+   },
+   "Id": "3e00000000003e3b",
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Light": {
+    "color": [
+     255,
+     200,
+     140,
+     255
+    ],
+    "intensity": 16,
+    "range": 16,
+    "radius": 0.12,
+    "flicker": 0
+   }
+  },
+  {
+   "Tag": "Lamp Post",
+   "Transform": {
+    "position": [
+     -5.6,
+     2.5,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.14,
+     5,
+     0.14
+    ]
+   },
+   "Id": "3e00000000003e3c",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp Arm",
+   "Transform": {
+    "position": [
+     -5.1,
+     4.95,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.0,
+     0.08,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e3d",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp",
+   "Transform": {
+    "position": [
+     -4.65,
+     4.8,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.12,
+     0.25
+    ]
+   },
+   "Id": "3e00000000003e3e",
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Light": {
+    "color": [
+     255,
+     200,
+     140,
+     255
+    ],
+    "intensity": 16,
+    "range": 16,
+    "radius": 0.12,
+    "flicker": 0
+   }
+  },
+  {
+   "Tag": "Lamp Post",
+   "Transform": {
+    "position": [
+     -5.6,
+     2.5,
+     15
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.14,
+     5,
+     0.14
+    ]
+   },
+   "Id": "3e00000000003e3f",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp Arm",
+   "Transform": {
+    "position": [
+     -5.1,
+     4.95,
+     15
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.0,
+     0.08,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e40",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp",
+   "Transform": {
+    "position": [
+     -4.65,
+     4.8,
+     15
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.12,
+     0.25
+    ]
+   },
+   "Id": "3e00000000003e41",
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Light": {
+    "color": [
+     255,
+     200,
+     140,
+     255
+    ],
+    "intensity": 16,
+    "range": 16,
+    "radius": 0.12,
+    "flicker": 0
+   }
+  },
+  {
+   "Tag": "Lamp Post",
+   "Transform": {
+    "position": [
+     -5.6,
+     2.5,
+     30
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.14,
+     5,
+     0.14
+    ]
+   },
+   "Id": "3e00000000003e42",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp Arm",
+   "Transform": {
+    "position": [
+     -5.1,
+     4.95,
+     30
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.0,
+     0.08,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e43",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp",
+   "Transform": {
+    "position": [
+     -4.65,
+     4.8,
+     30
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.12,
+     0.25
+    ]
+   },
+   "Id": "3e00000000003e44",
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Light": {
+    "color": [
+     255,
+     200,
+     140,
+     255
+    ],
+    "intensity": 16,
+    "range": 16,
+    "radius": 0.12,
+    "flicker": 0
+   }
+  },
+  {
+   "Tag": "Lamp Post",
+   "Transform": {
+    "position": [
+     5.6,
+     2.5,
+     -23
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.14,
+     5,
+     0.14
+    ]
+   },
+   "Id": "3e00000000003e45",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp Arm",
+   "Transform": {
+    "position": [
+     5.1,
+     4.95,
+     -23
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.0,
+     0.08,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e46",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp",
+   "Transform": {
+    "position": [
+     4.65,
+     4.8,
+     -23
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.12,
+     0.25
+    ]
+   },
+   "Id": "3e00000000003e47",
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Light": {
+    "color": [
+     255,
+     200,
+     140,
+     255
+    ],
+    "intensity": 16,
+    "range": 16,
+    "radius": 0.12,
+    "flicker": 0
+   }
+  },
+  {
+   "Tag": "Lamp Post",
+   "Transform": {
+    "position": [
+     5.6,
+     2.5,
+     -8
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.14,
+     5,
+     0.14
+    ]
+   },
+   "Id": "3e00000000003e48",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp Arm",
+   "Transform": {
+    "position": [
+     5.1,
+     4.95,
+     -8
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.0,
+     0.08,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e49",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp",
+   "Transform": {
+    "position": [
+     4.65,
+     4.8,
+     -8
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.12,
+     0.25
+    ]
+   },
+   "Id": "3e00000000003e4a",
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Light": {
+    "color": [
+     255,
+     200,
+     140,
+     255
+    ],
+    "intensity": 16,
+    "range": 16,
+    "radius": 0.12,
+    "flicker": 0
+   }
+  },
+  {
+   "Tag": "Lamp Post",
+   "Transform": {
+    "position": [
+     5.6,
+     2.5,
+     7
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.14,
+     5,
+     0.14
+    ]
+   },
+   "Id": "3e00000000003e4b",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp Arm",
+   "Transform": {
+    "position": [
+     5.1,
+     4.95,
+     7
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.0,
+     0.08,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e4c",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp",
+   "Transform": {
+    "position": [
+     4.65,
+     4.8,
+     7
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.12,
+     0.25
+    ]
+   },
+   "Id": "3e00000000003e4d",
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Light": {
+    "color": [
+     255,
+     200,
+     140,
+     255
+    ],
+    "intensity": 16,
+    "range": 16,
+    "radius": 0.12,
+    "flicker": 0
+   }
+  },
+  {
+   "Tag": "Lamp Post",
+   "Transform": {
+    "position": [
+     5.6,
+     2.5,
+     22
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.14,
+     5,
+     0.14
+    ]
+   },
+   "Id": "3e00000000003e4e",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp Arm",
+   "Transform": {
+    "position": [
+     5.1,
+     4.95,
+     22
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.0,
+     0.08,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e4f",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp",
+   "Transform": {
+    "position": [
+     4.65,
+     4.8,
+     22
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.12,
+     0.25
+    ]
+   },
+   "Id": "3e00000000003e50",
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Light": {
+    "color": [
+     255,
+     200,
+     140,
+     255
+    ],
+    "intensity": 16,
+    "range": 16,
+    "radius": 0.12,
+    "flicker": 0
+   }
+  },
+  {
+   "Tag": "Lamp Post",
+   "Transform": {
+    "position": [
+     5.6,
+     2.5,
+     37
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.14,
+     5,
+     0.14
+    ]
+   },
+   "Id": "3e00000000003e51",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp Arm",
+   "Transform": {
+    "position": [
+     5.1,
+     4.95,
+     37
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1.0,
+     0.08,
+     0.08
+    ]
+   },
+   "Id": "3e00000000003e52",
+   "MeshRenderer": {
+    "material": "materials/WetMetal.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Tag": "Lamp",
+   "Transform": {
+    "position": [
+     4.65,
+     4.8,
+     37
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.25,
+     0.12,
+     0.25
+    ]
+   },
+   "Id": "3e00000000003e53",
+   "MeshRenderer": {
+    "material": "materials/Lantern.mat.json",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "Light": {
+    "color": [
+     255,
+     200,
+     140,
+     255
+    ],
+    "intensity": 16,
+    "range": 16,
+    "radius": 0.12,
+    "flicker": 0
+   }
+  },
+  {
+   "Tag": "Storm Cloud",
+   "Transform": {
+    "position": [
+     2500,
+     3000,
+     -9000
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Id": "3e00000000003e54",
+   "CloudBank": {
+    "width": 3500,
+    "height": 7000,
+    "density": 2,
+    "fill": 0.9,
+    "detail": 0.3,
+    "flatBase": 0.8,
+    "anvil": 0.85,
+    "rain": 0.8
+   }
+  },
+  {
+   "Tag": "Cumulus",
+   "Transform": {
+    "position": [
+     -6500,
+     2000,
+     -7000
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Id": "3e00000000003e55",
+   "CloudBank": {
+    "width": 1800,
+    "height": 1800,
+    "density": 1.2,
+    "fill": 0.6,
+    "detail": 0.5,
+    "flatBase": 0.7
+   }
+  },
+  {
+   "Tag": "Cumulus",
+   "Transform": {
+    "position": [
+     8000,
+     1800,
+     -12000
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Id": "3e00000000003e56",
+   "CloudBank": {
+    "width": 2000,
+    "height": 1600,
+    "density": 1.2,
+    "fill": 0.6,
+    "detail": 0.5,
+    "flatBase": 0.7
+   }
+  },
+  {
+   "Tag": "Weather",
+   "Transform": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Id": "3e00000000003e57",
+   "Script": {
+    "path": "weather_control.swag"
+   }
+  },
+  {
+   "Tag": "FirstPersonPlayer",
+   "Transform": {
+    "position": [
+     0,
+     1.0,
+     26
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Id": "3e00000000003e58",
+   "Collider": {
+    "halfExtents": [
+     0.4,
+     0.9,
+     0.4
+    ],
+    "radius": 0.4,
+    "shape": "capsule",
+    "trigger": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.0,
+    "lockRotation": true,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Script": {
+    "path": "firstperson.swag"
+   }
+  },
+  {
+   "Tag": "Camera",
+   "Transform": {
+    "position": [
+     0,
+     0.7,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "Id": "3e00000000003e59",
+   "Camera": {
+    "fov": 75.0,
+    "primary": true
+   },
+   "Parent": "3e00000000003e58"
+  }
+ ]
+}

@@ -23,7 +23,7 @@ struct CloudShadowFrame {
     Vector4 area{};       // world xz of the corner, size, the plane's height
     float strength = 0.0f; // 0: no shadows (the map may still carry the rain mask)
     bool rainMask = false;
-    [[nodiscard]] bool active() const noexcept { return texture != 0 && strength > 0.0f; }
+    [[nodiscard]] bool active() const noexcept { return texture != 0 && (strength > 0.0f || rainMask); } // the rain mask alone too: wet only where it rains
 };
 
 /// The weather this frame (WeatherRenderer::prepare), for the lit shaders: how wet, and what's sheltered.

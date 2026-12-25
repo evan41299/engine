@@ -30,7 +30,7 @@ struct Layer {
     float box, length, width, opacity;
     int drops; // at full rain
 };
-constexpr std::array<Layer, 3> kLayers{{{8.0f, 0.4f, 0.007f, 0.6f, 3500}, {24.0f, 1.0f, 0.02f, 0.4f, 3500}, {70.0f, 2.4f, 0.06f, 0.2f, 3000}}};
+constexpr std::array<Layer, 3> kLayers{{{8.0f, 0.4f, 0.005f, 0.4f, 3500}, {24.0f, 1.0f, 0.012f, 0.26f, 3500}, {70.0f, 2.4f, 0.04f, 0.14f, 3000}}};
 constexpr int kSplashes = 900;
 
 template <class T> void uniform(const Shader& s, const char* name, const T& v, gfx::Uniform type) {
@@ -156,7 +156,7 @@ void WeatherRenderer::render(const Scene& scene, const Environment& env, const C
     uniform(s, "exposure", env.exposure, gfx::Uniform::Float);
     uniformInt(s, "hdrOutput", hdr ? 1 : 0);
     // Water lit by the sky mostly (it refracts what's behind it), a touch of sun.
-    const Vector3 color = Vector3Add(Vector3Scale(linear(env.ambientSky, env.ambientIntensity), 1.3f), Vector3Scale(linear(env.lightColor, env.lightIntensity), 0.08f));
+    const Vector3 color = Vector3Add(Vector3Scale(linear(env.ambientSky, env.ambientIntensity), 1.1f), Vector3Scale(linear(env.lightColor, env.lightIntensity), 0.08f));
     uniform(s, "rainColor", color, gfx::Uniform::Vec3);
     const bool shelterOn = shelter_.id && shelterMap_.id;
     gfx::bindTexture(kShelterUnit, shelterOn ? shelterMap_.texture.id : 0);

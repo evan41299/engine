@@ -10,7 +10,7 @@
 #include "engine/render/PostSettings.hpp"
 #include "engine/render/SceneRenderer.hpp"
 #include "engine/render/ViewBuffers.hpp"
-#include "engine/render/Weather.hpp"
+#include "engine/render/weather/Weather.hpp"
 
 namespace eng {
 

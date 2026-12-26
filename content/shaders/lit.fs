@@ -43,7 +43,7 @@ void main() {
     Surface s = defaultSurface(i);
     surface(i, s);
 #ifdef WEATHER
-    applyWeather(s, i); // the material includes include/weather.glsl
+    applyWeather(s, i); // the material includes engine:weather/shaders/weather.glsl
 #endif
     if (s.alpha < s.alphaClip) discard;
     if (viewMode != 0) { // a debug view (the editor's View Mode menu)

@@ -118,8 +118,13 @@ int main() {
         program("shadow", "engine:shaders/shadow.vs", "engine:shaders/shadow.fs", engine, {}, inst);
     }
     program("sky", "engine:shaders/sky.vs", "engine:shaders/sky.fs", engine);
-    program("rain", "engine:shaders/rain.vs", "engine:shaders/rain.fs", engine);
-    program("shelter", "engine:shaders/shelter.vs", "engine:shaders/shelter.fs", engine);
+    // The weather (content/weather): rain, snow, the shelter map and the raised snow's height grid, and its material.
+    program("rain", "engine:weather/shaders/rain.vs", "engine:weather/shaders/rain.fs", engine);
+    program("snow", "engine:weather/shaders/snow.vs", "engine:weather/shaders/snow.fs", engine);
+    program("shelter", "engine:weather/shaders/shelter.vs", "engine:weather/shaders/shelter.fs", engine);
+    program("snowtop", "engine:weather/shaders/shelter.vs", "engine:weather/shaders/snowtop.fs", engine);
+    for (const char* inst : {static_cast<const char*>(nullptr), "INSTANCED"})
+        program("Snow material", "engine:shaders/lit.vs", "engine:shaders/lit.fs", engine, "engine:weather/materials/Snow.material.glsl", inst);
     for (const char* pass : {"bloom.fs", "dof.fs", "screenfx.fs", "post.fs", "gi_resolve.fs", "clouds.fs", "clouds_composite.fs", "cloud_shadow.fs"})
         program(pass, "engine:shaders/post.vs", std::string("engine:shaders/") + pass, engine, pass == std::string("post.fs") ? "engine:post/CRT.post.glsl" : "");
     for (const char* pass : {"swaggi_gtao.fs", "swaggi_ao_blur.fs"}) program(pass, "engine:shaders/post.vs", std::string("swaggi:") + pass, engine);

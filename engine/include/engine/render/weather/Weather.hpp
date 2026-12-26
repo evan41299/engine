@@ -10,7 +10,7 @@
 #include "engine/render/Environment.hpp"
 #include "engine/render/GIFrame.hpp"
 #include "engine/render/PointLights.hpp"
-#include "engine/render/SnowCaps.hpp"
+#include "engine/render/weather/SnowCaps.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/SceneSubsystem.hpp"
 
@@ -99,7 +99,7 @@ private:
     bool computeReady();
     void drawShelter(const Scene& scene, Vector2 corner, float baseY, Vector2 slope);
     MaterialLibrary& materials_;
-    Shader shelter_{}, rain_{};
+    Shader shelter_{}, rain_{}, snow_{};
     bool tried_ = false;
     RenderTexture2D shelterMap_{};
     Vector4 shelterArea_{};

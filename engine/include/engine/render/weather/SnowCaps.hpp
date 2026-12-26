@@ -17,7 +17,7 @@ namespace eng {
 ///     nothing), then the snow there (rounded down toward edges, lumps, drifts, sliding off steep slopes, none on
 ///     surfaces narrower than Snow Min Size) and how much it stands (dithered out where it thins: the painted snow takes
 ///     over), then the mesh: two triangles a cell, skirts only along the tile's border (where a neighbour at another
-///     level of detail meets it). content/shaders/snowtile.comp is the same, step for step, on the GPU (tests compare).
+///     level of detail meets it). content/weather/shaders/snowtile.comp is the same, step for step, on the GPU (tests compare).
 
 /// How the snow stands (World Settings > Weather > Snow; Snow Min Size from Project Settings).
 struct SnowShape {

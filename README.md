@@ -1168,6 +1168,8 @@ Ripples are in world space, so a floor made of several pieces has no seams. Drop
 
 Keys: **1** drizzle, **2** rain, **3** downpour, **4** snow, **0** clear (the ground dries and the snow melts slowly), **C** cloud cover, **H** hide the help (`scripts/weather_control.swag`).
 
+**Where it all lives:** everything for rain and snow is in `content/weather/` (shaders, the Snow material, textures) and `engine/src/render/weather/` (particle counts and sizes in `Particles.hpp`, the raised snow's builder, the renderer). `content/weather/README.md` maps each piece to its file.
+
 **Snow.** World Settings > Weather > Snow:
 
 - **Snowfall:** flakes around the camera in the same three boxes as the rain. Each flake is a solid square a few pixels across, snapped to the pixel grid, so it stays crisp at low render resolutions (Project Settings > Rendering > Resolution). Flakes fall about 1 m/s (times Gravity), flutter, and drift with Wind. **Flake Density** sets how many fall at full snowfall (2.5x the base count by default) and **Flake Size Variation** mixes small and big ones. **Wind Streaks**: thin, dithered lines of blown snow racing along the Wind near the ground while it snows, more the harder it blows (one cheap instanced draw), sheltered like the snow (none in a wall's lee or under a roof). Lamps (point and spot lights, the nearest 8) light up the flakes, drops and streaks near them, most when you look toward the lamp through them.
@@ -1188,7 +1190,7 @@ Keys: **1** drizzle, **2** rain, **3** downpour, **4** snow, **0** clear (the gr
 
 **Built on the CPU or the GPU** (Project Settings > Rendering > Snow Caps Built On: Auto / CPU / GPU):
 
-- **GPU:** each tile's meshes are rendered from above into a float target, then the compute shader `content/shaders/snowtile.comp` turns the grid into the snow in three passes (each point's distance to its surface's edge, the snow there, the triangles), written straight into the vertex buffers it's drawn from.
+- **GPU:** each tile's meshes are rendered from above into a float target, then the compute shader `content/weather/shaders/snowtile.comp` turns the grid into the snow in three passes (each point's distance to its surface's edge, the snow there, the triangles), written straight into the vertex buffers it's drawn from.
 - **CPU:** `rasterSnowTops` rasterizes the meshes' triangles into the grid and `buildSnowTile` (`engine/render/SnowCaps.cpp`) builds the snow.
 
 Tests check that both build exactly the same snow from the same grid, and that the GPU's rendered grid agrees with the CPU's rasterized one. Auto uses the GPU wherever there are compute shaders (GL 4.3 / GLES 3.1). A full build logs where it ran and how long it took (`WEATHER: snow: ...`). On the test machine's software renderer, 64 tiles over 400 meshes build in about 140 ms on the CPU and 58 ms on the GPU.

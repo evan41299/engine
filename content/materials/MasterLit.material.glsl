@@ -8,7 +8,7 @@
 //   @default(white|black|normal|gray) for textures, @hidden to not show it
 // A line with just // @group(Name) starts a new section.
 #include "engine:shaders/include/noise.glsl"
-#include "engine:shaders/include/weather.glsl" // rain makes it wet (its parameters: the Weather group)
+#include "engine:weather/shaders/weather.glsl" // rain makes it wet (its parameters: the Weather group)
 
 // @group(Color)
 uniform vec3 baseColor = vec3(0.8, 0.8, 0.8);        // @color

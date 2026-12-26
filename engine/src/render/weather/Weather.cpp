@@ -1,4 +1,5 @@
-#include "engine/render/Weather.hpp"
+#include "engine/render/weather/Weather.hpp"
+#include "Particles.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -13,7 +14,7 @@
 #include "engine/render/MaterialLibrary.hpp"
 #include "engine/render/MaterialParams.hpp"
 #include "engine/render/PostChain.hpp"
-#include "engine/render/SnowCaps.hpp"
+#include "engine/render/weather/SnowCaps.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
@@ -27,17 +28,7 @@ constexpr float kShelterSize = 96.0f;   // m: the square around the camera roofs
 constexpr float kShelterAbove = 200.0f; // m above the camera the map looks down from (and as far below)
 constexpr int kShelterUnit = 8, kMaskUnit = 9;
 
-// The rain's density layers: a box of drops repeating around the camera, finer and denser near.
-struct Layer {
-    float box, length, width, opacity;
-    int drops; // at full rain
-};
-constexpr std::array<Layer, 3> kLayers{{{8.0f, 0.4f, 0.005f, 0.4f, 3500}, {24.0f, 1.0f, 0.012f, 0.26f, 3500}, {70.0f, 2.4f, 0.04f, 0.14f, 3000}}};
-constexpr int kSplashes = 900;
-// Snowflakes: the same three boxes, fewer, a size in pixels each (dense small near ones read as big flakes close by).
-struct FlakeLayer { float box, pixels; int flakes; };
-constexpr int kStreaks = 700; // wind streak slots (the live share: Wind Streaks x snowfall x wind)
-constexpr std::array<FlakeLayer, 3> kFlakes{{{8.0f, 3.0f, 1500}, {24.0f, 2.0f, 3000}, {60.0f, 1.0f, 4000}}};
+using namespace weather; // the particle tables (Particles.hpp)
 
 // m/s: a raindrop's terminal speed (~9) times World Settings > Weather > Gravity.
 float fallSpeed(const WeatherSettings& w) { return 9.0f * std::max(w.gravity, 0.05f); }
@@ -106,7 +97,7 @@ bool WeatherRenderer::computeReady() {
     snowComputeTried_ = true;
     if (!gfx::caps().compute) return false;
     const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
-    const auto cs = shader::preprocess("engine:shaders/snowtile.comp", read, shader::Dialect::Compute);
+    const auto cs = shader::preprocess("engine:weather/shaders/snowtile.comp", read, shader::Dialect::Compute);
     if (cs.problems.empty()) snowCompute_ = gfx::loadComputeProgram(cs.code.c_str());
     if (!snowCompute_) TraceLog(LOG_WARNING, "WEATHER: snowtile.comp didn't build: raised snow on the CPU");
     return snowCompute_ != 0;
@@ -282,7 +273,7 @@ void WeatherRenderer::updateSnow(const Scene& scene, const Camera3D& camera, con
     if (key != snowKey_) {
         releaseSnow();
         snowKey_ = key, snowLook_ = look, snowShape_ = shape;
-        snowRenderer_.material = "engine:materials/Snow.material.glsl";
+        snowRenderer_.material = "engine:weather/materials/Snow.material.glsl";
         snowRenderer_.tint = WHITE, snowRenderer_.castShadow = true;
         snowRenderer_.isStatic = false; // its levels of detail change as the camera moves: not for the cached far shadow map
         snowGpu_ = snowBuilder_ != SnowBuilder::Cpu && computeReady() && snowTop_.id;
@@ -444,8 +435,8 @@ void WeatherRenderer::release() {
     freeTarget(shelterMap_, true);
     for (auto& [side, target] : topTargets_) freeTarget(target, true);
     topTargets_.clear();
-    gfx::unloadProgram(shelter_), gfx::unloadProgram(rain_), gfx::unloadProgram(snowTop_);
-    shelter_ = rain_ = snowTop_ = {};
+    gfx::unloadProgram(shelter_), gfx::unloadProgram(rain_), gfx::unloadProgram(snow_), gfx::unloadProgram(snowTop_);
+    shelter_ = rain_ = snow_ = snowTop_ = {};
     if (emptyVao_) gfx::destroyVertexArray(emptyVao_), emptyVao_ = 0;
     tried_ = false;
     shelterTime_ = -1.0;
@@ -462,9 +453,11 @@ bool WeatherRenderer::ready() {
         const Shader s = gfx::loadProgram(vs.code.c_str(), fs.code.c_str(), shader::bindings(vs, fs));
         return gfx::isDefault(s) ? Shader{} : s;
     };
-    shelter_ = load("engine:shaders/shelter.vs", "engine:shaders/shelter.fs");
-    snowTop_ = load("engine:shaders/shelter.vs", "engine:shaders/snowtop.fs");
-    rain_ = load("engine:shaders/rain.vs", "engine:shaders/rain.fs");
+    shelter_ = load("engine:weather/shaders/shelter.vs", "engine:weather/shaders/shelter.fs");
+    snowTop_ = load("engine:weather/shaders/shelter.vs", "engine:weather/shaders/snowtop.fs");
+    rain_ = load("engine:weather/shaders/rain.vs", "engine:weather/shaders/rain.fs");
+    snow_ = load("engine:weather/shaders/snow.vs", "engine:weather/shaders/snow.fs");
+    if (!snow_.id) TraceLog(LOG_WARNING, "WEATHER: snow.vs / snow.fs didn't build (see above): no snowflakes");
     if (!rain_.id) {
         TraceLog(LOG_WARNING, "WEATHER: rain.vs / rain.fs didn't build (see above): no rain");
         return false;
@@ -562,7 +555,7 @@ void WeatherRenderer::render(const Scene& scene, const Environment& env, const C
     // Raining CloudBanks rain with the world's rain at 0: the mask knows (it's 1 at full rain there).
     const bool raining = rain > 0.0f || clouds.rainMask;
     if (!w.enabled || (!raining && snow <= 0.0f) || !ready()) return;
-    ENG_PROFILE_GPU("Rain");
+    ENG_PROFILE_GPU("Rain and Snow");
     const Matrix viewProj = MatrixMultiply(MatrixLookAt(camera.position, camera.target, camera.up),
                                            MatrixPerspective(camera.fovy * DEG2RAD, aspect, gfx::clipNear(), gfx::clipFar()));
     BeginTextureMode(target);
@@ -571,20 +564,23 @@ void WeatherRenderer::render(const Scene& scene, const Environment& env, const C
     gfx::setDepthWrite(false);
     gfx::setCulling(false); // the quads face the camera either way round
     gfx::setBlend(gfx::Blend::Alpha);
-    gfx::useProgram(rain_.id);
-    const Shader& s = rain_;
-    gfx::setUniform(s, gfx::uniformLocation(s, "viewProj"), viewProj);
-    uniform(s, "cameraPos", camera.position, gfx::Uniform::Vec3);
-    uniform(s, "time", time, gfx::Uniform::Float);
-    uniform(s, "slant", w.slant, gfx::Uniform::Vec2);
-    uniform(s, "exposure", env.exposure, gfx::Uniform::Float);
-    uniformInt(s, "hdrOutput", hdr ? 1 : 0);
-    // Water lit by the sky mostly (it refracts what's behind it), a touch of sun.
-    const Vector3 color = Vector3Add(Vector3Scale(linear(env.ambientSky, env.ambientIntensity), 1.1f), Vector3Scale(linear(env.lightColor, env.lightIntensity), 0.08f));
-    uniform(s, "rainColor", color, gfx::Uniform::Vec3);
-    const Vector3 snowColor = Vector3Add(linear(env.ambientSky, env.ambientIntensity), Vector3Scale(linear(env.lightColor, env.lightIntensity), 0.35f));
-    uniform(s, "snowColor", snowColor, gfx::Uniform::Vec3);
-    { // the lamps nearest the camera: pos + range, color (linear) + cos outer, spot direction + cos inner
+    const bool shelterOn = shelter_.id && shelterMap_.id;
+    // What both programs share: the camera, the wind, the shelter map, the rain mask, the lamps.
+    const auto common = [&](const Shader& s) {
+        gfx::useProgram(s.id);
+        gfx::setUniform(s, gfx::uniformLocation(s, "viewProj"), viewProj);
+        uniform(s, "cameraPos", camera.position, gfx::Uniform::Vec3);
+        uniform(s, "time", time, gfx::Uniform::Float);
+        uniform(s, "slant", w.slant, gfx::Uniform::Vec2);
+        uniform(s, "exposure", env.exposure, gfx::Uniform::Float);
+        uniformInt(s, "hdrOutput", hdr ? 1 : 0);
+        uniform(s, "resolution", Vector2{static_cast<float>(target.texture.width), static_cast<float>(target.texture.height)}, gfx::Uniform::Vec2);
+        uniformInt(s, "shelterMap", kShelterUnit);
+        uniform(s, "shelterArea", shelterOn ? shelterArea_ : Vector4{}, gfx::Uniform::Vec4);
+        uniform(s, "shelterSlope", shelterSlope_, gfx::Uniform::Vec2); // the slant the map was drawn at (snow's is capped)
+        uniformInt(s, "rainMask", kMaskUnit);
+        uniform(s, "rainMaskArea", clouds.rainMask && &s == &rain_ ? clouds.area : Vector4{}, gfx::Uniform::Vec4); // snow: everywhere
+        // The lamps nearest the camera: pos + range, color (linear) + cos outer, spot direction + cos inner.
         constexpr int kLamps = 8;
         std::array<Vector4, kLamps> pos{}, col{}, dir{};
         std::vector<const PointLight*> near;
@@ -601,41 +597,41 @@ void WeatherRenderer::render(const Scene& scene, const Environment& env, const C
         gfx::setUniform(s, gfx::uniformLocation(s, "lampPos"), pos.data(), gfx::Uniform::Vec4, kLamps);
         gfx::setUniform(s, gfx::uniformLocation(s, "lampColor"), col.data(), gfx::Uniform::Vec4, kLamps);
         gfx::setUniform(s, gfx::uniformLocation(s, "lampDir"), dir.data(), gfx::Uniform::Vec4, kLamps);
-    }
-    uniform(s, "resolution", Vector2{static_cast<float>(target.texture.width), static_cast<float>(target.texture.height)}, gfx::Uniform::Vec2);
-    const bool shelterOn = shelter_.id && shelterMap_.id;
+    };
     gfx::bindTexture(kShelterUnit, shelterOn ? shelterMap_.texture.id : 0);
-    uniformInt(s, "shelterMap", kShelterUnit);
-    uniform(s, "shelterArea", shelterOn ? shelterArea_ : Vector4{}, gfx::Uniform::Vec4);
-    uniform(s, "shelterSlope", shelterSlope_, gfx::Uniform::Vec2); // the slant the map was drawn at (snow's is capped)
     gfx::bindTexture(kMaskUnit, clouds.rainMask ? clouds.texture : 0);
-    uniformInt(s, "rainMask", kMaskUnit);
-    uniform(s, "rainMaskArea", clouds.rainMask ? clouds.area : Vector4{}, gfx::Uniform::Vec4);
     gfx::bindVertexArray(emptyVao_);
-    const float size = std::max(w.dropSize, 0.1f), fall = fallSpeed(w);
-    for (size_t i = 0; i < kLayers.size() && raining; ++i) { // every drop drawn; each lives only where it rains enough (rain.vs)
-        const Layer& l = kLayers[i];
-        const int count = l.drops;
+    const float size = std::max(w.dropSize, 0.1f);
+    if (raining) { // rain.vs / rain.fs: every drop drawn; each lives only where it rains enough
+        const Shader& s = rain_;
+        common(s);
+        // Water lit by the sky mostly (it refracts what's behind it), a touch of sun.
+        uniform(s, "rainColor", Vector3Add(Vector3Scale(linear(env.ambientSky, env.ambientIntensity), 1.1f), Vector3Scale(linear(env.lightColor, env.lightIntensity), 0.08f)), gfx::Uniform::Vec3);
+        const float fall = fallSpeed(w);
         uniformInt(s, "mode", 0);
-        uniform(s, "box", Vector4{l.box, l.length * size, l.width * size, fall}, gfx::Uniform::Vec4);
-        uniform(s, "look", Vector4{l.opacity, rain, static_cast<float>(i), 0.0f}, gfx::Uniform::Vec4);
-        gfx::drawArrays(0, 6, count);
-        instances_ += count;
+        for (size_t i = 0; i < kRain.size(); ++i) {
+            const RainLayer& l = kRain[i];
+            uniform(s, "box", Vector4{l.box, l.length * size, l.width * size, fall}, gfx::Uniform::Vec4);
+            uniform(s, "look", Vector4{l.opacity, rain, static_cast<float>(i), 0.0f}, gfx::Uniform::Vec4);
+            gfx::drawArrays(0, 6, l.drops);
+            instances_ += l.drops;
+        }
+        if (shelterOn) { // splashes need to know where the ground is
+            uniformInt(s, "mode", 1);
+            uniform(s, "box", Vector4{kSplashBox, 0.0f, kSplashSize * size, fall}, gfx::Uniform::Vec4);
+            uniform(s, "look", Vector4{0.45f, rain, 7.0f, 0.0f}, gfx::Uniform::Vec4);
+            gfx::drawArrays(0, 6, kSplashes);
+            instances_ += kSplashes;
+        }
     }
-    if (shelterOn && raining) { // splashes need to know where the ground is
-        uniformInt(s, "mode", 1);
-        uniform(s, "box", Vector4{16.0f, 0.0f, 0.06f * size, fall}, gfx::Uniform::Vec4);
-        uniform(s, "look", Vector4{0.45f, rain, 7.0f, 0.0f}, gfx::Uniform::Vec4);
-        gfx::drawArrays(0, 6, kSplashes);
-        instances_ += kSplashes;
-    }
-    if (snow > 0.0f) { // flakes: everywhere it snows (not only under thick cloud), sheltered like the rain
-        uniform(s, "rainMaskArea", Vector4{}, gfx::Uniform::Vec4);
-        uniformInt(s, "mode", 2);
-        const float snowFall = snowFallSpeed(w);
-        const float density = std::clamp(w.flakeDensity, 0.25f, 4.0f);
-        for (size_t i = 0; i < kFlakes.size(); ++i) {
-            const FlakeLayer& l = kFlakes[i];
+    if (snow > 0.0f && snow_.id) { // snow.vs / snow.fs: flakes everywhere it snows (not only under thick cloud), sheltered
+        const Shader& s = snow_;
+        common(s);
+        uniform(s, "snowColor", Vector3Add(linear(env.ambientSky, env.ambientIntensity), Vector3Scale(linear(env.lightColor, env.lightIntensity), 0.35f)), gfx::Uniform::Vec3);
+        uniformInt(s, "mode", 0);
+        const float snowFall = snowFallSpeed(w), density = std::clamp(w.flakeDensity, 0.25f, 4.0f);
+        for (size_t i = 0; i < kSnow.size(); ++i) {
+            const SnowLayer& l = kSnow[i];
             const int count = static_cast<int>(static_cast<float>(l.flakes) * density);
             uniform(s, "box", Vector4{l.box, 0.0f, std::max(std::round(l.pixels * size), 1.0f), snowFall}, gfx::Uniform::Vec4);
             uniform(s, "look", Vector4{0.95f, snow, static_cast<float>(i) + 11.0f, std::clamp(w.flakeSizeVariation, 0.0f, 1.0f)}, gfx::Uniform::Vec4);
@@ -645,8 +641,8 @@ void WeatherRenderer::render(const Scene& scene, const Environment& env, const C
         // Wind streaks: thin lines of blown snow racing along the wind near the ground, more the harder it blows.
         const float wind = Vector2Length(w.slant), streaks = std::clamp(w.windStreaks, 0.0f, 1.0f) * snow * std::clamp((wind - 0.5f) / 5.0f, 0.0f, 1.0f);
         if (streaks > 0.0f && shelterOn) { // they need to know where the ground is
-            uniformInt(s, "mode", 3);
-            uniform(s, "box", Vector4{24.0f, 0.6f + wind * 0.15f, 1.0f, wind}, gfx::Uniform::Vec4);
+            uniformInt(s, "mode", 1);
+            uniform(s, "box", Vector4{kStreakBox, 0.6f + wind * 0.15f, 1.0f, wind}, gfx::Uniform::Vec4);
             uniform(s, "look", Vector4{0.8f, streaks, 23.0f, 0.0f}, gfx::Uniform::Vec4);
             gfx::drawArrays(0, 6, kStreaks);
             instances_ += kStreaks;

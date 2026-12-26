@@ -3,7 +3,7 @@
 // below is fully white, so whatever shows around it is white too. Shaded as World Settings > Weather > Shading says:
 // faceted (each triangle's own slope), smooth (the mound's normals), or pixel bands (the light stepped into a few
 // dithered bands: pixel-art lighting on smooth shapes). Where cover keeps it off it tapers away, dithered out. Not for use on your own meshes: the engine makes and draws these.
-#include "engine:shaders/include/weather_maps.glsl"
+#include "engine:weather/shaders/weather_maps.glsl"
 
 uniform bool twoSided = true; // @label(Two Sided) its inside drawn too, as snow: wherever it's open, it still reads closed
 

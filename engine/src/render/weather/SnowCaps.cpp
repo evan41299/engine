@@ -1,4 +1,4 @@
-#include "engine/render/SnowCaps.hpp"
+#include "engine/render/weather/SnowCaps.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@ namespace eng {
 
 namespace {
 
-// Everything here is mirrored by content/shaders/snowtile.comp, operation for operation (mixes written out as
+// Everything here is mirrored by content/weather/shaders/snowtile.comp, operation for operation (mixes written out as
 // a + (b - a) t), so both builders give the same snow from the same grid.
 
 uint32_t hash3(int32_t x, int32_t y, int32_t z) {

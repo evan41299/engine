@@ -27,7 +27,7 @@ namespace {
 } // namespace
 
 /// The material's text with the files it includes that start with "// @params" spliced in, so their parameters
-/// (include/weather.glsl's Weather group) are the material's too.
+/// (weather/shaders/weather.glsl's Weather group) are the material's too.
 std::string MaterialLibrary::withParamIncludes(const std::string& source) const {
     std::string out;
     std::istringstream lines(source);
@@ -426,7 +426,7 @@ bool MaterialLibrary::weatherTexOn() {
         std::vector<unsigned char> layers;
         layers.reserve(static_cast<size_t>(kWeatherTexSize) * kWeatherTexSize * 4 * kWeatherTextures.size());
         for (const char* name : kWeatherTextures) {
-            const auto file = assets_.path(std::string("engine:textures/weather/") + name + ".png");
+            const auto file = assets_.path(std::string("engine:weather/textures/") + name + ".png");
             Image img = LoadImage(utf8Generic(file).c_str());
             if (!img.data) {
                 TraceLog(LOG_WARNING, "WEATHER: %s is missing: no ripples, puddles, drops or drips", utf8Generic(file).c_str());

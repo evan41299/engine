@@ -103,6 +103,7 @@ struct WeatherSettings {
     float snowPatchScale = 1.0f; // tiling of the noise breaking it into patches (larger: bigger patches)
     float snowPatchEdge = 0.12f; // how gradually a patch edge goes from bare to white (dithered)
     float snowSides = 0.6f;     // 0 .. 2: Side Snow: how much sticks to walls and ledges (painted), thickest windward
+    float snowSideIntensity = 1.0f; // 0 .. 1: how solid Side Snow's patches are (a thin dithered speckle .. solid white)
     float snowLumps = 0.5f;     // 0 .. 1: how lumpy the snow's surface is (smooth mounds)
     float snowLumpSize = 1.7f;  // m: about how far apart the mounds are
     float snowRim = 0.35f;      // m in from an edge over which it rounds down to it
@@ -120,7 +121,7 @@ void visitFields(T& w, F&& f) {
     f("snow", w.snow), f("snowCover", w.snowCover), f("snowDepth", w.snowDepth);
     f("flakeDensity", w.flakeDensity), f("flakeSizeVariation", w.flakeSizeVariation), f("windStreaks", w.windStreaks);
     f("snowPatchScale", w.snowPatchScale), f("snowPatchEdge", w.snowPatchEdge), f("snowLumps", w.snowLumps),
-      f("snowLumpSize", w.snowLumpSize), f("snowRim", w.snowRim), f("snowSides", w.snowSides), f("snowDrifts", w.snowDrifts), f("snowShading", w.snowShading), f("snowBands", w.snowBands);
+      f("snowLumpSize", w.snowLumpSize), f("snowRim", w.snowRim), f("snowSides", w.snowSides), f("snowSideIntensity", w.snowSideIntensity), f("snowDrifts", w.snowDrifts), f("snowShading", w.snowShading), f("snowBands", w.snowBands);
 }
 
 /// World partition: the level is a grid of cells (the terrain's tiles); during Play, entities in cells

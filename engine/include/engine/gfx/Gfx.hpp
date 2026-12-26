@@ -62,6 +62,8 @@ void setScissor(bool on, int x = 0, int y = 0, int w = 0, int h = 0);
 void scissorRect(int x, int y, int w, int h); // the rectangle only (scissoring already on)
 void viewport(int x, int y, int w, int h);
 void clearColorAndDepth(); // with the clear colour ClearBackground last set
+/// Clears the bound target's colour to (value, 0, 0, 0), any float (a float target's "nothing here"), and its depth.
+void clearFloat(float value);
 
 /// The 3D projection's near and far planes (Project Settings > Rendering > Near / Far Plane): rlgl's projection,
 /// culling and the passes that rebuild positions from depth all use these. Defaults: 10 cm, not raylib's 1 cm (a

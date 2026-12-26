@@ -645,6 +645,7 @@ void MaterialLibrary::uploadFrame() {
             f.rainDir = {weather_.rainDir.x, weather_.rainDir.y, weather_.rainDir.z, weather_.windSpeed};
             f.snow = {weather_.snow, weather_.snowCover, weather_.snowDepth, weather_.snowSides};
             f.snowStyle = {static_cast<float>(weather_.snowShading), static_cast<float>(weather_.snowBands), weather_.snowPatchScale, weather_.snowPatchEdge};
+            f.snowSide = {weather_.snowSideIntensity, 0.0f, 0.0f, 0.0f};
         }
         gfx::updateUniformBuffer(frameBuffer_, &f, sizeof f);
         uploadedFrame_ = frame_;

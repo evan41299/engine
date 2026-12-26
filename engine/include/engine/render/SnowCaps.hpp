@@ -6,26 +6,29 @@
 
 namespace eng {
 
-/// Raised snow on what faces the sky, built in chunks so it can be detailed near the camera and coarse far off:
-///  1. prepareSnowChunks (once per static scene / snow change, CPU, quick): a mesh's upward faces in world space, split
-///     evenly until no edge is longer than a few metres, grouped into 8 m chunks, each knowing which of its edges are
-///     outer ones (where the snow ends, with a skirt down to the surface) and the outer edges nearby (it rounds down
-///     toward them).
-///  2. buildSnowCap (per chunk, whenever its level of detail changes): each face split into an L x L grid (L from the
-///     chunk's longest edge over the spacing), raised by snowHeight(), with a normal per vertex from its slope.
-///     content/shaders/snowcaps.comp does step 2 on the GPU, the very same maths (and the same 32-bit hash), into the
-///     buffers the chunk is drawn from.
+/// Raised snow, from a height grid: snow falls from above, so only the first surface each flake's path meets holds
+/// any. Seen along the falling snow (like the shelter map), the static meshes' tops over an 8 m tile make a grid of
+/// heights; the snow is that grid lifted, one quad a cell. So its cost is the tile's cells, however dense the meshes
+/// under it, there's nothing under a roof or a wall upwind (it isn't the top there: the painted snow's shelter, the
+/// same way), and neighbouring cells always meet (no cracks, no slivers).
+///  1. The grid (SnowTileGrid): the GPU renders the meshes over the tile from above into it (WeatherRenderer), or the
+///     CPU rasterizes their triangles (rasterSnowTops).
+///  2. buildSnowTile: per point its distance to the edge of the surface it's on (a drop to another surface, or
+///     nothing), then the snow there (rounded down toward edges, lumps, drifts, sliding off steep slopes, none on
+///     surfaces narrower than Snow Min Size) and how much it stands (dithered out where it thins: the painted snow takes
+///     over), then the mesh: two triangles a cell, skirts only along the tile's border (where a neighbour at another
+///     level of detail meets it). content/shaders/snowtile.comp is the same, step for step, on the GPU (tests compare).
 
-/// How the snow stands (World Settings > Weather > Snow).
+/// How the snow stands (World Settings > Weather > Snow; Snow Min Size from Project Settings).
 struct SnowShape {
-    float depth = 0.15f;  // m at the middle of a face, before lumps and drifts
-    float rim = 0.35f;    // m from an outer edge over which it rounds down
-    float lumps = 0.5f;   // 0..1: smooth mounds and hollows
+    float depth = 0.15f;    // m in the middle of a surface, before lumps and drifts
+    float rim = 0.35f;      // m from a surface's edge over which it rounds down to nothing
+    float lumps = 0.5f;     // 0..1: smooth mounds and hollows
     float lumpScale = 0.6f; // their tiling: mounds per m (0.6: about one every 1.7 m)
-    float drifts = 1.0f;  // 0..2: piled up in the lee of what stands upwind, and against it
-    Vector2 wind{0, 0};   // m/s, xz: which way the drifts lie (none below ~0.1 m/s)
-    Vector2 slope{0, 0};  // the falling snow's drift per m fallen (xz): what stands upwind keeps it off within this
-                          // much of its height, as the painted snow's shelter map does; the caps taper away there
+    float drifts = 1.0f;    // 0..2: piled up in the lee of what stands upwind, and against it
+    Vector2 wind{0, 0};     // m/s, xz: which way the drifts lie (none below ~0.1 m/s)
+    Vector2 slope{0, 0};    // the falling snow's drift per m fallen (xz): the grid is seen along it
+    float minSize = 1.0f;   // m: surfaces narrower than this (a crate's top, a bench) get no raised snow, only painted
     /// The most it can stand anywhere (bounds): lumps and drifts at their highest.
     [[nodiscard]] float maxHeight() const noexcept { return depth * (1.0f + 0.6f * lumps) * (1.0f + 1.6f * drifts); }
 };
@@ -35,59 +38,42 @@ struct SnowShape {
 struct DriftField {
     float originX = 0.0f, originZ = 0.0f, cell = 0.5f;
     int nx = 0, nz = 0;
-    std::vector<float> top; // nx * nz: the highest top over each cell (-1e9 where nothing); then nx * nz more: the lowest
-                            // underside floating 1 m or more over the cell's ground (a roof, an awning; 1e9 where none)
+    std::vector<float> top; // nx * nz: the highest top over each cell (-1e9 where nothing)
     [[nodiscard]] float at(float x, float z) const noexcept;
-    [[nodiscard]] float roofAt(float x, float z) const noexcept;
     [[nodiscard]] bool empty() const noexcept { return top.empty(); }
 };
 [[nodiscard]] DriftField buildDriftField(const std::vector<BoundingBox>& obstacles, float cell = 0.5f, int maxCells = 1024);
 
-struct SnowChunk {
-    std::vector<float> faces;        // 3 corners per face, as vec4s (std430: xyz, w unused)
-    std::vector<uint32_t> faceOuter; // per face: bit e: edge e (corner e to e+1) is an outer edge; bit 3 + e: a seam between chunks
-    std::vector<int32_t> neighbor;   // per face, per edge: the face across it in this chunk (-1: none, or another chunk's)
-    std::vector<float> faceLongest;  // per face: its longest edge
-    std::vector<float> outer;        // the outer edges near it (within the rim), 2 ends each as vec4s
-    BoundingBox bounds{{0, 0, 0}, {0, 0, 0}}; // of its faces, raised by the most the snow can stand
-    [[nodiscard]] size_t faceCount() const noexcept { return faceOuter.size(); }
-    /// Grid steps along a face's edges at a vertex spacing (m): about the same spacing on every face, big or small
-    /// (a small face gets a couple of steps up close anyway, or its rounded edge meets in a point).
-    [[nodiscard]] static int divisionsFor(float longest, float spacing) noexcept;
-    /// How the chunk is built at a spacing: per face its first output triangle, its steps L and which edges get a
-    /// skirt (outer edges, seams between chunks, and edges whose neighbour has other steps: no T-junction cracks), as
-    /// 4 uints (start, L, skirt bits, 0); its slots: L^2 on top, 2 per skirt segment on each of 3 edges (degenerate
-    /// where an edge has none).
-    struct Layout {
-        std::vector<uint32_t> faces;
-        size_t triangles = 0;
-    };
-    [[nodiscard]] Layout layout(float spacing) const;
-    [[nodiscard]] size_t triangles(float spacing) const { return layout(spacing).triangles; }
+/// One tile's height grid, seen along the falling snow: point (i, j) is at u = x0 + (i - apron) cell, v = z0 + (j -
+/// apron) cell in "fall space" (u = x + slope.x y, v = z + slope.y y: one falling flake's path is one point), holding
+/// the height of the first surface on that path (-1e9: none). The tile is points apron .. apron + n; the apron around
+/// it is for the edges and Snow Min Size near its border (its neighbours' snow then matches at the seam).
+struct SnowTileGrid {
+    float x0 = 0.0f, z0 = 0.0f, cell = 0.5f;
+    int n = 16, apron = 2;
+    Vector2 slope{0, 0};
+    std::vector<float> top; // side() x side(), row by row (j: v)
+    [[nodiscard]] int side() const noexcept { return n + 1 + 2 * apron; }
+    void reset() { top.assign(static_cast<size_t>(side()) * static_cast<size_t>(side()), -1e9f); }
 };
+/// The apron a tile needs at a cell size: the farthest an edge or Snow Min Size reaches, and one more for normals.
+[[nodiscard]] int snowTileApron(const SnowShape& shape, float cell) noexcept;
+/// Triangles a tile has at n cells a side (fixed: 2 a cell, 2 per border segment; unused ones degenerate).
+[[nodiscard]] constexpr size_t snowTileTriangles(int n) noexcept { return static_cast<size_t>(2 * n * n + 8 * n); }
 
-struct SnowCapOptions {
-    float minUp = 0.55f;         // faces whose normal's y is less hold no snow
-    float chunk = 8.0f;          // m: chunks' size
-    float maxEdge = 4.0f;        // m: faces split evenly until no edge is longer
-    size_t maxTriangles = 20000; // bigger source meshes are skipped (imported detail models: their faces are tiny anyway)
-    size_t maxFaces = 200000;    // splitting stops short of making more than this many faces of one mesh
-};
-
-[[nodiscard]] std::vector<SnowChunk> prepareSnowChunks(const Mesh& mesh, const Matrix& world, const SnowShape& shape, const SnowCapOptions& options = {});
+/// The CPU's way to the grid: the tops of these triangles (world space, 9 floats each), the highest on each point's
+/// path (a point inside a triangle or on its edge).
+void rasterSnowTops(SnowTileGrid& grid, const float* triangles, size_t count);
 
 struct SnowCap {
     std::vector<float> positions, normals; // xyz per vertex, triangles (no index buffer)
-    std::vector<unsigned char> colors;     // RGBA per vertex: white, alpha how much it stands (0 where it's tapered away
-                                           // under cover: the Snow material dithers it out there, the painted snow shows)
-    [[nodiscard]] bool empty() const noexcept { return positions.empty(); }
+    std::vector<unsigned char> colors;     // RGBA per vertex: white, alpha how much it stands (the Snow material
+                                           // dithers it out where it thins, the painted snow below shows)
 };
-[[nodiscard]] SnowCap buildSnowCap(const SnowChunk& chunk, const SnowChunk::Layout& layout, const SnowShape& shape, const DriftField& drift);
+/// The snow on a tile: snowTileTriangles(n) triangles in the fixed order the compute shader writes them.
+[[nodiscard]] SnowCap buildSnowTile(const SnowTileGrid& grid, const SnowShape& shape, const DriftField& drift);
 
-/// The snow's height over a surface point, as both builders compute it: rounded down within the rim of the nearest
-/// outer edge (`outer`: vec4 pairs), lumpy, and drifted.
-[[nodiscard]] float snowHeight(Vector3 p, const float* outer, size_t outerCount, const SnowShape& shape, const DriftField& drift);
-/// Smooth 0..1 noise (trilinear between hashed lattice points), as snowcaps.comp computes it.
+/// Smooth value noise in [0, 1] on integer lattice points (the mounds: lumps).
 [[nodiscard]] float snowValueNoise(Vector3 p) noexcept;
 
 } // namespace eng

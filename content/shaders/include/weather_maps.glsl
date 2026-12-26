@@ -93,7 +93,7 @@ float snowPatches(vec3 p, vec3 n, float noise, float wallNoise) {
     float a = amount * max(side, lee);
     if (a <= 0.0) return 0.0;
     if (wall > 0.5) noise = wallNoise;
-    float m = smoothstep(1.0 - a, 1.0 - a + 0.25, noise);
+    float m = smoothstep(1.0 - a, 1.0 - a + 0.25, noise) * clamp(snowSide.x, 0.0, 1.0); // Side Snow Intensity: dithered thinner
     return m > 0.0 ? m * (1.0 - weatherRoof(p + n * 0.2)) : 0.0;
 }
 // ...as pixels: 0 or 1, a dithered edge (crisp, no blur), so it reads as pixel art at low render resolutions.

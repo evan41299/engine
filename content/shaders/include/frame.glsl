@@ -33,4 +33,5 @@ layout(std140, binding = 0) uniform Frame {
     vec4 rainDir;           // the way the rain falls (normalized: wind and gravity), wind speed (m/s)
     vec4 snow;              // snowfall 0..1, snow cover 0..1, snow depth (m), on walls (0..1, heaviest facing the wind)
     vec4 snowStyle;         // shading (0 faceted, 1 smooth, 2 pixel bands), bands, patch scale, patch edge
+    vec4 snowSide;          // Side Snow Intensity (0..1: how solid its patches are), -, -, -
 };

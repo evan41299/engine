@@ -66,27 +66,36 @@ public:
     void release();
     /// Drops and splashes drawn last frame (stats, tests).
     [[nodiscard]] int instances() const noexcept { return instances_; }
-    /// The raised snow (low-poly caps on the static meshes' upward faces, SnowCaps.hpp) for the scene to draw like
-    /// its own meshes: culled, shadowed, lit by the Snow material. Rebuilt by prepare() when the static meshes or the
-    /// snow's height change; empty with no snow cover or depth.
+    /// The raised snow (SnowCaps.hpp: from height grids, in 8 m tiles) for the scene to draw like its own meshes:
+    /// culled, shadowed, lit by the Snow material. Tiles are rebuilt by prepare() as static meshes near them change,
+    /// as the snow's shape changes, and as their level of detail does; empty with no snow cover or depth.
     [[nodiscard]] const std::vector<SubsystemDraw>& snowDraws() const noexcept { return snowDraws_; }
-    /// CPU or GPU (compute: GL 4.3 / GLES 3.1) for the snow caps; changing it rebuilds them.
+    /// CPU or GPU (compute: GL 4.3 / GLES 3.1) for the raised snow; changing it rebuilds it.
     void setSnowBuilder(SnowBuilder b) noexcept;
     void setSnowDetail(const SnowDetail& d) noexcept;
     [[nodiscard]] const SnowBuild& lastSnowBuild() const noexcept { return lastSnowBuild_; }
-    /// Chunks still to build at their level of detail (a few are each frame).
+    /// Tiles still to build at their level of detail (a few are each frame).
     [[nodiscard]] size_t snowPending() const noexcept { return snowPending_; }
     /// The triangles of raised snow drawn now (after levels of detail and the budget).
     [[nodiscard]] size_t snowTriangles() const noexcept { return snowTriangles_; }
-    /// A drawn snow chunk's vertices or normals, read back (tests: the GPU's against the CPU's). Slow.
+    /// A drawn snow tile's vertices or normals, read back (tests). Slow.
     [[nodiscard]] std::vector<float> readSnowVertices(size_t draw, bool normals = false) const;
+    /// Tests: a tile built from this grid by the CPU or the GPU's compute shader, read back.
+    [[nodiscard]] SnowCap buildTileForTest(const SnowTileGrid& grid, const SnowShape& shape, const DriftField& drift, bool gpu);
+    /// Tests: tile (ix, iz)'s height grid at a level of detail as the GPU renders it, or the CPU rasterizes it (after a
+    /// prepare(), from the static meshes it found).
+    [[nodiscard]] SnowTileGrid tileTopsForTest(int ix, int iz, int lod, bool gpu);
 
 private:
     bool ready();
     void updateSnow(const Scene& scene, const Camera3D& camera, const SnowShape& shape);
     void releaseSnow();
-    void releaseChunkModels();
-    [[nodiscard]] Model buildChunk(const SnowChunk& chunk, float spacing, bool gpu);
+    struct TileState;
+    [[nodiscard]] SnowTileGrid tileGrid(const TileState& tile, int lod) const; // its corner, cells and apron (no heights)
+    void tileTops(const TileState& tile, SnowTileGrid& grid, bool gpu);         // its heights (the GPU's: into a target)
+    [[nodiscard]] Model buildTile(const TileState& tile, int lod, bool gpu);
+    [[nodiscard]] Model runTileCompute(const SnowTileGrid& grid, unsigned topTexture, const SnowShape& shape);
+    unsigned topTarget(int side); // the GPU's height render target for a grid this size (kept for reuse)
     bool computeReady();
     void drawShelter(const Scene& scene, Vector2 corner, float baseY, Vector2 slope);
     MaterialLibrary& materials_;
@@ -99,29 +108,33 @@ private:
     double shelterTime_ = -1.0;
     unsigned emptyVao_ = 0;
     int instances_ = 0;
-    struct ChunkState {
-        SnowChunk chunk;
-        int built = 0;  // its level of detail as built, + 1 (0: none)
-        std::array<size_t, 5> triangles{}; // at each level (for the budget), at the spacing below
-        float trianglesAt = -1.0f;
+    /// One static mesh the snow can stand on, kept by its model and where it is.
+    struct SourceState {
+        const Model* model = nullptr;
+        Matrix matrix{};
+        BoundingBox world{}; // its box in the world (an obstacle for drifts)
+        bool seen = false;   // still in the scene this frame
+    };
+    /// One 8 m tile of raised snow (fall space: x + slope.x y, z + slope.y y).
+    struct TileState {
+        int ix = 0, iz = 0;
+        int built = 0;                  // its level of detail as built, + 1 (0: none; negative: marked to rebuild, still drawn)
         Model model{};
         uint64_t revision = 0;
+        float low = 1e30f, high = -1e30f; // what stands on it, bottom to top (bounds)
+        std::vector<uint64_t> sources;  // the static meshes over it and its apron
+        bool seen = false;
     };
-    /// One static mesh the snow stands on: its chunks, kept while it stays put (moving it, or a partition cell loading
-    /// or putting it away, re-prepares that one alone and rebuilds only the chunks near it).
-    struct SourceState {
-        BoundingBox world{};                          // its box in the world (an obstacle for drifts and shelter)
-        std::vector<std::unique_ptr<ChunkState>> chunks; // (stable: draws point at their models)
-        bool seen = false;                            // still in the scene this frame
-    };
-    std::unordered_map<uint64_t, SourceState> snowSources_; // by its model and where it is
-    std::vector<ChunkState*> snowChunks_;                    // every source's, this frame
+    std::unordered_map<uint64_t, SourceState> snowSources_; // by model and where it is
+    std::unordered_map<int64_t, std::unique_ptr<TileState>> snowTiles_; // (stable: draws point at their models)
+    std::unordered_map<int, RenderTexture2D> topTargets_;
+    Shader snowTop_{}; // the meshes' heights from above (shelter.vs, snowtop.fs)
     std::vector<SubsystemDraw> snowDraws_;
     MeshRenderer snowRenderer_{};
     SnowShape snowShape_;
     DriftField drift_;
     unsigned driftBuffer_ = 0; // drift_.top on the GPU
-    std::vector<unsigned> snowScratch_; // a frame's chunk inputs on the GPU
+    std::vector<unsigned> snowScratch_; // a frame's tile scratch buffers on the GPU
     uint64_t snowKey_ = 0, snowLook_ = 0, snowRevision_ = 0;
     SnowBuilder snowBuilder_ = SnowBuilder::Auto;
     SnowDetail snowDetail_;

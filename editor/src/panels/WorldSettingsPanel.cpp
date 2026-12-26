@@ -232,6 +232,8 @@ void worldSettings(EditorContext& ctx, bool* open) {
         done |= edit(changed, [&] { return ui::SliderFloat("Side Snow", &wt.snowSides, 0.0f, 2.0f); });
         ImGui::SetItemTooltip("Flat, patchy snow (painted on, never raised) where it can't fall freely: on walls and the sides of things, thickest\n"
                               "on the side Wind blows at (no wind: all round), and in the lee of walls. Never under a roof");
+        done |= edit(changed, [&] { return ui::SliderFloat("Side Snow Intensity", &wt.snowSideIntensity, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("How solid Side Snow's patches are: 1 solid white, lower a thinner dithered speckle (Side Snow: how much they cover)");
         done |= edit(changed, [&] { return ui::SliderFloat("Lumps", &wt.snowLumps, 0.0f, 1.0f); });
         ImGui::SetItemTooltip("How lumpy the snow's surface is: smooth mounds and hollows");
         done |= edit(changed, [&] { return ui::SliderFloat("Lump Size", &wt.snowLumpSize, 0.25f, 20.0f, "%.2f m", ImGuiSliderFlags_Logarithmic); });

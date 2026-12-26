@@ -1,0 +1,194 @@
+#version 450
+// Raised snow on the GPU (WeatherRenderer, Project Settings > Rendering > Snow Caps Built On): one tile, from its height
+// grid (topTex: the first surface on each falling flake's path, -1e9 none), exactly as SnowCaps.cpp's buildSnowTile
+// makes it, step for step (tests compare), written straight into the buffers the tile is drawn from. Three passes:
+//   pass 0, a point each: its distance to the edge of its surface (a drop, or nothing) -> dist
+//   pass 1, a point each: the snow there and how much it stands -> snowAt (2 per point)
+//   pass 2, a triangle each: two a cell, then two per segment of the border's skirts (degenerate where there's none)
+layout(local_size_x = 64) in;
+layout(std430, binding = 1) buffer Dist { float dist[]; };
+layout(std430, binding = 2) buffer Snow { float snowAt[]; };
+layout(std430, binding = 3) writeonly buffer OutPos { float outPos[]; };
+layout(std430, binding = 4) readonly buffer Drift { float driftTop[]; };
+layout(std430, binding = 5) writeonly buffer OutNor { float outNor[]; };
+layout(std430, binding = 6) writeonly buffer OutCol { uint outCol[]; };
+uniform sampler2D topTex;
+uniform int pass;
+uniform int n;       // cells a side
+uniform int apron;
+uniform float cell;
+uniform float x0;    // the tile's corner (fall space)
+uniform float z0;
+uniform float slopeX;
+uniform float slopeZ;
+uniform float depth;
+uniform float rim;
+uniform float lumps;
+uniform float lumpScale;
+uniform float drifts;
+uniform float windX;
+uniform float windZ;
+uniform float minSize;
+uniform float driftX; // the drift field's corner, cell, size (driftNx 0: none)
+uniform float driftZ;
+uniform float driftCell;
+uniform int driftNx;
+uniform int driftNz;
+
+int side;
+
+uint hash3(ivec3 k) {
+    uint h = uint(k.x) * 0x8da6b343u ^ uint(k.y) * 0xd8163841u ^ uint(k.z) * 0xcb1ab31fu;
+    h ^= h >> 16u; h *= 0x7feb352du; h ^= h >> 15u; h *= 0x846ca68bu; h ^= h >> 16u;
+    return h;
+}
+float hash01(ivec3 k) { return float(hash3(k) & 0xFFFFFFu) / 16777215.0; }
+float lerp1(float a, float b, float t) { return a + (b - a) * t; }
+float smooth01(float t) { t = clamp(t, 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+
+float valueNoise(vec3 p) {
+    vec3 f = floor(p);
+    ivec3 i = ivec3(f);
+    vec3 t = p - f;
+    vec3 u = t * t * (3.0 - 2.0 * t);
+    float r00 = lerp1(hash01(i), hash01(i + ivec3(1, 0, 0)), u.x);
+    float r10 = lerp1(hash01(i + ivec3(0, 1, 0)), hash01(i + ivec3(1, 1, 0)), u.x);
+    float r01 = lerp1(hash01(i + ivec3(0, 0, 1)), hash01(i + ivec3(1, 0, 1)), u.x);
+    float r11 = lerp1(hash01(i + ivec3(0, 1, 1)), hash01(i + ivec3(1, 1, 1)), u.x);
+    return lerp1(lerp1(r00, r10, u.y), lerp1(r01, r11, u.y), u.z);
+}
+
+float driftTopAt(float x, float z) {
+    int ix = int(floor((x - driftX) / driftCell)), iz = int(floor((z - driftZ) / driftCell));
+    if (ix < 0 || iz < 0 || ix >= driftNx || iz >= driftNz) return -1e9;
+    return driftTop[iz * driftNx + ix];
+}
+float driftAt(vec3 p) {
+    if (drifts <= 0.0 || driftNx <= 0) return 0.0;
+    float wl = sqrt(windX * windX + windZ * windZ);
+    if (wl < 0.1) return 0.0;
+    float wx = windX / wl, wz = windZ / wl, lee = 0.0, pile = 0.0;
+    for (int k = 1; k <= 6; ++k) {
+        float d = 0.6 * float(k);
+        float o = driftTopAt(p.x - wx * d, p.z - wz * d) - p.y;
+        if (o > 0.25) lee = max(lee, min(o * 0.5, 1.0) * (1.0 - float(k) / 7.0));
+    }
+    for (int k = 1; k <= 2; ++k) {
+        float o = driftTopAt(p.x + wx * 0.45 * float(k), p.z + wz * 0.45 * float(k)) - p.y;
+        if (o > 0.25) pile = max(pile, 0.6 * (1.0 - float(k) / 3.0));
+    }
+    return drifts * (lee + pile);
+}
+
+float cliff;
+bool same(float a, float b, float d) { return abs(b - a) <= cliff + 0.6 * d; }
+int idx(int i, int j) { return j * side + i; }
+float H(int i, int j) { return texelFetch(topTex, ivec2(i, j), 0).r; }
+bool valid(int i, int j) { return i >= 0 && j >= 0 && i < side && j < side && H(i, j) > -1e8; }
+float S(int i, int j) { return snowAt[idx(i, j) * 2]; }
+float Y(int i, int j) { return H(i, j) + S(i, j); }
+
+vec3 posOf(int i, int j) {
+    float h = H(i, j);
+    return vec3(x0 + float(i - apron) * cell - slopeX * h, h + S(i, j), z0 + float(j - apron) * cell - slopeZ * h);
+}
+vec3 normalOf(int i, int j) {
+    float h = H(i, j), y = Y(i, j);
+    float xp = valid(i + 1, j) && same(h, H(i + 1, j), cell) ? Y(i + 1, j) : y;
+    float xm = valid(i - 1, j) && same(h, H(i - 1, j), cell) ? Y(i - 1, j) : y;
+    float zp = valid(i, j + 1) && same(h, H(i, j + 1), cell) ? Y(i, j + 1) : y;
+    float zm = valid(i, j - 1) && same(h, H(i, j - 1), cell) ? Y(i, j - 1) : y;
+    return normalize(vec3(-(xp - xm) / (2.0 * cell), 1.0, -(zp - zm) / (2.0 * cell)));
+}
+uint fadeOf(int i, int j) { return 0x00FFFFFFu | (uint(snowAt[idx(i, j) * 2 + 1] * 255.0 + 0.5) << 24); }
+
+void put(uint slot, int k, vec3 p, vec3 nrm, uint col) {
+    uint v = slot * 3u + uint(k);
+    outPos[v * 3u] = p.x; outPos[v * 3u + 1u] = p.y; outPos[v * 3u + 2u] = p.z;
+    outNor[v * 3u] = nrm.x; outNor[v * 3u + 1u] = nrm.y; outNor[v * 3u + 2u] = nrm.z;
+    outCol[v] = col;
+}
+void none(uint slot) { for (int k = 0; k < 3; ++k) put(slot, k, vec3(x0, 0.0, z0), vec3(0.0, 1.0, 0.0), 0x00FFFFFFu); }
+
+void main() {
+    side = n + 1 + 2 * apron;
+    cliff = max(0.15, 0.6 * cell);
+    int R = apron - 1;
+    uint id = gl_GlobalInvocationID.x;
+    if (pass == 0) {
+        if (id >= uint(side * side)) return;
+        int i = int(id) % side, j = int(id) / side;
+        if (!valid(i, j)) { dist[id] = 0.0; return; }
+        float h = H(i, j), best = float(R) * cell;
+        for (int dj = -R; dj <= R; ++dj)
+            for (int di = -R; di <= R; ++di) {
+                if (di == 0 && dj == 0) continue;
+                int qi = i + di, qj = j + dj;
+                if (qi < 0 || qj < 0 || qi >= side || qj >= side) continue;
+                float d = sqrt(float(di * di + dj * dj)) * cell;
+                if (!valid(qi, qj) || !same(h, H(qi, qj), d)) best = min(best, d - cell);
+            }
+        dist[id] = max(best, 0.0);
+        return;
+    }
+    if (pass == 1) {
+        if (id >= uint(side * side)) return;
+        int i = int(id) % side, j = int(id) / side;
+        snowAt[id * 2u] = 0.0; snowAt[id * 2u + 1u] = 0.0;
+        if (!valid(i, j)) return;
+        float h = H(i, j);
+        int rm = minSize > 0.0 ? min(int(ceil(minSize * 0.5 / cell)), R) : 0;
+        float need = min(minSize * 0.5, float(R) * cell) - 0.5 * cell;
+        float widest = dist[id];
+        for (int dj = -rm; dj <= rm; ++dj)
+            for (int di = -rm; di <= rm; ++di) {
+                int qi = i + di, qj = j + dj;
+                if (!valid(qi, qj)) continue;
+                float d = sqrt(float(di * di + dj * dj)) * cell;
+                if (same(h, H(qi, qj), d)) widest = max(widest, dist[idx(qi, qj)]);
+            }
+        float xp = valid(i + 1, j) && same(h, H(i + 1, j), cell) ? H(i + 1, j) : h;
+        float xm = valid(i - 1, j) && same(h, H(i - 1, j), cell) ? H(i - 1, j) : h;
+        float zp = valid(i, j + 1) && same(h, H(i, j + 1), cell) ? H(i, j + 1) : h;
+        float zm = valid(i, j - 1) && same(h, H(i, j - 1), cell) ? H(i, j - 1) : h;
+        float gx = (xp - xm) / (2.0 * cell), gz = (zp - zm) / (2.0 * cell);
+        float steep = 1.0 - smooth01((sqrt(gx * gx + gz * gz) - 0.7) / 0.6);
+        vec3 w = vec3(x0 + float(i - apron) * cell - slopeX * h, h, z0 + float(j - apron) * cell - slopeZ * h);
+        float t = clamp(dist[id] / max(rim, 1e-3), 0.0, 1.0), u = 1.0 - t;
+        float round = 1.0 - u * u * u;
+        float lump = 1.0 + lumps * (valueNoise(w * lumpScale) - 0.5) * 1.2;
+        float snow = widest >= need ? depth * round * lump * (1.0 + driftAt(w)) * steep : 0.0;
+        snowAt[id * 2u] = snow;
+        snowAt[id * 2u + 1u] = smooth01(snow / max(depth * 0.4, 1e-3));
+        return;
+    }
+    uint cells = uint(n * n) * 2u;
+    if (id >= cells + uint(8 * n)) return;
+    if (id < cells) {
+        uint q = id / 2u;
+        int ci = int(q) % n, cj = int(q) / n, i = apron + ci, j = apron + cj;
+        bool ok = valid(i, j) && valid(i + 1, j) && valid(i, j + 1) && valid(i + 1, j + 1);
+        if (ok) {
+            float h00 = H(i, j), h10 = H(i + 1, j), h01 = H(i, j + 1), h11 = H(i + 1, j + 1), diag = cell * 1.41421356;
+            ok = same(h00, h10, cell) && same(h00, h01, cell) && same(h00, h11, diag) && same(h10, h01, diag) &&
+                 max(max(S(i, j), S(i + 1, j)), max(S(i, j + 1), S(i + 1, j + 1))) > 0.0;
+        }
+        if (!ok) { none(id); return; }
+        ivec2 c[4] = ivec2[4](ivec2(i, j), ivec2(i + 1, j), ivec2(i, j + 1), ivec2(i + 1, j + 1));
+        int o0 = (id & 1u) == 0u ? 0 : 0, o1 = (id & 1u) == 0u ? 3 : 2, o2 = (id & 1u) == 0u ? 1 : 3; // (00 11 10) (00 01 11)
+        put(id, 0, posOf(c[o0].x, c[o0].y), normalOf(c[o0].x, c[o0].y), fadeOf(c[o0].x, c[o0].y));
+        put(id, 1, posOf(c[o1].x, c[o1].y), normalOf(c[o1].x, c[o1].y), fadeOf(c[o1].x, c[o1].y));
+        put(id, 2, posOf(c[o2].x, c[o2].y), normalOf(c[o2].x, c[o2].y), fadeOf(c[o2].x, c[o2].y));
+        return;
+    }
+    uint s = (id - cells) / 2u;
+    int sd = int(s) / n, m = int(s) % n, i0, j0, i1, j1;
+    vec3 outward;
+    if (sd < 2) { i0 = apron + m; i1 = apron + m + 1; j0 = j1 = sd == 0 ? apron : apron + n; outward = vec3(0.0, 0.0, sd == 0 ? -1.0 : 1.0); }
+    else { j0 = apron + m; j1 = apron + m + 1; i0 = i1 = sd == 2 ? apron : apron + n; outward = vec3(sd == 2 ? -1.0 : 1.0, 0.0, 0.0); }
+    if (!valid(i0, j0) || !valid(i1, j1) || !same(H(i0, j0), H(i1, j1), cell) || max(S(i0, j0), S(i1, j1)) <= 0.0) { none(id); return; }
+    vec3 t0 = posOf(i0, j0), t1 = posOf(i1, j1), b0 = vec3(t0.x, H(i0, j0), t0.z), b1 = vec3(t1.x, H(i1, j1), t1.z);
+    uint f0 = fadeOf(i0, j0), f1 = fadeOf(i1, j1);
+    if (((id - cells) & 1u) == 0u) { put(id, 0, b0, outward, f0); put(id, 1, b1, outward, f1); put(id, 2, t1, outward, f1); }
+    else { put(id, 0, b0, outward, f0); put(id, 1, t1, outward, f1); put(id, 2, t0, outward, f0); }
+}

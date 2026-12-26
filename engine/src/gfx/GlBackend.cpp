@@ -108,6 +108,14 @@ void setScissor(bool on, int x, int y, int w, int h) {
 void scissorRect(int x, int y, int w, int h) { rlScissor(x, y, w, h); }
 void viewport(int x, int y, int w, int h) { rlViewport(x, y, w, h); }
 void clearColorAndDepth() { rlClearScreenBuffers(); }
+void clearFloat(float value) {
+    static const auto clearColor = fn<void (*)(float, float, float, float)>("glClearColor");
+    static const auto clear = fn<void (*)(unsigned)>("glClear");
+    if (!clearColor || !clear) return;
+    clearColor(value, 0.0f, 0.0f, 0.0f);
+    clear(0x00004000 | 0x00000100); // GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT
+    clearColor(0.0f, 0.0f, 0.0f, 0.0f);
+}
 
 // ---- matrices ----
 Matrix viewMatrix() { return rlGetMatrixModelview(); }

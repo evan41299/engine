@@ -158,6 +158,20 @@ void roundTrip() {
     check(hierarchy::parentOf(scene.registry(), c2) == p2, "parents are linked by id");
     check(scene_io::toJson(scene) == text, "save -> load -> save is byte-identical (undo and dirty tracking rely on it)");
 
+    // World Settings alone (Web Edit's World Settings): every section, even off; a change goes back in.
+    {
+        json w = json::parse(scene_io::worldToJson(scene));
+        const bool all = w.contains("weather") && w.contains("clouds") && w.contains("players") && w.contains("sky");
+        w["weather"]["snowDepth"] = 0.42, w["weather"]["snowShading"] = 1, w["fogDensity"] = 0.01;
+        scene_io::worldFromJson(scene, w.dump());
+        const bool back = std::abs(scene.world().weather.snowDepth - 0.42f) < 1e-5f && scene.world().weather.snowShading == 1 &&
+                          std::abs(scene.world().environment.fogDensity - 0.01f) < 1e-6f;
+        bool threw = false;
+        try { scene_io::worldFromJson(scene, "[1]"); } catch (const std::runtime_error&) { threw = true; }
+        check(all && back && threw, "World Settings to JSON and back (every section; not an object: refused)");
+        scene.world() = {};
+    }
+
     // Prefab text: every instance gets its own ids; the tree stays linked.
     const std::string prefab = scene_io::entityToJson(scene, p2);
     const entt::entity i1 = scene_io::instantiate(scene, prefab), i2 = scene_io::instantiate(scene, prefab);

@@ -8,6 +8,8 @@
 //                              changes are one undo step: it ends with done, or after a pause
 //   add / remove  id component
 //   undo / redo                theirs only
+//   entity / set with id "world": the level's World Settings, as sections (Sky, Lighting, Clouds, Weather,
+//                              ...) like components; changes are the editor's undo steps (World Settings panel)
 //
 // Every action takes "name": who's asking (their undo history).
 #include <engine/scene/EntityId.hpp>
@@ -40,10 +42,13 @@ class LevelEdit {
     void finish(EditorContext& ctx, int member); // their open drag, if any, becomes a step
     [[nodiscard]] nlohmann::json entity(EditorContext& ctx, eng::EntityId id, int member) const;
     [[nodiscard]] const nlohmann::json& scripts(EditorContext& ctx) const; // the project's .swag files (for Script.path), cached 10 s
+    [[nodiscard]] nlohmann::json world(EditorContext& ctx, int member) const;
+    [[nodiscard]] nlohmann::json setWorld(EditorContext& ctx, const nlohmann::json& args);
 
     std::map<std::string, int> members_;
     std::vector<Pending> pending_;
     double now_ = 0.0;
+    double worldChanged_ = -1.0; // a World Settings drag still open (an undo step when it ends or pauses)
     mutable nlohmann::json scripts_;
     mutable double scriptsAt_ = -100.0;
 };

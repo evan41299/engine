@@ -568,7 +568,7 @@ template <class T> void readFields(const json& j, T& v) {
 constexpr std::string_view kWorldKeys[] = {"sky",       "lightDir", "lightColor", "lightIntensity", "ambientSky", "ambientGround", "ambientIntensity",
                                            "fogColor",  "fogDensity", "fogHeight", "exposure", "background", "gravity",  "playerPrefab", "players", "partition", "clouds", "weather"};
 
-json writeWorld(const Scene& scene) {
+json writeWorld(const Scene& scene, bool all = false) {
     const WorldSettings& w = scene.world();
     const Environment& e = w.environment;
     json j = {{"sky", writeSky(w.sky)},{"lightDir", e.lightDir},         {"lightColor", e.lightColor}, {"lightIntensity", e.lightIntensity},
@@ -576,9 +576,9 @@ json writeWorld(const Scene& scene) {
             {"fogColor", e.fogColor},         {"fogDensity", e.fogDensity}, {"fogHeight", e.fogHeight}, {"exposure", e.exposure},
             {"background", w.background},     {"gravity", w.gravity}, {"playerPrefab", w.playerPrefab},
             {"partition", writeFields(w.partition)}};
-    if (w.players.override) j["players"] = writeFields(w.players);
-    if (w.clouds.enabled || w.clouds.layers[0].coverage != CloudSettings{}.layers[0].coverage) j["clouds"] = writeFields(w.clouds); // older files stay as they were
-    if (w.weather.enabled) j["weather"] = writeFields(w.weather);
+    if (all || w.players.override) j["players"] = writeFields(w.players);
+    if (all || w.clouds.enabled || w.clouds.layers[0].coverage != CloudSettings{}.layers[0].coverage) j["clouds"] = writeFields(w.clouds); // older files stay as they were
+    if (all || w.weather.enabled) j["weather"] = writeFields(w.weather);
     for (const auto& [key, text] : scene.pluginSettings())
         if (std::ranges::find(kWorldKeys, key) == std::end(kWorldKeys)) j[key] = json::parse(text);
     return j;
@@ -618,6 +618,14 @@ void readWorld(const json& j, Scene& scene) {
 
 
 } // namespace
+
+std::string worldToJson(const Scene& scene) { return writeWorld(scene, true).dump(); }
+
+void worldFromJson(Scene& scene, std::string_view text) {
+    const json j = json::parse(text, nullptr, false);
+    if (!j.is_object()) throw std::runtime_error("world settings: not a JSON object");
+    readWorld(j, scene);
+}
 
 std::string toJson(const Scene& scene) {
     const auto& reg = scene.registry();

@@ -22,6 +22,12 @@ void fromJson(Scene& scene, std::string_view text);
 
 bool save(const Scene& scene, const std::filesystem::path& file);
 
+/// The level's World Settings alone (a scene file's "world"), every section written (clouds, weather and
+/// players even when off), plugins' settings included; and back (sections missing go to their defaults).
+[[nodiscard]] std::string worldToJson(const Scene& scene);
+/// Throws std::runtime_error on malformed input.
+void worldFromJson(Scene& scene, std::string_view text);
+
 // --- Prefabs: an entity and everything attached under it ------------------------------
 // {"version":2,"entities":[root, children...]}, like a scene without "world". Copy/paste and
 // duplicate use the same format. Instances get fresh EntityIds (the file's link the tree up).

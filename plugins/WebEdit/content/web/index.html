@@ -46,6 +46,7 @@
   #main { grid-column:2; grid-row:2; display:flex; flex-direction:column; min-height:0; min-width:0; }
   #side { grid-column:1; grid-row:2; } #probs { grid-column:3; grid-row:2; }
   #tabs { flex:0 0 36px; display:flex; background:var(--panel); border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:none; }
+  .ent.world { color:var(--accent); border-bottom:1px solid var(--line); }
   .tab { padding:8px 12px; border-right:1px solid var(--line); cursor:pointer; white-space:nowrap; color:var(--dim); }
   .tab.on { color:#fff; background:var(--bg); box-shadow:inset 0 2px 0 var(--accent); }
   .tab .x { margin-left:10px; opacity:.6; padding:0 2px; }
@@ -520,6 +521,13 @@ async function loadTree() {
 function drawHierarchy() {
   const f = $("filter").value.toLowerCase(), box = $("htree");
   box.innerHTML = "";
+  if (!f || "world settings".includes(f)) { // the level's own settings, pinned on top
+    const w = document.createElement("div");
+    w.className = "ent world" + (lvl.id === "world" ? " open" : "");
+    w.textContent = "⚙ World Settings"; w.title = "Sky, lighting, clouds, weather…: this level's settings";
+    w.onclick = () => { lvl.id = "world"; matView = null; drawHierarchy(); loadEntity(); if (narrow()) toggle("side", false); };
+    box.appendChild(w);
+  }
   for (const e of lvl.tree) {
     if (f && !e.name.toLowerCase().includes(f)) continue;
     const d = document.createElement("div");
@@ -604,11 +612,11 @@ function field(box, comp, path, key, value, choices) {
   if (meta.tip) label.title = meta.tip;
   if (choices[full]) {
     const sel = document.createElement("select"), opts = choices[full].map(c => Array.isArray(c) ? c : [c, c || "(default)"]);
-    const cur = value ?? "";
-    for (const [val, text] of opts) sel.add(new Option(text, val, false, val === cur));
-    if (!opts.some(([val]) => val === cur)) sel.add(new Option(cur, cur, true, true));
+    const cur = String(value ?? "");
+    for (const [val, text] of opts) sel.add(new Option(text, val, false, String(val) === cur));
+    if (!opts.some(([val]) => String(val) === cur)) sel.add(new Option(cur, cur, true, true));
     const ref = (lvl.data && lvl.data.meta && (lvl.data.meta[full] || {}).entity);
-    sel.onchange = () => send(comp, path, ref && sel.value === "" ? null : sel.value, true);
+    sel.onchange = () => send(comp, path, ref && sel.value === "" ? null : typeof value === "number" ? +sel.value : sel.value, true);
     v.append(sel); label.className = "plain";
     if (full === "MeshRenderer.material") {
       const b = document.createElement("button"); b.textContent = "Edit"; b.title = "Its parameters (the material instance: every mesh using it changes)";
@@ -620,7 +628,7 @@ function field(box, comp, path, key, value, choices) {
     c.onchange = () => send(comp, path, c.checked, true);
     v.append(c); label.className = "plain";
   } else if (typeof value === "number") {
-    const isInt = Number.isInteger(value) && !String(value).includes(".");
+    const isInt = !meta.float && Number.isInteger(value);
     let cur = value;
     const i = numberInput(value, (x, done) => { cur = isInt ? Math.round(x) : x; send(comp, path, cur, done); }, isInt ? 1 : "any");
     scrub(label, () => cur, (x, done) => { cur = isInt ? Math.round(x) : x; i.value = +cur.toFixed(4); send(comp, path, cur, done); });
@@ -686,6 +694,7 @@ function drawInspector() {
   if (!d) return;
   const h = document.createElement("h2"); h.textContent = d.name; ins.appendChild(h);
   if (d.held) ins.insertAdjacentHTML("beforeend", `<div class="held">${esc(d.held)} is holding it: look, don't touch (until they let go).</div>`);
+  if (d.world) ins.insertAdjacentHTML("beforeend", `<div class="hint" style="padding:0 0 8px;text-align:left">This level's settings, saved with it. Changes are the editor's undo steps (Ctrl+Z there).</div>`);
   const removable = new Set([...(d.removable || [])]);
   for (const comp of d.order) {
     const det = document.createElement("details"); det.className = "comp"; det.open = !lvl.closedComps[comp];
@@ -705,7 +714,7 @@ function drawInspector() {
     det.appendChild(box);
     ins.appendChild(det);
   }
-  if (d.addable.length && !d.held) {
+  if (d.addable.length && !d.held && !d.world) {
     const sel = document.createElement("select"); sel.id = "addComp";
     sel.add(new Option("+ Add component…", ""));
     for (const a of d.addable) sel.add(new Option(a, a));

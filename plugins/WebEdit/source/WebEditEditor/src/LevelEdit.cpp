@@ -2,6 +2,7 @@
 
 #include "CoopCard.hpp"
 #include "CoopHistory.hpp"
+#include "EditActions.hpp"
 #include "panels/Panels.hpp"
 
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
+#include <engine/scene/SceneSerializer.hpp>
 #include <engine/scene/Sequence.hpp>
 
 namespace webedit {
@@ -129,6 +131,47 @@ std::optional<eng::material::ParamValue> paramFrom(const eng::material::ParamDes
     return v;
 }
 
+// World Settings as sections: the scene file's "world" keys each belongs to (the rest: plugins', by their key).
+struct WorldSection {
+    const char* name;
+    const char* key;                   // an object in "world"; null: the loose keys below
+    std::initializer_list<const char*> loose;
+};
+const WorldSection kWorldSections[] = {
+    {"Sky", "sky", {}},
+    {"Lighting", nullptr, {"lightDir", "lightColor", "lightIntensity", "ambientSky", "ambientGround", "ambientIntensity", "fogColor", "fogDensity", "fogHeight", "exposure", "background"}},
+    {"Clouds", "clouds", {}},
+    {"Weather", "weather", {}},
+    {"Players", nullptr, {"playerPrefab"}},
+    {"Player Settings", "players", {}},
+    {"Physics", nullptr, {"gravity"}},
+    {"Partition", "partition", {}},
+};
+const WorldSection* worldSection(std::string_view name) {
+    const auto it = std::ranges::find(kWorldSections, name, &WorldSection::name);
+    return it == std::end(kWorldSections) ? nullptr : &*it;
+}
+bool worldKeyTaken(const std::string& key) {
+    for (const WorldSection& s : kWorldSections)
+        if ((s.key && key == s.key) || std::ranges::find(s.loose, key) != s.loose.end()) return true;
+    return false;
+}
+json sectionOf(const json& world, const WorldSection& s) {
+    if (s.key) return world.value(s.key, json::object());
+    json j = json::object();
+    for (const char* k : s.loose)
+        if (world.contains(k)) j[k] = world[k];
+    return j;
+}
+
+// Every float in a component's JSON marked in meta ("Comp.path": {float: true}): 1.0 reaches the page as 1, and
+// would be stepped as a whole number.
+void markFloats(json& meta, const std::string& at, const json& v) {
+    if (v.is_number_float()) meta[at]["float"] = true;
+    else if (v.is_object()) for (const auto& [k, x] : v.items()) markFloats(meta, at + "." + k, x);
+    else if (v.is_array() && !v.empty() && v.front().is_object()) for (size_t i = 0; i < v.size(); ++i) markFloats(meta, at + "." + std::to_string(i), v[i]);
+}
+
 bool hiddenComponent(const std::string& name) {
     return name == "Id" || name == "Parent";
 } // the page edits names, not identities
@@ -146,6 +189,54 @@ const nlohmann::json& LevelEdit::scripts(EditorContext& ctx) const {
     std::ranges::sort(list);
     scripts_ = list, scriptsAt_ = now_;
     return scripts_;
+}
+
+json LevelEdit::world(EditorContext& ctx, int who) const {
+    const json w = json::parse(eng::scene_io::worldToJson(ctx.scene));
+    json components = json::object(), order = json::array();
+    for (const WorldSection& s : kWorldSections) components[s.name] = sectionOf(w, s), order.push_back(s.name);
+    for (const auto& [key, v] : w.items()) // plugins' own
+        if (!worldKeyTaken(key)) components[key] = v, order.push_back(key);
+    const auto names = [](std::initializer_list<const char*> list) {
+        json j = json::array();
+        int i = 0;
+        for (const char* n : list) j.push_back(json::array({i++, n}));
+        return j;
+    };
+    json meta = json::object();
+    for (const auto& [comp, v] : components.items()) markFloats(meta, comp, v);
+    json choices = {{"Weather.snowShading", names({"Faceted", "Smooth", "Pixel Bands"})}, {"Clouds.quality", names({"Low", "Medium", "High"})}};
+    const auto [undo, redo] = ctx.remote.counts ? ctx.remote.counts(who) : std::pair<size_t, size_t>{0, 0};
+    return {{"id", "world"}, {"name", "World Settings"}, {"world", true}, {"components", components}, {"order", order},
+            {"addable", json::array()}, {"removable", json::array()}, {"choices", choices}, {"meta", meta},
+            {"held", ""}, {"undo", undo}, {"redo", redo}};
+}
+
+json LevelEdit::setWorld(EditorContext& ctx, const json& args) {
+    const std::string comp = args.value("component", std::string{}), path = args.value("path", std::string{});
+    json w = json::parse(eng::scene_io::worldToJson(ctx.scene));
+    const WorldSection* s = worldSection(comp);
+    json* target = nullptr;
+    if (s && !s->key) { // a loose key: the path's first part
+        const std::string first = path.substr(0, path.find('.'));
+        if (std::ranges::find(s->loose, first) == s->loose.end()) return fail("No " + comp + "." + path, 404);
+        target = walk(w, path);
+    } else {
+        json* section = walk(w, s ? s->key : comp);
+        target = section && !path.empty() ? walk(*section, path) : section;
+    }
+    if (!target || !args.contains("value")) return fail("No " + comp + "." + path, 404);
+    if (target->is_number() && !args["value"].is_number()) return fail(comp + "." + path + " takes a number");
+    *target = args["value"];
+    try {
+        eng::scene_io::worldFromJson(ctx.scene, w.dump());
+    } catch (const std::exception& ex) {
+        return fail(std::string("The editor didn't take that value: ") + ex.what());
+    }
+    worldChanged_ = now_;
+    if (args.value("done", false) && ctx.actions) ctx.actions->commit(), worldChanged_ = -1.0;
+    const json now = json::parse(eng::scene_io::worldToJson(ctx.scene));
+    return {{"component", comp}, {"value", s ? sectionOf(now, *s) : now.value(comp, json())}, {"name", "World Settings"}};
 }
 
 int LevelEdit::member(const std::string& name) {
@@ -171,6 +262,10 @@ void LevelEdit::tick(EditorContext& ctx, double now) {
         if (now - p.last > kPause) done.push_back(p.member);
     for (const int m : done)
         finish(ctx, m);
+    if (worldChanged_ >= 0.0 && now - worldChanged_ > kPause) { // a World Settings drag paused: one undo step
+        if (ctx.actions) ctx.actions->commit();
+        worldChanged_ = -1.0;
+    }
 }
 
 json LevelEdit::entity(EditorContext& ctx, EntityId id, int who) const {
@@ -209,6 +304,7 @@ json LevelEdit::entity(EditorContext& ctx, EntityId id, int who) const {
             if (v.is_string())
                 if (auto names = editor::CoopCard::choicesFor(scene, e, comp, key); !names.empty()) choices[comp + "." + key] = std::move(names);
     }
+    for (const auto& [comp, v] : components.items()) markFloats(meta, comp, v);
     if (const auto* script = scene.registry().try_get<eng::Script>(e)) {
         choices["Script.path"] = scripts(ctx);
         // Its args with the script's defaults filled in (the level file only keeps the ones changed).
@@ -311,6 +407,11 @@ json LevelEdit::handle(EditorContext& ctx, const std::string& action, const json
             params.push_back(std::move(p));
         }
         return {{"key", key}, {"master", inst->material}, {"editable", editable}, {"params", params}};
+    }
+    if (args.value("id", std::string{}) == "world") {
+        if (action == "entity") return world(ctx, who);
+        if (action == "set") return setWorld(ctx, args);
+        return fail("World Settings can't be " + action, 400);
     }
     if (e == entt::null) return fail("It isn't in the level any more", 404);
     if (action == "entity") return entity(ctx, *idArg, who);

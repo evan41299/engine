@@ -1379,6 +1379,8 @@ materials are read-only). *+ Add component* and *Remove* as in the controller Y 
 - what a controller is holding (grabbed, or its card open) is shown as theirs and can't be changed;
 - edits made while simulating stick, like co-op ones. The editor's own undo gets a step too.
 
+**⚙ World Settings**, pinned at the top of the hierarchy, opens the level's own settings the same way, as sections: Sky, Lighting (sun, ambient, fog, exposure, background), Clouds, Weather (rain, snow and all their settings), Players, Physics (gravity), Partition, and any plugin's per-level settings. Changes show in the editor at once, and each one, or each drag, is a step in the editor's undo (Ctrl+Z there), as in the World Settings panel.
+
 Under the hood: the `/edit` mount (`WebEditFiles.hpp`) serves `plugins/WebEdit/content/web/index.html`
 and a small JSON API; files are read and written on the server's threads (written whole, through a
 temporary file), and errors, code assist and level edits (`LevelEdit.hpp`, through the editor's `EditorContext::remote` hooks) run on the main thread through `onMain()`.

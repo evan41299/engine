@@ -2185,6 +2185,51 @@ void snowDome(AssetManager& assets) {
     check(small > 0.1 && small < 0.35 && big > 0.1 && big < 0.35, "snow's vertex density is about even on small and big faces");
 }
 
+/// Moving one static thing rebuilds only the snow near it, not the whole level's; things under Snow Min Size get none.
+void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const entt::entity floor = scene.create("Floor");
+    reg.get<TransformComponent>(floor).position = {0, -0.5f, 0};
+    reg.get<TransformComponent>(floor).scale = {80, 1, 80};
+    reg.emplace<MeshRenderer>(floor, MeshRenderer{assets.model("builtin:cube"), WHITE, "", true});
+    entt::entity moved = entt::null, small = entt::null;
+    for (int i = 0; i < 40; ++i) {
+        const entt::entity b = scene.create("Box");
+        reg.get<TransformComponent>(b).position = {static_cast<float>(i % 8) * 9.0f - 32.0f, 1.0f, static_cast<float>(i / 8) * 9.0f - 20.0f};
+        reg.get<TransformComponent>(b).scale = {2.0f, 2.0f, 2.0f};
+        reg.emplace<MeshRenderer>(b, MeshRenderer{assets.model("builtin:cube"), WHITE, "", true});
+        if (i == 20) moved = b;
+    }
+    small = scene.create("Crate");
+    reg.get<TransformComponent>(small).position = {30.0f, 0.3f, 30.0f};
+    reg.get<TransformComponent>(small).scale = {0.6f, 0.6f, 0.6f};
+    reg.emplace<MeshRenderer>(small, MeshRenderer{assets.model("builtin:cube"), WHITE, "", true});
+    scene.world().weather.enabled = true, scene.world().weather.rain = 0.0f, scene.world().weather.snowCover = 1.0f, scene.world().weather.snowDepth = 0.2f;
+    ProjectSettings settings;
+    settings.snowLodDistance = 1000.0f;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    pipeline.weather().setSnowDetail({settings.snowDetail, settings.snowLodDistance, settings.snowBudget, 1e9, settings.snowMinSize});
+    const Camera3D cam{{0, 20, -50}, {0, 0, 0}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE};
+    const auto settle = [&] {
+        for (int f = 0; f < 50; ++f) {
+            (void)pipeline.render(scene, 1.0f, cam, 160, 90);
+            if (!pipeline.weather().snowPending()) break;
+        }
+        return pipeline.weather().lastSnowBuild();
+    };
+    const SnowBuild all = settle();
+    bool smallBare = true; // no chunk stands over the small crate
+    for (const SubsystemDraw& d : pipeline.weather().snowDraws())
+        if (std::abs(d.center.x - 30.0f) < d.extent.x && std::abs(d.center.z - 30.0f) < d.extent.z && d.center.y - d.extent.y > 0.3f) smallBare = false;
+    reg.get<TransformComponent>(moved).position.x += 0.5f;
+    const SnowBuild one = settle();
+    std::printf("     snow: %d chunks built at first; moving one box rebuilt %d (%.2f ms preparing, %.2f ms building)\n", all.meshes, one.meshes, one.prepareMs, one.buildMs);
+    check(all.meshes > 20 && one.meshes > 0 && one.meshes * 4 < all.meshes, "moving one thing rebuilds only the snow near it");
+    check(smallBare, "things under Snow Min Size get no raised snow");
+}
+
 /// Snow caps built by the compute shader match the CPU's (same maths, same hash: the GPU's degenerate skirt slots
 /// aside, triangle for triangle), and how long each takes on a bigger scene.
 void snowCapsCompute(AssetManager& assets, MaterialLibrary& materials) {
@@ -2317,6 +2362,7 @@ int main() {
             check(off == 0.0f && full > 0.9f && cloudOvercast(c) < 0.05f, "cloud cover's overall shade: none off, nearly all overcast, little when broken");
         }
         snowDome(assets);
+        snowIncremental(assets, materials);
         snowCapsCompute(assets, materials);
     }
     CloseWindow();

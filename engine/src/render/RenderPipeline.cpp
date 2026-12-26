@@ -35,7 +35,7 @@ void RenderPipeline::configure(const ProjectSettings& s) {
     resolution_ = s.resolution;
     gfx::setClipPlanes(s.nearPlane, s.farPlane);
     weather_.setSnowBuilder(static_cast<SnowBuilder>(std::clamp(s.snowCaps, 0, 2)));
-    weather_.setSnowDetail({s.snowDetail, s.snowLodDistance, s.snowBudget});
+    weather_.setSnowDetail({s.snowDetail, s.snowLodDistance, s.snowBudget, 4.0, s.snowMinSize});
 }
 
 void RenderPipeline::setView(const ViewOptions& view) {
@@ -154,7 +154,7 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     }
     if (weatherOn && renderer_.view().mode == ViewMode::Lit)
         weather_.render(scene, renderer_.environment(), camera, static_cast<float>(w) / static_cast<float>(h), *target, post && post_.hdr(),
-                        static_cast<float>(GetTime()), cloudShadow);
+                        static_cast<float>(GetTime()), cloudShadow, renderer_.pointLights());
 
     RenderTexture2D* image = target;
     stats_.postPasses = 0;

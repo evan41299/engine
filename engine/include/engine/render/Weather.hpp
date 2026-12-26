@@ -1,5 +1,7 @@
 #pragma once
 #include <array>
+#include <memory>
+#include <unordered_map>
 #include <cstdint>
 #include <vector>
 
@@ -7,6 +9,7 @@
 
 #include "engine/render/Environment.hpp"
 #include "engine/render/GIFrame.hpp"
+#include "engine/render/PointLights.hpp"
 #include "engine/render/SnowCaps.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/SceneSubsystem.hpp"
@@ -36,6 +39,7 @@ struct SnowDetail {
     float lodDistance = 12.0f; // m: level 0 out to here, each next to twice as far (5 levels, then none)
     int budget = 200000;       // triangles at most: levels coarsen to fit
     double sliceMs = 4.0;      // building chunks for at most this long a frame (one at least)
+    float minSize = 1.0f;      // m: things narrower than this (across, on the ground) get no raised snow, only painted
 };
 class Scene;
 
@@ -56,8 +60,9 @@ public:
     [[nodiscard]] WeatherFrame prepare(const Scene& scene, const Camera3D& camera);
     /// Rain streaks (three layers of boxes around the camera: 8, 24 and 70 m) and splashes into `target`, depth tested
     /// against it. `clouds`: the rain mask in its g channel, when it has one.
+    /// `lights`: lamps light the flakes, drops and streaks near them (the nearest 8; a spot's cone only).
     void render(const Scene& scene, const Environment& env, const Camera3D& camera, float aspect, RenderTexture2D& target, bool hdr, float time,
-                const CloudShadowFrame& clouds);
+                const CloudShadowFrame& clouds, const std::vector<PointLight>& lights = {});
     void release();
     /// Drops and splashes drawn last frame (stats, tests).
     [[nodiscard]] int instances() const noexcept { return instances_; }
@@ -102,7 +107,15 @@ private:
         Model model{};
         uint64_t revision = 0;
     };
-    std::vector<ChunkState> snowChunks_; // fixed once prepared (draws point at their models)
+    /// One static mesh the snow stands on: its chunks, kept while it stays put (moving it, or a partition cell loading
+    /// or putting it away, re-prepares that one alone and rebuilds only the chunks near it).
+    struct SourceState {
+        BoundingBox world{};                          // its box in the world (an obstacle for drifts and shelter)
+        std::vector<std::unique_ptr<ChunkState>> chunks; // (stable: draws point at their models)
+        bool seen = false;                            // still in the scene this frame
+    };
+    std::unordered_map<uint64_t, SourceState> snowSources_; // by its model and where it is
+    std::vector<ChunkState*> snowChunks_;                    // every source's, this frame
     std::vector<SubsystemDraw> snowDraws_;
     MeshRenderer snowRenderer_{};
     SnowShape snowShape_;

@@ -78,8 +78,9 @@ float snowAmount(vec3 p, vec3 n, float noise) {
 // Snow blown where it can't fall freely: plastered on walls and the sides of things, thickest on the side the wind
 // blows at (rainDir.w: its speed; from about 4 m/s fully one-sided), and dusted over the spots the wind keeps it off
 // (in the lee of a wall), but not under a roof. Flat (painted only, never raised), patchy by the same noise: World
-// Settings > Weather > On Walls & Lee (snow.w) of it.
-float snowPatches(vec3 p, vec3 n, float noise) {
+// Settings > Weather > Side Snow (snow.w, 0..2: at 1 the windward sides are about covered, at 2 every side mostly is).
+// `wallNoise`: the patch noise on the surface's own plane (snowPatchNoise(p, n), or in the object's space: it moves with it).
+float snowPatches(vec3 p, vec3 n, float noise, float wallNoise) {
     float amount = snow.w * snow.y;
     if (amount <= 0.0 || n.y < -0.3) return 0.0;
     vec2 wind = rainDir.xz;
@@ -87,17 +88,17 @@ float snowPatches(vec3 p, vec3 n, float noise) {
     float facing = wl > 1e-4 ? dot(n.xz, -wind / wl) : 0.0; // 1: square into the wind
     float lean = clamp(rainDir.w / 4.0, 0.0, 1.0);
     float wall = 1.0 - smoothstep(0.55, 0.8, n.y);           // how much it's a side, not a top
-    float side = wall * mix(1.0, clamp(facing * 1.2, 0.0, 1.0), lean);
+    float side = wall * mix(1.0, max(clamp(facing * 1.2, 0.0, 1.0), 0.25), lean); // the lee sides some too
     float lee = (1.0 - wall) * weatherShelterAbove(p, n, 0.6, 1.4);
     float a = amount * max(side, lee);
     if (a <= 0.0) return 0.0;
-    if (wall > 0.5) noise = snowPatchNoise(p, n); // on the wall's own plane
+    if (wall > 0.5) noise = wallNoise;
     float m = smoothstep(1.0 - a, 1.0 - a + 0.25, noise);
     return m > 0.0 ? m * (1.0 - weatherRoof(p + n * 0.2)) : 0.0;
 }
 // ...as pixels: 0 or 1, a dithered edge (crisp, no blur), so it reads as pixel art at low render resolutions.
-float snowCoverage(vec3 p, vec3 n, float noise) {
-    float m = max(snowAmount(p, n, noise), snowPatches(p, n, noise));
+float snowCoverage(vec3 p, vec3 n, float noise, float wallNoise) {
+    float m = max(snowAmount(p, n, noise), snowPatches(p, n, noise, wallNoise));
     return m >= 0.999 ? 1.0 : (m <= 0.001 ? 0.0 : step(ditherThreshold(gl_FragCoord.xy), m));
 }
 

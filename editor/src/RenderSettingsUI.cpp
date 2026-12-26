@@ -102,6 +102,22 @@ bool RenderSettingsUI::meshes(ProjectSettings& s) {
     ImGui::SeparatorText("Snow");
     static constexpr const char* kBuilders[] = {"Auto", "CPU", "GPU (compute)"};
     done |= ImGui::Combo("Snow Caps Built On", &s.snowCaps, kBuilders, 3);
+    ImGui::SetItemTooltip("Where the raised snow (World Settings > Weather > Snow Depth) is built: Auto uses the GPU\n"
+                          "when it has compute shaders (GL 4.3 / GLES 3.1), else the CPU. Both give the same snow; the\n"
+                          "GPU writes it straight into the vertex buffer. Each build's time is in the Log (WEATHER:).%s",
+                          gfx::caps().compute ? "" : "\nThis GPU has no compute shaders: always the CPU.");
+    { // vertex density: a preset, or the spacing itself
+        static constexpr std::pair<const char*, float> kDetail[] = {{"Low", 1.0f}, {"Medium", 0.5f}, {"High", 0.25f}, {"Ultra", 0.125f}};
+        const char* now = "Custom";
+        for (const auto& [name, spacing] : kDetail)
+            if (std::abs(s.snowDetail - spacing) < 1e-4f) now = name;
+        if (ImGui::BeginCombo("Snow Detail Level", now)) {
+            for (const auto& [name, spacing] : kDetail)
+                if (ImGui::Selectable(name, now == name)) s.snowDetail = spacing, done = true;
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("How dense the raised snow's vertices are up close: Low 1 m apart, Medium 0.5, High 0.25,\nUltra 0.125 (each level of detail further out doubles it)");
+    }
     ui::DragFloat("Snow Detail", &s.snowDetail, 0.01f, 0.1f, 4.0f, "%.2f m");
     done |= ImGui::IsItemDeactivatedAfterEdit();
     ImGui::SetItemTooltip("How far apart the snow's vertices are up close; each level of detail further out doubles it");
@@ -111,10 +127,10 @@ bool RenderSettingsUI::meshes(ProjectSettings& s) {
                           "(5 levels; past the last the raised snow isn't drawn, the painted-on snow still is)");
     done |= ImGui::SliderInt("Snow Triangle Budget", &s.snowBudget, 10000, 2000000, "%d", ImGuiSliderFlags_Logarithmic);
     ImGui::SetItemTooltip("The most triangles the raised snow may have: its levels of detail coarsen to fit");
-    ImGui::SetItemTooltip("Where the low-poly snow caps (World Settings > Weather > Snow Depth) are built: Auto uses the GPU\n"
-                          "when it has compute shaders (GL 4.3 / GLES 3.1), else the CPU. Both give the same snow; the\n"
-                          "GPU writes it straight into the vertex buffer. Each rebuild's time is in the Log (WEATHER:).%s",
-                          gfx::caps().compute ? "" : "\nThis GPU has no compute shaders: always the CPU.");
+    ui::DragFloat("Snow Min Size", &s.snowMinSize, 0.05f, 0.0f, 20.0f, "%.2f m");
+    done |= ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::SetItemTooltip("Things narrower than this (across, seen from above) get no raised snow, only the painted-on\n"
+                          "snow (crates, barrels, bins, benches): far fewer chunks to build and draw. 0: everything");
     ImGui::SeparatorText("Level of Detail");
     done |= ImGui::Checkbox("Enabled##lod", &s.lod.enabled);
     ImGui::SetItemTooltip("Models get simplified copies (about 1/2, 1/4, 1/8 of the triangles, made automatically and cached),\n"

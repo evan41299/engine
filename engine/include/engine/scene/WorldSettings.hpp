@@ -102,7 +102,7 @@ struct WeatherSettings {
     float snowDepth = 0.15f;    // m: how high it stands at full cover (low-poly caps on static meshes)
     float snowPatchScale = 1.0f; // tiling of the noise breaking it into patches (larger: bigger patches)
     float snowPatchEdge = 0.12f; // how gradually a patch edge goes from bare to white (dithered)
-    float snowSides = 0.3f;     // 0 .. 1: how much sticks to walls, thickest on the side the wind blows at
+    float snowSides = 0.6f;     // 0 .. 2: Side Snow: how much sticks to walls and ledges (painted), thickest windward
     float snowLumps = 0.5f;     // 0 .. 1: how lumpy the snow's surface is (smooth mounds)
     float snowLumpSize = 1.7f;  // m: about how far apart the mounds are
     float snowRim = 0.35f;      // m in from an edge over which it rounds down to it

@@ -6,6 +6,7 @@
 
 // @group(Weather)
 uniform bool weatherSnow = true;       // @label(Gets Snow) white where it lies (World Settings > Weather > Snow Cover), facing the sky
+uniform bool weatherSnowSticks = false; // @label(Snow Moves With It) its snow patches ride along as it moves and turns (props that move); off: they stay put in the world, matching what's around
 uniform bool weatherWet = true;        // @label(Gets Wet) darker and glossier in the rain, where the sky reaches it
 uniform float weatherPorosity = 0.6;   // @range(0,1) @label(Porosity) how much darker it gets: soil, cloth, concrete 1 .. metal, glass, plastic 0
 uniform float weatherGloss = 1.0;      // @range(0,1) @label(Wet Gloss) how glossy the water film makes it
@@ -51,8 +52,9 @@ void applyWeather(inout Surface s, SurfaceInput i) {
     // Snow first: where it lies, nothing below it gets wet.
     float snowed = 0.0;
     if (weatherSnow && snow.y > 0.0) {
-float noise = snowPatchNoise(i.worldPos);
-        snowed = snowCoverage(i.worldPos, i.normal, noise);
+        vec3 at = weatherSnowSticks ? i.objectPos : i.worldPos, facing = weatherSnowSticks ? i.localNormal : i.normal;
+        float noise = snowPatchNoise(at);
+        snowed = snowCoverage(i.worldPos, i.normal, noise, snowPatchNoise(at, facing));
         snowLook(s, i, snowed);
         if (snowed >= 1.0) return;
     }

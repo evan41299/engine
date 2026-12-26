@@ -56,14 +56,15 @@ Vector3 linear(Color c, float k) {
 WeatherRenderer::~WeatherRenderer() { release(); }
 
 void WeatherRenderer::releaseChunkModels() {
-    for (ChunkState& c : snowChunks_)
-        if (c.built) UnloadModel(c.model), c.model = {}, c.built = 0;
+    for (auto& [key, src] : snowSources_)
+        for (auto& c : src.chunks)
+            if (c->built) UnloadModel(c->model), c->model = {}, c->built = 0;
     snowDraws_.clear();
 }
 
 void WeatherRenderer::releaseSnow() {
     releaseChunkModels();
-    snowChunks_.clear();
+    snowSources_.clear(), snowChunks_.clear();
     drift_ = {};
     if (driftBuffer_) gfx::destroyBuffer(driftBuffer_), driftBuffer_ = 0;
     snowKey_ = 0, snowPending_ = snowTriangles_ = 0;
@@ -143,50 +144,92 @@ std::vector<float> WeatherRenderer::readSnowVertices(size_t draw, bool normals) 
 
 void WeatherRenderer::updateSnow(const Scene& scene, const Camera3D& camera, const SnowShape& shape) {
     if (shape.depth < 0.005f) return releaseSnow();
-    // What it stands on: every static mesh that casts a shadow (what doesn't, doesn't hold snow either), where it is;
-    // and how it's shaped. Any change: chunks prepared again (CPU, quick), then built as they come into detail.
-    const auto& reg = scene.registry();
+    // How it's shaped, and what builds it: any change, everything built again.
     uint64_t key = 1469598103934665603ull;
     const auto fold = [&key](uint64_t v) { key = (key ^ v) * 0x100000001b3ull; };
     for (const float v : {shape.depth, shape.rim, shape.lumpScale, shape.lumps, shape.drifts, std::round(shape.wind.x * 4.0f), std::round(shape.wind.y * 4.0f), std::round(shape.slope.x * 50.0f), std::round(shape.slope.y * 50.0f)}) fold(std::hash<float>{}(v));
-    fold(static_cast<uint64_t>(snowBuilder_));
-    std::vector<std::pair<const Model*, Matrix>> sources;
-    for (auto [e, mr, t] : reg.view<const MeshRenderer, const TransformComponent>(entt::exclude<Inactive, Hidden>).each()) {
-        if (!mr.isStatic || !mr.castShadow) continue;
-        const Model* model = scene.assets().get(mr.model);
-        if (!model) continue;
-        const Matrix m = meshMatrix(*model, mr, hierarchy::worldMatrix(reg, e));
-        fold(reinterpret_cast<uintptr_t>(model));
-        for (const float f : {m.m0, m.m1, m.m2, m.m4, m.m5, m.m6, m.m8, m.m9, m.m10, m.m12, m.m13, m.m14}) fold(std::hash<float>{}(f));
-        sources.emplace_back(model, m);
-    }
-    if (key != snowKey_) {
-        ENG_PROFILE("Snow Prepare");
+    fold(static_cast<uint64_t>(snowBuilder_)), fold(std::hash<float>{}(snowDetail_.minSize));
+    if (key != snowKey_) { // the snow's shape or builder changed: everything built again
         releaseSnow();
         snowKey_ = key, snowShape_ = shape;
         snowRenderer_.material = "engine:materials/Snow.material.glsl";
         snowRenderer_.tint = WHITE, snowRenderer_.castShadow = true;
         snowRenderer_.isStatic = false; // its levels of detail change as the camera moves: not for the cached far shadow map
         snowGpu_ = snowBuilder_ != SnowBuilder::Cpu && computeReady();
-        const auto start = std::chrono::steady_clock::now();
-        std::vector<BoundingBox> obstacles; // the drift field: what stands where, from the meshes' boxes in the world
-        for (const auto& [model, m] : sources) {
-            const BoundingBox b = meshBounds(*model);
-            BoundingBox w{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
-            for (int k = 0; k < 8; ++k) {
-                const Vector3 p = Vector3Transform({k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z}, m);
-                w = {Vector3Min(w.min, p), Vector3Max(w.max, p)};
-            }
-            obstacles.push_back(w);
-        }
-        drift_ = buildDriftField(obstacles); // drifts and the shelter the caps taper away in
-        if (snowGpu_) driftBuffer_ = gfx::createStorageBuffer(drift_.top.data(), drift_.top.size() * sizeof(float));
-        for (const auto& [model, m] : sources)
-            for (int i = 0; i < model->meshCount; ++i)
-                for (SnowChunk& c : prepareSnowChunks(model->meshes[i], m, shape)) snowChunks_.push_back({std::move(c)});
         lastSnowBuild_ = {snowGpu_};
-        lastSnowBuild_.prepareMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     }
+    // What it stands on: every static mesh that casts a shadow (what doesn't, doesn't hold snow either), each kept by
+    // its model and where it is. Something new, moved or gone (an edit, a partition cell loading or put away): that one
+    // alone prepared again, and only the chunks within reach of its drifts and shelter rebuilt.
+    const auto& reg = scene.registry();
+    for (auto& [k, src] : snowSources_) src.seen = false;
+    struct Fresh { uint64_t key; const Model* model; Matrix m; BoundingBox world; };
+    std::vector<Fresh> fresh;
+    for (auto [e, mr, t] : reg.view<const MeshRenderer, const TransformComponent>(entt::exclude<Inactive, Hidden>).each()) {
+        if (!mr.isStatic || !mr.castShadow) continue;
+        const Model* model = scene.assets().get(mr.model);
+        if (!model) continue;
+        const Matrix m = meshMatrix(*model, mr, hierarchy::worldMatrix(reg, e));
+        uint64_t k = 1469598103934665603ull;
+        const auto mix = [&k](uint64_t v) { k = (k ^ v) * 0x100000001b3ull; };
+        mix(reinterpret_cast<uintptr_t>(model));
+        for (const float f : {m.m0, m.m1, m.m2, m.m4, m.m5, m.m6, m.m8, m.m9, m.m10, m.m12, m.m13, m.m14}) mix(std::hash<float>{}(f));
+        if (const auto it = snowSources_.find(k); it != snowSources_.end()) { it->second.seen = true; continue; }
+        const BoundingBox b = meshBounds(*model);
+        BoundingBox w{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+        for (int c = 0; c < 8; ++c) {
+            const Vector3 p = Vector3Transform({c & 1 ? b.max.x : b.min.x, c & 2 ? b.max.y : b.min.y, c & 4 ? b.max.z : b.min.z}, m);
+            w = {Vector3Min(w.min, p), Vector3Max(w.max, p)};
+        }
+        fresh.push_back({k, model, m, w});
+    }
+    std::vector<BoundingBox> changed; // where things appeared or went: the drifts and shelter around them change
+    for (auto it = snowSources_.begin(); it != snowSources_.end();) {
+        if (it->second.seen) { ++it; continue; }
+        changed.push_back(it->second.world);
+        for (auto& c : it->second.chunks) if (c->built) UnloadModel(c->model);
+        it = snowSources_.erase(it);
+    }
+    if (!fresh.empty() || !changed.empty()) {
+        ENG_PROFILE("Snow Prepare");
+        const auto start = std::chrono::steady_clock::now();
+        for (const Fresh& f : fresh) {
+            SourceState& src = snowSources_[f.key];
+            src.world = f.world, src.seen = true;
+            changed.push_back(f.world);
+            // Too small to stand raised snow (a crate, a barrel, a bin): the painted snow alone covers it, densely.
+            if (std::max(f.world.max.x - f.world.min.x, f.world.max.z - f.world.min.z) < snowDetail_.minSize) continue;
+            for (int i = 0; i < f.model->meshCount; ++i)
+                for (SnowChunk& c : prepareSnowChunks(f.model->meshes[i], f.m, shape)) {
+                    auto st = std::make_unique<ChunkState>();
+                    st->chunk = std::move(c);
+                    src.chunks.push_back(std::move(st));
+                }
+        }
+        std::vector<BoundingBox> obstacles; // the drift field: what stands where, from the meshes' boxes in the world
+        obstacles.reserve(snowSources_.size());
+        for (const auto& [k, src] : snowSources_) obstacles.push_back(src.world);
+        drift_ = buildDriftField(obstacles); // drifts and the shelter the caps taper away in
+        if (driftBuffer_) gfx::destroyBuffer(driftBuffer_), driftBuffer_ = 0;
+        if (snowGpu_ && !drift_.top.empty()) driftBuffer_ = gfx::createStorageBuffer(drift_.top.data(), drift_.top.size() * sizeof(float));
+        // Chunks within reach of a change (drifts reach ~4 m downwind, shelter as far): built again at their level.
+        const float reach = 4.5f;
+        for (auto& [k, src] : snowSources_)
+            for (auto& c : src.chunks) {
+                if (!c->built) continue;
+                const BoundingBox& b = c->chunk.bounds;
+                for (const BoundingBox& x : changed)
+                    if (b.max.x > x.min.x - reach && b.min.x < x.max.x + reach && b.max.z > x.min.z - reach && b.min.z < x.max.z + reach) {
+                        c->built = -c->built; // marked: rebuilt below (negative: still drawn until then)
+                        break;
+                    }
+            }
+        if (lastSnowBuild_.done) lastSnowBuild_ = {snowGpu_}; // a new round of building to time
+        lastSnowBuild_.prepareMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    }
+    snowChunks_.clear();
+    for (auto& [k, src] : snowSources_)
+        for (auto& c : src.chunks) snowChunks_.push_back(c.get());
 
     // Levels of detail: level 0 out to lodDistance, each next out to twice as far, past level 4 none (the snow painted
     // on the surfaces is still there). Over the triangle budget: everything a level coarser, until it fits.
@@ -194,37 +237,37 @@ void WeatherRenderer::updateSnow(const Scene& scene, const Camera3D& camera, con
         const Vector3 c = Vector3Clamp(camera.position, b.min, b.max);
         return Vector3Distance(camera.position, c);
     };
-    for (ChunkState& c : snowChunks_) // each level's triangles, once per spacing
-        if (c.trianglesAt != snowDetail_.spacing) {
-            for (int l = 0; l < 5; ++l) c.triangles[static_cast<size_t>(l)] = c.chunk.triangles(snowDetail_.spacing * static_cast<float>(1 << l));
-            c.trianglesAt = snowDetail_.spacing;
+    for (ChunkState* c : snowChunks_) // each level's triangles, once per spacing
+        if (c->trianglesAt != snowDetail_.spacing) {
+            for (int l = 0; l < 5; ++l) c->triangles[static_cast<size_t>(l)] = c->chunk.triangles(snowDetail_.spacing * static_cast<float>(1 << l));
+            c->trianglesAt = snowDetail_.spacing;
         }
     std::vector<int> want(snowChunks_.size()); // level + 1 (0: none)
     for (int bias = 0; bias <= 5; ++bias) {
         size_t total = 0;
         for (size_t i = 0; i < snowChunks_.size(); ++i) {
-            const float d = distance(snowChunks_[i].chunk.bounds);
+            const float d = distance(snowChunks_[i]->chunk.bounds);
             int lod = (d <= snowDetail_.lodDistance ? 0 : static_cast<int>(std::floor(std::log2(d / snowDetail_.lodDistance))) + 1) + bias;
             want[i] = lod > 4 ? 0 : lod + 1;
-            if (want[i]) total += snowChunks_[i].triangles[static_cast<size_t>(lod)];
+            if (want[i]) total += snowChunks_[i]->triangles[static_cast<size_t>(lod)];
         }
         if (total <= static_cast<size_t>(std::max(snowDetail_.budget, 1000))) break;
     }
     // Rebuild the ones whose detail changed, nearest first, for at most a few ms a frame (one at least).
     std::vector<size_t> todo;
     for (size_t i = 0; i < snowChunks_.size(); ++i) {
-        ChunkState& c = snowChunks_[i];
+        ChunkState& c = *snowChunks_[i];
         if (want[i] == c.built) continue;
-        if (!want[i]) UnloadModel(c.model), c.model = {}, c.built = 0; // out of range: dropped at once
-        else todo.push_back(i);
+        if (!want[i]) { if (c.built) UnloadModel(c.model), c.model = {}, c.built = 0; } // out of range: dropped at once
+        else todo.push_back(i); // a new level, or marked (negative) near a change
     }
-    std::sort(todo.begin(), todo.end(), [&](size_t a, size_t b) { return distance(snowChunks_[a].chunk.bounds) < distance(snowChunks_[b].chunk.bounds); });
+    std::sort(todo.begin(), todo.end(), [&](size_t a, size_t b) { return distance(snowChunks_[a]->chunk.bounds) < distance(snowChunks_[b]->chunk.bounds); });
     const auto start = std::chrono::steady_clock::now();
     const auto elapsed = [&] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(); };
     size_t done = 0;
     for (const size_t i : todo) {
         if (done && elapsed() > snowDetail_.sliceMs) break;
-        ChunkState& c = snowChunks_[i];
+        ChunkState& c = *snowChunks_[i];
         if (c.built) UnloadModel(c.model);
         c.model = buildChunk(c.chunk, snowDetail_.spacing * static_cast<float>(1 << (want[i] - 1)), snowGpu_), c.built = want[i], c.revision = ++snowRevision_;
         lastSnowBuild_.meshes += 1, lastSnowBuild_.triangles += static_cast<size_t>(c.model.meshes[0].triangleCount);
@@ -247,12 +290,12 @@ void WeatherRenderer::updateSnow(const Scene& scene, const Camera3D& camera, con
     }
     snowDraws_.clear();
     snowTriangles_ = 0;
-    for (ChunkState& c : snowChunks_) {
-        if (!c.built) continue;
-        const BoundingBox& b = c.chunk.bounds;
-        snowDraws_.push_back({&snowRenderer_, &c.model, MatrixIdentity(), Vector3Scale(Vector3Add(b.min, b.max), 0.5f),
-                              Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f), c.revision});
-        snowTriangles_ += static_cast<size_t>(c.model.meshes[0].triangleCount);
+    for (const ChunkState* c : snowChunks_) {
+        if (!c->built) continue;
+        const BoundingBox& b = c->chunk.bounds;
+        snowDraws_.push_back({&snowRenderer_, &c->model, MatrixIdentity(), Vector3Scale(Vector3Add(b.min, b.max), 0.5f),
+                              Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f), c->revision});
+        snowTriangles_ += static_cast<size_t>(c->model.meshes[0].triangleCount);
     }
 }
 
@@ -341,7 +384,7 @@ WeatherFrame WeatherRenderer::prepare(const Scene& scene, const Camera3D& camera
     f.snow = std::clamp(w.snow, 0.0f, 1.0f), f.snowCover = std::clamp(w.snowCover, 0.0f, 1.0f), f.snowDepth = std::max(w.snowDepth, 0.0f);
     f.snowShading = std::clamp(w.snowShading, 0, 2), f.snowBands = std::clamp(w.snowBands, 2, 8);
     f.snowPatchScale = std::clamp(w.snowPatchScale, 0.05f, 16.0f), f.snowPatchEdge = std::clamp(w.snowPatchEdge, 0.01f, 1.0f);
-    f.snowSides = std::clamp(w.snowSides, 0.0f, 1.0f), f.windSpeed = Vector2Length(w.slant);
+    f.snowSides = std::clamp(w.snowSides, 0.0f, 2.0f), f.windSpeed = Vector2Length(w.slant);
     // The shelter map follows the heavier of the two. Snow falls ~8x slower, so wind would slant it nearly flat, but
     // flakes flutter and settle from every side: what shelters it is taken at no more than ~20 degrees off vertical.
     if (f.snow > f.rain) {
@@ -369,7 +412,7 @@ WeatherFrame WeatherRenderer::prepare(const Scene& scene, const Camera3D& camera
 }
 
 void WeatherRenderer::render(const Scene& scene, const Environment& env, const Camera3D& camera, float aspect, RenderTexture2D& target, bool hdr,
-                             float time, const CloudShadowFrame& clouds) {
+                             float time, const CloudShadowFrame& clouds, const std::vector<PointLight>& lights) {
     instances_ = 0;
     const WeatherSettings& w = scene.world().weather;
     const float rain = std::clamp(w.rain, 0.0f, 1.0f);
@@ -399,6 +442,24 @@ void WeatherRenderer::render(const Scene& scene, const Environment& env, const C
     uniform(s, "rainColor", color, gfx::Uniform::Vec3);
     const Vector3 snowColor = Vector3Add(linear(env.ambientSky, env.ambientIntensity), Vector3Scale(linear(env.lightColor, env.lightIntensity), 0.35f));
     uniform(s, "snowColor", snowColor, gfx::Uniform::Vec3);
+    { // the lamps nearest the camera: pos + range, color (linear) + cos outer, spot direction + cos inner
+        constexpr int kLamps = 8;
+        std::array<Vector4, kLamps> pos{}, col{}, dir{};
+        std::vector<const PointLight*> near;
+        for (const PointLight& l : lights) near.push_back(&l);
+        std::ranges::sort(near, {}, [&](const PointLight* l) { return Vector3DistanceSqr(l->position, camera.position); });
+        const int n = std::min(static_cast<int>(near.size()), kLamps);
+        for (int k = 0; k < n; ++k) {
+            const PointLight& l = *near[static_cast<size_t>(k)];
+            pos[static_cast<size_t>(k)] = {l.position.x, l.position.y, l.position.z, l.range};
+            col[static_cast<size_t>(k)] = {l.color.x, l.color.y, l.color.z, l.cosOuter};
+            dir[static_cast<size_t>(k)] = {l.direction.x, l.direction.y, l.direction.z, l.cosInner};
+        }
+        uniformInt(s, "lampCount", n);
+        gfx::setUniform(s, gfx::uniformLocation(s, "lampPos"), pos.data(), gfx::Uniform::Vec4, kLamps);
+        gfx::setUniform(s, gfx::uniformLocation(s, "lampColor"), col.data(), gfx::Uniform::Vec4, kLamps);
+        gfx::setUniform(s, gfx::uniformLocation(s, "lampDir"), dir.data(), gfx::Uniform::Vec4, kLamps);
+    }
     uniform(s, "resolution", Vector2{static_cast<float>(target.texture.width), static_cast<float>(target.texture.height)}, gfx::Uniform::Vec2);
     const bool shelterOn = shelter_.id && shelterMap_.id;
     gfx::bindTexture(kShelterUnit, shelterOn ? shelterMap_.texture.id : 0);

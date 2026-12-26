@@ -22,6 +22,30 @@ uniform vec4 rainMaskArea; // xz corner, size (0: rain everywhere at look.y)
 uniform vec2 resolution;   // the target's pixels (snowflakes are sized and snapped in them)
 layout(location = 0) out vec2 vQuad;  // x across -1..1, y along 0 (head) .. 1 (tail)
 layout(location = 1) out float vFade;
+layout(location = 2) out vec3 vGlow; // lamplight on it (linear)
+uniform int lampCount;               // the lamps nearest the camera (Weather.cpp): flakes and drops light up near them
+uniform vec4 lampPos[8];             // position, range
+uniform vec4 lampColor[8];           // linear color (intensity in), cos of a spot's outer half-angle (-1: all round)
+uniform vec4 lampDir[8];             // a spot's direction, cos of its inner half-angle
+
+vec3 lampGlow(vec3 p) { // as a surface facing each lamp would be lit (same falloff and cone), brighter looking toward it
+    vec3 sum = vec3(0.0), view = normalize(p - cameraPos);
+    for (int k = 0; k < lampCount; ++k) {
+        vec3 to = lampPos[k].xyz - p;
+        float d2 = dot(to, to), range = lampPos[k].w;
+        if (d2 >= range * range) continue;
+        float d = sqrt(d2);
+        float atten = (1.0 - d / range) / max(d2, 0.09);
+        if (lampColor[k].w > -1.0) {
+            float c = dot(-to / max(d, 1e-4), lampDir[k].xyz);
+            float e = clamp((c - lampColor[k].w) / max(lampDir[k].w - lampColor[k].w, 1e-4), 0.0, 1.0);
+            atten *= e * e;
+        }
+        float forward = max(dot(view, to / max(d, 1e-4)), 0.0); // flakes light up most against the lamp: forward scattering
+        sum += lampColor[k].rgb * atten * (1.0 + 4.0 * forward * forward * forward * forward);
+    }
+    return sum;
+}
 
 float hash(uint x) {
     x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
@@ -70,6 +94,7 @@ void main() {
         px = floor(px) + (mod(n, 2.0) > 0.5 ? 0.5 : 0.0); // odd sizes on a pixel's centre, even on its corner
         vQuad = vec2(q.x, q.y * 2.0 - 1.0);
         px += vQuad * n * 0.5;
+        vGlow = alive > 0.5 ? lampGlow(p) : vec3(0.0);
         gl_Position = alive > 0.5 && clip.w > 0.0 ? vec4((px / resolution * 2.0 - 1.0) * clip.w, clip.z, clip.w) : vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
@@ -86,11 +111,13 @@ void main() {
         p = vec3(q2.x - rainSlope().x * top, top + h, q2.y - rainSlope().y * top);
         p.xz += wdir * box.w * 1.4 * (life - 0.5) * 1.4;     // racing along over its life (~1.4 s)
         float len = box.y * (0.5 + hash(id + 11u));
-        alive = step(-1e8, top) * step(hash(id + 3u), look.y);
+        alive = step(-1e8, top) * step(hash(id + 3u), look.y) * openSky(p); // sheltered like the snow: none in a wall's lee or under a roof
         float d = length(p - cameraPos);
         vFade = sin(3.14159 * life) * (1.0 - smoothstep(box.x * 0.3, box.x * 0.5, d)) * smoothstep(0.5, 2.0, d);
         vec4 ca = viewProj * vec4(p, 1.0), cb = viewProj * vec4(p + vec3(wdir.x, 0.0, wdir.y) * len, 1.0);
+        vGlow = vec3(0.0);
         if (ca.w <= 0.05 || cb.w <= 0.05 || alive < 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        vGlow = lampGlow(p);
         vec2 pa = (ca.xy / ca.w * 0.5 + 0.5) * resolution, pb = (cb.xy / cb.w * 0.5 + 0.5) * resolution;
         vec2 along = pb - pa, across = length(along) > 1e-3 ? vec2(-along.y, along.x) / length(along) : vec2(0.0, 1.0);
         vec2 px = mix(pa, pb, q.y) + across * q.x * max(box.z, 1.0) * 0.5;
@@ -125,5 +152,6 @@ void main() {
         w = p + vec3(0.0, 0.01, 0.0) + side * q.x * size + vec3(0, 1, 0) * q.y * size * 0.7;
         vFade = (1.0 - life / 0.35) * (1.0 - smoothstep(box.x * 0.3, box.x * 0.5, length(p.xz - cameraPos.xz)));
     }
+    vGlow = alive > 0.5 ? lampGlow(p) : vec3(0.0);
     gl_Position = alive > 0.5 ? viewProj * vec4(w, 1.0) : vec4(2.0, 2.0, 2.0, 1.0); // dead: off screen
 }

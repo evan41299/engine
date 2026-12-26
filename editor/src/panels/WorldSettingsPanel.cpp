@@ -229,7 +229,7 @@ void worldSettings(EditorContext& ctx, bool* open) {
         ImGui::SetItemTooltip("The tiling of the noise that breaks the snow into patches as it creeps in: larger, bigger patches");
         done |= edit(changed, [&] { return ui::SliderFloat("Patch Edge", &wt.snowPatchEdge, 0.01f, 0.5f); });
         ImGui::SetItemTooltip("How gradually a patch's edge goes from bare to white (dithered): small is crisp");
-        done |= edit(changed, [&] { return ui::SliderFloat("On Walls & Lee", &wt.snowSides, 0.0f, 1.0f); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Side Snow", &wt.snowSides, 0.0f, 2.0f); });
         ImGui::SetItemTooltip("Flat, patchy snow (painted on, never raised) where it can't fall freely: on walls and the sides of things, thickest\n"
                               "on the side Wind blows at (no wind: all round), and in the lee of walls. Never under a roof");
         done |= edit(changed, [&] { return ui::SliderFloat("Lumps", &wt.snowLumps, 0.0f, 1.0f); });

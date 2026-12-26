@@ -123,6 +123,8 @@ public:
     [[nodiscard]] const ViewOptions& view() const noexcept { return view_; }
     /// This frame's lighting (after the sky), valid after prepare.
     [[nodiscard]] const Environment& environment() const noexcept { return env_; }
+    /// This view's point and spot lights (the nearest, at most kMaxPointLights), as last prepared.
+    [[nodiscard]] const std::vector<PointLight>& pointLights() const noexcept { return pointLights_; }
     [[nodiscard]] MaterialLibrary& materials() noexcept { return materials_; }
     [[nodiscard]] const ShadowRenderer& shadows() const noexcept { return shadows_; }
     /// The GI this view draws with: its own, or the one it borrows.

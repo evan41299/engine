@@ -35,8 +35,10 @@ struct SnowShape {
 struct DriftField {
     float originX = 0.0f, originZ = 0.0f, cell = 0.5f;
     int nx = 0, nz = 0;
-    std::vector<float> top; // nx * nz, -1e9 where nothing
+    std::vector<float> top; // nx * nz: the highest top over each cell (-1e9 where nothing); then nx * nz more: the lowest
+                            // underside floating 1 m or more over the cell's ground (a roof, an awning; 1e9 where none)
     [[nodiscard]] float at(float x, float z) const noexcept;
+    [[nodiscard]] float roofAt(float x, float z) const noexcept;
     [[nodiscard]] bool empty() const noexcept { return top.empty(); }
 };
 [[nodiscard]] DriftField buildDriftField(const std::vector<BoundingBox>& obstacles, float cell = 0.5f, int maxCells = 1024);

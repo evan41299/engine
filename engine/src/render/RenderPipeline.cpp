@@ -78,10 +78,11 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     CloudShadowFrame cloudShadow;
     if (cloudsOn) renderer_.setCloudShadow(cloudShadow = clouds_.shadow(scene, renderer_.environment(), camera, static_cast<float>(GetTime())));
     // Weather: the shelter map (what's dry under cover) before the scene reads it, the rain over it all afterwards.
-    const bool weatherOn = scene.world().weather.enabled && renderer_.view().mode == ViewMode::Lit;
+    // In every view mode (the snow is white in Unlit, its raised snow shows in Wireframe); falling rain and snow in Lit only.
+    const bool weatherOn = scene.world().weather.enabled && renderer_.view().weather;
     if (weatherOn) renderer_.setWeather(weather_.prepare(scene, camera));
     else weather_.release();
-    renderer_.setEngineDraws(weatherOn ? &weather_.snowDraws() : nullptr);
+    renderer_.setEngineDraws(weatherOn && renderer_.view().snowCaps ? &weather_.snowDraws() : nullptr);
 
     RenderTexture2D* target = &plain_;
     if (post) {
@@ -151,7 +152,7 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     } else {
         clouds_.release();
     }
-    if (weatherOn)
+    if (weatherOn && renderer_.view().mode == ViewMode::Lit)
         weather_.render(scene, renderer_.environment(), camera, static_cast<float>(w) / static_cast<float>(h), *target, post && post_.hdr(),
                         static_cast<float>(GetTime()), cloudShadow);
 

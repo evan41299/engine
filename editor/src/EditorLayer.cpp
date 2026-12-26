@@ -740,6 +740,7 @@ eng::ViewOptions EditorLayer::viewOptions() const {
     const Workspace::Prefs& p = workspace_->prefs();
     eng::ViewOptions v{eng::viewModeNamed(p.viewMode), p.showStaticMeshes, p.showMovableMeshes, p.showSky, p.showFog, p.showShadows, p.showGI,
                        p.showContactShadows, p.showReflections, p.showPostProcessing};
+    v.weather = p.showWeather, v.snowCaps = p.showSnowCaps;
     // Editing, the editor is a debug view; in Play, what the player sees unless the overlay is on.
     const bool debug = playing() ? p.debugOverlay && eng::DebugDraw::kEnabled : p.showGizmos; // G (game view) hides them while editing too
     v.debugDrawing = v.debugMeshes = debug;
@@ -794,7 +795,7 @@ bool EditorLayer::viewMenus() {
     }
     ImGui::SameLine();
     const bool allShown = p.showStaticMeshes && p.showMovableMeshes && p.showSky && p.showFog && p.showShadows && p.showGI &&
-                          p.showContactShadows && p.showReflections && p.showPostProcessing;
+                          p.showContactShadows && p.showReflections && p.showPostProcessing && p.showWeather && p.showSnowCaps;
     button("Show  v###show", "##show", !allShown); // highlighted: something's hidden
     ImGui::SetItemTooltip("Show: what this viewport draws. Doesn't change the level or Project Settings");
     if (ImGui::BeginPopup("##show")) {
@@ -814,6 +815,10 @@ bool EditorLayer::viewMenus() {
         flag("Contact Shadows", p.showContactShadows, "Ambient occlusion in creases (when it's on)");
         flag("Planar Reflections", p.showReflections, "Mirror-like reflections (when they're on)");
         flag("Post Processing", p.showPostProcessing, "Tonemapping, bloom and the project's effects");
+        flag("Weather", p.showWeather, "World Settings' weather: rain, snow and wetness (falling rain and snow in Lit only)");
+        ImGui::BeginDisabled(!p.showWeather);
+        flag("Raised Snow", p.showSnowCaps, "The snow standing on static meshes (shows in Wireframe too; the painted snow stays)");
+        ImGui::EndDisabled();
         ImGui::SeparatorText("Editor");
         flag("Grid", p.showGrid, "The ground grid");
         flag("Helpers", p.showHelpers, "Boxes for things with no mesh: cameras, spawn points, empties");
@@ -847,7 +852,7 @@ bool EditorLayer::viewMenus() {
         if (ImGui::MenuItem("Show Everything")) {
             p.hiddenDebugChannels.clear();
             p.showStaticMeshes = p.showMovableMeshes = p.showSky = p.showFog = p.showShadows = p.showGI = p.showContactShadows = p.showReflections =
-                p.showPostProcessing = p.showGrid = p.showHelpers = p.showCameraArms = p.showSelection = true;
+                p.showPostProcessing = p.showWeather = p.showSnowCaps = p.showGrid = p.showHelpers = p.showCameraArms = p.showSelection = true;
         }
         ImGui::EndPopup();
     }

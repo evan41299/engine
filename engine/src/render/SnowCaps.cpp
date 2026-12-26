@@ -76,10 +76,16 @@ float driftAt(Vector3 p, const SnowShape& s, const DriftField& f) {
 // 0 open .. 1 kept off by what stands upwind along the falling snow (the painted snow's shelter, from the obstacles'
 // boxes): the cap tapers to nothing there, closed, rather than being cut off by the shelter map where it's drawn.
 float shelterAt(Vector3 p, const SnowShape& s, const DriftField& f) {
+    if (f.empty()) return 0.0f;
+    float roof = 0.0f; // straight overhead, over four points a quarter cell apart (soft at the roof's edge)
+    for (int k = 0; k < 4; ++k) {
+        const float r = f.roofAt(p.x + (k & 1 ? 0.25f : -0.25f), p.z + (k & 2 ? 0.25f : -0.25f)); // 1e9: none
+        roof += r < 1e8f && r - p.y > 0.6f ? 0.25f : 0.0f;
+    }
     const float sl = std::sqrt(s.slope.x * s.slope.x + s.slope.y * s.slope.y);
-    if (sl < 0.02f || f.empty()) return 0.0f;
+    if (sl < 0.02f) return roof;
     const float dx = s.slope.x / sl, dz = s.slope.y / sl;
-    float cover = 0.0f;
+    float cover = roof;
     for (int k = 1; k <= 8; ++k) {
         const float d = 0.25f * static_cast<float>(k);
         const float rise = f.at(p.x - dx * d, p.z - dz * d) - p.y;
@@ -89,6 +95,12 @@ float shelterAt(Vector3 p, const SnowShape& s, const DriftField& f) {
 }
 
 } // namespace
+
+float DriftField::roofAt(float x, float z) const noexcept {
+    const int ix = static_cast<int>(std::floor((x - originX) / cell)), iz = static_cast<int>(std::floor((z - originZ) / cell));
+    if (ix < 0 || iz < 0 || ix >= nx || iz >= nz) return 1e9f;
+    return top[static_cast<size_t>(nx) * static_cast<size_t>(nz) + static_cast<size_t>(iz) * static_cast<size_t>(nx) + static_cast<size_t>(ix)];
+}
 
 float DriftField::at(float x, float z) const noexcept {
     const int ix = static_cast<int>(std::floor((x - originX) / cell)), iz = static_cast<int>(std::floor((z - originZ) / cell));
@@ -105,16 +117,19 @@ DriftField buildDriftField(const std::vector<BoundingBox>& obstacles, float cell
     f.cell = std::max({cell, (x1 - x0) / static_cast<float>(maxCells), (z1 - z0) / static_cast<float>(maxCells)});
     f.originX = x0, f.originZ = z0;
     f.nx = std::max(1, static_cast<int>(std::ceil((x1 - x0) / f.cell))), f.nz = std::max(1, static_cast<int>(std::ceil((z1 - z0) / f.cell)));
-    f.top.assign(static_cast<size_t>(f.nx) * static_cast<size_t>(f.nz), -1e9f);
-    for (const BoundingBox& b : obstacles) {
+    const size_t n = static_cast<size_t>(f.nx) * static_cast<size_t>(f.nz);
+    f.top.assign(n * 2, -1e9f);
+    std::fill(f.top.begin() + static_cast<std::ptrdiff_t>(n), f.top.end(), 1e9f);
+    std::vector<float> ground(n, 1e9f);
+    const auto each = [&](const BoundingBox& b, auto&& fn) {
         const int ix0 = std::clamp(static_cast<int>(std::floor((b.min.x - x0) / f.cell)), 0, f.nx - 1), ix1 = std::clamp(static_cast<int>(std::floor((b.max.x - x0) / f.cell)), 0, f.nx - 1);
         const int iz0 = std::clamp(static_cast<int>(std::floor((b.min.z - z0) / f.cell)), 0, f.nz - 1), iz1 = std::clamp(static_cast<int>(std::floor((b.max.z - z0) / f.cell)), 0, f.nz - 1);
         for (int iz = iz0; iz <= iz1; ++iz)
-            for (int ix = ix0; ix <= ix1; ++ix) {
-                float& t = f.top[static_cast<size_t>(iz) * static_cast<size_t>(f.nx) + static_cast<size_t>(ix)];
-                t = std::max(t, b.max.y);
-            }
-    }
+            for (int ix = ix0; ix <= ix1; ++ix) fn(static_cast<size_t>(iz) * static_cast<size_t>(f.nx) + static_cast<size_t>(ix));
+    };
+    for (const BoundingBox& b : obstacles) each(b, [&](size_t i) { f.top[i] = std::max(f.top[i], b.max.y), ground[i] = std::min(ground[i], b.min.y); });
+    for (const BoundingBox& b : obstacles)
+        each(b, [&](size_t i) { if (b.min.y > ground[i] + 1.0f) f.top[n + i] = std::min(f.top[n + i], b.min.y); });
     return f;
 }
 

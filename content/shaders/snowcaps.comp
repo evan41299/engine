@@ -55,6 +55,12 @@ float driftTopAt(float x, float z) {
     return driftTop[iz * driftNx + ix];
 }
 
+float roofAt(float x, float z) {
+    int ix = int(floor((x - driftX) / driftCell)), iz = int(floor((z - driftZ) / driftCell));
+    if (ix < 0 || iz < 0 || ix >= driftNx || iz >= driftNz) return 1e9;
+    return driftTop[driftNx * driftNz + iz * driftNx + ix];
+}
+
 float driftAt(vec3 p) {
     if (drifts <= 0.0 || driftNx <= 0) return 0.0;
     float wl = sqrt(windX * windX + windZ * windZ);
@@ -73,9 +79,15 @@ float driftAt(vec3 p) {
 }
 
 float shelterAt(vec3 p) {
+    if (driftNx <= 0) return 0.0;
+    float roof = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        float r = roofAt(p.x + ((k & 1) != 0 ? 0.25 : -0.25), p.z + ((k & 2) != 0 ? 0.25 : -0.25)); // 1e9: none
+        roof += r < 1e8 && r - p.y > 0.6 ? 0.25 : 0.0;
+    }
     float sl = sqrt(slopeX * slopeX + slopeZ * slopeZ);
-    if (sl < 0.02 || driftNx <= 0) return 0.0;
-    float dx = slopeX / sl, dz = slopeZ / sl, cover = 0.0;
+    if (sl < 0.02) return roof;
+    float dx = slopeX / sl, dz = slopeZ / sl, cover = roof;
     for (int k = 1; k <= 8; ++k) {
         float d = 0.25 * float(k);
         float rise = driftTopAt(p.x - dx * d, p.z - dz * d) - p.y;

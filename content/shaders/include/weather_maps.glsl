@@ -50,12 +50,18 @@ float weatherHash(vec3 p) {
 
 // The noise that breaks the snow into patches (0..1), tiled by World Settings > Weather > Patch Size (snowStyle.z: 1 the
 // default, larger: bigger patches). The painted snow and the caps on it use the same, so they line up.
-float snowPatchNoise(vec3 p) {
+float snowPatchNoiseOn(vec3 p, vec2 plane) {
     float k = 1.0 / max(snowStyle.z, 0.05);
 #ifdef WEATHER_TEXTURES
-    if (weather.w > 0.0) return texture(weatherTex, vec3(p.xz * (0.35 * k), 3.0)).r;
+    if (weather.w > 0.0) return texture(weatherTex, vec3(plane * (0.35 * k), 3.0)).r;
 #endif
     return weatherHash(floor(p * (3.0 * k)));
+}
+float snowPatchNoise(vec3 p) { return snowPatchNoiseOn(p, p.xz); }
+// ...mapped on the surface's own plane (a wall's patches aren't streaks down it).
+float snowPatchNoise(vec3 p, vec3 n) {
+    vec3 a = abs(n);
+    return snowPatchNoiseOn(p, a.y >= max(a.x, a.z) ? p.xz : (a.x > a.z ? p.zy : p.xy));
 }
 
 // How much snow lies here, smoothly (0..1), where it falls freely: World Settings > Weather > Snow Cover on what
@@ -85,6 +91,7 @@ float snowPatches(vec3 p, vec3 n, float noise) {
     float lee = (1.0 - wall) * weatherShelterAbove(p, n, 0.6, 1.4);
     float a = amount * max(side, lee);
     if (a <= 0.0) return 0.0;
+    if (wall > 0.5) noise = snowPatchNoise(p, n); // on the wall's own plane
     float m = smoothstep(1.0 - a, 1.0 - a + 0.25, noise);
     return m > 0.0 ? m * (1.0 - weatherRoof(p + n * 0.2)) : 0.0;
 }

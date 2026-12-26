@@ -76,6 +76,8 @@ const PrefField kPrefFields[] = {
     {"ShowContactShadows", &P::showContactShadows},
     {"ShowReflections", &P::showReflections},
     {"ShowPostProcessing", &P::showPostProcessing},
+    {"ShowWeather", &P::showWeather},
+    {"ShowSnowCaps", &P::showSnowCaps},
     {"ShowGrid", &P::showGrid},
     {"ShowHelpers", &P::showHelpers},
     {"ShowCameraArms", &P::showCameraArms},

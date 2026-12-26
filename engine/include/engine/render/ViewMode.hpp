@@ -83,6 +83,8 @@ struct ViewOptions {
     bool contactShadows = true;
     bool reflections = true; // planar
     bool postProcessing = true;
+    bool weather = true;  // World Settings' weather: rain, snow and wetness (falling rain and snow: Lit only)
+    bool snowCaps = true; // the raised snow (in every view mode, Wireframe included)
     // Debugging (the debug overlay, Shift+F2 in Play; the editor while not playing)
     bool collision = false;    // colliders as physics builds them
     bool debugDrawing = false; // scene.debug() shapes (C++ and scripts' debug.*)

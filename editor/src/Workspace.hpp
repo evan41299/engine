@@ -24,7 +24,7 @@ public:
         std::string viewMode = "Lit"; // by name: stays right if modes are added
         bool showStaticMeshes = true, showMovableMeshes = true;
         bool showSky = true, showFog = true, showShadows = true, showGI = true, showContactShadows = true, showReflections = true,
-             showPostProcessing = true;
+             showPostProcessing = true, showWeather = true, showSnowCaps = true;
         bool showGrid = true, showHelpers = true, showCameraArms = true, showSelection = true, showCollision = false, showBounds = false;
         bool showPartition = false; // the world partition's cells (red: put away right now, during Play)
         bool debugOverlay = false;       // Shift+F2: debug drawing, "Debug only" meshes, collision during Play

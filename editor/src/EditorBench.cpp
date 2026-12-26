@@ -39,6 +39,8 @@ void EditorLayer::startBench() {
                     {"Reflections", off(&P::showReflections)},
                     {"Sky", off(&P::showSky)},
                     {"Fog", off(&P::showFog)},
+                    {"Weather", off(&P::showWeather)},
+                    {"Raised snow", off(&P::showSnowCaps)},
                     {"Editor overlays (G)", off(&P::showGizmos)},
                     {"Movable meshes", off(&P::showMovableMeshes)},
                     {"Static meshes", off(&P::showStaticMeshes)},

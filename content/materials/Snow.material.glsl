@@ -10,7 +10,8 @@ uniform bool twoSided = true; // @label(Two Sided) its inside drawn too, as snow
 // n turned so its light (dot with l) falls in one of `bands` steps, the step edges dithered per pixel.
 vec3 snowBanded(vec3 n, vec3 l, float bands) {
     float d = dot(n, l);
-    float q = clamp(floor(d * bands + ditherThreshold(gl_FragCoord.xy) * 0.6 + 0.2) / bands, -1.0, 1.0);
+    // A thin dithered line where one band meets the next (not over whole faces that sit between two).
+    float q = clamp(floor(d * bands + 0.5 + (ditherThreshold(gl_FragCoord.xy) - 0.5) * 0.3) / bands, -1.0, 1.0);
     vec3 t = n - l * d;
     float tl = length(t);
     t = tl > 1e-4 ? t / tl : vec3(0.0, 1.0, 0.0);
@@ -20,7 +21,7 @@ vec3 snowBanded(vec3 n, vec3 l, float bands) {
 void surface(SurfaceInput i, inout Surface s) {
     vec3 base = i.worldPos - vec3(0.0, snow.z * snow.y, 0.0);
 float noise = snowPatchNoise(base);
-    if (snowAmount(base, vec3(0.0, 1.0, 0.0), noise) < 0.5) discard; // where the caps taper away (shelter), what's left is low
+    if (snowAmount(base, vec3(0.0, 1.0, 0.0), noise) < 0.15) discard; // only where there's next to none: it tapers away under cover itself
 
     vec3 n;
     if (!gl_FrontFacing) {

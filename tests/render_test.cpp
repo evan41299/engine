@@ -2145,12 +2145,15 @@ void snowDome(AssetManager& assets) {
             top = std::max(top, Vector3Transform({barrel->meshes[m].vertices[v * 3], barrel->meshes[m].vertices[v * 3 + 1], barrel->meshes[m].vertices[v * 3 + 2]}, world).y);
     SnowShape shape;
     shape.depth = 0.35f, shape.lumps = 0.0f, shape.drifts = 0.0f;
+    // What stands around it (the drifts' and the shelter's field): the barrel itself, and an awning off to one side,
+    // 2 m up, which keeps the snow off what's under it but not off the barrel.
+    const DriftField field = buildDriftField({{{2.7f, 0.0f, 2.7f}, {3.3f, top, 3.3f}}, {{-2.0f, 2.0f, -2.0f}, {0.0f, 2.1f, 0.0f}}, {{-5.0f, -0.5f, -5.0f}, {8.0f, 0.0f, 8.0f}}});
     float centre = 0.0f, ring = 1e9f, rim = 1e9f;
     size_t chunks = 0;
     for (int m = 0; m < barrel->meshCount; ++m)
         for (const SnowChunk& c : prepareSnowChunks(barrel->meshes[m], world, shape)) {
             ++chunks;
-            const SnowCap cap = buildSnowCap(c, c.divisions(0.5f), shape, {});
+            const SnowCap cap = buildSnowCap(c, c.divisions(0.5f), shape, field);
             for (size_t v = 0; v + 2 < cap.positions.size(); v += 3) {
                 const float x = cap.positions[v] - 3.0f, y = cap.positions[v + 1] - top, z = cap.positions[v + 2] - 3.0f, r = std::sqrt(x * x + z * z);
                 if (y < 0.005f) continue; // a skirt's foot

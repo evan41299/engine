@@ -288,6 +288,7 @@ void WeatherRenderer::updateSnow(const Scene& scene, const Camera3D& camera, con
     std::vector<BoundingBox> changed;
     for (auto [e, mr, tr] : reg.view<const MeshRenderer, const TransformComponent>(entt::exclude<Inactive, Hidden>).each()) {
         if (!mr.isStatic || !mr.castShadow) continue;
+        if (const auto* body = reg.try_get<RigidBody>(e); body && body->type != BodyType::Static) continue; // pushed around: not baked in
         const Model* model = scene.assets().get(mr.model);
         if (!model) continue;
         const Matrix m = meshMatrix(*model, mr, hierarchy::worldMatrix(reg, e));
@@ -491,6 +492,10 @@ void WeatherRenderer::drawShelter(const Scene& scene, Vector2 corner, float base
     const Vector2 mid{corner.x + kShelterSize * 0.5f, corner.y + kShelterSize * 0.5f};
     for (auto [e, mr, t] : reg.view<const MeshRenderer, const TransformComponent>(entt::exclude<Inactive, Hidden>).each()) {
         if (!mr.castShadow) continue; // what casts no shadow doesn't keep the rain off either (particles, foliage cards)
+        // Only what stays put: snow and wet ground under a box that's pushed or a body that rolls don't come and go with
+        // it (what's lying stays lying; deformation is for what presses into it).
+        if (!mr.isStatic) continue;
+        if (const auto* body = reg.try_get<RigidBody>(e); body && body->type != BodyType::Static) continue;
         const Model* model = scene.assets().get(mr.model);
         if (!model) continue;
         const Matrix world = hierarchy::worldMatrix(reg, e);

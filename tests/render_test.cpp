@@ -2218,6 +2218,15 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
         return pipeline.weather().lastSnowBuild();
     };
     const SnowBuild all = settle();
+    // A dynamic body pushed around: not part of the raised snow (nothing rebuilt), however far it goes.
+    const entt::entity pushed = scene.create("Pushed");
+    reg.get<TransformComponent>(pushed).position = {5.0f, 0.5f, 5.0f};
+    reg.emplace<MeshRenderer>(pushed, MeshRenderer{assets.model("builtin:cube"), WHITE, "", true});
+    reg.emplace<RigidBody>(pushed);
+    const SnowBuild before = settle();
+    for (int f = 0; f < 5; ++f) reg.get<TransformComponent>(pushed).position.x += 1.0f, (void)settle();
+    const SnowBuild after = pipeline.weather().lastSnowBuild();
+    check(after.meshes == before.meshes && after.ms == before.ms, "a dynamic body pushed through the snow rebuilds none of it");
     reg.get<TransformComponent>(moved).position.x += 0.5f;
     const SnowBuild one = settle();
     std::printf("     snow: %d tiles built at first; moving one box rebuilt %d (%.2f ms preparing, %.2f ms building)\n", all.meshes, one.meshes, one.prepareMs, one.buildMs);

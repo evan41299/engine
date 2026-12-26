@@ -72,7 +72,7 @@ float snowAmount(vec3 p, vec3 n, float noise) {
     float cover = snow.y;
     if (cover <= 0.0) return 0.0;
     float field = n.y + (noise - 0.5) * 0.4;             // flat tops first, then slopes; walls never (they get snowPatches)
-    float edge = mix(1.05, 0.4, cover);
+    float edge = mix(1.25, 0.4, cover); // at 0 above the most the field reaches (1.2): fades out to none, no snap
     return smoothstep(edge, edge + max(snowStyle.w, 0.01), field) * (1.0 - weatherShelterAbove(p, n, 0.6, 1.4));
 }
 // Snow blown where it can't fall freely: plastered on walls and the sides of things, thickest on the side the wind

@@ -260,10 +260,14 @@ float cloudOvercast(const CloudSettings& c) noexcept {
     float through = 1.0f;
     for (int i = 0; i < std::clamp(c.layerCount, 0, CloudSettings::kMaxLayers); ++i) {
         const CloudLayer& l = c.layers[static_cast<size_t>(i)];
-        const float t = std::clamp((l.coverage - 0.35f) / 0.55f, 0.0f, 1.0f);
+        const float t = std::clamp((l.coverage - 0.5f) / 0.42f, 0.0f, 1.0f); // broken cloud (under half) only shades locally: the map
         through *= 1.0f - t * t * (3.0f - 2.0f * t) * std::clamp(l.density, 0.0f, 1.0f) * std::clamp(l.thickness / 800.0f, 0.3f, 1.0f) * 0.97f;
     }
     return 1.0f - through;
+}
+
+float sunThroughOvercast(float overcast, float sunY) noexcept {
+    return std::pow(1.0f - std::clamp(overcast, 0.0f, 1.0f), std::clamp(0.35f / std::max(sunY, 0.02f), 1.0f, 6.0f));
 }
 
 CloudShadowFrame CloudRenderer::shadow(const Scene& scene, const Environment& env, const Camera3D& camera, float time) {
@@ -307,11 +311,10 @@ CloudShadowFrame CloudRenderer::shadow(const Scene& scene, const Environment& en
     gfx::setBlending(true);
     gfx::bindTexture3D(kShapeUnit, 0), gfx::bindTexture3D(kDetailUnit, 0);
     EndTextureMode();
-    // Off the map (a low sun's rays land far beyond it): the layers' overall cover, the lower the sun the more cloud
-    // its light crosses.
+    // Off the map (a low sun's rays land far beyond it): no local shade (the overall cover already dims the sun itself:
+    // SceneRenderer, cloudSunThrough).
     const float strength = shadows ? std::clamp(s.shadowStrength, 0.0f, 1.0f) : 0.0f;
-    const float through = std::pow(1.0f - cloudOvercast(s), std::clamp(0.35f / std::max(sun.y, 0.02f), 1.0f, 6.0f));
-    return {shadowMap_.texture.id, area, strength, rain, 1.0f - strength * (1.0f - through)};
+    return {shadowMap_.texture.id, area, strength, rain, 1.0f};
 }
 
 void CloudRenderer::render(const Scene& scene, const Environment& env, const Camera3D& camera, float aspect, RenderTexture2D& target, bool hdr,

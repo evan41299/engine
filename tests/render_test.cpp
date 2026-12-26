@@ -1814,6 +1814,7 @@ void volumetricClouds(AssetManager& assets, MaterialLibrary& materials) {
     const int kW = std::getenv("RENDER_TEST_PNG") ? 960 : 480, kH = kW * 9 / 16; // bigger when looking at it
     const Camera3D cam{{0, 2, 0}, {0, 9, 20}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE}; // ground at the bottom, sky above
     scene.world().clouds.shadows = false; // first just the clouds themselves (their shadow comes last)
+    scene.world().clouds.layers[0].coverage = 0.42f; // broken: hardly any overcast dimming the sun (cloudOvercast has its own test)
     const auto shot = [&](bool on, int frames) {
         scene.world().clouds.enabled = on;
         for (int i = 0; i < frames - 1; ++i) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
@@ -2223,6 +2224,22 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
     bool smallBare = true; // no chunk stands over the small crate
     for (const SubsystemDraw& d : pipeline.weather().snowDraws())
         if (std::abs(d.center.x - 30.0f) < d.extent.x && std::abs(d.center.z - 30.0f) < d.extent.z && d.center.y - d.extent.y > 0.3f) smallBare = false;
+    // Snow Depth dragged up, a step a frame, on both builders (a crash once: the scene drew freed meshes).
+    bool blanked = false;
+    for (const int builder : {1, 2}) {
+        settings.snowCaps = builder;
+        pipeline.configure(settings);
+        for (int f = 0; f < 60; ++f) {
+            scene.world().weather.snowDepth = 0.05f + 0.03f * static_cast<float>(f);
+            (void)pipeline.render(scene, 1.0f, cam, 160, 90);
+            if (f > 0 && pipeline.weather().snowDraws().empty()) blanked = true;
+        }
+    }
+    check(!blanked, "dragging Snow Depth rebuilds the snow in place: never blank, no crash (CPU and GPU)");
+    scene.world().weather.snowDepth = 0.2f;
+    settings.snowCaps = 0;
+    pipeline.configure(settings);
+    (void)settle();
     reg.get<TransformComponent>(moved).position.x += 0.5f;
     const SnowBuild one = settle();
     std::printf("     snow: %d chunks built at first; moving one box rebuilt %d (%.2f ms preparing, %.2f ms building)\n", all.meshes, one.meshes, one.prepareMs, one.buildMs);

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <utility>
@@ -106,5 +107,13 @@ struct CloudNoise {
 /// thickness (0 with clouds off). Where the cloud shadow map doesn't reach (a low sun's rays land far off it) and in the
 /// sky's own glow, this stands in for them: an overcast sky has no sunset coming through.
 [[nodiscard]] float cloudOvercast(const CloudSettings& clouds) noexcept;
+/// The share of the sun that gets through an overcast (0..1), the sun `sunY` (its direction's height) up: the lower it
+/// is, the more cloud its light crosses.
+[[nodiscard]] float sunThroughOvercast(float overcast, float sunY) noexcept;
+/// The sky's painted Cloud Cover (when the volumetric clouds are off) as an overcast: none until it's half covered.
+[[nodiscard]] inline float paintedOvercast(float cloudCover) noexcept {
+    const float t = std::clamp((cloudCover - 0.5f) / 0.45f, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t) * 0.97f;
+}
 
 } // namespace eng

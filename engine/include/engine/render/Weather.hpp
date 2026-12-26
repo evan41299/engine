@@ -122,7 +122,7 @@ private:
     DriftField drift_;
     unsigned driftBuffer_ = 0; // drift_.top on the GPU
     std::vector<unsigned> snowScratch_; // a frame's chunk inputs on the GPU
-    uint64_t snowKey_ = 0, snowRevision_ = 0;
+    uint64_t snowKey_ = 0, snowLook_ = 0, snowRevision_ = 0;
     SnowBuilder snowBuilder_ = SnowBuilder::Auto;
     SnowDetail snowDetail_;
     SnowBuild lastSnowBuild_;

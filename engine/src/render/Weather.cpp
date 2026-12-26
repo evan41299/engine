@@ -144,14 +144,26 @@ std::vector<float> WeatherRenderer::readSnowVertices(size_t draw, bool normals) 
 
 void WeatherRenderer::updateSnow(const Scene& scene, const Camera3D& camera, const SnowShape& shape) {
     if (shape.depth < 0.005f) return releaseSnow();
-    // How it's shaped, and what builds it: any change, everything built again.
-    uint64_t key = 1469598103934665603ull;
-    const auto fold = [&key](uint64_t v) { key = (key ^ v) * 0x100000001b3ull; };
-    for (const float v : {shape.depth, shape.rim, shape.lumpScale, shape.lumps, shape.drifts, std::round(shape.wind.x * 4.0f), std::round(shape.wind.y * 4.0f), std::round(shape.slope.x * 50.0f), std::round(shape.slope.y * 50.0f)}) fold(std::hash<float>{}(v));
-    fold(static_cast<uint64_t>(snowBuilder_)), fold(std::hash<float>{}(snowDetail_.minSize));
-    if (key != snowKey_) { // the snow's shape or builder changed: everything built again
+    // What builds it and what it's cut from (the builder, Snow Min Size, the edge's rim): any change, all prepared again.
+    // Its shape alone (depth as it piles up, lumps, drifts, wind): the same chunks rebuilt in place, nearest first a
+    // few ms a frame, the old snow drawn until each is done (dragging Snow Depth never stalls or blanks it).
+    uint64_t key = 1469598103934665603ull, look = key;
+    const auto fold = [](uint64_t& k, uint64_t v) { k = (k ^ v) * 0x100000001b3ull; };
+    fold(key, static_cast<uint64_t>(snowBuilder_)), fold(key, std::hash<float>{}(snowDetail_.minSize)), fold(key, std::hash<float>{}(shape.rim));
+    for (const float v : {shape.depth, shape.lumpScale, shape.lumps, shape.drifts, std::round(shape.wind.x * 4.0f), std::round(shape.wind.y * 4.0f), std::round(shape.slope.x * 50.0f), std::round(shape.slope.y * 50.0f)}) fold(look, std::hash<float>{}(v));
+    if (key == snowKey_ && look != snowLook_) {
+        const float grow = shape.maxHeight() - snowShape_.maxHeight();
+        snowShape_ = shape, snowLook_ = look;
+        for (auto& [k, src] : snowSources_)
+            for (auto& c : src.chunks) {
+                c->chunk.bounds.max.y += grow;
+                if (c->built > 0) c->built = -c->built; // marked: rebuilt, still drawn until then
+            }
+        if (lastSnowBuild_.done) lastSnowBuild_ = {snowGpu_};
+    }
+    if (key != snowKey_) { // what builds it changed: everything prepared again
         releaseSnow();
-        snowKey_ = key, snowShape_ = shape;
+        snowKey_ = key, snowLook_ = look, snowShape_ = shape;
         snowRenderer_.material = "engine:materials/Snow.material.glsl";
         snowRenderer_.tint = WHITE, snowRenderer_.castShadow = true;
         snowRenderer_.isStatic = false; // its levels of detail change as the camera moves: not for the cached far shadow map

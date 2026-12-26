@@ -1112,7 +1112,7 @@ anywhere adds a point there (after the selected one; on the curve's height unles
 selected point; **Esc** goes back to moving the entity. *Closed* makes a ring. They're plain components, so other
 features can follow them later (roads, rails, camera paths).
 
-Clouds cast **shadows** on the ground (a map around the camera; *Shadow Strength*, *Shadow Area*). Where the map doesn't reach (a low sun's rays land far beyond it) the layers' overall cover stands in, darker the lower the sun, and an overcast greys the sky's glow and sun disk to the horizon: no sunset comes through a full deck. Animate them
+Clouds cast **shadows** on the ground (a map around the camera; *Shadow Strength*, *Shadow Area*). An overcast (more than half covered: the volumetric layers', or the sky's painted Cloud Cover when they're off) dims the sun itself, on everything up to the tops of buildings, darker the lower the sun, and greys the sky's glow and sun disk to the horizon: no sunset comes through a full deck. The clouds themselves stay lit by the sun above them. Animate them
 in the **Sequencer** (key a CloudBank's width, density, fill... like any component property) or from **scripts**:
 `world.setClouds(0.8)`, `world.setCloudDensity(1.5)`, `world.setVolumetricClouds(true)`, and
 `me.writeField("CloudBank", "fill", 0.3)` on a bank.

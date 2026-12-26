@@ -340,6 +340,12 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         skyState_->overcast = cloudOvercast(world.clouds);
         if (world.sky.drivesLight) env_ = skyEnvironment(env_, *skyState_, world.sky);
     }
+    // An overcast (the volumetric clouds', or the sky's painted Cloud Cover when they're off) dims the sun itself: direct
+    // light on everything (the tops of buildings too), its shadows, specular and the light it bounces; the lower the sun
+    // the more cloud it crosses: no red sunset on the walls under a full deck. The cloud shadow map adds the local breaks.
+    const float overcast = world.clouds.enabled ? cloudOvercast(world.clouds) : world.sky.enabled ? paintedOvercast(world.sky.cloudCover) : 0.0f;
+    sunThrough_ = sunThroughOvercast(overcast, Vector3Normalize(Vector3Negate(env_.lightDir)).y);
+    env_.lightIntensity *= sunThrough_;
     if (!view_.fog) env_.fogDensity = 0.0f;
 
     ENG_PROFILE("Collect Draws");

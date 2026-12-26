@@ -123,6 +123,12 @@ public:
     [[nodiscard]] const ViewOptions& view() const noexcept { return view_; }
     /// This frame's lighting (after the sky), valid after prepare.
     [[nodiscard]] const Environment& environment() const noexcept { return env_; }
+    /// ...with the sun above the clouds (their own lighting): environment() has it dimmed by an overcast.
+    [[nodiscard]] Environment environmentAboveClouds() const noexcept {
+        Environment e = env_;
+        e.lightIntensity /= std::max(sunThrough_, 1e-4f);
+        return e;
+    }
     /// This view's point and spot lights (the nearest, at most kMaxPointLights), as last prepared.
     [[nodiscard]] const std::vector<PointLight>& pointLights() const noexcept { return pointLights_; }
     [[nodiscard]] MaterialLibrary& materials() noexcept { return materials_; }
@@ -229,6 +235,7 @@ private:
     CloudShadowFrame cloudShadow_;
     WeatherFrame weather_;
     const std::vector<SubsystemDraw>* engineDraws_ = nullptr;
+    float sunThrough_ = 1.0f; // the sun's share through an overcast this frame (cloudSunThrough)
     std::vector<Draw> draws_;                      // reused every frame
     std::unordered_map<const Model*, BoundingBox> bounds_; // model space, for culling
     uint64_t boundsRevision_ = 0;                          // AssetManager::modelRevision() they were made at

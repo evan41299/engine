@@ -2,7 +2,7 @@
 // and drifts, drawn by levels of detail. Solid, no dithered edge: it stands only where the snow painted on the surface
 // below is fully white, so whatever shows around it is white too. Shaded as World Settings > Weather > Shading says:
 // faceted (each triangle's own slope), smooth (the mound's normals), or pixel bands (the light stepped into a few
-// dithered bands: pixel-art lighting on smooth shapes). Not for use on your own meshes: the engine makes and draws these.
+// dithered bands: pixel-art lighting on smooth shapes). Where cover keeps it off it tapers away, dithered out. Not for use on your own meshes: the engine makes and draws these.
 #include "engine:shaders/include/weather_maps.glsl"
 
 uniform bool twoSided = true; // @label(Two Sided) its inside drawn too, as snow: wherever it's open, it still reads closed
@@ -22,6 +22,9 @@ void surface(SurfaceInput i, inout Surface s) {
     vec3 base = i.worldPos - vec3(0.0, snow.z * snow.y, 0.0);
 float noise = snowPatchNoise(base);
     if (snowAmount(base, vec3(0.0, 1.0, 0.0), noise) < 0.15) discard; // only where there's next to none: it tapers away under cover itself
+    // Where it tapers away (its vertex alpha: how much it stands), dithered out pixel by pixel rather than sinking into
+    // the surface and fighting it: the painted snow's own patches take over.
+    if (i.vertexColor.a < 0.98 && i.vertexColor.a < ditherThreshold(gl_FragCoord.xy) * 0.8 + 0.15) discard;
 
     vec3 n;
     if (!gl_FrontFacing) {

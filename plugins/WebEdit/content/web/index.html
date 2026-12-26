@@ -46,6 +46,9 @@
   #main { grid-column:2; grid-row:2; display:flex; flex-direction:column; min-height:0; min-width:0; }
   #side { grid-column:1; grid-row:2; } #probs { grid-column:3; grid-row:2; }
   #tabs { flex:0 0 36px; display:flex; background:var(--panel); border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:none; }
+  input.num { touch-action: pan-y; cursor: ew-resize; user-select: none; -webkit-user-select: none; }
+  input.num:not([readonly]) { cursor: text; user-select: text; -webkit-user-select: text; }
+  input.num.scrub { outline: 1px solid var(--accent); }
   .ent.world { color:var(--accent); border-bottom:1px solid var(--line); }
   .tab { padding:8px 12px; border-right:1px solid var(--line); cursor:pointer; white-space:nowrap; color:var(--dim); }
   .tab.on { color:#fff; background:var(--bg); box-shadow:inset 0 2px 0 var(--accent); }
@@ -70,7 +73,7 @@
   details.comp > summary button { font-weight:normal; padding:2px 8px; }
   .fields { padding:2px 10px 10px; }
   .f { display:grid; grid-template-columns:minmax(90px, 38%) 1fr; gap:8px; align-items:center; padding:3px 0; }
-  .f > label { color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; touch-action:none; cursor:ew-resize; user-select:none; }
+  .f > label { color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; touch-action:pan-y; cursor:default; user-select:none; }
   .f > label.plain { cursor:default; }
   .f .v { display:flex; gap:4px; min-width:0; }
   .f input, .f select, .f textarea { min-width:0; flex:1; width:100%; background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:5px; padding:5px 6px; font:inherit; font-size:16px; }
@@ -583,24 +586,39 @@ async function flush() {
   if (w.done) { loadEntity(true); if (w.component === "Tag") loadTree(); }
 }
 
-// A number: type it, or drag its label sideways (finer near zero, coarser for big values).
+// A number: swipe it sideways to change it (finer near zero, coarser for big values; up and down still scrolls the
+// page), or tap it to type. Read-only until tapped, so a swipe doesn't bring up the keyboard. Names are just labels:
+// the place to scroll from.
 function numberInput(value, onChange, step) {
   const i = document.createElement("input");
-  i.type = "number"; i.step = step || "any"; i.inputMode = "decimal";
+  i.type = "text"; i.inputMode = "decimal"; i.readOnly = true; i.className = "num";
   i.value = +(+value).toFixed(4);
-  i.onchange = () => { if (i.value !== "") onChange(+i.value, true); };
-  return i;
-}
-function scrub(label, get, set) {
-  let start = null;
-  label.addEventListener("pointerdown", e => { start = { x: e.clientX, v: get() }; lvl.dragging = true; label.setPointerCapture(e.pointerId); e.preventDefault(); });
-  label.addEventListener("pointermove", e => {
-    if (!start) return;
-    const dx = e.clientX - start.x, speed = Math.max(0.01, Math.abs(start.v) * 0.01);
-    set(start.v + dx * speed, false);
+  const whole = step === 1;
+  i.onchange = () => { if (i.value !== "" && !isNaN(+i.value)) onChange(whole ? Math.round(+i.value) : +i.value, true); };
+  i.addEventListener("blur", () => { i.readOnly = true; });
+  let start = null, scrubbing = false;
+  i.addEventListener("pointerdown", e => { if (!i.readOnly) return; start = { x: e.clientX, y: e.clientY, v: +i.value || 0, id: e.pointerId }; scrubbing = false; });
+  i.addEventListener("pointermove", e => {
+    if (!start || e.pointerId !== start.id) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    if (!scrubbing) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { start = null; return; } // a scroll: the page's
+      if (Math.abs(dx) < 6) return;
+      scrubbing = true; lvl.dragging = true; i.setPointerCapture(e.pointerId); i.classList.add("scrub");
+    }
+    e.preventDefault();
+    let v = start.v + dx * Math.max(0.01, Math.abs(start.v) * 0.01);
+    if (whole) v = Math.round(v);
+    i.value = +v.toFixed(4); onChange(v, false);
   });
-  const end = () => { if (!start) return; start = null; lvl.dragging = false; set(get(), true); };
-  label.addEventListener("pointerup", end); label.addEventListener("pointercancel", end);
+  const end = e => {
+    if (!start) return;
+    const was = scrubbing; start = null; scrubbing = false; lvl.dragging = false; i.classList.remove("scrub");
+    if (was) onChange(+i.value, true);
+    else if (e.type === "pointerup") { i.readOnly = false; i.focus(); i.select(); } // a tap: type it
+  };
+  i.addEventListener("pointerup", end); i.addEventListener("pointercancel", end);
+  return i;
 }
 function field(box, comp, path, key, value, choices) {
   const row = document.createElement("div"); row.className = "f";
@@ -631,7 +649,6 @@ function field(box, comp, path, key, value, choices) {
     const isInt = !meta.float && Number.isInteger(value);
     let cur = value;
     const i = numberInput(value, (x, done) => { cur = isInt ? Math.round(x) : x; send(comp, path, cur, done); }, isInt ? 1 : "any");
-    scrub(label, () => cur, (x, done) => { cur = isInt ? Math.round(x) : x; i.value = +cur.toFixed(4); send(comp, path, cur, done); });
     v.append(i);
   } else if (typeof value === "string") {
     const t = document.createElement("input"); t.value = value; t.autocapitalize = "off"; t.spellcheck = false;
@@ -640,8 +657,7 @@ function field(box, comp, path, key, value, choices) {
   } else if (comp === "Transform" && path === "rotation" && isNums(value, 4)) {
     let deg = toEuler(value);
     const inputs = deg.map((d, k) => numberInput(d, (x, done) => { deg[k] = x; send(comp, path, fromEuler(deg), done); }));
-    scrub(label, () => deg[1], (x, done) => { deg[1] = x; inputs[1].value = +x.toFixed(2); send(comp, path, fromEuler(deg), done); }); // the label turns it (yaw)
-    v.append(...inputs); label.textContent = key + " °";
+    v.append(...inputs); label.textContent = key + " °"; label.className = "plain";
   } else if (isNums(value, 4) && value.every(Number.isInteger) && value.every(x => x >= 0 && x <= 255)) { // a color
     const c = document.createElement("input"); c.type = "color"; c.value = hex(value);
     const a = numberInput(value[3], (x, done) => send(comp, path, [...rgb(), Math.round(Math.max(0, Math.min(255, x)))], done), 1);
@@ -652,7 +668,6 @@ function field(box, comp, path, key, value, choices) {
   } else if (isNums(value, 3) || isNums(value, 4) || isNums(value, 2)) {
     const cur = value.slice();
     const inputs = cur.map((x, k) => numberInput(x, (nx, done) => { cur[k] = nx; send(comp, path, cur.slice(), done); }));
-    scrub(label, () => cur[0], (x, done) => { const d = x - cur[0]; for (let k = 0; k < cur.length; ++k) { cur[k] += comp === "Transform" && path === "scale" ? d : (k === 0 ? d : 0); inputs[k].value = +cur[k].toFixed(4); } send(comp, path, cur.slice(), done); });
     v.append(...inputs);
   } else { // lists and anything else: as JSON
     const t = document.createElement("textarea"); t.value = JSON.stringify(value); t.spellcheck = false;
@@ -783,9 +798,7 @@ function drawMaterial() {
           r.onchange = () => matSend(p.name, +r.value, true);
           v.append(r, n); n.style.flex = "0 0 70px";
         } else {
-          label.className = "";
           const n = numberInput(val, (x, done) => { cur = x; matSend(p.name, x, done); }, p.type === 1 ? 1 : "any");
-          scrub(label, () => cur, (x, done) => { cur = x; n.value = +x.toFixed(4); matSend(p.name, x, done); });
           v.append(n);
         }
       } else if (Array.isArray(val) && p.color) {

@@ -96,6 +96,9 @@ struct WeatherSettings {
     float gravity = 1.0f;       // how fast it falls: 1 a raindrop's real ~9 m/s (lower: floaty, heavier: a hammering downpour)
     float snow = 0.0f;          // 0 .. 1: snowfall (flakes around the camera; they fall ~8x slower than rain)
     float snowCover = 0.0f;     // 0 .. 1: how much snow lies on what faces the sky (scripts can pile it up while it snows)
+    float flakeDensity = 2.5f;  // 0.25 .. 4: how many flakes at full snowfall (times the base count)
+    float flakeSizeVariation = 0.5f; // 0 .. 1: flakes from all one size to a mix of small and big
+    float windStreaks = 0.6f;   // 0 .. 1: thin streaks of blown snow along Wind near the ground (while it snows, with wind)
     float snowDepth = 0.15f;    // m: how high it stands at full cover (low-poly caps on static meshes)
     float snowPatchScale = 1.0f; // tiling of the noise breaking it into patches (larger: bigger patches)
     float snowPatchEdge = 0.12f; // how gradually a patch edge goes from bare to white (dithered)
@@ -115,6 +118,7 @@ void visitFields(T& w, F&& f) {
     f("enabled", w.enabled), f("rain", w.rain), f("underClouds", w.underClouds), f("wetness", w.wetness), f("slant", w.slant);
     f("dropSize", w.dropSize), f("shafts", w.shafts), f("gravity", w.gravity);
     f("snow", w.snow), f("snowCover", w.snowCover), f("snowDepth", w.snowDepth);
+    f("flakeDensity", w.flakeDensity), f("flakeSizeVariation", w.flakeSizeVariation), f("windStreaks", w.windStreaks);
     f("snowPatchScale", w.snowPatchScale), f("snowPatchEdge", w.snowPatchEdge), f("snowLumps", w.snowLumps),
       f("snowLumpSize", w.snowLumpSize), f("snowRim", w.snowRim), f("snowSides", w.snowSides), f("snowDrifts", w.snowDrifts), f("snowShading", w.snowShading), f("snowBands", w.snowBands);
 }

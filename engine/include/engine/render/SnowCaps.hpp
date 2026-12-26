@@ -45,7 +45,7 @@ struct DriftField {
 
 struct SnowChunk {
     std::vector<float> faces;        // 3 corners per face, as vec4s (std430: xyz, w unused)
-    std::vector<uint32_t> faceOuter; // per face: bit e set when edge e (corner e to e+1) is an outer edge
+    std::vector<uint32_t> faceOuter; // per face: bit e: edge e (corner e to e+1) is an outer edge; bit 3 + e: a seam between chunks
     std::vector<float> outer;        // the outer edges near it (within the rim), 2 ends each as vec4s
     float longest = 0.0f;            // its longest face edge (the grid's size comes from it)
     BoundingBox bounds{{0, 0, 0}, {0, 0, 0}}; // of its faces, raised by the most the snow can stand
@@ -70,6 +70,8 @@ struct SnowCapOptions {
 
 struct SnowCap {
     std::vector<float> positions, normals; // xyz per vertex, triangles (no index buffer)
+    std::vector<unsigned char> colors;     // RGBA per vertex: white, alpha how much it stands (0 where it's tapered away
+                                           // under cover: the Snow material dithers it out there, the painted snow shows)
     [[nodiscard]] bool empty() const noexcept { return positions.empty(); }
 };
 [[nodiscard]] SnowCap buildSnowCap(const SnowChunk& chunk, int divisions, const SnowShape& shape, const DriftField& drift);

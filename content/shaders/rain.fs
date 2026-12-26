@@ -1,5 +1,6 @@
 #version 450
 #include "include/color.glsl"
+#include "include/dither.glsl"
 layout(location = 0) in vec2 vQuad;
 layout(location = 1) in float vFade;
 uniform int mode;
@@ -16,6 +17,12 @@ void main() {
         if (f < 0.02) discard;
         vec3 s = hdrOutput != 0 ? snowColor : toSrgb(tonemapAces(snowColor * exposure));
         finalColor = vec4(s, f);
+        return;
+    }
+    if (mode == 3) { // a wind streak: tapered at both ends, dithered (crisp pixels, no blur)
+        float f = look.x * vFade * smoothstep(0.0, 0.3, vQuad.y) * smoothstep(1.0, 0.5, vQuad.y);
+        if (f <= ditherThreshold(gl_FragCoord.xy)) discard;
+        finalColor = vec4(hdrOutput != 0 ? snowColor : toSrgb(tonemapAces(snowColor * exposure)), 1.0);
         return;
     }
     if (mode == 0) a = (1.0 - vQuad.x * vQuad.x) * smoothstep(0.0, 0.25, vQuad.y) * smoothstep(1.0, 0.6, vQuad.y); // a tapered streak

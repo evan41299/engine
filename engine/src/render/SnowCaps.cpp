@@ -153,6 +153,10 @@ float snowHeight(Vector3 p, const float* outer, size_t outerCount, const SnowSha
     return s.depth * round * lump * (1.0f + driftAt(p, s, f)) * (1.0f - shelterAt(p, s, f));
 }
 
+unsigned char snowFadeByte(Vector3 p, const SnowShape& s, const DriftField& f) {
+    return static_cast<unsigned char>((1.0f - shelterAt(p, s, f)) * 255.0f + 0.5f);
+}
+
 int SnowChunk::divisions(float spacing) const noexcept {
     // Small faces (a barrel's top) get a few steps up close anyway, or their rounded edge meets in a point.
     const int least = std::clamp(static_cast<int>(3.0f / std::max(spacing, 0.02f)), 1, 6);
@@ -190,6 +194,22 @@ std::vector<SnowChunk> prepareSnowChunks(const Mesh& mesh, const Matrix& world, 
         }
         faces = std::move(split), longest *= 0.5f;
     }
+    // Which chunk each face goes in (by where its middle falls), and the edges between chunks: those get skirts too,
+    // so where two chunks meet at different levels of detail there's no crack between them.
+    std::map<std::pair<int, int>, size_t> index;
+    std::vector<size_t> chunkOf(faces.size());
+    for (size_t i = 0; i < faces.size(); ++i) {
+        const auto& f = faces[i];
+        const Vector3 mid = Vector3Scale(Vector3Add(Vector3Add(f[0], f[1]), f[2]), 1.0f / 3.0f);
+        const std::pair key{static_cast<int>(std::floor(mid.x / o.chunk)), static_cast<int>(std::floor(mid.z / o.chunk))};
+        chunkOf[i] = index.try_emplace(key, index.size()).first->second;
+    }
+    std::unordered_map<EdgeKey, std::pair<size_t, bool>, EdgeHash> edgeChunk; // first chunk on it; another one too?
+    for (size_t i = 0; i < faces.size(); ++i)
+        for (int e = 0; e < 3; ++e) {
+            auto [it, fresh] = edgeChunk.try_emplace(edgeOf(faces[i][e], faces[i][(e + 1) % 3]), chunkOf[i], false);
+            if (!fresh && it->second.first != chunkOf[i]) it->second.second = true;
+        }
     std::unordered_map<EdgeKey, int, EdgeHash> edgeUse;
     for (const auto& f : faces)
         for (int e = 0; e < 3; ++e) ++edgeUse[edgeOf(f[e], f[(e + 1) % 3])];
@@ -198,21 +218,20 @@ std::vector<SnowChunk> prepareSnowChunks(const Mesh& mesh, const Matrix& world, 
         for (int e = 0; e < 3; ++e)
             if (edgeUse[edgeOf(f[e], f[(e + 1) % 3])] == 1) outer.push_back({f[e], f[(e + 1) % 3]});
 
-    // Into chunks by where each face's middle falls.
-    std::map<std::pair<int, int>, size_t> index;
     const float top = shape.maxHeight();
-    for (const auto& f : faces) {
-        const Vector3 mid = Vector3Scale(Vector3Add(Vector3Add(f[0], f[1]), f[2]), 1.0f / 3.0f);
-        const std::pair key{static_cast<int>(std::floor(mid.x / o.chunk)), static_cast<int>(std::floor(mid.z / o.chunk))};
-        auto [it, fresh] = index.try_emplace(key, chunks.size());
-        if (fresh) chunks.emplace_back().bounds = {{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
-        SnowChunk& c = chunks[it->second];
+    chunks.resize(index.size());
+    for (SnowChunk& c : chunks) c.bounds = {{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+    for (size_t i = 0; i < faces.size(); ++i) {
+        const auto& f = faces[i];
+        SnowChunk& c = chunks[chunkOf[i]];
         uint32_t bits = 0;
         for (int e = 0; e < 3; ++e) {
             c.faces.insert(c.faces.end(), {f[e].x, f[e].y, f[e].z, 0.0f});
             c.bounds.min = Vector3Min(c.bounds.min, f[e]), c.bounds.max = Vector3Max(c.bounds.max, f[e]);
             c.longest = std::max(c.longest, Vector3Distance(f[e], f[(e + 1) % 3]));
-            if (edgeUse[edgeOf(f[e], f[(e + 1) % 3])] == 1) bits |= 1u << e;
+            const EdgeKey key = edgeOf(f[e], f[(e + 1) % 3]);
+            if (edgeUse[key] == 1) bits |= 1u << e;
+            else if (edgeChunk[key].second) bits |= 8u << e; // a seam between chunks: a skirt, no rounding
         }
         c.faceOuter.push_back(bits);
     }
@@ -235,17 +254,19 @@ SnowCap buildSnowCap(const SnowChunk& c, int L, const SnowShape& shape, const Dr
     if (c.faceCount() == 0 || shape.depth <= 0.0f || L < 1) return cap;
     const size_t outerCount = c.outer.size() / 8;
     const auto raise = [&](Vector3 p) { return Vector3{p.x, p.y + snowHeight(p, c.outer.data(), outerCount, shape, drift), p.z}; };
-    cap.positions.reserve(c.triangles(L) * 9), cap.normals.reserve(c.triangles(L) * 9);
-    const auto tri = [&](std::array<Vector3, 3> p, std::array<Vector3, 3> n, Vector3 outward) { // wound to face `outward`
+    cap.positions.reserve(c.triangles(L) * 9), cap.normals.reserve(c.triangles(L) * 9), cap.colors.reserve(c.triangles(L) * 12);
+    const auto tri = [&](std::array<Vector3, 3> p, std::array<Vector3, 3> n, std::array<unsigned char, 3> a, Vector3 outward) { // wound to face `outward`
         if (Vector3DotProduct(Vector3CrossProduct(Vector3Subtract(p[1], p[0]), Vector3Subtract(p[2], p[0])), outward) < 0.0f)
-            std::swap(p[1], p[2]), std::swap(n[1], n[2]);
+            std::swap(p[1], p[2]), std::swap(n[1], n[2]), std::swap(a[1], a[2]);
         for (int k = 0; k < 3; ++k) {
             cap.positions.insert(cap.positions.end(), {p[k].x, p[k].y, p[k].z});
             cap.normals.insert(cap.normals.end(), {n[k].x, n[k].y, n[k].z});
+            cap.colors.insert(cap.colors.end(), {255, 255, 255, a[k]});
         }
     };
     const size_t side = static_cast<size_t>(L + 1);
     std::vector<Vector3> grid(side * side), normal(side * side);
+    std::vector<unsigned char> fade(side * side);
     for (size_t fi = 0; fi < c.faceCount(); ++fi) {
         const Vector3 f0 = corner(c.faces, fi * 3), f1 = corner(c.faces, fi * 3 + 1), f2 = corner(c.faces, fi * 3 + 2);
         const Vector3 ab = Vector3Subtract(f1, f0), ac = Vector3Subtract(f2, f0);
@@ -261,19 +282,23 @@ SnowCap buildSnowCap(const SnowChunk& c, int L, const SnowShape& shape, const Dr
                                                                  Vector3Subtract(raise(Vector3Add(p, Vector3Scale(tb, 0.05f))), r)));
                 if (n.y < 0.0f) n = Vector3Negate(n);
                 grid[static_cast<size_t>(i) * side + static_cast<size_t>(j)] = r, normal[static_cast<size_t>(i) * side + static_cast<size_t>(j)] = n;
+                fade[static_cast<size_t>(i) * side + static_cast<size_t>(j)] = snowFadeByte(p, shape, drift);
             }
         const auto at = [&](int i, int j) { return grid[static_cast<size_t>(i) * side + static_cast<size_t>(j)]; };
         const auto nat = [&](int i, int j) { return normal[static_cast<size_t>(i) * side + static_cast<size_t>(j)]; };
+        const auto fat = [&](int i, int j) { return fade[static_cast<size_t>(i) * side + static_cast<size_t>(j)]; };
         const Vector3 up{0, 1, 0};
         for (int i = 0; i < L; ++i)
             for (int j = 0; i + j < L; ++j) {
-                tri({at(i, j), at(i + 1, j), at(i, j + 1)}, {nat(i, j), nat(i + 1, j), nat(i, j + 1)}, up);
-                if (i + j < L - 1) tri({at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)}, {nat(i + 1, j), nat(i + 1, j + 1), nat(i, j + 1)}, up);
+                tri({at(i, j), at(i + 1, j), at(i, j + 1)}, {nat(i, j), nat(i + 1, j), nat(i, j + 1)}, {fat(i, j), fat(i + 1, j), fat(i, j + 1)}, up);
+                if (i + j < L - 1)
+                    tri({at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)}, {nat(i + 1, j), nat(i + 1, j + 1), nat(i, j + 1)}, {fat(i + 1, j), fat(i + 1, j + 1), fat(i, j + 1)}, up);
             }
-        // Skirts down to the surface along the outer edges: the snow's side, where it ends, facing out.
+        // Skirts down to the surface along the outer edges (the snow's side, where it ends, facing out) and the seams
+        // between chunks (hiding cracks where they're at different levels of detail).
         const Vector3 mid = Vector3Scale(Vector3Add(Vector3Add(f0, f1), f2), 1.0f / 3.0f);
         for (int e = 0; e < 3; ++e) {
-            if (!(c.faceOuter[fi] & (1u << e))) continue;
+            if (!(c.faceOuter[fi] & (9u << e))) continue;
             const auto onEdge = [&](int k) -> std::pair<int, int> { // grid point k of L along edge e
                 return e == 0 ? std::pair{k, 0} : e == 1 ? std::pair{L - k, k} : std::pair{0, L - k};
             };
@@ -284,7 +309,8 @@ SnowCap buildSnowCap(const SnowChunk& c, int L, const SnowShape& shape, const Dr
                 const Vector3 away = Vector3Subtract(Vector3Scale(Vector3Add(b0, b1), 0.5f), mid);
                 const float al = std::sqrt(away.x * away.x + away.z * away.z);
                 const Vector3 n = al > 1e-6f ? Vector3{away.x / al, 0.0f, away.z / al} : up;
-                tri({b0, b1, t1}, {n, n, n}, away), tri({b0, t1, t0}, {n, n, n}, away);
+                const unsigned char a0 = fat(i0, j0), a1 = fat(i1, j1);
+                tri({b0, b1, t1}, {n, n, n}, {a0, a1, a1}, away), tri({b0, t1, t0}, {n, n, n}, {a0, a1, a0}, away);
             }
         }
     }

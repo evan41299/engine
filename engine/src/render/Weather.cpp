@@ -36,6 +36,7 @@ constexpr std::array<Layer, 3> kLayers{{{8.0f, 0.4f, 0.005f, 0.4f, 3500}, {24.0f
 constexpr int kSplashes = 900;
 // Snowflakes: the same three boxes, fewer, a size in pixels each (dense small near ones read as big flakes close by).
 struct FlakeLayer { float box, pixels; int flakes; };
+constexpr int kStreaks = 700; // wind streak slots (the live share: Wind Streaks x snowfall x wind)
 constexpr std::array<FlakeLayer, 3> kFlakes{{{8.0f, 3.0f, 1500}, {24.0f, 2.0f, 3000}, {60.0f, 1.0f, 4000}}};
 
 // m/s: a raindrop's terminal speed (~9) times World Settings > Weather > Gravity.
@@ -72,13 +73,14 @@ namespace {
 /// A drawable mesh of `vertexCount` vertices: `positions` and `normals` uploaded, or (null) buffers allocated with
 /// nothing copied in, for a compute shader to fill (mesh.vboId[0], [2]). No CPU copy kept: nothing reads it (the draw
 /// has its own bounds).
-Model snowModel(int vertexCount, const float* positions, const float* normals) {
+Model snowModel(int vertexCount, const float* positions, const float* normals, const unsigned char* colors) {
     Mesh mesh{};
     mesh.vertexCount = vertexCount, mesh.triangleCount = vertexCount / 3;
     mesh.vertices = const_cast<float*>(positions), mesh.normals = const_cast<float*>(normals); // UploadMesh only reads them
+    mesh.colors = const_cast<unsigned char*>(colors);
     UploadMesh(&mesh, false);
-    if (!normals) gfx::addNormalStream(mesh);
-    mesh.vertices = mesh.normals = nullptr;
+    if (!normals) gfx::addNormalStream(mesh), gfx::addColorStream(mesh);
+    mesh.vertices = mesh.normals = nullptr, mesh.colors = nullptr;
     return LoadModelFromMesh(mesh);
 }
 } // namespace
@@ -105,9 +107,9 @@ bool WeatherRenderer::computeReady() {
 Model WeatherRenderer::buildChunk(const SnowChunk& c, int L, bool gpu) {
     if (!gpu) {
         const SnowCap cap = buildSnowCap(c, L, snowShape_, drift_);
-        return snowModel(static_cast<int>(cap.positions.size() / 3), cap.positions.data(), cap.normals.data());
+        return snowModel(static_cast<int>(cap.positions.size() / 3), cap.positions.data(), cap.normals.data(), cap.colors.data());
     }
-    Model out = snowModel(static_cast<int>(c.triangles(L) * 3), nullptr, nullptr);
+    Model out = snowModel(static_cast<int>(c.triangles(L) * 3), nullptr, nullptr, nullptr);
     const unsigned faces = gfx::createStorageBuffer(c.faces.data(), c.faces.size() * sizeof(float));
     const unsigned outerBits = gfx::createStorageBuffer(c.faceOuter.data(), c.faceOuter.size() * sizeof(uint32_t));
     const unsigned outer = gfx::createStorageBuffer(c.outer.data(), c.outer.size() * sizeof(float));
@@ -119,11 +121,11 @@ Model WeatherRenderer::buildChunk(const SnowChunk& c, int L, bool gpu) {
     f("windX", snowShape_.wind.x), f("windZ", snowShape_.wind.y), f("slopeX", snowShape_.slope.x), f("slopeZ", snowShape_.slope.y);
     f("driftX", drift_.originX), f("driftZ", drift_.originZ), f("driftCell", drift_.cell), i("driftNx", drift_.nx), i("driftNz", drift_.nz);
     gfx::bindStorageBuffer(0, faces), gfx::bindStorageBuffer(1, outerBits), gfx::bindStorageBuffer(2, outer), gfx::bindStorageBuffer(4, driftBuffer_);
-    gfx::bindStorageBuffer(3, out.meshes[0].vboId[0]), gfx::bindStorageBuffer(5, out.meshes[0].vboId[2]); // straight into what's drawn
+    gfx::bindStorageBuffer(3, out.meshes[0].vboId[0]), gfx::bindStorageBuffer(5, out.meshes[0].vboId[2]), gfx::bindStorageBuffer(6, out.meshes[0].vboId[3]); // straight into what's drawn
     gfx::useProgram(p);
     gfx::dispatchCompute(static_cast<unsigned>((c.triangles(L) + 63) / 64));
     gfx::useProgram(0);
-    for (int b = 0; b < 6; ++b) gfx::bindStorageBuffer(b, 0);
+    for (int b = 0; b < 7; ++b) gfx::bindStorageBuffer(b, 0);
     snowScratch_.insert(snowScratch_.end(), {faces, outerBits, outer}); // freed after the frame's dispatches: deleting one in use stalls
     return out;
 }
@@ -421,12 +423,23 @@ void WeatherRenderer::render(const Scene& scene, const Environment& env, const C
         uniform(s, "rainMaskArea", Vector4{}, gfx::Uniform::Vec4);
         uniformInt(s, "mode", 2);
         const float snowFall = snowFallSpeed(w);
+        const float density = std::clamp(w.flakeDensity, 0.25f, 4.0f);
         for (size_t i = 0; i < kFlakes.size(); ++i) {
             const FlakeLayer& l = kFlakes[i];
+            const int count = static_cast<int>(static_cast<float>(l.flakes) * density);
             uniform(s, "box", Vector4{l.box, 0.0f, std::max(std::round(l.pixels * size), 1.0f), snowFall}, gfx::Uniform::Vec4);
-            uniform(s, "look", Vector4{0.95f, snow, static_cast<float>(i) + 11.0f, 0.0f}, gfx::Uniform::Vec4);
-            gfx::drawArrays(0, 6, l.flakes);
-            instances_ += l.flakes;
+            uniform(s, "look", Vector4{0.95f, snow, static_cast<float>(i) + 11.0f, std::clamp(w.flakeSizeVariation, 0.0f, 1.0f)}, gfx::Uniform::Vec4);
+            gfx::drawArrays(0, 6, count);
+            instances_ += count;
+        }
+        // Wind streaks: thin lines of blown snow racing along the wind near the ground, more the harder it blows.
+        const float wind = Vector2Length(w.slant), streaks = std::clamp(w.windStreaks, 0.0f, 1.0f) * snow * std::clamp((wind - 0.5f) / 5.0f, 0.0f, 1.0f);
+        if (streaks > 0.0f && shelterOn) { // they need to know where the ground is
+            uniformInt(s, "mode", 3);
+            uniform(s, "box", Vector4{24.0f, 0.6f + wind * 0.15f, 1.0f, wind}, gfx::Uniform::Vec4);
+            uniform(s, "look", Vector4{0.8f, streaks, 23.0f, 0.0f}, gfx::Uniform::Vec4);
+            gfx::drawArrays(0, 6, kStreaks);
+            instances_ += kStreaks;
         }
     }
     gfx::bindVertexArray(0);

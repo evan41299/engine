@@ -214,6 +214,12 @@ void worldSettings(EditorContext& ctx, bool* open) {
         ImGui::SeparatorText("Snow");
         done |= edit(changed, [&] { return ui::SliderFloat("Snowfall", &wt.snow, 0.0f, 1.0f); });
         ImGui::SetItemTooltip("Flakes around the camera: square, a few pixels each (crisp at low render resolutions)");
+        done |= edit(changed, [&] { return ui::SliderFloat("Flake Density", &wt.flakeDensity, 0.25f, 4.0f, "%.2fx"); });
+        ImGui::SetItemTooltip("How many flakes fall at full Snowfall");
+        done |= edit(changed, [&] { return ui::SliderFloat("Flake Size Variation", &wt.flakeSizeVariation, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("0: every flake the same size; 1: a mix of small and big ones");
+        done |= edit(changed, [&] { return ui::SliderFloat("Wind Streaks", &wt.windStreaks, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("Thin streaks of blown snow racing along Wind near the ground, while it snows (more the harder it blows)");
         done |= edit(changed, [&] { return ui::SliderFloat("Snow Cover", &wt.snowCover, 0.0f, 1.0f); });
         ImGui::SetItemTooltip("How much snow lies on what faces the sky (materials with Weather > Gets Snow), not under roofs.\n"
                               "Scripts can pile it up while it snows (world.setSnowCover)");

@@ -237,6 +237,15 @@ unsigned addNormalStream(Mesh& mesh) {
     rlDisableVertexArray();
     return mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL] = id;
 }
+unsigned addColorStream(Mesh& mesh) {
+    if (!mesh.vaoId || !mesh.vboId) return 0;
+    rlEnableVertexArray(mesh.vaoId);
+    const unsigned id = rlLoadVertexBuffer(nullptr, mesh.vertexCount * 4, false);
+    rlSetVertexAttribute(RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR, 4, RL_UNSIGNED_BYTE, true, 0, 0);
+    rlEnableVertexAttribute(RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR);
+    rlDisableVertexArray();
+    return mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR] = id;
+}
 void dispatchCompute(unsigned x, unsigned y, unsigned z) {
     static const auto dispatch = fn<void (*)(unsigned, unsigned, unsigned)>("glDispatchCompute");
     if (dispatch) dispatch(x, y, z);

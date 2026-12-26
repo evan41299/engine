@@ -3,7 +3,7 @@
 // at one level of detail, exactly as SnowCaps.cpp's buildSnowCap makes it, written straight into the buffers the chunk
 // is drawn from (a "vertex factory": no read back). One invocation per output triangle; each face has a fixed run of
 // slots: L^2 on top, then 2 per skirt segment on each of its 3 edges (degenerate, so nothing's drawn, where an edge
-// isn't an outer one). Same maths, same order of operations and the same hash as the CPU (tests compare them).
+// is neither an outer one nor a seam between chunks). Same maths, same order of operations and the same hash as the CPU (tests compare them).
 layout(local_size_x = 64) in;
 layout(std430, binding = 0) readonly buffer Faces { vec4 faces[]; };        // 3 corners per face
 layout(std430, binding = 1) readonly buffer FaceOuter { uint faceOuter[]; }; // bit e: edge e is an outer edge
@@ -11,6 +11,7 @@ layout(std430, binding = 2) readonly buffer Outer { vec4 outer[]; };        // 2
 layout(std430, binding = 3) writeonly buffer OutPos { float outPos[]; };    // xyz per vertex: the mesh's positions
 layout(std430, binding = 4) readonly buffer Drift { float driftTop[]; };    // the drift field (DriftField::top)
 layout(std430, binding = 5) writeonly buffer OutNor { float outNor[]; };    // xyz per vertex: its normals
+layout(std430, binding = 6) writeonly buffer OutCol { uint outCol[]; };     // RGBA8 per vertex: white, alpha how much it stands
 uniform int faceCount;
 uniform int outerCount;
 uniform int divisions; // L
@@ -112,6 +113,8 @@ float snowHeight(vec3 p) {
     return depth * round * lump * (1.0 + driftAt(p)) * (1.0 - shelterAt(p));
 }
 
+uint fadeColor(vec3 p) { return 0x00FFFFFFu | (uint((1.0 - shelterAt(p)) * 255.0 + 0.5) << 24); }
+
 vec3 f0, ab, ac, ta, tb;
 vec3 base(int i, int j) { return f0 + (ab * (float(i) / float(divisions)) + ac * (float(j) / float(divisions))); }
 vec3 raise(vec3 p) { return vec3(p.x, p.y + snowHeight(p), p.z); }
@@ -121,8 +124,9 @@ vec3 slopeNormal(vec3 p) {
     return n.y < 0.0 ? -n : n;
 }
 
-void emit(uint slot, vec3 a, vec3 b, vec3 c, vec3 na, vec3 nb, vec3 nc, vec3 outward) {
-    if (dot(cross(b - a, c - a), outward) < 0.0) { vec3 t = b; b = c; c = t; t = nb; nb = nc; nc = t; }
+void emit(uint slot, vec3 a, vec3 b, vec3 c, vec3 na, vec3 nb, vec3 nc, uint ca, uint cb, uint cc, vec3 outward) {
+    if (dot(cross(b - a, c - a), outward) < 0.0) { vec3 t = b; b = c; c = t; t = nb; nb = nc; nc = t; uint u = cb; cb = cc; cc = u; }
+    outCol[slot * 3u] = ca; outCol[slot * 3u + 1u] = cb; outCol[slot * 3u + 2u] = cc;
     uint o = slot * 9u;
     outPos[o + 0u] = a.x; outPos[o + 1u] = a.y; outPos[o + 2u] = a.z;
     outPos[o + 3u] = b.x; outPos[o + 4u] = b.y; outPos[o + 5u] = b.z;
@@ -151,16 +155,17 @@ void main() {
         int j = k / 2;
         ivec2 a = (k & 1) == 0 ? ivec2(i, j) : ivec2(i + 1, j), b = (k & 1) == 0 ? ivec2(i + 1, j) : ivec2(i + 1, j + 1), c = ivec2(i, j + 1);
         vec3 pa = base(a.x, a.y), pb = base(b.x, b.y), pc = base(c.x, c.y);
-        emit(id, raise(pa), raise(pb), raise(pc), slopeNormal(pa), slopeNormal(pb), slopeNormal(pc), vec3(0, 1, 0));
+        emit(id, raise(pa), raise(pb), raise(pc), slopeNormal(pa), slopeNormal(pb), slopeNormal(pc), fadeColor(pa), fadeColor(pb), fadeColor(pc), vec3(0, 1, 0));
         return;
     }
     int s = k - L * L, e = s / (2 * L), seg = (s % (2 * L)) / 2;
-    if ((faceOuter[f] & (1u << uint(e))) == 0u) { vec3 p = f0, n = vec3(0, 1, 0); emit(id, p, p, p, n, n, n, n); return; } // not an outer edge
+    if ((faceOuter[f] & (9u << uint(e))) == 0u) { vec3 p = f0, n = vec3(0, 1, 0); emit(id, p, p, p, n, n, n, 0u, 0u, 0u, n); return; } // neither outer edge nor seam
     ivec2 a = onEdge(e, seg), b = onEdge(e, seg + 1);
     vec3 b0 = base(a.x, a.y), b1 = base(b.x, b.y), t0 = raise(b0), t1 = raise(b1);
     vec3 away = (b0 + b1) * 0.5 - (f0 + f1 + f2) * (1.0 / 3.0);
     float al = sqrt(away.x * away.x + away.z * away.z);
     vec3 n = al > 1e-6 ? vec3(away.x / al, 0.0, away.z / al) : vec3(0, 1, 0);
-    if ((s & 1) == 0) emit(id, b0, b1, t1, n, n, n, away);
-    else emit(id, b0, t1, t0, n, n, n, away);
+    uint c0 = fadeColor(b0), c1 = fadeColor(b1);
+    if ((s & 1) == 0) emit(id, b0, b1, t1, n, n, n, c0, c1, c1, away);
+    else emit(id, b0, t1, t0, n, n, n, c0, c1, c0, away);
 }

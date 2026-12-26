@@ -2153,17 +2153,36 @@ void snowDome(AssetManager& assets) {
     for (int m = 0; m < barrel->meshCount; ++m)
         for (const SnowChunk& c : prepareSnowChunks(barrel->meshes[m], world, shape)) {
             ++chunks;
-            const SnowCap cap = buildSnowCap(c, c.divisions(0.5f), shape, field);
+            const SnowCap cap = buildSnowCap(c, c.layout(0.5f), shape, field);
             for (size_t v = 0; v + 2 < cap.positions.size(); v += 3) {
                 const float x = cap.positions[v] - 3.0f, y = cap.positions[v + 1] - top, z = cap.positions[v + 2] - 3.0f, r = std::sqrt(x * x + z * z);
                 if (y < 0.005f) continue; // a skirt's foot
                 if (r < 0.03f) centre = std::max(centre, y);
-                else if (r < 0.15f) ring = std::min(ring, y);
+                else if (r < 0.2f) ring = std::min(ring, y);
                 else if (r > 0.27f) rim = std::min(rim, y);
             }
         }
     std::printf("     snow on a barrel: %zu chunk(s); %.3f m at the middle, %.3f halfway out, %.3f at the rim\n", chunks, centre, ring, rim);
     check(chunks == 1 && centre > 0.3f && ring > centre * 0.85f && rim < centre * 0.6f, "snow on a barrel's top is a rounded dome, not a point");
+    // Even vertex density: a barrel's top and an 8 m slab built at the same spacing get about the same size of triangle.
+    const auto meanEdge = [&](const Model* model, const Matrix& m, float spacing) {
+        double sum = 0.0;
+        size_t n = 0;
+        for (int k = 0; k < model->meshCount; ++k)
+            for (const SnowChunk& c : prepareSnowChunks(model->meshes[k], m, shape)) {
+                const SnowCap cap = buildSnowCap(c, c.layout(spacing), shape, {});
+                for (size_t t = 0; t + 9 <= cap.positions.size(); t += 9) {
+                    const Vector3 a{cap.positions[t], cap.positions[t + 1], cap.positions[t + 2]}, b{cap.positions[t + 3], cap.positions[t + 4], cap.positions[t + 5]},
+                                  c3{cap.positions[t + 6], cap.positions[t + 7], cap.positions[t + 8]};
+                    if (std::abs(a.y - b.y) > 0.05f || std::abs(a.y - c3.y) > 0.05f) continue; // skirts
+                    sum += std::max({Vector3Distance(a, b), Vector3Distance(b, c3), Vector3Distance(c3, a)}), ++n; // its longest edge (a sliver's short side says nothing)
+                }
+            }
+        return n ? sum / static_cast<double>(n) : 0.0;
+    };
+    const double small = meanEdge(barrel, world, 0.25f), big = meanEdge(assets.get(assets.model("builtin:cube")), MatrixScale(8.0f, 1.0f, 8.0f), 0.25f);
+    std::printf("     at 0.25 m spacing: longest triangle edges %.3f m on a barrel's top, %.3f m on an 8 m slab\n", small, big);
+    check(small > 0.1 && small < 0.35 && big > 0.1 && big < 0.35, "snow's vertex density is about even on small and big faces");
 }
 
 /// Snow caps built by the compute shader match the CPU's (same maths, same hash: the GPU's degenerate skirt slots

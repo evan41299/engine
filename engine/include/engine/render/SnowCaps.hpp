@@ -46,16 +46,24 @@ struct DriftField {
 struct SnowChunk {
     std::vector<float> faces;        // 3 corners per face, as vec4s (std430: xyz, w unused)
     std::vector<uint32_t> faceOuter; // per face: bit e: edge e (corner e to e+1) is an outer edge; bit 3 + e: a seam between chunks
+    std::vector<int32_t> neighbor;   // per face, per edge: the face across it in this chunk (-1: none, or another chunk's)
+    std::vector<float> faceLongest;  // per face: its longest edge
     std::vector<float> outer;        // the outer edges near it (within the rim), 2 ends each as vec4s
-    float longest = 0.0f;            // its longest face edge (the grid's size comes from it)
     BoundingBox bounds{{0, 0, 0}, {0, 0, 0}}; // of its faces, raised by the most the snow can stand
     [[nodiscard]] size_t faceCount() const noexcept { return faceOuter.size(); }
-    /// L at a spacing (m): grid steps along each face edge.
-    [[nodiscard]] int divisions(float spacing) const noexcept;
-    /// Triangles per face in the GPU's fixed layout: L^2 on top, 2 per skirt segment on each of 3 edges.
-    [[nodiscard]] static size_t slotsPerFace(int L) noexcept { return static_cast<size_t>(L * L + 6 * L); }
-    /// The triangles it will have (the GPU's, degenerate skirt slots included: a fair upper bound for budgets).
-    [[nodiscard]] size_t triangles(int L) const noexcept { return faceCount() * slotsPerFace(L); }
+    /// Grid steps along a face's edges at a vertex spacing (m): about the same spacing on every face, big or small
+    /// (a small face gets a couple of steps up close anyway, or its rounded edge meets in a point).
+    [[nodiscard]] static int divisionsFor(float longest, float spacing) noexcept;
+    /// How the chunk is built at a spacing: per face its first output triangle, its steps L and which edges get a
+    /// skirt (outer edges, seams between chunks, and edges whose neighbour has other steps: no T-junction cracks), as
+    /// 4 uints (start, L, skirt bits, 0); its slots: L^2 on top, 2 per skirt segment on each of 3 edges (degenerate
+    /// where an edge has none).
+    struct Layout {
+        std::vector<uint32_t> faces;
+        size_t triangles = 0;
+    };
+    [[nodiscard]] Layout layout(float spacing) const;
+    [[nodiscard]] size_t triangles(float spacing) const { return layout(spacing).triangles; }
 };
 
 struct SnowCapOptions {
@@ -74,7 +82,7 @@ struct SnowCap {
                                            // under cover: the Snow material dithers it out there, the painted snow shows)
     [[nodiscard]] bool empty() const noexcept { return positions.empty(); }
 };
-[[nodiscard]] SnowCap buildSnowCap(const SnowChunk& chunk, int divisions, const SnowShape& shape, const DriftField& drift);
+[[nodiscard]] SnowCap buildSnowCap(const SnowChunk& chunk, const SnowChunk::Layout& layout, const SnowShape& shape, const DriftField& drift);
 
 /// The snow's height over a surface point, as both builders compute it: rounded down within the rim of the nearest
 /// outer edge (`outer`: vec4 pairs), lumpy, and drifted.

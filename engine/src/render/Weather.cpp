@@ -90,7 +90,8 @@ void WeatherRenderer::setSnowBuilder(SnowBuilder b) noexcept {
 }
 
 void WeatherRenderer::setSnowDetail(const SnowDetail& d) noexcept {
-    if (d.spacing != snowDetail_.spacing || d.lodDistance != snowDetail_.lodDistance || d.budget != snowDetail_.budget || d.sliceMs != snowDetail_.sliceMs) snowDetail_ = d; // levels re-picked next frame
+    if (d.spacing != snowDetail_.spacing) snowKey_ = 0; // every chunk built again at the new spacing
+    snowDetail_ = d;                                    // levels re-picked next frame
 }
 
 bool WeatherRenderer::computeReady() {
@@ -104,26 +105,27 @@ bool WeatherRenderer::computeReady() {
     return snowCompute_ != 0;
 }
 
-Model WeatherRenderer::buildChunk(const SnowChunk& c, int L, bool gpu) {
+Model WeatherRenderer::buildChunk(const SnowChunk& c, float spacing, bool gpu) {
+    const SnowChunk::Layout layout = c.layout(spacing);
     if (!gpu) {
-        const SnowCap cap = buildSnowCap(c, L, snowShape_, drift_);
+        const SnowCap cap = buildSnowCap(c, layout, snowShape_, drift_);
         return snowModel(static_cast<int>(cap.positions.size() / 3), cap.positions.data(), cap.normals.data(), cap.colors.data());
     }
-    Model out = snowModel(static_cast<int>(c.triangles(L) * 3), nullptr, nullptr, nullptr);
+    Model out = snowModel(static_cast<int>(layout.triangles * 3), nullptr, nullptr, nullptr);
     const unsigned faces = gfx::createStorageBuffer(c.faces.data(), c.faces.size() * sizeof(float));
-    const unsigned outerBits = gfx::createStorageBuffer(c.faceOuter.data(), c.faceOuter.size() * sizeof(uint32_t));
+    const unsigned outerBits = gfx::createStorageBuffer(layout.faces.data(), layout.faces.size() * sizeof(uint32_t)); // per face: start, L, skirts
     const unsigned outer = gfx::createStorageBuffer(c.outer.data(), c.outer.size() * sizeof(float));
     const unsigned p = snowCompute_;
     const auto i = [p](const char* n, int v) { gfx::setUniformInt(p, gfx::uniformLocation(p, n), v); };
     const auto f = [p](const char* n, float v) { gfx::setUniformFloat(p, gfx::uniformLocation(p, n), v); };
-    i("faceCount", static_cast<int>(c.faceCount())), i("outerCount", static_cast<int>(c.outer.size() / 8)), i("divisions", L);
+    i("faceCount", static_cast<int>(c.faceCount())), i("outerCount", static_cast<int>(c.outer.size() / 8)), i("slots", static_cast<int>(layout.triangles));
     f("depth", snowShape_.depth), f("rim", snowShape_.rim), f("lumpScale", snowShape_.lumpScale), f("lumps", snowShape_.lumps), f("drifts", snowShape_.drifts);
     f("windX", snowShape_.wind.x), f("windZ", snowShape_.wind.y), f("slopeX", snowShape_.slope.x), f("slopeZ", snowShape_.slope.y);
     f("driftX", drift_.originX), f("driftZ", drift_.originZ), f("driftCell", drift_.cell), i("driftNx", drift_.nx), i("driftNz", drift_.nz);
     gfx::bindStorageBuffer(0, faces), gfx::bindStorageBuffer(1, outerBits), gfx::bindStorageBuffer(2, outer), gfx::bindStorageBuffer(4, driftBuffer_);
     gfx::bindStorageBuffer(3, out.meshes[0].vboId[0]), gfx::bindStorageBuffer(5, out.meshes[0].vboId[2]), gfx::bindStorageBuffer(6, out.meshes[0].vboId[3]); // straight into what's drawn
     gfx::useProgram(p);
-    gfx::dispatchCompute(static_cast<unsigned>((c.triangles(L) + 63) / 64));
+    gfx::dispatchCompute(static_cast<unsigned>((layout.triangles + 63) / 64));
     gfx::useProgram(0);
     for (int b = 0; b < 7; ++b) gfx::bindStorageBuffer(b, 0);
     snowScratch_.insert(snowScratch_.end(), {faces, outerBits, outer}); // freed after the frame's dispatches: deleting one in use stalls
@@ -192,14 +194,19 @@ void WeatherRenderer::updateSnow(const Scene& scene, const Camera3D& camera, con
         const Vector3 c = Vector3Clamp(camera.position, b.min, b.max);
         return Vector3Distance(camera.position, c);
     };
-    std::vector<int> want(snowChunks_.size());
+    for (ChunkState& c : snowChunks_) // each level's triangles, once per spacing
+        if (c.trianglesAt != snowDetail_.spacing) {
+            for (int l = 0; l < 5; ++l) c.triangles[static_cast<size_t>(l)] = c.chunk.triangles(snowDetail_.spacing * static_cast<float>(1 << l));
+            c.trianglesAt = snowDetail_.spacing;
+        }
+    std::vector<int> want(snowChunks_.size()); // level + 1 (0: none)
     for (int bias = 0; bias <= 5; ++bias) {
         size_t total = 0;
         for (size_t i = 0; i < snowChunks_.size(); ++i) {
             const float d = distance(snowChunks_[i].chunk.bounds);
             int lod = (d <= snowDetail_.lodDistance ? 0 : static_cast<int>(std::floor(std::log2(d / snowDetail_.lodDistance))) + 1) + bias;
-            want[i] = lod > 4 ? 0 : snowChunks_[i].chunk.divisions(snowDetail_.spacing * static_cast<float>(1 << lod));
-            if (want[i]) total += snowChunks_[i].chunk.triangles(want[i]);
+            want[i] = lod > 4 ? 0 : lod + 1;
+            if (want[i]) total += snowChunks_[i].triangles[static_cast<size_t>(lod)];
         }
         if (total <= static_cast<size_t>(std::max(snowDetail_.budget, 1000))) break;
     }
@@ -219,7 +226,7 @@ void WeatherRenderer::updateSnow(const Scene& scene, const Camera3D& camera, con
         if (done && elapsed() > snowDetail_.sliceMs) break;
         ChunkState& c = snowChunks_[i];
         if (c.built) UnloadModel(c.model);
-        c.model = buildChunk(c.chunk, want[i], snowGpu_), c.built = want[i], c.revision = ++snowRevision_;
+        c.model = buildChunk(c.chunk, snowDetail_.spacing * static_cast<float>(1 << (want[i] - 1)), snowGpu_), c.built = want[i], c.revision = ++snowRevision_;
         lastSnowBuild_.meshes += 1, lastSnowBuild_.triangles += static_cast<size_t>(c.model.meshes[0].triangleCount);
         ++done;
     }

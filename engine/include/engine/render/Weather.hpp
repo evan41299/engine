@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -80,7 +81,7 @@ private:
     void updateSnow(const Scene& scene, const Camera3D& camera, const SnowShape& shape);
     void releaseSnow();
     void releaseChunkModels();
-    [[nodiscard]] Model buildChunk(const SnowChunk& chunk, int divisions, bool gpu);
+    [[nodiscard]] Model buildChunk(const SnowChunk& chunk, float spacing, bool gpu);
     bool computeReady();
     void drawShelter(const Scene& scene, Vector2 corner, float baseY, Vector2 slope);
     MaterialLibrary& materials_;
@@ -95,7 +96,9 @@ private:
     int instances_ = 0;
     struct ChunkState {
         SnowChunk chunk;
-        int built = 0;  // its divisions as built (0: none)
+        int built = 0;  // its level of detail as built, + 1 (0: none)
+        std::array<size_t, 5> triangles{}; // at each level (for the budget), at the spacing below
+        float trianglesAt = -1.0f;
         Model model{};
         uint64_t revision = 0;
     };

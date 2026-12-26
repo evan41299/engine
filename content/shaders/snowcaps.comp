@@ -2,11 +2,11 @@
 // Snow caps on the GPU (WeatherRenderer, Project Settings > Rendering > Snow Caps Built On): one chunk of raised snow
 // at one level of detail, exactly as SnowCaps.cpp's buildSnowCap makes it, written straight into the buffers the chunk
 // is drawn from (a "vertex factory": no read back). One invocation per output triangle; each face has a fixed run of
-// slots: L^2 on top, then 2 per skirt segment on each of its 3 edges (degenerate, so nothing's drawn, where an edge
-// is neither an outer one nor a seam between chunks). Same maths, same order of operations and the same hash as the CPU (tests compare them).
+// slots (its own L from the vertex spacing: SnowChunk::layout): L^2 on top, then 2 per skirt segment on each of its 3
+// edges (degenerate, so nothing's drawn, where an edge has no skirt). Same maths, same order of operations and the same hash as the CPU (tests compare them).
 layout(local_size_x = 64) in;
 layout(std430, binding = 0) readonly buffer Faces { vec4 faces[]; };        // 3 corners per face
-layout(std430, binding = 1) readonly buffer FaceOuter { uint faceOuter[]; }; // bit e: edge e is an outer edge
+layout(std430, binding = 1) readonly buffer Layout { uvec4 layoutOf[]; }; // per face: first slot, L, skirt bits (SnowChunk::layout)
 layout(std430, binding = 2) readonly buffer Outer { vec4 outer[]; };        // 2 ends per nearby outer edge
 layout(std430, binding = 3) writeonly buffer OutPos { float outPos[]; };    // xyz per vertex: the mesh's positions
 layout(std430, binding = 4) readonly buffer Drift { float driftTop[]; };    // the drift field (DriftField::top)
@@ -14,7 +14,8 @@ layout(std430, binding = 5) writeonly buffer OutNor { float outNor[]; };    // x
 layout(std430, binding = 6) writeonly buffer OutCol { uint outCol[]; };     // RGBA8 per vertex: white, alpha how much it stands
 uniform int faceCount;
 uniform int outerCount;
-uniform int divisions; // L
+uniform int slots;     // all faces' slots
+int divisions;         // this face's L
 uniform float depth;
 uniform float rim;
 uniform float lumpScale;
@@ -139,11 +140,14 @@ void emit(uint slot, vec3 a, vec3 b, vec3 c, vec3 na, vec3 nb, vec3 nc, uint ca,
 ivec2 onEdge(int e, int k) { int L = divisions; return e == 0 ? ivec2(k, 0) : e == 1 ? ivec2(L - k, k) : ivec2(0, L - k); }
 
 void main() {
-    int L = divisions;
-    uint perFace = uint(L * L + 6 * L);
     uint id = gl_GlobalInvocationID.x;
-    if (id >= uint(faceCount) * perFace) return;
-    int f = int(id / perFace), k = int(id % perFace);
+    if (id >= uint(slots)) return;
+    int lo = 0, hi = faceCount - 1; // the face whose run of slots this is in
+    while (lo < hi) { int mid = (lo + hi + 1) / 2; if (layoutOf[mid].x <= id) lo = mid; else hi = mid - 1; }
+    int f = lo, k = int(id - layoutOf[f].x);
+    divisions = int(layoutOf[f].y);
+    int L = divisions;
+    uint skirts = layoutOf[f].z;
     f0 = faces[f * 3].xyz;
     vec3 f1 = faces[f * 3 + 1].xyz, f2 = faces[f * 3 + 2].xyz;
     ab = f1 - f0, ac = f2 - f0;
@@ -159,7 +163,7 @@ void main() {
         return;
     }
     int s = k - L * L, e = s / (2 * L), seg = (s % (2 * L)) / 2;
-    if ((faceOuter[f] & (9u << uint(e))) == 0u) { vec3 p = f0, n = vec3(0, 1, 0); emit(id, p, p, p, n, n, n, 0u, 0u, 0u, n); return; } // neither outer edge nor seam
+    if ((skirts & (1u << uint(e))) == 0u) { vec3 p = f0, n = vec3(0, 1, 0); emit(id, p, p, p, n, n, n, 0u, 0u, 0u, n); return; } // no skirt on this edge
     ivec2 a = onEdge(e, seg), b = onEdge(e, seg + 1);
     vec3 b0 = base(a.x, a.y), b1 = base(b.x, b.y), t0 = raise(b0), t1 = raise(b1);
     vec3 away = (b0 + b1) * 0.5 - (f0 + f1 + f2) * (1.0 / 3.0);

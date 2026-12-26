@@ -35,6 +35,7 @@ void RenderPipeline::configure(const ProjectSettings& s) {
     resolution_ = s.resolution;
     gfx::setClipPlanes(s.nearPlane, s.farPlane);
     weather_.setSnowBuilder(static_cast<SnowBuilder>(std::clamp(s.snowCaps, 0, 2)));
+    weather_.setSnowDetail({s.snowDetail, s.snowLodDistance, s.snowBudget});
 }
 
 void RenderPipeline::setView(const ViewOptions& view) {

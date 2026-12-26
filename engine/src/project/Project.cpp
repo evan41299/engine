@@ -309,6 +309,9 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             s.resolution.height = std::clamp(it->value("renderHeight", s.resolution.height), 0, 4320);
             s.resolution.pixelated = it->value("pixelated", s.resolution.pixelated);
             s.nearPlane = std::clamp(it->value("nearPlane", s.nearPlane), 0.001f, 100.0f);
+            s.snowDetail = std::clamp(it->value("snowDetail", s.snowDetail), 0.1f, 4.0f);
+            s.snowLodDistance = std::clamp(it->value("snowLodDistance", s.snowLodDistance), 1.0f, 500.0f);
+            s.snowBudget = std::clamp(it->value("snowBudget", s.snowBudget), 1000, 5000000);
             {
                 const std::string b = it->value("snowCaps", std::string("auto"));
                 s.snowCaps = b == "cpu" ? 1 : b == "gpu" ? 2 : 0;
@@ -381,7 +384,7 @@ bool Project::save(std::string* error) const {
                  {"settings",
                   {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate}, {"keepPlayChanges", s.keepPlayChanges}, {"workerThreads", s.workerThreads}, {"localPlayers", s.localPlayers}, {"maxPlayers", s.maxPlayers},
                    {"splitScreen", s.splitScreen}, {"allowLeaving", s.allowLeaving}, {"splitScreenGI", s.splitScreenGI}, {"splitLayout", s.splitLayout == SplitLayout::Stacked ? "stacked" : "sideBySide"},
-                   {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated}, {"nearPlane", s.nearPlane}, {"farPlane", s.farPlane}, {"snowCaps", s.snowCaps == 1 ? "cpu" : s.snowCaps == 2 ? "gpu" : "auto"},
+                   {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated}, {"nearPlane", s.nearPlane}, {"farPlane", s.farPlane}, {"snowCaps", s.snowCaps == 1 ? "cpu" : s.snowCaps == 2 ? "gpu" : "auto"}, {"snowDetail", s.snowDetail}, {"snowLodDistance", s.snowLodDistance}, {"snowBudget", s.snowBudget},
                    {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
                    {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen},
                    {"antiAliasing", kAntiAliasingNames[static_cast<size_t>(s.antiAliasing)]}, {"depthPrepass", s.depthPrepass},

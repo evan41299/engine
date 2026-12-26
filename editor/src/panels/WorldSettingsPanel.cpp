@@ -210,6 +210,7 @@ void worldSettings(EditorContext& ctx, bool* open) {
         ImGui::SetItemTooltip("How fast the rain falls: 1 is real rain (~9 m/s); lower floats, higher hammers down.\n"
                               "With Wind it sets the slant: roofs and walls shelter along it");
         done |= edit(changed, [&] { return ui::SliderFloat("Rain Shafts", &wt.shafts, 0.0f, 3.0f); });
+        ImGui::SetItemTooltip("How visible the curtains of rain under distant clouds are (needs Volumetric Clouds on)");
         ImGui::SeparatorText("Snow");
         done |= edit(changed, [&] { return ui::SliderFloat("Snowfall", &wt.snow, 0.0f, 1.0f); });
         ImGui::SetItemTooltip("Flakes around the camera: square, a few pixels each (crisp at low render resolutions)");
@@ -218,7 +219,29 @@ void worldSettings(EditorContext& ctx, bool* open) {
                               "Scripts can pile it up while it snows (world.setSnowCover)");
         done |= edit(changed, [&] { return ui::SliderFloat("Snow Depth", &wt.snowDepth, 0.0f, 1.0f, "%.2f m"); });
         ImGui::SetItemTooltip("How high it stands at full cover: low-poly snow caps on static meshes (0: flat, painted on only)");
-        ImGui::SetItemTooltip("How visible the curtains of rain under distant clouds are (needs Volumetric Clouds on)");
+        done |= edit(changed, [&] { return ui::SliderFloat("Patch Size", &wt.snowPatchScale, 0.25f, 8.0f, "%.2fx", ImGuiSliderFlags_Logarithmic); });
+        ImGui::SetItemTooltip("The tiling of the noise that breaks the snow into patches as it creeps in: larger, bigger patches");
+        done |= edit(changed, [&] { return ui::SliderFloat("Patch Edge", &wt.snowPatchEdge, 0.01f, 0.5f); });
+        ImGui::SetItemTooltip("How gradually a patch's edge goes from bare to white (dithered): small is crisp");
+        done |= edit(changed, [&] { return ui::SliderFloat("On Walls & Lee", &wt.snowSides, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("Flat, patchy snow (painted on, never raised) where it can't fall freely: on walls and the sides of things, thickest\n"
+                              "on the side Wind blows at (no wind: all round), and in the lee of walls. Never under a roof");
+        done |= edit(changed, [&] { return ui::SliderFloat("Lumps", &wt.snowLumps, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("How lumpy the snow's surface is: smooth mounds and hollows");
+        done |= edit(changed, [&] { return ui::SliderFloat("Lump Size", &wt.snowLumpSize, 0.25f, 20.0f, "%.2f m", ImGuiSliderFlags_Logarithmic); });
+        ImGui::SetItemTooltip("The tiling of the mounds: about how far apart they are");
+        done |= edit(changed, [&] { return ui::SliderFloat("Edge Roundness", &wt.snowRim, 0.02f, 2.0f, "%.2f m"); });
+        ImGui::SetItemTooltip("How far in from an edge the snow rounds down to it: small, a sharp slab; large, a soft pillow");
+        done |= edit(changed, [&] { return ui::SliderFloat("Drifts", &wt.snowDrifts, 0.0f, 2.0f); });
+        ImGui::SetItemTooltip("How much it piles up in the lee of walls and against them, along Wind");
+        static constexpr const char* kShading[] = {"Faceted", "Smooth", "Pixel Bands"};
+        done |= edit(changed, [&] { return ImGui::Combo("Shading##snow", &wt.snowShading, kShading, 3); });
+        ImGui::SetItemTooltip("Faceted: each triangle flat (low-poly). Smooth: soft mounds. Pixel Bands: soft mounds lit in a few\n"
+                              "dithered steps of light, like pixel art");
+        if (wt.snowShading == 2) {
+            done |= edit(changed, [&] { return ImGui::SliderInt("Bands", &wt.snowBands, 2, 8); });
+            ImGui::SetItemTooltip("Steps of light across the snow");
+        }
         ImGui::EndDisabled();
     }
     const bool skyLights = sky.enabled && sky.drivesLight;

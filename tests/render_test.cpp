@@ -1941,6 +1941,7 @@ void weatherAndFog(AssetManager& assets, MaterialLibrary& materials) {
     WeatherSettings& w = scene.world().weather;
     const auto shot = [&](const char* name, int frames = 2) {
         for (int i = 0; i < frames - 1; ++i) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        for (int i = 0; i < 100 && pipeline.weather().snowPending(); ++i) (void)pipeline.render(scene, 1.0f, cam, kW, kH); // the snow all built
         Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
         if (const char* dir = std::getenv("RENDER_TEST_PNG")) ExportImage(img, TextFormat("%s/weather_%s.png", dir, name));
         const auto* p = static_cast<const unsigned char*>(img.data);
@@ -2046,8 +2047,14 @@ void weatherAndFog(AssetManager& assets, MaterialLibrary& materials) {
     std::printf("     snow: open ground %.1f -> %.1f, under the roof %.1f -> %.1f; %zu snow caps, %d flakes and drops\n", at(bare, open), at(snowy, open),
                 at(bare, covered), at(snowy, covered), pipeline.weather().snowDraws().size(), pipeline.weather().instances());
     check(at(snowy, open) > at(bare, open) + 15.0, "snow lies on open ground (white)");
-    check(std::abs(at(snowy, covered) - at(bare, covered)) < 6.0, "...not under the roof");
-    check(!pipeline.weather().snowDraws().empty() && pipeline.weather().instances() > 3000, "snow caps stand on the static meshes, and flakes fall");
+    const size_t caps = pipeline.weather().snowDraws().size();
+    const int flakes = pipeline.weather().instances();
+    w.snow = 0.0f; // lying, not falling: no flake in the way of the spot under the roof
+    const auto lying = shot("snow_lying", 2);
+    w.snow = 1.0f;
+    std::printf("     snow lying, none falling: under the roof %.1f\n", at(lying, covered));
+    check(at(lying, covered) < at(bare, covered) + 6.0, "...not under the roof, nor blown in under it (On Walls & Lee): no whiter there"); // (the roof's shadow edge shifts onto the raised snow)
+    check(caps > 0 && flakes > 3000, "snow caps stand on the static meshes, and flakes fall");
     Scene snowLoaded(assets);
     scene_io::fromJson(snowLoaded, scene_io::toJson(scene));
     check(std::abs(snowLoaded.world().weather.snowCover - 1.0f) < 1e-4f && std::abs(snowLoaded.world().weather.snowDepth - 0.2f) < 1e-4f, "snow settings save and load");
@@ -2128,6 +2135,34 @@ void cullingStretched(AssetManager& assets, MaterialLibrary& materials) {
     check(red > 5, "culling: a stretched cylinder whose top alone is in view is still drawn");
 }
 
+/// The snow on a barrel's top is a rounded dome: low at the rim, flat over the middle (not a cone to a point).
+void snowDome(AssetManager& assets) {
+    const Model* barrel = assets.get(assets.model("builtin:cylinder"));
+    const Matrix world = MatrixMultiply(MatrixScale(0.6f, 0.9f, 0.6f), MatrixTranslate(3, 0, 3)); // radius 0.3, inside one chunk
+    float top = -1e9f;
+    for (int m = 0; m < barrel->meshCount; ++m)
+        for (int v = 0; v < barrel->meshes[m].vertexCount; ++v)
+            top = std::max(top, Vector3Transform({barrel->meshes[m].vertices[v * 3], barrel->meshes[m].vertices[v * 3 + 1], barrel->meshes[m].vertices[v * 3 + 2]}, world).y);
+    SnowShape shape;
+    shape.depth = 0.35f, shape.lumps = 0.0f, shape.drifts = 0.0f;
+    float centre = 0.0f, ring = 1e9f, rim = 1e9f;
+    size_t chunks = 0;
+    for (int m = 0; m < barrel->meshCount; ++m)
+        for (const SnowChunk& c : prepareSnowChunks(barrel->meshes[m], world, shape)) {
+            ++chunks;
+            const SnowCap cap = buildSnowCap(c, c.divisions(0.5f), shape, {});
+            for (size_t v = 0; v + 2 < cap.positions.size(); v += 3) {
+                const float x = cap.positions[v] - 3.0f, y = cap.positions[v + 1] - top, z = cap.positions[v + 2] - 3.0f, r = std::sqrt(x * x + z * z);
+                if (y < 0.005f) continue; // a skirt's foot
+                if (r < 0.03f) centre = std::max(centre, y);
+                else if (r < 0.15f) ring = std::min(ring, y);
+                else if (r > 0.27f) rim = std::min(rim, y);
+            }
+        }
+    std::printf("     snow on a barrel: %zu chunk(s); %.3f m at the middle, %.3f halfway out, %.3f at the rim\n", chunks, centre, ring, rim);
+    check(chunks == 1 && centre > 0.3f && ring > centre * 0.85f && rim < centre * 0.6f, "snow on a barrel's top is a rounded dome, not a point");
+}
+
 /// Snow caps built by the compute shader match the CPU's (same maths, same hash: the GPU's degenerate skirt slots
 /// aside, triangle for triangle), and how long each takes on a bigger scene.
 void snowCapsCompute(AssetManager& assets, MaterialLibrary& materials) {
@@ -2135,7 +2170,11 @@ void snowCapsCompute(AssetManager& assets, MaterialLibrary& materials) {
         std::printf("     (no compute shaders here: skipped)\n");
         return;
     }
-    const auto build = [&](int boxes, SnowBuilder builder, float cover, std::vector<std::vector<float>>* out) {
+    struct Built {
+        SnowBuild build;
+        size_t near = 0, far = 0, budgeted = 0; // triangles drawn up close, from far off, and up close under a small budget
+    };
+    const auto build = [&](int boxes, SnowBuilder builder, float cover, std::vector<std::vector<float>>* out, std::vector<std::vector<float>>* normals = nullptr) {
         Scene scene(assets);
         auto& reg = scene.registry();
         const entt::entity floor = scene.create("Floor");
@@ -2153,39 +2192,65 @@ void snowCapsCompute(AssetManager& assets, MaterialLibrary& materials) {
         scene.world().weather.enabled = true, scene.world().weather.rain = 0.0f;
         scene.world().weather.snowCover = cover, scene.world().weather.snowDepth = 0.2f;
         ProjectSettings settings;
+        scene.world().weather.slant = {3.0f, 1.0f}; // drifts along it
         settings.snowCaps = static_cast<int>(builder);
+        settings.snowLodDistance = 1000.0f; // everything at full detail: the whole scene built and compared
         RenderPipeline pipeline(materials);
         pipeline.configure(settings);
+        if (!out) pipeline.weather().setSnowDetail({settings.snowDetail, settings.snowLodDistance, settings.snowBudget, 1e9}); // timing: all in one frame
+        const auto settle = [&](const Camera3D& cam) {
+            for (int f = 0; f < 400; ++f) {
+                (void)pipeline.render(scene, 1.0f, cam, 160, 90);
+                if (!pipeline.weather().snowPending()) break;
+            }
+            return pipeline.weather().snowTriangles();
+        };
         const Camera3D cam{{0, 3, -10}, {0, 0, 0}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE};
-        (void)pipeline.render(scene, 1.0f, cam, 160, 90);
-        if (out)
-            for (size_t i = 0; i < pipeline.weather().snowDraws().size(); ++i) out->push_back(pipeline.weather().readSnowVertices(i));
-        return pipeline.weather().lastSnowBuild();
+        Built r;
+        r.near = settle(cam);
+        r.build = pipeline.weather().lastSnowBuild();
+        for (size_t i = 0; out && i < pipeline.weather().snowDraws().size(); ++i) out->push_back(pipeline.weather().readSnowVertices(i));
+        for (size_t i = 0; normals && i < pipeline.weather().snowDraws().size(); ++i) normals->push_back(pipeline.weather().readSnowVertices(i, true));
+        if (out) { // levels of detail: coarser far off, and under the budget
+            settings.snowLodDistance = 4.0f;
+            pipeline.configure(settings);
+            r.near = settle(cam);
+            r.far = settle({{0, 30, -60}, {0, 0, 0}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE});
+            settings.snowBudget = 2000;
+            pipeline.configure(settings);
+            r.budgeted = settle(cam);
+        }
+        return r;
     };
-    std::vector<std::vector<float>> cpu, gpu;
-    const SnowBuild c = build(12, SnowBuilder::Cpu, 1.0f, &cpu), g = build(12, SnowBuilder::Gpu, 1.0f, &gpu);
-    // The GPU's triangles without its degenerate (unused skirt) slots, against the CPU's, in order.
+    std::vector<std::vector<float>> cpu, gpu, cpuN, gpuN;
+    const Built c = build(12, SnowBuilder::Cpu, 1.0f, &cpu, &cpuN), g = build(12, SnowBuilder::Gpu, 1.0f, &gpu, &gpuN);
+    // The GPU's triangles without its degenerate (unused skirt) slots, against the CPU's, in order: positions and normals.
     size_t compared = 0;
-    float worst = 0.0f;
-    bool same = cpu.size() == gpu.size() && !cpu.empty();
+    float worst = 0.0f, worstN = 0.0f;
+    bool same = cpu.size() == gpu.size() && !cpu.empty() && cpuN.size() == gpuN.size();
     for (size_t m = 0; same && m < cpu.size(); ++m) {
-        std::vector<float> real;
+        std::vector<float> real, realN;
         for (size_t t = 0; t + 9 <= gpu[m].size(); t += 9) {
             const float* v = &gpu[m][t];
             const bool degenerate = v[0] == v[3] && v[1] == v[4] && v[2] == v[5] && v[0] == v[6] && v[1] == v[7] && v[2] == v[8];
-            if (!degenerate) real.insert(real.end(), v, v + 9);
+            if (!degenerate) real.insert(real.end(), v, v + 9), realN.insert(realN.end(), &gpuN[m][t], &gpuN[m][t] + 9);
         }
-        same = real.size() == cpu[m].size();
-        for (size_t k = 0; same && k < real.size(); ++k) worst = std::max(worst, std::abs(real[k] - cpu[m][k]));
+        same = real.size() == cpu[m].size() && realN.size() == cpuN[m].size();
+        for (size_t k = 0; same && k < real.size(); ++k)
+            worst = std::max(worst, std::abs(real[k] - cpu[m][k])), worstN = std::max(worstN, std::abs(realN[k] - cpuN[m][k]));
         compared += real.size() / 9;
     }
-    std::printf("     snow caps: %zu meshes, %zu triangles compared, CPU vs GPU differ by at most %.5f m\n", cpu.size(), compared, worst);
-    check(c.gpu == false && g.gpu == true, "Snow Caps Built On: CPU builds on the CPU, GPU on the GPU");
-    check(same && worst < 0.002f, "the compute shader builds the same snow caps as the CPU");
+    std::printf("     snow caps: %zu chunks, %zu triangles compared, CPU vs GPU differ by at most %.5f m (normals %.4f)\n", cpu.size(), compared, worst, worstN);
+    std::printf("     levels of detail: %zu triangles up close, %zu from far off, %zu under a 2000 budget\n", c.near, c.far, c.budgeted);
+    check(c.build.gpu == false && g.build.gpu == true, "Snow Caps Built On: CPU builds on the CPU, GPU on the GPU");
+    check(same && worst < 0.002f && worstN < 0.02f, "the compute shader builds the same snow (lumps, drifts, normals) as the CPU");
+    check(c.far < c.near / 2 && c.near > 0, "snow levels of detail: fewer triangles far off");
+    check(c.budgeted <= 2000 && c.budgeted > 0, "snow levels of detail: the triangle budget holds");
+    check(g.far < g.near / 2 && g.budgeted <= 2000, "...the same built on the GPU");
     // Timing, on a bigger scene (a second GPU build too: the first pays for the driver's warm-up).
-    const SnowBuild bc = build(400, SnowBuilder::Cpu, 1.0f, nullptr);
+    const SnowBuild bc = build(400, SnowBuilder::Cpu, 1.0f, nullptr).build;
     (void)build(400, SnowBuilder::Gpu, 0.9f, nullptr);
-    const SnowBuild bg = build(400, SnowBuilder::Gpu, 1.0f, nullptr);
+    const SnowBuild bg = build(400, SnowBuilder::Gpu, 1.0f, nullptr).build;
     std::printf("     snow caps on %d meshes: CPU %.2f ms (%.2f building), GPU %.2f ms (%.2f building); the same %.2f ms picking faces on the CPU first\n",
                 bc.meshes, bc.ms, bc.buildMs, bg.ms, bg.buildMs, bc.prepareMs);
 }
@@ -2221,6 +2286,7 @@ int main() {
         volumetricClouds(assets, materials);
         weatherAndFog(assets, materials);
         cullingStretched(assets, materials);
+        snowDome(assets);
         snowCapsCompute(assets, materials);
     }
     CloseWindow();

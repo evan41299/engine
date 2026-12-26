@@ -6,25 +6,35 @@
 
 #include "engine/render/Environment.hpp"
 #include "engine/render/GIFrame.hpp"
+#include "engine/render/SnowCaps.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/SceneSubsystem.hpp"
 
 namespace eng {
 
 class MaterialLibrary;
-struct SnowCapInput;
 
 /// Where the snow caps are built (Project Settings > Rendering > Snow Caps Built On).
 enum class SnowBuilder : uint8_t { Auto, Cpu, Gpu }; // Auto: the GPU where there are compute shaders
 
-/// The last snow cap build: where, how long (ms, the GPU's included: it's waited for), what.
+/// The snow's last full build (since the static meshes or its shape changed): where, how long, what. With levels of
+/// detail, chunks are rebuilt a few per frame as the camera moves; this sums them until all are done.
 struct SnowBuild {
     bool gpu = false;
     double ms = 0.0;        // all of it
-    double prepareMs = 0.0; // of which picking the faces and their outer edges (on the CPU, either way)
-    double buildMs = 0.0;   // and building the caps: the CPU's grid and upload, or the GPU's dispatch (waited for)
-    int meshes = 0;
+    double prepareMs = 0.0; // of which picking the faces and chunking them (on the CPU, either way)
+    double buildMs = 0.0;   // and building the chunks: the CPU's grids and uploads, or the GPU's dispatches (and the wait at the end)
+    int meshes = 0;         // chunks built
     size_t triangles = 0;
+    bool done = false;      // every chunk at its level of detail
+};
+
+/// The snow's levels of detail (Project Settings > Rendering > Snow).
+struct SnowDetail {
+    float spacing = 0.5f;      // m between vertices up close; doubled each level out
+    float lodDistance = 12.0f; // m: level 0 out to here, each next to twice as far (5 levels, then none)
+    int budget = 200000;       // triangles at most: levels coarsen to fit
+    double sliceMs = 4.0;      // building chunks for at most this long a frame (one at least)
 };
 class Scene;
 
@@ -56,16 +66,22 @@ public:
     [[nodiscard]] const std::vector<SubsystemDraw>& snowDraws() const noexcept { return snowDraws_; }
     /// CPU or GPU (compute: GL 4.3 / GLES 3.1) for the snow caps; changing it rebuilds them.
     void setSnowBuilder(SnowBuilder b) noexcept;
+    void setSnowDetail(const SnowDetail& d) noexcept;
     [[nodiscard]] const SnowBuild& lastSnowBuild() const noexcept { return lastSnowBuild_; }
-    /// The snow caps' vertices, read back (tests: the GPU's against the CPU's). Slow; empty if there are none.
-    [[nodiscard]] std::vector<float> readSnowVertices(size_t cap) const;
+    /// Chunks still to build at their level of detail (a few are each frame).
+    [[nodiscard]] size_t snowPending() const noexcept { return snowPending_; }
+    /// The triangles of raised snow drawn now (after levels of detail and the budget).
+    [[nodiscard]] size_t snowTriangles() const noexcept { return snowTriangles_; }
+    /// A drawn snow chunk's vertices or normals, read back (tests: the GPU's against the CPU's). Slow.
+    [[nodiscard]] std::vector<float> readSnowVertices(size_t draw, bool normals = false) const;
 
 private:
     bool ready();
-    void updateSnow(const Scene& scene, float height);
+    void updateSnow(const Scene& scene, const Camera3D& camera, const SnowShape& shape);
     void releaseSnow();
+    void releaseChunkModels();
+    [[nodiscard]] Model buildChunk(const SnowChunk& chunk, int divisions, bool gpu);
     bool computeReady();
-    [[nodiscard]] bool buildOnGpu(const SnowCapInput& input, Model& out);
     void drawShelter(const Scene& scene, Vector2 corner, float baseY, Vector2 slope);
     MaterialLibrary& materials_;
     Shader shelter_{}, rain_{};
@@ -77,12 +93,25 @@ private:
     double shelterTime_ = -1.0;
     unsigned emptyVao_ = 0;
     int instances_ = 0;
-    std::vector<Model> snowModels_;
+    struct ChunkState {
+        SnowChunk chunk;
+        int built = 0;  // its divisions as built (0: none)
+        Model model{};
+        uint64_t revision = 0;
+    };
+    std::vector<ChunkState> snowChunks_; // fixed once prepared (draws point at their models)
     std::vector<SubsystemDraw> snowDraws_;
     MeshRenderer snowRenderer_{};
+    SnowShape snowShape_;
+    DriftField drift_;
+    unsigned driftBuffer_ = 0; // drift_.top on the GPU
+    std::vector<unsigned> snowScratch_; // a frame's chunk inputs on the GPU
     uint64_t snowKey_ = 0, snowRevision_ = 0;
     SnowBuilder snowBuilder_ = SnowBuilder::Auto;
+    SnowDetail snowDetail_;
     SnowBuild lastSnowBuild_;
+    size_t snowPending_ = 0, snowTriangles_ = 0;
+    bool snowGpu_ = false;
     unsigned snowCompute_ = 0;
     bool snowComputeTried_ = false;
 };

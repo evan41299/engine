@@ -1,25 +1,42 @@
-// Snow caps (WeatherRenderer, SnowCaps.hpp): the raised, low-poly snow standing on what faces the sky. Flat shaded
-// (each facet's own normal, from the screen-space slope of the surface), so the jittered grid reads as low-poly;
-// patchy exactly like the snow painted on the surfaces below (the same coverage, dithered at its edge), and never
-// under a roof. Not for use on your own meshes: the engine makes and draws these.
+// Snow caps (WeatherRenderer, SnowCaps.hpp): the raised snow standing on what faces the sky: smooth mounds with lumps
+// and drifts, drawn by levels of detail. Solid, no dithered edge: it stands only where the snow painted on the surface
+// below is fully white, so whatever shows around it is white too. Shaded as World Settings > Weather > Shading says:
+// faceted (each triangle's own slope), smooth (the mound's normals), or pixel bands (the light stepped into a few
+// dithered bands: pixel-art lighting on smooth shapes). Not for use on your own meshes: the engine makes and draws these.
 #include "engine:shaders/include/weather_maps.glsl"
 
-void surface(SurfaceInput i, inout Surface s) {
-    // Same coverage test as the painted snow under it (weather.glsl): where that's bare, the cap isn't there either.
-#ifdef WEATHER_TEXTURES
-    float noise = weather.w > 0.0 ? texture(weatherTex, vec3(i.worldPos.xz * 0.35, 3.0)).r : weatherHash(floor(i.worldPos * 3.0));
-#else
-    float noise = weatherHash(floor(i.worldPos * 3.0));
-#endif
-    if (snowCoverage(i.worldPos - vec3(0.0, snow.z * snow.y, 0.0), vec3(0.0, 1.0, 0.0), noise) < 0.5) discard;
+uniform bool twoSided = true; // @label(Two Sided) its inside drawn too, as snow: wherever it's open, it still reads closed
 
-    vec3 n = normalize(cross(dFdx(i.worldPos), dFdy(i.worldPos)));
-    if (dot(n, i.viewDir) < 0.0) n = -n; // toward the camera (the caps carry no normals)
-    SurfaceInput faceted = i;
-    faceted.normal = n;
+// n turned so its light (dot with l) falls in one of `bands` steps, the step edges dithered per pixel.
+vec3 snowBanded(vec3 n, vec3 l, float bands) {
+    float d = dot(n, l);
+    float q = clamp(floor(d * bands + ditherThreshold(gl_FragCoord.xy) * 0.6 + 0.2) / bands, -1.0, 1.0);
+    vec3 t = n - l * d;
+    float tl = length(t);
+    t = tl > 1e-4 ? t / tl : vec3(0.0, 1.0, 0.0);
+    return normalize(l * q + t * sqrt(max(1.0 - q * q, 0.0)));
+}
+
+void surface(SurfaceInput i, inout Surface s) {
+    vec3 base = i.worldPos - vec3(0.0, snow.z * snow.y, 0.0);
+float noise = snowPatchNoise(base);
+    if (snowAmount(base, vec3(0.0, 1.0, 0.0), noise) < 0.5) discard; // where the caps taper away (shelter), what's left is low
+
+    vec3 n;
+    if (!gl_FrontFacing) {
+        n = vec3(0.0, 1.0, 0.0); // its inside, seen through an opening: lit like the top, so it closes up white
+    } else if (snowStyle.x < 0.5) {
+        n = normalize(cross(dFdx(i.worldPos), dFdy(i.worldPos)));
+        if (dot(n, i.viewDir) < 0.0) n = -n;
+    } else {
+        n = normalize(i.normal);
+        if (snowStyle.x > 1.5) n = snowBanded(n, -lightDir, max(snowStyle.y, 2.0));
+    }
+    SurfaceInput shaded = i;
+    shaded.normal = n;
     s.normal = n;
     s.albedo = vec3(0.86, 0.89, 0.94);
     s.roughness = 0.8;
     s.metallic = 0.0;
-    snowLook(s, faceted, 1.0);
+    snowLook(s, shaded, 1.0);
 }

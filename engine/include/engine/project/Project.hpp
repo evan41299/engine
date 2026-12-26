@@ -30,6 +30,9 @@ struct ProjectSettings {
     // The camera's near and far planes (gfx::setClipPlanes): what's nearer or farther isn't drawn (culled).
     float nearPlane = 0.1f, farPlane = 1000.0f; // gfx::kDefaultNear, kDefaultFar
     int snowCaps = 0; // where the snow caps are built: 0 auto (the GPU if it has compute shaders), 1 CPU, 2 GPU (SnowBuilder)
+    float snowDetail = 0.5f;      // m between the snow's vertices up close (twice that each level of detail out)
+    float snowLodDistance = 12.0f; // m: the snow's first level of detail; each next one at twice the distance
+    int snowBudget = 200000;      // the snow's triangles at most: its levels of detail coarsen to fit
     int physicsSubSteps = 4; // solver sub-steps per physics step (more = stiffer stacks, slower)
     int scriptRate = 60;     // script ticks per second (`when tick`, deltaTime)
     bool keepPlayChanges = true; // editor: what Enter answers when Play stops after edits made during it

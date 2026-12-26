@@ -33,6 +33,8 @@ struct WeatherFrame {
     Vector4 shelterArea{}; // world xz of its corner, size
     Vector3 rainDir{0.0f, -1.0f, 0.0f}; // the way the rain (or, when it's heavier, the snow) falls: roofs and walls shelter along it
     float snow = 0.0f, snowCover = 0.0f, snowDepth = 0.0f;
+    int snowShading = 2, snowBands = 4;
+    float snowPatchScale = 1.0f, snowPatchEdge = 0.12f, snowSides = 0.0f, windSpeed = 0.0f;
     [[nodiscard]] bool active() const noexcept { return wetness > 0.0f || rain > 0.0f || snow > 0.0f || snowCover > 0.0f; }
 };
 

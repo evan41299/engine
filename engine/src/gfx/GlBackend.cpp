@@ -228,6 +228,15 @@ void readStorageBuffer(unsigned buffer, void* out, size_t bytes, size_t offset) 
     }
     bindBuffer(0x90D2, 0);
 }
+unsigned addNormalStream(Mesh& mesh) {
+    if (!mesh.vaoId || !mesh.vboId) return 0;
+    rlEnableVertexArray(mesh.vaoId);
+    const unsigned id = rlLoadVertexBuffer(nullptr, mesh.vertexCount * 3 * static_cast<int>(sizeof(float)), false);
+    rlSetVertexAttribute(RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL, 3, RL_FLOAT, false, 0, 0);
+    rlEnableVertexAttribute(RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL);
+    rlDisableVertexArray();
+    return mesh.vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL] = id;
+}
 void dispatchCompute(unsigned x, unsigned y, unsigned z) {
     static const auto dispatch = fn<void (*)(unsigned, unsigned, unsigned)>("glDispatchCompute");
     if (dispatch) dispatch(x, y, z);

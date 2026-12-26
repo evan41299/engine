@@ -102,6 +102,15 @@ bool RenderSettingsUI::meshes(ProjectSettings& s) {
     ImGui::SeparatorText("Snow");
     static constexpr const char* kBuilders[] = {"Auto", "CPU", "GPU (compute)"};
     done |= ImGui::Combo("Snow Caps Built On", &s.snowCaps, kBuilders, 3);
+    ui::DragFloat("Snow Detail", &s.snowDetail, 0.01f, 0.1f, 4.0f, "%.2f m");
+    done |= ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::SetItemTooltip("How far apart the snow's vertices are up close; each level of detail further out doubles it");
+    ui::DragFloat("Snow LOD Distance", &s.snowLodDistance, 0.5f, 1.0f, 500.0f, "%.0f m");
+    done |= ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::SetItemTooltip("Out to here the snow is at full detail; each next level of detail starts at twice the distance\n"
+                          "(5 levels; past the last the raised snow isn't drawn, the painted-on snow still is)");
+    done |= ImGui::SliderInt("Snow Triangle Budget", &s.snowBudget, 10000, 2000000, "%d", ImGuiSliderFlags_Logarithmic);
+    ImGui::SetItemTooltip("The most triangles the raised snow may have: its levels of detail coarsen to fit");
     ImGui::SetItemTooltip("Where the low-poly snow caps (World Settings > Weather > Snow Depth) are built: Auto uses the GPU\n"
                           "when it has compute shaders (GL 4.3 / GLES 3.1), else the CPU. Both give the same snow; the\n"
                           "GPU writes it straight into the vertex buffer. Each rebuild's time is in the Log (WEATHER:).%s",

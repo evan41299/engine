@@ -49,11 +49,7 @@ void applyWeather(inout Surface s, SurfaceInput i) {
     // Snow first: where it lies, nothing below it gets wet.
     float snowed = 0.0;
     if (weatherSnow && snow.y > 0.0) {
-#ifdef WEATHER_TEXTURES
-        float noise = weather.w > 0.0 ? texture(weatherTex, vec3(i.worldPos.xz * 0.35, 3.0)).r : weatherHash(floor(i.worldPos * 3.0));
-#else
-        float noise = weatherHash(floor(i.worldPos * 3.0));
-#endif
+float noise = snowPatchNoise(i.worldPos);
         snowed = snowCoverage(i.worldPos, i.normal, noise);
         snowLook(s, i, snowed);
         if (snowed >= 1.0) return;

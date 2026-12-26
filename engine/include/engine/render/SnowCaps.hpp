@@ -6,48 +6,76 @@
 
 namespace eng {
 
-/// Low-poly snow standing on what faces the sky: a mesh's upward faces (placed in the world by `world`), split into
-/// a coarse grid, raised `depth` metres with a little jitter per vertex (facets, once flat shaded) and rounded down
-/// toward their outer edges, with a skirt down to the surface there. World-space vertices; nothing is shared with
-/// the source mesh. The building block of WeatherRenderer's snow; pure CPU (a compute shader could do the same).
-struct SnowCap {
-    std::vector<float> positions; // xyz per vertex, triangles (no index buffer)
-    BoundingBox bounds{{0, 0, 0}, {0, 0, 0}};
-    [[nodiscard]] bool empty() const noexcept { return positions.empty(); }
+/// Raised snow on what faces the sky, built in chunks so it can be detailed near the camera and coarse far off:
+///  1. prepareSnowChunks (once per static scene / snow change, CPU, quick): a mesh's upward faces in world space, split
+///     evenly until no edge is longer than a few metres, grouped into 8 m chunks, each knowing which of its edges are
+///     outer ones (where the snow ends, with a skirt down to the surface) and the outer edges nearby (it rounds down
+///     toward them).
+///  2. buildSnowCap (per chunk, whenever its level of detail changes): each face split into an L x L grid (L from the
+///     chunk's longest edge over the spacing), raised by snowHeight(), with a normal per vertex from its slope.
+///     content/shaders/snowcaps.comp does step 2 on the GPU, the very same maths (and the same 32-bit hash), into the
+///     buffers the chunk is drawn from.
+
+/// How the snow stands (World Settings > Weather > Snow).
+struct SnowShape {
+    float depth = 0.15f;  // m at the middle of a face, before lumps and drifts
+    float rim = 0.35f;    // m from an outer edge over which it rounds down
+    float lumps = 0.5f;   // 0..1: smooth mounds and hollows
+    float lumpScale = 0.6f; // their tiling: mounds per m (0.6: about one every 1.7 m)
+    float drifts = 1.0f;  // 0..2: piled up in the lee of what stands upwind, and against it
+    Vector2 wind{0, 0};   // m/s, xz: which way the drifts lie (none below ~0.1 m/s)
+    Vector2 slope{0, 0};  // the falling snow's drift per m fallen (xz): what stands upwind keeps it off within this
+                          // much of its height, as the painted snow's shelter map does; the caps taper away there
+    /// The most it can stand anywhere (bounds): lumps and drifts at their highest.
+    [[nodiscard]] float maxHeight() const noexcept { return depth * (1.0f + 0.6f * lumps) * (1.0f + 1.6f * drifts); }
+};
+
+/// What stands where, for drifts: the highest static surface over each cell of a coarse top-down grid (from the
+/// meshes' boxes: walls and crates are what matter, not their detail).
+struct DriftField {
+    float originX = 0.0f, originZ = 0.0f, cell = 0.5f;
+    int nx = 0, nz = 0;
+    std::vector<float> top; // nx * nz, -1e9 where nothing
+    [[nodiscard]] float at(float x, float z) const noexcept;
+    [[nodiscard]] bool empty() const noexcept { return top.empty(); }
+};
+[[nodiscard]] DriftField buildDriftField(const std::vector<BoundingBox>& obstacles, float cell = 0.5f, int maxCells = 1024);
+
+struct SnowChunk {
+    std::vector<float> faces;        // 3 corners per face, as vec4s (std430: xyz, w unused)
+    std::vector<uint32_t> faceOuter; // per face: bit e set when edge e (corner e to e+1) is an outer edge
+    std::vector<float> outer;        // the outer edges near it (within the rim), 2 ends each as vec4s
+    float longest = 0.0f;            // its longest face edge (the grid's size comes from it)
+    BoundingBox bounds{{0, 0, 0}, {0, 0, 0}}; // of its faces, raised by the most the snow can stand
+    [[nodiscard]] size_t faceCount() const noexcept { return faceOuter.size(); }
+    /// L at a spacing (m): grid steps along each face edge.
+    [[nodiscard]] int divisions(float spacing) const noexcept;
+    /// Triangles per face in the GPU's fixed layout: L^2 on top, 2 per skirt segment on each of 3 edges.
+    [[nodiscard]] static size_t slotsPerFace(int L) noexcept { return static_cast<size_t>(L * L + 6 * L); }
+    /// The triangles it will have (the GPU's, degenerate skirt slots included: a fair upper bound for budgets).
+    [[nodiscard]] size_t triangles(int L) const noexcept { return faceCount() * slotsPerFace(L); }
 };
 
 struct SnowCapOptions {
-    float depth = 0.15f;    // m at the middle of a face
-    float spacing = 0.7f;   // m between grid vertices, about (coarser on big faces: at most `maxDivisions` per edge)
-    int maxDivisions = 16;
-    float minUp = 0.55f;    // faces whose normal's y is less hold no snow
-    float rim = 0.3f;       // m from an outer edge over which it rounds down
-    size_t maxTriangles = 20000; // bigger meshes are skipped (imported detail models: their faces are tiny anyway)
+    float minUp = 0.55f;         // faces whose normal's y is less hold no snow
+    float chunk = 8.0f;          // m: chunks' size
+    float maxEdge = 4.0f;        // m: faces split evenly until no edge is longer
+    size_t maxTriangles = 20000; // bigger source meshes are skipped (imported detail models: their faces are tiny anyway)
+    size_t maxFaces = 200000;    // splitting stops short of making more than this many faces of one mesh
 };
 
-/// What both builders start from (CPU, quick: one pass over the triangles): the faces that hold snow, in world space,
-/// which of their edges are outer ones, and the grid size. buildSnowCap() expands it on the CPU; the compute shader
-/// content/shaders/snowcaps.comp the same on the GPU (WeatherRenderer), into a fixed-size slot per face.
-struct SnowCapInput {
-    std::vector<float> faces;          // 3 corners per face, as vec4s (std430: xyz, w unused)
-    std::vector<uint32_t> faceOuter;   // per face: bit e set when edge e (corner e to e+1) is an outer edge
-    std::vector<float> outer;          // 2 ends per outer edge, as vec4s
-    int divisions = 1;                 // L: grid steps along each face edge
-    float depth = 0.0f, rim = 0.3f;
-    BoundingBox bounds{{0, 0, 0}, {0, 0, 0}}; // of the faces, raised by the most the snow can stand
-    [[nodiscard]] size_t faceCount() const noexcept { return faceOuter.size(); }
-    /// Triangles per face in the fixed layout: L^2 on top, 2 per skirt segment on each of 3 edges (degenerate where
-    /// an edge isn't outer).
-    [[nodiscard]] size_t slotsPerFace() const noexcept { return static_cast<size_t>(divisions * divisions + 6 * divisions); }
-    [[nodiscard]] size_t vertexCount() const noexcept { return faceCount() * slotsPerFace() * 3; }
-};
+[[nodiscard]] std::vector<SnowChunk> prepareSnowChunks(const Mesh& mesh, const Matrix& world, const SnowShape& shape, const SnowCapOptions& options = {});
 
-[[nodiscard]] SnowCapInput prepareSnowCap(const Mesh& mesh, const Matrix& world, const SnowCapOptions& options);
-[[nodiscard]] SnowCap buildSnowCap(const SnowCapInput& input);
-[[nodiscard]] inline SnowCap buildSnowCap(const Mesh& mesh, const Matrix& world, const SnowCapOptions& options) {
-    return buildSnowCap(prepareSnowCap(mesh, world, options));
-}
-/// The jitter both builders use (and snowcaps.comp mirrors): 0..1 from a point quantized to the millimetre.
-[[nodiscard]] float snowCapNoise(float x, float y, float z) noexcept;
+struct SnowCap {
+    std::vector<float> positions, normals; // xyz per vertex, triangles (no index buffer)
+    [[nodiscard]] bool empty() const noexcept { return positions.empty(); }
+};
+[[nodiscard]] SnowCap buildSnowCap(const SnowChunk& chunk, int divisions, const SnowShape& shape, const DriftField& drift);
+
+/// The snow's height over a surface point, as both builders compute it: rounded down within the rim of the nearest
+/// outer edge (`outer`: vec4 pairs), lumpy, and drifted.
+[[nodiscard]] float snowHeight(Vector3 p, const float* outer, size_t outerCount, const SnowShape& shape, const DriftField& drift);
+/// Smooth 0..1 noise (trilinear between hashed lattice points), as snowcaps.comp computes it.
+[[nodiscard]] float snowValueNoise(Vector3 p) noexcept;
 
 } // namespace eng

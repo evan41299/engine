@@ -97,6 +97,15 @@ struct WeatherSettings {
     float snow = 0.0f;          // 0 .. 1: snowfall (flakes around the camera; they fall ~8x slower than rain)
     float snowCover = 0.0f;     // 0 .. 1: how much snow lies on what faces the sky (scripts can pile it up while it snows)
     float snowDepth = 0.15f;    // m: how high it stands at full cover (low-poly caps on static meshes)
+    float snowPatchScale = 1.0f; // tiling of the noise breaking it into patches (larger: bigger patches)
+    float snowPatchEdge = 0.12f; // how gradually a patch edge goes from bare to white (dithered)
+    float snowSides = 0.3f;     // 0 .. 1: how much sticks to walls, thickest on the side the wind blows at
+    float snowLumps = 0.5f;     // 0 .. 1: how lumpy the snow's surface is (smooth mounds)
+    float snowLumpSize = 1.7f;  // m: about how far apart the mounds are
+    float snowRim = 0.35f;      // m in from an edge over which it rounds down to it
+    float snowDrifts = 1.0f;    // 0 .. 2: how much it piles up in the lee of walls and against them (along Wind)
+    int snowShading = 2;        // 0 faceted (each triangle flat), 1 smooth, 2 pixel bands (smooth, lit in dithered steps)
+    int snowBands = 4;          // 2 .. 8: the steps of light with pixel bands
     float shafts = 1.0f;        // 0 .. 2: how visible rain curtains under distant clouds are
 };
 
@@ -106,6 +115,8 @@ void visitFields(T& w, F&& f) {
     f("enabled", w.enabled), f("rain", w.rain), f("underClouds", w.underClouds), f("wetness", w.wetness), f("slant", w.slant);
     f("dropSize", w.dropSize), f("shafts", w.shafts), f("gravity", w.gravity);
     f("snow", w.snow), f("snowCover", w.snowCover), f("snowDepth", w.snowDepth);
+    f("snowPatchScale", w.snowPatchScale), f("snowPatchEdge", w.snowPatchEdge), f("snowLumps", w.snowLumps),
+      f("snowLumpSize", w.snowLumpSize), f("snowRim", w.snowRim), f("snowSides", w.snowSides), f("snowDrifts", w.snowDrifts), f("snowShading", w.snowShading), f("snowBands", w.snowBands);
 }
 
 /// World partition: the level is a grid of cells (the terrain's tiles); during Play, entities in cells

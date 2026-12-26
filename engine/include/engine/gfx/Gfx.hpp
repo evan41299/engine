@@ -109,6 +109,9 @@ void unloadComputeProgram(unsigned program);
 [[nodiscard]] unsigned createStorageBuffer(const void* data, size_t bytes);
 void bindStorageBuffer(int binding, unsigned buffer); // 0 unbinds
 void readStorageBuffer(unsigned buffer, void* out, size_t bytes, size_t offset = 0);
+/// Gives an uploaded mesh one more vertex stream (normals at its usual attribute and vboId slot), allocated with
+/// nothing copied in: for a compute shader to fill. Returns the buffer (also in mesh.vboId).
+unsigned addNormalStream(Mesh& mesh);
 void dispatchCompute(unsigned groupsX, unsigned groupsY = 1, unsigned groupsZ = 1);
 enum class Barrier : unsigned { VertexAttributes = 0x1, Storage = 0x2000, BufferUpdate = 0x200, All = 0xFFFFFFFF };
 void memoryBarrier(Barrier what); // before reading what compute wrote (as vertices, or by another dispatch)

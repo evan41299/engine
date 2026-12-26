@@ -13,6 +13,7 @@ uniform vec3 sunDir;      // toward the sun (unit)
 uniform vec3 moonDir;     // toward the moon (unit)
 uniform float sunSize;    // 1 = default disk
 uniform float cloudCover; // 0 clear .. 1 overcast
+uniform float overcast;   // 0 .. 1: the volumetric clouds shutting out the sun (SkyState::overcast): the glow greys over
 uniform float cloudSpeed;
 uniform float skyTime;    // seconds, for cloud drift and twinkle
 uniform float exposure;
@@ -112,6 +113,10 @@ void main() {
     color = mix(color, moon, moonMask * (1.0 - cover) * step(0.0, d.y) * bodies);
     color += vec3(30.0, 26.0, 20.0) * disk * step(0.0, d.y) * (1.0 - cover * 0.9) * smoothstep(-0.02, 0.02, sunUp) * bodies;
     color = mix(color, cloud, cover * 0.95);
+    // Under a volumetric overcast the sky behind and below the clouds (to the horizon, where they fade into haze) is
+    // the deck's flat grey: no sunset glow or sun disk coming through.
+    vec3 deck = mix(nightCloud, mix(vec3(0.36, 0.33, 0.34), vec3(0.58, 0.60, 0.64), day), max(day, dusk * 0.6));
+    color = mix(color, deck, overcast);
 
     // Below the horizon: ground, fading into the horizon color.
     vec3 ground = mix(vec3(0.01, 0.01, 0.012) * nightBrightness, vec3(0.07, 0.068, 0.065), day);

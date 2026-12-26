@@ -58,7 +58,7 @@ private:
     uint64_t version_ = 0;
     struct Key {
         Vector3 sun{}, moon{};
-        float phase = -1, cover = -1, night = -1, moonGlow = -1;
+        float phase = -1, cover = -1, night = -1, moonGlow = -1, overcast = -1;
         bool enabled = false;
     } last_;
 };

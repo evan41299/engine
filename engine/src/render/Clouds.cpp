@@ -255,11 +255,24 @@ void CloudRenderer::setCommon(const Shader& sh, const CloudSettings& s, float ti
     }
 }
 
+float cloudOvercast(const CloudSettings& c) noexcept {
+    if (!c.enabled) return 0.0f;
+    float through = 1.0f;
+    for (int i = 0; i < std::clamp(c.layerCount, 0, CloudSettings::kMaxLayers); ++i) {
+        const CloudLayer& l = c.layers[static_cast<size_t>(i)];
+        const float t = std::clamp((l.coverage - 0.35f) / 0.55f, 0.0f, 1.0f);
+        through *= 1.0f - t * t * (3.0f - 2.0f * t) * std::clamp(l.density, 0.0f, 1.0f) * std::clamp(l.thickness / 800.0f, 0.3f, 1.0f) * 0.97f;
+    }
+    return 1.0f - through;
+}
+
 CloudShadowFrame CloudRenderer::shadow(const Scene& scene, const Environment& env, const Camera3D& camera, float time) {
     const CloudSettings& s = scene.world().clouds;
     const WeatherSettings& w = scene.world().weather;
     const Vector3 sun = Vector3Negate(Vector3Normalize(env.lightDir));
-    const bool shadows = s.shadows && s.shadowStrength > 0.0f && sun.y >= 0.02f && env.lightIntensity > 0.0f;
+    // Shadows at all; the map only while the sun's high enough for it (lower, its overall cover stands in: `beyond`).
+    const bool shadows = s.shadows && s.shadowStrength > 0.0f && sun.y > -0.1f && env.lightIntensity > 0.0f;
+    const bool shadowMap = shadows && sun.y >= 0.02f;
     worldRain_ = w.enabled ? std::clamp(w.rain, 0.0f, 1.0f) : 0.0f;
     if (!s.enabled || !ready()) return {};
     gather(scene);
@@ -285,7 +298,7 @@ CloudShadowFrame CloudRenderer::shadow(const Scene& scene, const Environment& en
     uniform(shadowPass_, "area", area, gfx::Uniform::Vec4);
     uniform(shadowPass_, "sunDir", sun, gfx::Uniform::Vec3);
     uniform(shadowPass_, "resolution", Vector2{kSize, kSize}, gfx::Uniform::Vec2);
-    uniformInt(shadowPass_, "shadowsOn", shadows ? 1 : 0);
+    uniformInt(shadowPass_, "shadowsOn", shadowMap ? 1 : 0);
     uniformInt(shadowPass_, "rainOn", rain ? 1 : 0);
     uniformInt(shadowPass_, "rainEverywhere", w.underClouds ? 0 : 1);
     BeginShaderMode(shadowPass_);
@@ -294,7 +307,11 @@ CloudShadowFrame CloudRenderer::shadow(const Scene& scene, const Environment& en
     gfx::setBlending(true);
     gfx::bindTexture3D(kShapeUnit, 0), gfx::bindTexture3D(kDetailUnit, 0);
     EndTextureMode();
-    return {shadowMap_.texture.id, area, shadows ? std::clamp(s.shadowStrength, 0.0f, 1.0f) : 0.0f, rain};
+    // Off the map (a low sun's rays land far beyond it): the layers' overall cover, the lower the sun the more cloud
+    // its light crosses.
+    const float strength = shadows ? std::clamp(s.shadowStrength, 0.0f, 1.0f) : 0.0f;
+    const float through = std::pow(1.0f - cloudOvercast(s), std::clamp(0.35f / std::max(sun.y, 0.02f), 1.0f, 6.0f));
+    return {shadowMap_.texture.id, area, strength, rain, 1.0f - strength * (1.0f - through)};
 }
 
 void CloudRenderer::render(const Scene& scene, const Environment& env, const Camera3D& camera, float aspect, RenderTexture2D& target, bool hdr,

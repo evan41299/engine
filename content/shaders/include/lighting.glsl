@@ -18,13 +18,15 @@
 uniform sampler2D cloudShadowMap;
 float cloudShadow(vec3 p) {
     vec3 s = -lightDir;
-    if (cloudShadowArea.z <= 0.0 || s.y < 0.02) return 1.0;
+    if (cloudShadowArea.z <= 0.0) return 1.0;
+    float beyond = cloudShadowParams.y; // off the map: the clouds' overall cover (an overcast sunset stays dark)
+    if (s.y < 0.02) return beyond;
     vec3 q = p + s * ((cloudShadowArea.w - p.y) / s.y);
     vec2 uv = (q.xz - cloudShadowArea.xy) / cloudShadowArea.z;
     vec2 edge = min(uv, 1.0 - uv);
     float fade = clamp(min(edge.x, edge.y) * 10.0, 0.0, 1.0);
-    if (fade <= 0.0) return 1.0;
-    return mix(1.0, texture(cloudShadowMap, uv).r, cloudShadowParams.x * fade);
+    if (fade <= 0.0) return beyond;
+    return mix(beyond, mix(1.0, texture(cloudShadowMap, uv).r, cloudShadowParams.x), fade);
 }
 
 float lfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }

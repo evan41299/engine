@@ -14,7 +14,9 @@ uniform bool weatherPuddles = false;   // @label(Puddles) water pools on flat op
 uniform float weatherPuddleAmount = 0.5; // @range(0,1) @label(Puddle Amount) how much of the ground they cover when soaked
 uniform float weatherPuddleSize = 3.0; // @range(0.5,20) @label(Puddle Size) about how far across, in metres
 uniform bool weatherDrops = false;     // @label(Drops) beads of water landing on it, staying while it's wet (props)
+uniform float weatherDropSize = 1.0;   // @range(0.25,4) @label(Drop Size) how big the beads are (1: real raindrops)
 uniform bool weatherDrips = false;     // @label(Drips) water running down its sides
+uniform float weatherDripSize = 1.0;   // @range(0.25,4) @label(Drip Size) how wide the rivulets are, and how far apart
 
 #include "weather_maps.glsl"
 #define WEATHER 1
@@ -112,7 +114,7 @@ float noise = snowPatchNoise(i.worldPos);
         // scaled-up prop. (Which face: the object's axes; the slope goes on the world-space surface.)
         vec3 o = i.objectPos, a = abs(i.localNormal);
         bool top = a.y >= a.x && a.y >= a.z;
-        vec2 uv = (top ? o.xz : a.x > a.z ? o.zy : o.xy) * 1.2;
+        vec2 uv = (top ? o.xz : a.x > a.z ? o.zy : o.xy) * (1.2 / max(weatherDropSize, 0.05));
         vec3 tx = abs(n.y) > 0.9 ? vec3(1, 0, 0) : normalize(vec3(-n.z, 0.0, n.x)), ty = normalize(cross(n, tx));
         vec4 d = texture(weatherTex, vec3(uv, 1.0));
         // Raining: each spot gets a drop for a stretch of its cycle (its time offset), a new one landing as the old one
@@ -130,7 +132,7 @@ float noise = snowPatchNoise(i.worldPos);
         // Object space at real size, so they ride along on moving props; down is the world's (objectUp).
         vec3 up = i.objectUp, across = cross(i.localNormal, up);
         across = dot(across, across) > 1e-4 ? normalize(across) : vec3(1.0, 0.0, 0.0);
-        vec2 uv = vec2(dot(i.objectPos, across), dot(i.objectPos, up)) * 0.6;
+        vec2 uv = vec2(dot(i.objectPos, across), dot(i.objectPos, up)) * (0.6 / max(weatherDripSize, 0.05));
         vec4 d = texture(weatherTex, vec3(uv, 2.0));
         float f = fract(uv.y * 0.5 + t * (0.25 + 0.3 * d.a) + d.a * 7.0);
         float drip = d.b * pow(1.0 - f, 5.0) * smoothstep(0.0, 0.3, rain) * (1.0 - abs(n.y) / 0.7);

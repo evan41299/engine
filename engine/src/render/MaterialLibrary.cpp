@@ -638,7 +638,7 @@ void MaterialLibrary::uploadFrame() {
         for (int i = 0; i < pointCount_; ++i)
             f.pointLightPos[i] = v4(pointPos_[i]), f.pointLightColor[i] = v4(pointColor_[i]), f.pointLightSpot[i] = v4(pointSpot_[i]), f.pointLightFn[i] = v4(pointFn_[i]);
         if (cloudShadow_.active())
-            f.cloudShadowArea = v4(cloudShadow_.area), f.cloudShadowParams = {cloudShadow_.strength, 0.0f, 0.0f, 0.0f};
+            f.cloudShadowArea = v4(cloudShadow_.area), f.cloudShadowParams = {cloudShadow_.strength, cloudShadow_.beyond, 0.0f, 0.0f};
         if (weather_.active()) {
             f.weather = {weather_.wetness, weather_.rain, cloudShadow_.texture && cloudShadow_.rainMask ? 1.0f : 0.0f, weatherTexOn() ? 1.0f : 0.0f};
             if (shelterOn()) f.shelterArea = v4(weather_.shelterArea);

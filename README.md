@@ -1112,7 +1112,7 @@ anywhere adds a point there (after the selected one; on the curve's height unles
 selected point; **Esc** goes back to moving the entity. *Closed* makes a ring. They're plain components, so other
 features can follow them later (roads, rails, camera paths).
 
-Clouds cast **shadows** on the ground (a map around the camera; *Shadow Strength*, *Shadow Area*). Animate them
+Clouds cast **shadows** on the ground (a map around the camera; *Shadow Strength*, *Shadow Area*). Where the map doesn't reach (a low sun's rays land far beyond it) the layers' overall cover stands in, darker the lower the sun, and an overcast greys the sky's glow and sun disk to the horizon: no sunset comes through a full deck. Animate them
 in the **Sequencer** (key a CloudBank's width, density, fill... like any component property) or from **scripts**:
 `world.setClouds(0.8)`, `world.setCloudDensity(1.5)`, `world.setVolumetricClouds(true)`, and
 `me.writeField("CloudBank", "fill", 0.3)` on a bank.
@@ -1144,8 +1144,8 @@ Scripts: `world.setWeather(on)`, `world.setRain(0..1)` / `getRain()`, `world.set
 |---|---|---|
 | **Ripples** (on by default) | Animated rings where drops land on flat ground. They're strongest in puddles and look like splash marks on wet ground. | Floors, roads |
 | **Puddles**, **Puddle Amount**, **Puddle Size** | Flat mirror water pools on open, level ground and grows as **Wetness** rises, with a soaked ring around each puddle. | Roads, pavers, courtyards |
-| **Drops** | Whole beads of water land and run off, with new ones landing all the time; heavier rain means more at once. When the rain stops, the beads already there stay and thin out as the surface dries. | Small and medium props |
-| **Drips** | Glossy rivulets run down vertical faces, each column at its own pace. | Walls, props |
+| **Drops** | Whole beads of water land and run off, with new ones landing all the time; heavier rain means more at once. When the rain stops, the beads already there stay and thin out as the surface dries. **Drop Size** scales them (1: real raindrops). | Small and medium props |
+| **Drips** | Glossy rivulets run down vertical faces, each column at its own pace. **Drip Size** sets how wide they are and how far apart. | Walls, props |
 
 These effects only appear in the open, where rain reaches. Under a roof, under the awning, or under clouds that aren't raining (with **Only Under Clouds**), surfaces stay dry. The textures come from Ben Cloward's rain-shader series and live in `content/textures/weather/`:
 

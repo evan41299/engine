@@ -2308,6 +2308,14 @@ int main() {
         volumetricClouds(assets, materials);
         weatherAndFog(assets, materials);
         cullingStretched(assets, materials);
+        { // an overcast of volumetric clouds shuts out the sun (and the sunset) where the shadow map doesn't reach
+            CloudSettings c;
+            const float off = cloudOvercast(c);
+            c.enabled = true, c.layerCount = 1, c.layers[0].coverage = 1.0f;
+            const float full = cloudOvercast(c);
+            c.layers[0].coverage = 0.3f;
+            check(off == 0.0f && full > 0.9f && cloudOvercast(c) < 0.05f, "cloud cover's overall shade: none off, nearly all overcast, little when broken");
+        }
         snowDome(assets);
         snowCapsCompute(assets, materials);
     }

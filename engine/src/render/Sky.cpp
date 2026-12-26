@@ -14,11 +14,11 @@ namespace eng {
 
 namespace {
 
-enum Loc { SunDir, MoonDir, SunSize, CloudCover, CloudSpeed, SkyTime, Exposure, MoonFraction, HdrOutput, SkyBodies, NightBrightness, MoonBrightness, FogColor, FogDensity, FogHeight, LocCount };
-static_assert(LocCount == 15, "Sky.hpp locs_ holds one per uniform");
+enum Loc { SunDir, MoonDir, SunSize, CloudCover, CloudSpeed, SkyTime, Exposure, MoonFraction, HdrOutput, SkyBodies, NightBrightness, MoonBrightness, FogColor, FogDensity, FogHeight, Overcast, LocCount };
+static_assert(LocCount == 16, "Sky.hpp locs_ holds one per uniform");
 constexpr std::array<const char*, LocCount> kUniforms{"sunDir",  "moonDir",  "sunSize",      "cloudCover", "cloudSpeed",
                                                       "skyTime", "exposure", "moonFraction", "hdrOutput",  "skyBodies",
-                                                      "nightBrightness", "moonBrightness", "fogColor", "fogDensity", "fogHeight"};
+                                                      "nightBrightness", "moonBrightness", "fogColor", "fogDensity", "fogHeight", "overcast"};
 
 float smooth(float a, float b, float x) {
     const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
@@ -148,6 +148,7 @@ void SkyRenderer::draw(const Camera3D& camera, const SkySettings& settings, cons
     set(MoonBrightness, &settings.moonBrightness, gfx::Uniform::Float);
     set(FogColor, &fog.color, gfx::Uniform::Vec3);
     set(FogDensity, &fog.density, gfx::Uniform::Float);
+    set(Overcast, &state.overcast, gfx::Uniform::Float);
     set(FogHeight, &fog.height, gfx::Uniform::Float);
 
     gfx::flush();

@@ -27,7 +27,7 @@ layout(std140, binding = 0) uniform Frame {
     vec4 blobCenter[BLOB_MAX];              // centre
     vec4 blobSize[BLOB_MAX];                // radii, bottom y
     vec4 cloudShadowArea;   // the cloud shadow map: world xz of its corner, size (0: none), the plane's height
-    vec4 cloudShadowParams; // strength, -, -, -
+    vec4 cloudShadowParams; // strength, light let through off the map (a low sun's rays land beyond it), -, -
     vec4 weather;           // wetness 0..1, rain 0..1, -, -
     vec4 shelterArea;       // the shelter map: world xz of its corner, size (0: none), -
     vec4 rainDir;           // the way the rain falls (normalized: wind and gravity), wind speed (m/s)

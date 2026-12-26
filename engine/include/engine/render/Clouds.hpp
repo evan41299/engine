@@ -102,4 +102,9 @@ struct CloudNoise {
 };
 [[nodiscard]] const CloudNoise& cloudNoise();
 
+/// 0 .. 1: how much of the sun the volumetric cloud layers shut out overall, from their coverage, density and
+/// thickness (0 with clouds off). Where the cloud shadow map doesn't reach (a low sun's rays land far off it) and in the
+/// sky's own glow, this stands in for them: an overcast sky has no sunset coming through.
+[[nodiscard]] float cloudOvercast(const CloudSettings& clouds) noexcept;
+
 } // namespace eng

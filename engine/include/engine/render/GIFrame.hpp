@@ -23,6 +23,7 @@ struct CloudShadowFrame {
     Vector4 area{};       // world xz of the corner, size, the plane's height
     float strength = 0.0f; // 0: no shadows (the map may still carry the rain mask)
     bool rainMask = false;
+    float beyond = 1.0f;   // the sunlight let through where the map doesn't reach (CloudRenderer::shadow)
     [[nodiscard]] bool active() const noexcept { return texture != 0 && (strength > 0.0f || rainMask); } // the rain mask alone too: wet only where it rains
 };
 

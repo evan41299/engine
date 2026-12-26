@@ -20,6 +20,8 @@ struct SkyState {
     astro::Horizontal sun, moon;
     Vector3 sunDir{0, 1, 0}, moonDir{0, -1, 0}; // toward them, world space
     astro::MoonPhase moonPhase;
+    float overcast = 0.0f; // 0 .. 1: how much the volumetric clouds shut out the sun (cloudOvercast), set by the
+                           // renderer each frame: the sky's glow and sun disk grey over with it, to the horizon
 };
 
 /// `settings` plus `extraHours` of passing time (Scene::skyClock), dates rolling over.
@@ -57,7 +59,7 @@ private:
     bool valid_ = false, tried_ = false;
     Mesh cube_{};
     Material material_{};
-    std::array<int, 15> locs_{}; // one per uniform (Sky.cpp kUniforms)
+    std::array<int, 16> locs_{}; // one per uniform (Sky.cpp kUniforms)
     std::vector<std::filesystem::path> files_;
     std::vector<std::filesystem::file_time_type> stamps_;
     double nextPoll_ = 0;

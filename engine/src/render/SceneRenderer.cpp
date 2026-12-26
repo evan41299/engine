@@ -1,6 +1,7 @@
 #include <chrono>
 #include "engine/gfx/Gfx.hpp"
 #include "engine/render/SceneRenderer.hpp"
+#include "engine/render/Clouds.hpp"
 #include "engine/scene/SceneSubsystem.hpp"
 #include "engine/render/ShaderBuild.hpp"
 
@@ -336,6 +337,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     skyState_.reset();
     if (world.sky.enabled) {
         skyState_ = evaluateSky(world.sky, scene.skyClock());
+        skyState_->overcast = cloudOvercast(world.clouds);
         if (world.sky.drivesLight) env_ = skyEnvironment(env_, *skyState_, world.sky);
     }
     if (!view_.fog) env_.fogDensity = 0.0f;

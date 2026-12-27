@@ -49,6 +49,7 @@ constexpr int kCloudShadowUnit = 10;
 // below caps().boundUnits (32+ everywhere) binds. A lit shader uses about 11.
 constexpr int kShelterUnit = 16;
 constexpr int kWeatherTexUnit = 17; // the rain's surface textures (ripples, drops, drips, puddle noise): same
+constexpr int kTrailUnit = 18;      // the snow's trail map (weather/shaders/trail.glsl): same
 constexpr int kWeatherTexSize = 512;
 constexpr std::array<const char*, 4> kWeatherTextures{"ripples", "drops", "drips", "distortion"}; // its layers, in weather.glsl's order
 constexpr int kShadowSlot = 11;
@@ -67,12 +68,12 @@ constexpr std::array<const char*, kGlobalCount> kGlobals{
     "swaggiLatticeOffset", "swaggiLevelFade", "swaggiNormalBias", "swaggiVisMargin",
     "giBufferEnabled", "giBuffer0", "giBuffer1", "giBuffer2", "giNormals", "giFocus", "sceneDepthEnabled",
     "aoEnabled", "aoBuffer", "aoScale", "aoMultiBounce",
-    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane", "lodFade", "lodLevel", "cloudShadowMap", "shelterMap", "weatherTex"};
+    "reflectionEnabled", "reflectionMap", "reflectionVP", "reflectionParams", "reflectionPlane", "lodFade", "lodLevel", "cloudShadowMap", "shelterMap", "weatherTex", "trailMap"};
 enum Global {
     ShadowMap, GIEnabled, GIIntensity, SwaggiAtlas, SwaggiLevelCount, SwaggiProbeDim, SwaggiLevelSpacing, SwaggiLevelBase, SwaggiLatticeOffset,
     SwaggiLevelFade, SwaggiNormalBias, SwaggiVisMargin, GIBufferEnabled, GIBuffer0, GIBuffer1, GIBuffer2, GINormals, GIFocus, SceneDepthEnabled,
     AOEnabled, AOBuffer, AOScale, AOMultiBounce, ReflectionEnabled, ReflectionMap, ReflectionVP, ReflectionParams, ReflectionPlane,
-    LodFade, LodLevel, CloudShadowMap, ShelterMap, WeatherTex, GlobalEnd
+    LodFade, LodLevel, CloudShadowMap, ShelterMap, WeatherTex, TrailMap, GlobalEnd
 };
 static_assert(GlobalEnd == kGlobalCount);
 constexpr double kPollInterval = 0.5;
@@ -110,6 +111,7 @@ void releaseEngineTextureUnits() {
     for (const int unit : {kGIBufferUnits[0], kGIBufferUnits[1], kGIBufferUnits[2], kGIUnit, kGINormalUnit, kAOUnit, kReflectionUnit, kCloudShadowUnit})
         gfx::unbindTexture(unit);
     if (gfx::caps().boundUnits > kShelterUnit) gfx::unbindTexture(kShelterUnit);
+    if (gfx::caps().boundUnits > kTrailUnit) gfx::unbindTexture(kTrailUnit);
     if (gfx::caps().boundUnits > kWeatherTexUnit) gfx::bindTextureArray(kWeatherTexUnit, 0);
 }
 
@@ -418,6 +420,7 @@ void MaterialLibrary::beginFrame(Vector3 viewPos, Vector3 viewForward, float tim
 }
 
 bool MaterialLibrary::shelterOn() const noexcept { return weather_.shelter != 0 && gfx::caps().boundUnits > kShelterUnit; }
+bool MaterialLibrary::trailOn() const noexcept { return weather_.trail != 0 && gfx::caps().boundUnits > kTrailUnit; }
 
 bool MaterialLibrary::weatherTexOn() {
     if (!weather_.active() || gfx::caps().boundUnits <= kWeatherTexUnit) return false;
@@ -645,7 +648,7 @@ void MaterialLibrary::uploadFrame() {
             f.rainDir = {weather_.rainDir.x, weather_.rainDir.y, weather_.rainDir.z, weather_.windSpeed};
             f.snow = {weather_.snow, weather_.snowCover, weather_.snowDepth, weather_.snowSides};
             f.snowStyle = {static_cast<float>(weather_.snowShading), static_cast<float>(weather_.snowBands), weather_.snowPatchScale, weather_.snowPatchEdge};
-            f.snowSide = {weather_.snowSideIntensity, 0.0f, 0.0f, 0.0f};
+            f.snowSide = {weather_.snowSideIntensity, trailOn() ? weather_.trailArea.x : 0.0f, weather_.trailArea.y, weather_.trailArea.z};
         }
         gfx::updateUniformBuffer(frameBuffer_, &f, sizeof f);
         uploadedFrame_ = frame_;
@@ -676,6 +679,7 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
         };
         if (cloudShadow_.active()) set(CloudShadowMap, &kCloudShadowUnit, gfx::Uniform::Int);
         if (shelterOn()) set(ShelterMap, &kShelterUnit, gfx::Uniform::Int);
+        if (trailOn()) set(TrailMap, &kTrailUnit, gfx::Uniform::Int);
         if (gfx::caps().boundUnits > kWeatherTexUnit) set(WeatherTex, &kWeatherTexUnit, gfx::Uniform::Int); // always: never left on a 2D unit
         const int gi = gi_.active() ? 1 : 0;
         set(GIEnabled, &gi, gfx::Uniform::Int);
@@ -745,6 +749,7 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
     if (ao_.active()) gfx::bindTexture(kAOUnit, ao_.texture);
     if (cloudShadow_.active()) gfx::bindTexture(kCloudShadowUnit, cloudShadow_.texture);
     if (shelterOn()) gfx::bindTexture(kShelterUnit, weather_.shelter);
+    if (trailOn()) gfx::bindTexture(kTrailUnit, weather_.trail);
     if (weatherTexOn()) gfx::bindTextureArray(kWeatherTexUnit, weatherTex_);
     if (gi_.active()) { // raylib's DrawMesh binds units 0..11 only: put the atlas on its own unit
         gfx::bindTexture(kGIUnit, gi_.texture);

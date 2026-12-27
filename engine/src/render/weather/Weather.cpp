@@ -27,6 +27,8 @@ constexpr int kShelterRes = 512;
 constexpr float kShelterSize = 96.0f;   // m: the square around the camera roofs are known in
 constexpr float kShelterAbove = 200.0f; // m above the camera the map looks down from (and as far below)
 constexpr int kShelterUnit = 8, kMaskUnit = 9;
+constexpr int kTrailRes = 512;          // the snow's trail map: texels a side (trail.glsl's kTrailRes)
+constexpr float kTrailTexel = 0.125f;   // m a texel: 64 m around the camera
 
 using namespace weather; // the particle tables (Particles.hpp)
 
@@ -436,8 +438,10 @@ void WeatherRenderer::release() {
     freeTarget(shelterMap_, true);
     for (auto& [side, target] : topTargets_) freeTarget(target, true);
     topTargets_.clear();
-    gfx::unloadProgram(shelter_), gfx::unloadProgram(rain_), gfx::unloadProgram(snow_), gfx::unloadProgram(snowTop_);
-    shelter_ = rain_ = snow_ = snowTop_ = {};
+    gfx::unloadProgram(shelter_), gfx::unloadProgram(rain_), gfx::unloadProgram(snow_), gfx::unloadProgram(snowTop_), gfx::unloadProgram(trailShader_);
+    shelter_ = rain_ = snow_ = snowTop_ = trailShader_ = {};
+    if (trail_.id) freeTarget(trail_), trail_ = {};
+    trailX_ = std::numeric_limits<int>::min(), trailTime_ = -1.0;
     if (emptyVao_) gfx::destroyVertexArray(emptyVao_), emptyVao_ = 0;
     tried_ = false;
     shelterTime_ = -1.0;
@@ -458,6 +462,7 @@ bool WeatherRenderer::ready() {
     snowTop_ = load("engine:weather/shaders/shelter.vs", "engine:weather/shaders/snowtop.fs");
     rain_ = load("engine:weather/shaders/rain.vs", "engine:weather/shaders/rain.fs");
     snow_ = load("engine:weather/shaders/snow.vs", "engine:weather/shaders/snow.fs");
+    trailShader_ = load("engine:weather/shaders/trail.vs", "engine:weather/shaders/trail.fs");
     if (!snow_.id) TraceLog(LOG_WARNING, "WEATHER: snow.vs / snow.fs didn't build (see above): no snowflakes");
     if (!rain_.id) {
         TraceLog(LOG_WARNING, "WEATHER: rain.vs / rain.fs didn't build (see above): no rain");
@@ -510,6 +515,113 @@ void WeatherRenderer::drawShelter(const Scene& scene, Vector2 corner, float base
     EndTextureMode();
 }
 
+void WeatherRenderer::trailQuad(int x0, int z0, int x1, int z1) {
+    // World texels -> where they sit in the wrapping map: the rect, and copies a map's width over where it wraps.
+    const auto floorDiv = [](int a) { return a >= 0 ? a / kTrailRes : -((-a + kTrailRes - 1) / kTrailRes); };
+    const int bx = floorDiv(x0) * kTrailRes, bz = floorDiv(z0) * kTrailRes;
+    const Shader& s = trailShader_;
+    uniform(s, "rect", Vector4{static_cast<float>(x0), static_cast<float>(z0), static_cast<float>(x1), static_cast<float>(z1)}, gfx::Uniform::Vec4);
+    for (int sx = bx; sx < x1; sx += kTrailRes)
+        for (int sz = bz; sz < z1; sz += kTrailRes) {
+            uniform(s, "shift", Vector2{static_cast<float>(sx), static_cast<float>(sz)}, gfx::Uniform::Vec2);
+            gfx::drawArrays(0, 6, 1);
+        }
+}
+
+void WeatherRenderer::updateTrail(const Scene& scene, const Camera3D& camera) {
+    // The window: 512 x 512 world texels around the camera, its corner snapped to whole texels. Newly in view: cleared
+    // (what wraps round is from 64 m away).
+    const int x = static_cast<int>(std::floor(camera.position.x / kTrailTexel)) - kTrailRes / 2;
+    const int z = static_cast<int>(std::floor(camera.position.z / kTrailTexel)) - kTrailRes / 2;
+    const bool fresh = !trail_.id;
+    if (fresh) trail_ = makeTarget(kTrailRes, kTrailRes, PIXELFORMAT_UNCOMPRESSED_R32, false);
+    if (!trail_.id) return;
+    const double now = GetTime();
+    const float dt = trailTime_ < 0.0 ? 0.0f : static_cast<float>(std::min(now - trailTime_, 0.25));
+    trailTime_ = now;
+    BeginTextureMode(trail_);
+    gfx::flush();
+    gfx::setDepthTest(false);
+    gfx::setCulling(false);
+    gfx::useProgram(trailShader_.id);
+    gfx::bindVertexArray(emptyVao_);
+    const Shader& s = trailShader_;
+    uniform(s, "res", static_cast<float>(kTrailRes), gfx::Uniform::Float);
+    uniform(s, "texel", kTrailTexel, gfx::Uniform::Float);
+    uniformInt(s, "mode", 0);
+    gfx::setBlending(false);
+    uniform(s, "value", 1e9f, gfx::Uniform::Float);
+    if (fresh || std::abs(x - trailX_) >= kTrailRes || std::abs(z - trailZ_) >= kTrailRes) trailQuad(x, z, x + kTrailRes, z + kTrailRes);
+    else {
+        if (x > trailX_) trailQuad(trailX_ + kTrailRes, z, x + kTrailRes, z + kTrailRes);
+        if (x < trailX_) trailQuad(x, z, trailX_, z + kTrailRes);
+        if (z > trailZ_) trailQuad(x, trailZ_ + kTrailRes, x + kTrailRes, z + kTrailRes);
+        if (z < trailZ_) trailQuad(x, z, x + kTrailRes, trailZ_);
+    }
+    trailX_ = x, trailZ_ = z;
+    gfx::setBlending(true);
+    gfx::bindVertexArray(emptyVao_);
+    // Snow falling fills the tracks back in: their floor rises (about 3 cm a second at full snowfall).
+    const float fill = std::clamp(scene.world().weather.snow, 0.0f, 1.0f) * 0.03f * dt;
+    if (fill > 0.0f) {
+        gfx::setBlend(gfx::Blend::Sum);
+        gfx::bindVertexArray(emptyVao_); // (a blend change flushes raylib's batch, which unbinds it)
+        uniform(s, "value", fill, gfx::Uniform::Float);
+        trailQuad(x, z, x + kTrailRes, z + kTrailRes);
+    }
+    // Bodies press in: every dynamic one's collider, its lowest point over each texel (the map keeps the lower).
+    gfx::setBlend(gfx::Blend::Min);
+    gfx::bindVertexArray(emptyVao_);
+    uniformInt(s, "mode", 1);
+    const auto& reg = scene.registry();
+    const float x0 = static_cast<float>(x) * kTrailTexel, z0 = static_cast<float>(z) * kTrailTexel, span = kTrailRes * kTrailTexel;
+    for (auto [e, body, collider, tr] : reg.view<const RigidBody, const Collider, const TransformComponent>(entt::exclude<Inactive>).each()) {
+        if (body.type == BodyType::Static || collider.trigger) continue;
+        const Matrix m = hierarchy::worldMatrix(reg, e);
+        const Vector3 c{m.m12, m.m13, m.m14};
+        const Vector3 ax{m.m0, m.m1, m.m2}, ay{m.m4, m.m5, m.m6}, az{m.m8, m.m9, m.m10};
+        const Vector3 scale{Vector3Length(ax), Vector3Length(ay), Vector3Length(az)};
+        float reach; // how far its footprint reaches from its centre (xz)
+        if (collider.shape == ColliderShape::Sphere) {
+            const float r = collider.radius * std::max({scale.x, scale.y, scale.z});
+            uniformInt(s, "shape", 0), uniform(s, "radius", r, gfx::Uniform::Float);
+            reach = r;
+        } else if (collider.shape == ColliderShape::Capsule) {
+            const float r = collider.radius * std::max(scale.x, scale.z), half = std::max(collider.halfExtents.y * scale.y - r, 0.001f);
+            const Vector3 a = Vector3Scale(Vector3Normalize(ay), half);
+            uniformInt(s, "shape", 1), uniform(s, "radius", r, gfx::Uniform::Float), uniform(s, "axis", a, gfx::Uniform::Vec3);
+            reach = r + std::sqrt(a.x * a.x + a.z * a.z);
+        } else { // a box (a hull: its box)
+            const Vector3 h = Vector3Multiply(collider.halfExtents, scale);
+            const Vector3 nx = Vector3Normalize(ax), ny = Vector3Normalize(ay), nz = Vector3Normalize(az);
+            uniformInt(s, "shape", 2), uniform(s, "halfSize", h, gfx::Uniform::Vec3);
+            uniform(s, "axisX", nx, gfx::Uniform::Vec3), uniform(s, "axisY", ny, gfx::Uniform::Vec3), uniform(s, "axisZ", nz, gfx::Uniform::Vec3);
+            reach = Vector3Length(h);
+        }
+        if (c.x + reach < x0 || c.x - reach > x0 + span || c.z + reach < z0 || c.z - reach > z0 + span) continue; // off the map
+        uniform(s, "center", c, gfx::Uniform::Vec3);
+        const int tx0 = std::max(x, static_cast<int>(std::floor((c.x - reach) / kTrailTexel))), tx1 = std::min(x + kTrailRes, static_cast<int>(std::ceil((c.x + reach) / kTrailTexel)));
+        const int tz0 = std::max(z, static_cast<int>(std::floor((c.z - reach) / kTrailTexel))), tz1 = std::min(z + kTrailRes, static_cast<int>(std::ceil((c.z + reach) / kTrailTexel)));
+        if (tx0 < tx1 && tz0 < tz1) trailQuad(tx0, tz0, tx1, tz1);
+    }
+    gfx::setBlend(gfx::Blend::Alpha);
+    gfx::bindVertexArray(0);
+    gfx::useProgram(0);
+    gfx::setCulling(true);
+    EndTextureMode();
+}
+
+float WeatherRenderer::trailCeilingForTest(Vector3 p) const {
+    if (!trail_.id) return 1e9f;
+    const int tx = static_cast<int>(std::floor(p.x / kTrailTexel)), tz = static_cast<int>(std::floor(p.z / kTrailTexel));
+    if (tx < trailX_ || tz < trailZ_ || tx >= trailX_ + kTrailRes || tz >= trailZ_ + kTrailRes) return 1e9f;
+    Image img = LoadImageFromTexture(trail_.texture);
+    const int wx = ((tx % kTrailRes) + kTrailRes) % kTrailRes, wz = ((tz % kTrailRes) + kTrailRes) % kTrailRes;
+    const float v = static_cast<const float*>(img.data)[static_cast<size_t>(wz) * kTrailRes + static_cast<size_t>(wx)];
+    UnloadImage(img);
+    return v;
+}
+
 WeatherFrame WeatherRenderer::prepare(const Scene& scene, const Camera3D& camera) {
     const WeatherSettings& w = scene.world().weather;
     if (!w.enabled || !ready()) return {};
@@ -547,6 +659,12 @@ WeatherFrame WeatherRenderer::prepare(const Scene& scene, const Camera3D& camera
             shelterAt_ = camera.position, shelterSlope_ = slope, shelterTime_ = now;
         }
         f.shelter = shelterMap_.texture.id, f.shelterArea = shelterArea_;
+    }
+    if (f.snowCover > 0.0f && trailShader_.id) {
+        updateTrail(scene, camera);
+        f.trail = trail_.texture.id, f.trailArea = {kTrailTexel, static_cast<float>(trailX_), static_cast<float>(trailZ_), 0.0f};
+    } else if (trail_.id) {
+        freeTarget(trail_), trail_ = {}, trailX_ = std::numeric_limits<int>::min(); // no snow lying: no tracks to keep
     }
     return f;
 }

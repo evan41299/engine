@@ -14,6 +14,7 @@ Rain, snow, wetness and the raised snow. World Settings > Weather sets it per le
 | The raised snow's look (shading, Pixel Bands, dithered fade) | `materials/Snow.material.glsl` |
 | The raised snow's shape on the GPU | `shaders/snowtile.comp` (keep in step with `SnowCaps.cpp`: tests compare them) |
 | The shelter map, and the raised snow's top-down height render | `shaders/shelter.vs`, `shaders/shelter.fs`, `shaders/snowtop.fs` |
+| Tracks: what pressed into the snow (the trail map, read by the snow's shaders) | `shaders/trail.glsl`; the presses themselves: `shaders/trail.vs`, `shaders/trail.fs` |
 | Ripple, drop, drip and distortion textures | `textures/` |
 
 ## Change how many, how big, how it's built (`engine/src/render/weather/`)

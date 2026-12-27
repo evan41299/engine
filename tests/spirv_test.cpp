@@ -123,6 +123,7 @@ int main() {
     program("snow", "engine:weather/shaders/snow.vs", "engine:weather/shaders/snow.fs", engine);
     program("shelter", "engine:weather/shaders/shelter.vs", "engine:weather/shaders/shelter.fs", engine);
     program("snowtop", "engine:weather/shaders/shelter.vs", "engine:weather/shaders/snowtop.fs", engine);
+    program("trail", "engine:weather/shaders/trail.vs", "engine:weather/shaders/trail.fs", engine);
     for (const char* inst : {static_cast<const char*>(nullptr), "INSTANCED"})
         program("Snow material", "engine:shaders/lit.vs", "engine:shaders/lit.fs", engine, "engine:weather/materials/Snow.material.glsl", inst);
     for (const char* pass : {"bloom.fs", "dof.fs", "screenfx.fs", "post.fs", "gi_resolve.fs", "clouds.fs", "clouds_composite.fs", "cloud_shadow.fs"})

@@ -44,7 +44,8 @@ struct Caps {
 
 // ---- frame state ----
 // Transmit: src + dst * src.alpha (a volume's light over what's behind, alpha its transmittance).
-enum class Blend { Alpha, Additive, Multiplied, AddColors, SubtractColors, Premultiplied, Transmit };
+/// Min and Sum are for data targets (float maps): the lower of the two values, or the two added (no alpha weighting).
+enum class Blend { Alpha, Additive, Multiplied, AddColors, SubtractColors, Premultiplied, Transmit, Min, Sum };
 /// Draws rlgl has batched so far (immediate mode, raylib's shapes and textures): before any direct draw or state change.
 void flush();
 void setBlending(bool on);      // colour blending at all (G-buffers hold data: off)

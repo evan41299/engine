@@ -100,7 +100,12 @@ vec3 normalOf(int i, int j) {
     float zm = valid(i, j - 1) && same(h, H(i, j - 1), cell) ? Y(i, j - 1) : y;
     return normalize(vec3(-(xp - xm) / (2.0 * cell), 1.0, -(zp - zm) / (2.0 * cell)));
 }
-uint fadeOf(int i, int j) { return 0x00FFFFFFu | (uint(snowAt[idx(i, j) * 2 + 1] * 255.0 + 0.5) << 24); }
+// RGBA8: red the snow's thickness (0..2 m), green and blue white, alpha how much it stands.
+uint colOf(int i, int j) {
+    uint thick = uint(clamp(snowAt[idx(i, j) * 2] * 0.5, 0.0, 1.0) * 255.0 + 0.5);
+    return thick | 0x00FFFF00u | (uint(snowAt[idx(i, j) * 2 + 1] * 255.0 + 0.5) << 24);
+}
+uint footOf(int i, int j) { return 0x00FFFF00u | (uint(snowAt[idx(i, j) * 2 + 1] * 255.0 + 0.5) << 24); } // a skirt's foot: no thickness
 
 void put(uint slot, int k, vec3 p, vec3 nrm, uint col) {
     uint v = slot * 3u + uint(k);
@@ -108,7 +113,7 @@ void put(uint slot, int k, vec3 p, vec3 nrm, uint col) {
     outNor[v * 3u] = nrm.x; outNor[v * 3u + 1u] = nrm.y; outNor[v * 3u + 2u] = nrm.z;
     outCol[v] = col;
 }
-void none(uint slot) { for (int k = 0; k < 3; ++k) put(slot, k, vec3(x0, 0.0, z0), vec3(0.0, 1.0, 0.0), 0x00FFFFFFu); }
+void none(uint slot) { for (int k = 0; k < 3; ++k) put(slot, k, vec3(x0, 0.0, z0), vec3(0.0, 1.0, 0.0), 0x00FFFF00u); }
 
 void main() {
     side = n + 1 + 2 * apron;
@@ -176,9 +181,9 @@ void main() {
         if (!ok) { none(id); return; }
         ivec2 c[4] = ivec2[4](ivec2(i, j), ivec2(i + 1, j), ivec2(i, j + 1), ivec2(i + 1, j + 1));
         int o0 = (id & 1u) == 0u ? 0 : 0, o1 = (id & 1u) == 0u ? 3 : 2, o2 = (id & 1u) == 0u ? 1 : 3; // (00 11 10) (00 01 11)
-        put(id, 0, posOf(c[o0].x, c[o0].y), normalOf(c[o0].x, c[o0].y), fadeOf(c[o0].x, c[o0].y));
-        put(id, 1, posOf(c[o1].x, c[o1].y), normalOf(c[o1].x, c[o1].y), fadeOf(c[o1].x, c[o1].y));
-        put(id, 2, posOf(c[o2].x, c[o2].y), normalOf(c[o2].x, c[o2].y), fadeOf(c[o2].x, c[o2].y));
+        put(id, 0, posOf(c[o0].x, c[o0].y), normalOf(c[o0].x, c[o0].y), colOf(c[o0].x, c[o0].y));
+        put(id, 1, posOf(c[o1].x, c[o1].y), normalOf(c[o1].x, c[o1].y), colOf(c[o1].x, c[o1].y));
+        put(id, 2, posOf(c[o2].x, c[o2].y), normalOf(c[o2].x, c[o2].y), colOf(c[o2].x, c[o2].y));
         return;
     }
     uint s = (id - cells) / 2u;
@@ -188,7 +193,7 @@ void main() {
     else { j0 = apron + m; j1 = apron + m + 1; i0 = i1 = sd == 2 ? apron : apron + n; outward = vec3(sd == 2 ? -1.0 : 1.0, 0.0, 0.0); }
     if (!valid(i0, j0) || !valid(i1, j1) || !same(H(i0, j0), H(i1, j1), cell) || max(S(i0, j0), S(i1, j1)) <= 0.0) { none(id); return; }
     vec3 t0 = posOf(i0, j0), t1 = posOf(i1, j1), b0 = vec3(t0.x, H(i0, j0), t0.z), b1 = vec3(t1.x, H(i1, j1), t1.z);
-    uint f0 = fadeOf(i0, j0), f1 = fadeOf(i1, j1);
-    if (((id - cells) & 1u) == 0u) { put(id, 0, b0, outward, f0); put(id, 1, b1, outward, f1); put(id, 2, t1, outward, f1); }
-    else { put(id, 0, b0, outward, f0); put(id, 1, t1, outward, f1); put(id, 2, t0, outward, f0); }
+    uint c0 = colOf(i0, j0), c1 = colOf(i1, j1), g0 = footOf(i0, j0), g1 = footOf(i1, j1);
+    if (((id - cells) & 1u) == 0u) { put(id, 0, b0, outward, g0); put(id, 1, b1, outward, g1); put(id, 2, t1, outward, c1); }
+    else { put(id, 0, b0, outward, g0); put(id, 1, t1, outward, c1); put(id, 2, t0, outward, c0); }
 }

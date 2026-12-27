@@ -182,15 +182,20 @@ SnowCap buildSnowTile(const SnowTileGrid& g, const SnowShape& s, const DriftFiel
         const auto at = [&](int qi, int qj) { return valid(qi, qj) && same(h, H(qi, qj), cell, cliff) ? Y(qi, qj) : y; };
         return Vector3Normalize({-(at(i + 1, j) - at(i - 1, j)) / (2.0f * cell), 1.0f, -(at(i, j + 1) - at(i, j - 1)) / (2.0f * cell)});
     };
-    const auto fade = [&](int i, int j) { return static_cast<unsigned char>(F[idx(i, j)] * 255.0f + 0.5f); };
-    const auto put = [&](size_t slot, int k, Vector3 p, Vector3 nrm, unsigned char alpha) {
+    // Colour: red the snow's thickness there (0..2 m: how far it can sink when something presses in), alpha how much it
+    // stands (dithered out where it thins).
+    struct Col { unsigned char thick, alpha; };
+    const auto col = [&](int i, int j) {
+        return Col{static_cast<unsigned char>(std::clamp(S[idx(i, j)] * 0.5f, 0.0f, 1.0f) * 255.0f + 0.5f), static_cast<unsigned char>(F[idx(i, j)] * 255.0f + 0.5f)};
+    };
+    const auto put = [&](size_t slot, int k, Vector3 p, Vector3 nrm, Col c) {
         const size_t v = slot * 3 + static_cast<size_t>(k);
         cap.positions[v * 3] = p.x, cap.positions[v * 3 + 1] = p.y, cap.positions[v * 3 + 2] = p.z;
         cap.normals[v * 3] = nrm.x, cap.normals[v * 3 + 1] = nrm.y, cap.normals[v * 3 + 2] = nrm.z;
-        cap.colors[v * 4] = cap.colors[v * 4 + 1] = cap.colors[v * 4 + 2] = 255, cap.colors[v * 4 + 3] = alpha;
+        cap.colors[v * 4] = c.thick, cap.colors[v * 4 + 1] = cap.colors[v * 4 + 2] = 255, cap.colors[v * 4 + 3] = c.alpha;
     };
     const auto none = [&](size_t slot) {
-        for (int k = 0; k < 3; ++k) put(slot, k, {g.x0, 0.0f, g.z0}, {0.0f, 1.0f, 0.0f}, 0);
+        for (int k = 0; k < 3; ++k) put(slot, k, {g.x0, 0.0f, g.z0}, {0.0f, 1.0f, 0.0f}, {0, 0});
     };
     const float diag = cell * 1.41421356f;
     for (int cj = 0; cj < n; ++cj)
@@ -208,7 +213,7 @@ SnowCap buildSnowTile(const SnowTileGrid& g, const SnowShape& s, const DriftFiel
             const int order[6] = {0, 3, 1, 0, 2, 3};                                // (00 11 10) (00 01 11): facing up
             for (int k = 0; k < 6; ++k) {
                 const int c = order[k];
-                put(slot + static_cast<size_t>(k / 3), k % 3, pos(qi[c], qj[c]), normal(qi[c], qj[c]), fade(qi[c], qj[c]));
+                put(slot + static_cast<size_t>(k / 3), k % 3, pos(qi[c], qj[c]), normal(qi[c], qj[c]), col(qi[c], qj[c]));
             }
         }
     const size_t skirts = static_cast<size_t>(n) * static_cast<size_t>(n) * 2;
@@ -224,9 +229,9 @@ SnowCap buildSnowTile(const SnowTileGrid& g, const SnowShape& s, const DriftFiel
                 continue;
             }
             const Vector3 t0 = pos(i0, j0), t1 = pos(i1, j1), b0{t0.x, H(i0, j0), t0.z}, b1{t1.x, H(i1, j1), t1.z};
-            const unsigned char f0 = fade(i0, j0), f1 = fade(i1, j1);
-            put(slot, 0, b0, out, f0), put(slot, 1, b1, out, f1), put(slot, 2, t1, out, f1);
-            put(slot + 1, 0, b0, out, f0), put(slot + 1, 1, t1, out, f1), put(slot + 1, 2, t0, out, f0);
+            const Col c0 = col(i0, j0), c1 = col(i1, j1), g0{0, c0.alpha}, g1{0, c1.alpha}; // the skirt's foot: on the ground
+            put(slot, 0, b0, out, g0), put(slot, 1, b1, out, g1), put(slot, 2, t1, out, c1);
+            put(slot + 1, 0, b0, out, g0), put(slot + 1, 1, t1, out, c1), put(slot + 1, 2, t0, out, c0);
         }
     return cap;
 }

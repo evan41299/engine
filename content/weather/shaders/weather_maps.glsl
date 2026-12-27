@@ -2,6 +2,7 @@
 // they're here and not in weather.glsl's @params). Used by weather.glsl and the Snow material (the raised snow caps).
 #include "engine:shaders/include/frame.glsl"
 #include "engine:shaders/include/dither.glsl"
+#include "trail.glsl"
 uniform sampler2D shelterMap;      // around the camera, the height of the highest surface over each spot + 10000 (Weather.cpp)
 #ifdef WEATHER_TEXTURES // where unit 17 exists and the shader has a sampler to spare (MaterialLibrary)
 uniform sampler2DArray weatherTex; // layers (engine:weather/textures): 0 ripples (r ring gradient, gb normal, a time offset),
@@ -99,6 +100,7 @@ float snowPatches(vec3 p, vec3 n, float noise, float wallNoise) {
 // ...as pixels: 0 or 1, a dithered edge (crisp, no blur), so it reads as pixel art at low render resolutions.
 float snowCoverage(vec3 p, vec3 n, float noise, float wallNoise) {
     float m = max(snowAmount(p, n, noise), snowPatches(p, n, noise, wallNoise));
+    m *= 1.0 - 0.6 * trailPressed(p); // trampled: packed thin, the ground showing through (dithered)
     return m >= 0.999 ? 1.0 : (m <= 0.001 ? 0.0 : step(ditherThreshold(gl_FragCoord.xy), m));
 }
 

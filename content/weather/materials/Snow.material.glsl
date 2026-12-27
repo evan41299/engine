@@ -2,8 +2,21 @@
 // and drifts, drawn by levels of detail. Solid, no dithered edge: it stands only where the snow painted on the surface
 // below is fully white, so whatever shows around it is white too. Shaded as World Settings > Weather > Shading says:
 // faceted (each triangle's own slope), smooth (the mound's normals), or pixel bands (the light stepped into a few
-// dithered bands: pixel-art lighting on smooth shapes). Where cover keeps it off it tapers away, dithered out. Not for use on your own meshes: the engine makes and draws these.
+// dithered bands: pixel-art lighting on smooth shapes). Bodies press tracks into it (the trail map: trail.glsl). Where cover keeps it off it tapers away, dithered out. Not for use on your own meshes: the engine makes and draws these.
 #include "engine:weather/shaders/weather_maps.glsl"
+
+#pragma vertex
+#include "engine:weather/shaders/trail.glsl"
+// Sunk where something pressed into it (the trail map: a body's collider went through), never below the ground under
+// it (its thickness: the vertex colour's red, 0..2 m). The lowest of five spots around the vertex, so a track narrower
+// than the snow's cells still pulls it down.
+void vertex(inout Vertex v) {
+    vec3 p = v.worldPos;
+    float c = min(trailCeiling(p), min(min(trailCeiling(p + vec3(0.25, 0.0, 0.0)), trailCeiling(p - vec3(0.25, 0.0, 0.0))),
+                                       min(trailCeiling(p + vec3(0.0, 0.0, 0.25)), trailCeiling(p - vec3(0.0, 0.0, 0.25)))));
+    if (c < p.y) v.worldPos.y = max(p.y - v.color.r * 2.0, c);
+}
+#pragma endvertex
 
 uniform bool twoSided = true; // @label(Two Sided) its inside drawn too, as snow: wherever it's open, it still reads closed
 
@@ -40,6 +53,7 @@ float noise = snowPatchNoise(base);
     shaded.normal = n;
     s.normal = n;
     s.albedo = vec3(0.86, 0.89, 0.94);
+    if (trailCeiling(i.worldPos) < i.worldPos.y + 0.06) s.albedo = vec3(0.66, 0.70, 0.78); // packed where it was pressed: crisp to the trail map's texel
     s.roughness = 0.8;
     s.metallic = 0.0;
     snowLook(s, shaded, 1.0);

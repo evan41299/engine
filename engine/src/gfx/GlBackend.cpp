@@ -74,6 +74,10 @@ void setBlend(Blend mode) {
                                   0x8006);
         return rlSetBlendMode(RL_BLEND_CUSTOM_SEPARATE);
     }
+    if (mode == Blend::Min || mode == Blend::Sum) {
+        rlSetBlendFactors(1 /* GL_ONE */, 1 /* GL_ONE */, mode == Blend::Min ? 0x8007 /* GL_MIN */ : 0x8006 /* GL_FUNC_ADD */);
+        return rlSetBlendMode(RL_BLEND_CUSTOM);
+    }
     rlSetBlendMode(static_cast<int>(mode)); // the others: same order as rlBlendMode
 }
 void setDepthTest(bool on) { on ? rlEnableDepthTest() : rlDisableDepthTest(); }

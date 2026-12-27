@@ -2227,6 +2227,45 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
     for (int f = 0; f < 5; ++f) reg.get<TransformComponent>(pushed).position.x += 1.0f, (void)settle();
     const SnowBuild after = pipeline.weather().lastSnowBuild();
     check(after.meshes == before.meshes && after.ms == before.ms, "a dynamic body pushed through the snow rebuilds none of it");
+    { // Deformation: a ball pressed into the snow leaves its shape in the trail map, and the track stays as it rolls on
+      // (near the camera: the map is 64 m around it).
+        const entt::entity ball = scene.create("Ball");
+        reg.get<TransformComponent>(ball).position = {-10.0f, 0.4f, -35.0f};
+        reg.emplace<RigidBody>(ball);
+        auto& col = reg.emplace<Collider>(ball);
+        col.shape = ColliderShape::Sphere, col.radius = 0.5f;
+        (void)pipeline.render(scene, 1.0f, cam, 160, 90);
+        const float under = pipeline.weather().trailCeilingForTest({-10.0f, 0.0f, -35.0f});
+        const float side = pipeline.weather().trailCeilingForTest({-10.0f + 0.45f, 0.0f, -35.0f});
+        const float beside = pipeline.weather().trailCeilingForTest({-10.0f + 0.7f, 0.0f, -35.0f});
+        for (int f = 0; f < 4; ++f) reg.get<TransformComponent>(ball).position.x += 0.5f, (void)pipeline.render(scene, 1.0f, cam, 160, 90);
+        const float behind = pipeline.weather().trailCeilingForTest({-10.0f, 0.0f, -35.0f});
+        std::printf("     trail: under a ball %.3f m, near its edge %.3f, beside it %.0g; where it was, after it rolled on %.3f\n", under, side, beside, behind);
+        check(std::abs(under - (-0.1f)) < 0.07f && side > under + 0.1f && side < 0.4f && beside > 1e8f, "a body pressing into the snow leaves its collider's shape (the trail map)");
+        check(std::abs(behind - under) < 0.01f, "...and the track stays where it was as it rolls on");
+        // On along a curve, then gone: what's left is its track, sunk and packed (darker) in the raised snow.
+        for (int f = 0; f < 16; ++f) {
+            auto& t = reg.get<TransformComponent>(ball).position;
+            t.x += 0.25f, t.z += 0.12f * std::sin(static_cast<float>(f) * 0.4f);
+            (void)pipeline.render(scene, 1.0f, cam, 160, 90);
+        }
+        scene.destroy(ball);
+        const Camera3D near{{-6.5f, 1.6f, -39.0f}, {-6.5f, 0.0f, -34.5f}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE};
+        const int w = 320, h = 180;
+        for (int f = 0; f < 3; ++f) (void)pipeline.render(scene, 1.0f, near, w, h);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, near, w, h));
+        if (const char* dir = std::getenv("RENDER_TEST_PNG")) ExportImage(img, TextFormat("%s/snow_track.png", dir));
+        const auto lum = [&](Vector3 at) { // the pixel where a world point lands (the image is upside down: GL rows)
+            const Vector2 sp = GetWorldToScreenEx(at, near, w, h);
+            const int x = std::clamp(static_cast<int>(sp.x), 0, w - 1), y = std::clamp(h - 1 - static_cast<int>(sp.y), 0, h - 1);
+            const auto* px = static_cast<const unsigned char*>(img.data) + (static_cast<size_t>(y) * w + x) * 4;
+            return (px[0] + px[1] + px[2]) / 3.0f;
+        };
+        const float track = lum({-7.0f, 0.0f, -35.0f}), snow = lum({-7.0f, 0.2f, -36.3f});
+        UnloadImage(img);
+        std::printf("     its track: %.0f, untouched snow beside it %.0f\n", track, snow);
+        check(track < snow - 15.0f, "...a track you can see: sunk and packed darker than the snow beside it");
+    }
     reg.get<TransformComponent>(moved).position.x += 0.5f;
     const SnowBuild one = settle();
     std::printf("     snow: %d tiles built at first; moving one box rebuilt %d (%.2f ms preparing, %.2f ms building)\n", all.meshes, one.meshes, one.prepareMs, one.buildMs);
@@ -2252,8 +2291,8 @@ void snowCapsCompute(AssetManager& assets, MaterialLibrary& materials) {
         bool same = cpu.positions.size() == gpu.positions.size() && cpu.colors.size() == gpu.colors.size() && !cpu.positions.empty();
         for (size_t k = 0; same && k < cpu.positions.size(); ++k)
             worst = std::max(worst, std::abs(cpu.positions[k] - gpu.positions[k])), worstN = std::max(worstN, std::abs(cpu.normals[k] - gpu.normals[k]));
-        for (size_t k = 3; same && k < cpu.colors.size(); k += 4) worstA = std::max(worstA, std::abs(cpu.colors[k] - gpu.colors[k]));
-        std::printf("     one tile from the same grid: CPU vs GPU differ by at most %.5f m, normals %.4f, fade %d/255\n", worst, worstN, worstA);
+        for (size_t k = 0; same && k < cpu.colors.size(); ++k) worstA = std::max(worstA, std::abs(cpu.colors[k] - gpu.colors[k])); // thickness, fade
+        std::printf("     one tile from the same grid: CPU vs GPU differ by at most %.5f m, normals %.4f, colours (thickness, fade) %d/255\n", worst, worstN, worstA);
         check(same && worst < 0.002f && worstN < 0.02f && worstA <= 2, "the compute shader builds the same snow from a grid as the CPU (lumps, drifts, normals, fade)");
     }
     struct Built {

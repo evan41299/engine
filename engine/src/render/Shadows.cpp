@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <tuple>
 
 #include <raymath.h>
 
@@ -103,18 +104,20 @@ void ShadowRenderer::gather(int tile, const Cascade& cs, bool staticOnly, Vector
         const Vector3 d = Vector3Subtract(p.center, cs.center);
         const float reach = cs.radius + p.radius;
         if (std::fabs(Vector3DotProduct(d, right)) > reach || std::fabs(Vector3DotProduct(d, up)) > reach) continue;
-        picked_.emplace_back(staticOnly && p.caster->farModel ? p.caster->farModel : p.caster->model, &p.caster->transform);
+        picked_.push_back({staticOnly && p.caster->farModel ? p.caster->farModel : p.caster->model, &p.caster->transform, p.caster->material});
     }
-    std::ranges::sort(picked_, {}, [](const auto& c) { return reinterpret_cast<uintptr_t>(c.first); }); // identical models side by side
+    // Identical models (and depth materials) side by side
+    std::ranges::sort(picked_, [](const Picked& a, const Picked& b) { return std::tie(a.model, a.material) < std::tie(b.model, b.material); });
     for (size_t k = 0; k < picked_.size();) {
-        const Model* m = picked_[k].first;
+        const Picked& head = picked_[k];
         const uint32_t first = instances_.size();
-        for (; k < picked_.size() && picked_[k].first == m; ++k) instances_.add(Instance::make(*picked_[k].second));
-        runs_.push_back({tile, m, first, instances_.size() - first});
+        for (; k < picked_.size() && picked_[k].model == head.model && picked_[k].material == head.material; ++k)
+            instances_.add(Instance::make(*picked_[k].transform));
+        runs_.push_back({tile, head.model, first, instances_.size() - first, head.material});
     }
 }
 
-void ShadowRenderer::drawRuns(std::span<const Cascade* const> tiles, int tileCount, int res) {
+void ShadowRenderer::drawRuns(std::span<const Cascade* const> tiles, int tileCount, int res, const DepthMaterials& depthMaterials) {
     const bool instancing = instancing_.enabled && instancedShader_.id;
     if (instancing) instances_.upload();
     int bound = -1;
@@ -128,6 +131,13 @@ void ShadowRenderer::drawRuns(std::span<const Cascade* const> tiles, int tileCou
             gfx::setViewMatrix(cs.view);
         }
         const Model& m = *r.model;
+        if (!r.material.empty() && depthMaterials) { // its vertices move: one by one with its own depth variant
+            const Material* dm = depthMaterials(r.material);
+            for (uint32_t i = r.first; i < r.first + r.count; ++i)
+                for (int k = 0; k < m.meshCount; ++k) gfx::drawMesh(m.meshes[k], dm ? *dm : material_, instances_.items()[i].matrix());
+            drawCalls_ += r.count * static_cast<uint32_t>(m.meshCount);
+            continue;
+        }
         if (instancing && static_cast<int>(r.count) >= std::max(instancing_.minBatch, 2)) {
             for (int k = 0; k < m.meshCount; ++k) instances_.draw(m.meshes[k], instancedMaterial_, r.first, r.count);
             drawCalls_ += static_cast<uint32_t>(m.meshCount), instancedDrawCalls_ += static_cast<uint32_t>(m.meshCount);
@@ -140,7 +150,7 @@ void ShadowRenderer::drawRuns(std::span<const Cascade* const> tiles, int tileCou
 }
 
 const ShadowFrame& ShadowRenderer::render(std::span<const Caster> casters, const Camera3D& view, float aspect, Vector3 lightDir,
-                                          const ShadowSettings& s, const shader::Reader& read) {
+                                          const ShadowSettings& s, const shader::Reader& read, const DepthMaterials& depthMaterials) {
     if (!tried_) compile(read);
     frame_.count = frame_.far = 0;
     drawCalls_ = instancedDrawCalls_ = 0;
@@ -204,7 +214,7 @@ const ShadowFrame& ShadowRenderer::render(std::span<const Caster> casters, const
         gather(n, *(maps[static_cast<size_t>(n)] = &far_.cascade), true, dir);
         ++farRedraws_;
     }
-    drawRuns(maps, tiles, res);
+    drawRuns(maps, tiles, res, depthMaterials);
     if (!s.farShadows) far_.valid = false;
     gfx::flush();
     gfx::setCulling(true);

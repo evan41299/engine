@@ -130,8 +130,9 @@ Unreal's material → material instance split, in GLSL:
 - **Vertex section**: code between `#pragma vertex` and `#pragma endvertex` goes into the vertex
   shader instead and defines `void vertex(inout Vertex v)` (object `position/normal/uv/color`,
   writable `worldPos/worldNormal`; `viewPos`, `viewForward`, `time` are there too). Such a material
-  stays out of the depth prepass, and its shadow uses the plain mesh, so turn `castShadow` off when
-  the shape moves a lot. Libraries for it:
+  stays out of the depth prepass. Its shadow follows it: the shadow maps draw it through its vertex
+  section too (a depth variant of the material, `shadow.vs`; billboards' shadows face the camera, as
+  they do). Libraries for it:
   - `include/billboard.glsl`: `faceCamera(v[, spin])` (parallel to the screen), `facePosition`
     (turned toward the eye), `faceAxis(v, axis)` and `faceUpright(v)` (turn only around an axis).
     The quad's size is the entity's X/Y scale. Any material can face the camera with three lines.
@@ -1188,7 +1189,7 @@ Keys: **1** drizzle, **2** rain, **3** downpour, **4** snow, **0** clear (the gr
 
 **Levels of detail and rebuilding** (Project Settings > Rendering > Snow; **Snow Detail Level** picks Low / Medium / High / Ultra: 1, 0.5, 0.25 or 0.125 m cells up close). Tiles out to **Snow LOD Distance** (12 m) use that cell size, twice as coarse out to twice that, and so on for five levels, then aren't raised at all (the painted snow is still there). If the total passes **Snow Triangle Budget** (200,000), everything goes a level coarser until it fits. Dynamic bodies (a RigidBody that isn't Static) aren't part of it, nor of the shelter map: snow and wet ground stay put when something is pushed or rolls over them. Moving a static object, or a world partition cell loading or unloading, rebuilds only the tiles within reach of it (moving one box in a test level rebuilds 9 of 144 tiles); changing the snow's shape rebuilds tiles in place. Either way it's nearest first, a few milliseconds a frame, with the old snow drawn until each new tile is ready, so nothing stalls, pops or blanks.
 
-**Deformation: tracks.** Moving bodies press into the snow. A **trail map** (512 x 512 texels, 12.5 cm each: 64 m around the camera, pinned to the world and scrolling as you move) keeps, per texel, the lowest point of anything that went through. Every dynamic or kinematic RigidBody presses in with its own collider, as a sphere, a capsule or a box, so a rolling ball leaves a ball-wide rut, a sliding crate a crate-shaped one, and a player its capsule. The raised snow sinks to it in the Snow material's vertex section, never below the ground under it, and the tracks are shaded as packed snow, crisp to the texel. The painted snow thins out where it's trampled. Snow falling fills tracks back in (about 3 cm a second at full snowfall). It costs one small draw per body near the camera and a texture read in the snow's shaders: no rebuilds and no read-backs. Tracks more than 32 m behind you are forgotten as the map scrolls.
+**Deformation: tracks.** Moving bodies press into the snow. A **trail map** (512 x 512 texels, 12.5 cm each: 64 m around the camera, pinned to the world and scrolling as you move) keeps, per texel, the lowest point of anything that went through. Every dynamic or kinematic RigidBody presses in with its own collider, as a sphere, a capsule or a box, so a rolling ball leaves a ball-wide rut, a sliding crate a crate-shaped one, and a player its capsule. The raised snow sinks to it in the Snow material's vertex section, never below the ground under it, and its shadow sinks with it. The tracks are shaded as packed snow (darker and bluer), crisp to the texel. The painted snow thins out where it's trampled. Snow falling fills tracks back in (about 3 cm a second at full snowfall). It costs one small draw per body near the camera and a texture read in the snow's shaders: no rebuilds and no read-backs. Tracks more than 32 m behind you are forgotten as the map scrolls.
 
 **Built on the CPU or the GPU** (Project Settings > Rendering > Snow Caps Built On: Auto / CPU / GPU):
 

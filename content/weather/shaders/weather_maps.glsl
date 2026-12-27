@@ -108,7 +108,8 @@ float snowCoverage(vec3 p, vec3 n, float noise, float wallNoise) {
 // sparkle where the sun glints off a crystal (each sparkles from some angles only, so they twinkle as you move).
 void snowLook(inout Surface s, SurfaceInput i, float m) {
     if (m <= 0.0) return;
-    s.albedo = mix(s.albedo, vec3(0.86, 0.89, 0.94), m);
+    // Packed where something went through (the trail map): darker and bluer, crisp to its texel.
+    s.albedo = mix(s.albedo, trailPressed(i.worldPos) > 0.5 ? vec3(0.40, 0.45, 0.55) : vec3(0.86, 0.89, 0.94), m);
     s.roughness = mix(s.roughness, 0.8, m);
     s.metallic *= 1.0 - m;
     s.normal = normalize(mix(s.normal, i.normal, m * 0.8));

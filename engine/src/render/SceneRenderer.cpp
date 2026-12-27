@@ -450,9 +450,12 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
                 if (d.ownBounds) // its sphere in model space (terrain transforms are translations)
                     c.sphere = {d.center.x - d.transform.m12, d.center.y - d.transform.m13, d.center.z - d.transform.m14, Vector3Length(d.extent)},
                     c.revision = d.revision;
+                if (materials_.movesVertices(d.renderer->material)) c.material = d.renderer->material;
             }
+        if (weather_.active()) materials_.setWeather(weather_); // this frame's maps (the snow's tracks) for vertex sections in the shadow pass
         const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
-        shadowed_ = shadows_.render(casters_, view, aspect, env_.lightDir, lighting_.shadows, read).count > 0;
+        const ShadowRenderer::DepthMaterials depth = [this](std::string_view key) { return materials_.bindDepth(key); };
+        shadowed_ = shadows_.render(casters_, view, aspect, env_.lightDir, lighting_.shadows, read, depth).count > 0;
         break;
     }
     }

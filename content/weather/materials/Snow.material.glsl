@@ -8,13 +8,13 @@
 #pragma vertex
 #include "engine:weather/shaders/trail.glsl"
 // Sunk where something pressed into it (the trail map: a body's collider went through), never below the ground under
-// it (its thickness: the vertex colour's red, 0..2 m). The lowest of five spots around the vertex, so a track narrower
+// it (its thickness: the vertex colour's red, 0..2 m). Packed (darker) where pressed: snowLook. The lowest of five spots around the vertex, so a track narrower
 // than the snow's cells still pulls it down.
 void vertex(inout Vertex v) {
     vec3 p = v.worldPos;
     float c = min(trailCeiling(p), min(min(trailCeiling(p + vec3(0.25, 0.0, 0.0)), trailCeiling(p - vec3(0.25, 0.0, 0.0))),
                                        min(trailCeiling(p + vec3(0.0, 0.0, 0.25)), trailCeiling(p - vec3(0.0, 0.0, 0.25)))));
-    if (c < p.y) v.worldPos.y = max(p.y - v.color.r * 2.0, c);
+    if (c < p.y) v.worldPos.y = max(p.y - v.color.r * 2.0 + 0.02, c); // a skin left on the ground: the painted snow under it doesn't show through
 }
 #pragma endvertex
 
@@ -53,7 +53,6 @@ float noise = snowPatchNoise(base);
     shaded.normal = n;
     s.normal = n;
     s.albedo = vec3(0.86, 0.89, 0.94);
-    if (trailCeiling(i.worldPos) < i.worldPos.y + 0.06) s.albedo = vec3(0.66, 0.70, 0.78); // packed where it was pressed: crisp to the trail map's texel
     s.roughness = 0.8;
     s.metallic = 0.0;
     snowLook(s, shaded, 1.0);

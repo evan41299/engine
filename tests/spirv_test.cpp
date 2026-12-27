@@ -70,8 +70,10 @@ std::string firstError(const std::string& log, const shader::Build& b) {
 
 void program(const std::string& name, const std::string& vsKey, const std::string& fsKey, const shader::Reader& read,
              const std::string& material = {}, const char* define = nullptr) {
-    auto vs = shader::preprocess(vsKey, read, shader::Dialect::Vulkan450, vsKey.ends_with("lit.vs") ? material : std::string{});
-    auto fsb = shader::preprocess(fsKey, read, shader::Dialect::Vulkan450, material);
+    const bool depth = vsKey.ends_with("shadow.vs") && !material.empty(); // a material's shadow depth variant (MaterialLibrary::bindDepth)
+    auto vs = shader::preprocess(vsKey, read, shader::Dialect::Vulkan450, vsKey.ends_with("lit.vs") || depth ? material : std::string{});
+    auto fsb = shader::preprocess(fsKey, read, shader::Dialect::Vulkan450, depth ? std::string{} : material);
+    if (depth) vs.code.insert(vs.code.find('\n') + 1, "#define MATERIAL_DEPTH\n");
     std::string what;
     for (const auto* b : {&vs, &fsb})
         for (const auto& p : b->problems) what = p.file + ":" + std::to_string(p.line) + ": " + p.message;
@@ -125,7 +127,8 @@ int main() {
     program("snowtop", "engine:weather/shaders/shelter.vs", "engine:weather/shaders/snowtop.fs", engine);
     program("trail", "engine:weather/shaders/trail.vs", "engine:weather/shaders/trail.fs", engine);
     for (const char* inst : {static_cast<const char*>(nullptr), "INSTANCED"})
-        program("Snow material", "engine:shaders/lit.vs", "engine:shaders/lit.fs", engine, "engine:weather/materials/Snow.material.glsl", inst);
+        program("Snow material", "engine:shaders/lit.vs", "engine:shaders/lit.fs", engine, "engine:weather/materials/Snow.material.glsl", inst),
+        program("Snow material shadow", "engine:shaders/shadow.vs", "engine:shaders/shadow.fs", engine, "engine:weather/materials/Snow.material.glsl", inst);
     for (const char* pass : {"bloom.fs", "dof.fs", "screenfx.fs", "post.fs", "gi_resolve.fs", "clouds.fs", "clouds_composite.fs", "cloud_shadow.fs"})
         program(pass, "engine:shaders/post.vs", std::string("engine:shaders/") + pass, engine, pass == std::string("post.fs") ? "engine:post/CRT.post.glsl" : "");
     for (const char* pass : {"swaggi_gtao.fs", "swaggi_ao_blur.fs"}) program(pass, "engine:shaders/post.vs", std::string("swaggi:") + pass, engine);
@@ -136,8 +139,11 @@ int main() {
     for (const auto& src : sources) {
         const auto read = reader(src.root);
         for (const auto& key : materialKeys(src.root / "materials", src.prefix + "materials/", ".material.glsl"))
-            for (const char* inst : {static_cast<const char*>(nullptr), "INSTANCED"})
+            for (const char* inst : {static_cast<const char*>(nullptr), "INSTANCED"}) {
                 program(key, "engine:shaders/lit.vs", "engine:shaders/lit.fs", read, key, inst);
+                if (const auto text = read(key); text && shader::hasVertexSection(*text)) // its shadow follows its vertex section
+                    program(key + " shadow", "engine:shaders/shadow.vs", "engine:shaders/shadow.fs", read, key, inst);
+            }
         for (const auto& key : materialKeys(src.root / "post", src.prefix + "post/", ".post.glsl"))
             program(key, "engine:shaders/post.vs", "engine:shaders/post.fs", read, key);
     }

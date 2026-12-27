@@ -2244,9 +2244,11 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
         check(std::abs(under - (-0.1f)) < 0.07f && side > under + 0.1f && side < 0.4f && beside > 1e8f, "a body pressing into the snow leaves its collider's shape (the trail map)");
         check(std::abs(behind - under) < 0.01f, "...and the track stays where it was as it rolls on");
         // On along a curve, then gone: what's left is its track, sunk and packed (darker) in the raised snow.
+        std::vector<Vector3> path;
         for (int f = 0; f < 16; ++f) {
             auto& t = reg.get<TransformComponent>(ball).position;
             t.x += 0.25f, t.z += 0.12f * std::sin(static_cast<float>(f) * 0.4f);
+            path.push_back({t.x, 0.0f, t.z});
             (void)pipeline.render(scene, 1.0f, cam, 160, 90);
         }
         scene.destroy(ball);
@@ -2261,10 +2263,28 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
             const auto* px = static_cast<const unsigned char*>(img.data) + (static_cast<size_t>(y) * w + x) * 4;
             return (px[0] + px[1] + px[2]) / 3.0f;
         };
-        const float track = lum({-7.0f, 0.0f, -35.0f}), snow = lum({-7.0f, 0.2f, -36.3f});
+        const auto along = [&](float dz, float y) { // the mean along its path, or beside it (towards the camera)
+            float sum = 0.0f;
+            for (const Vector3& q : path) sum += lum({q.x, y, q.z + dz});
+            return sum / static_cast<float>(path.size());
+        };
+        const float track = along(0.0f, 0.02f), snow = along(-1.5f, 0.2f);
         UnloadImage(img);
         std::printf("     its track: %.0f, untouched snow beside it %.0f\n", track, snow);
         check(track < snow - 15.0f, "...a track you can see: sunk and packed darker than the snow beside it");
+        // Its shadow sinks with it: the shadow maps draw the snow with its vertex section too, so the track's floor isn't
+        // shaded by the snow that was there before (the Shadows view: white = lit).
+        ViewOptions v;
+        v.mode = ViewMode::Shadows;
+        pipeline.setView(v);
+        for (int f = 0; f < 2; ++f) (void)pipeline.render(scene, 1.0f, near, w, h);
+        img = LoadImageFromTexture(pipeline.render(scene, 1.0f, near, w, h));
+        if (const char* dir = std::getenv("RENDER_TEST_PNG")) ExportImage(img, TextFormat("%s/snow_track_shadows.png", dir));
+        const float lit = along(0.0f, 0.02f);
+        UnloadImage(img);
+        pipeline.setView({});
+        std::printf("     the track's floor in the Shadows view: %.0f\n", lit);
+        check(lit > 200.0f, "...and the shadows sink with it: its floor isn't shaded by the snow that was there");
     }
     reg.get<TransformComponent>(moved).position.x += 0.5f;
     const SnowBuild one = settle();

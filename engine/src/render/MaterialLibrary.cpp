@@ -190,13 +190,16 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     };
     const auto dialect = shader::native();
     const bool post = material::isPost(p.key); // post effects go into the full-screen template instead
-    auto vs = shader::preprocess(std::string(post ? kPostVertexTemplate : kVertexTemplate), reader, dialect, post ? std::string() : p.key);
-    auto fsb = shader::preprocess(std::string(post ? kPostFragmentTemplate : kFragmentTemplate), reader, dialect, p.key);
+    const auto vsTemplate = post ? kPostVertexTemplate : p.depthVariant ? std::string_view("engine:shaders/shadow.vs") : kVertexTemplate;
+    const auto fsTemplate = post ? kPostFragmentTemplate : p.depthVariant ? std::string_view("engine:shaders/shadow.fs") : kFragmentTemplate;
+    auto vs = shader::preprocess(std::string(vsTemplate), reader, dialect, post ? std::string() : p.key);
+    auto fsb = shader::preprocess(std::string(fsTemplate), reader, dialect, p.depthVariant ? std::string() : p.key);
     if (p.instancedVariant) vs.code = withDefine(std::move(vs.code), "INSTANCED"), fsb.code = withDefine(std::move(fsb.code), "INSTANCED");
+    if (p.depthVariant) vs.code = withDefine(std::move(vs.code), "MATERIAL_DEPTH");
     // The rain's surface textures (an array sampler) only where there's a unit for them: an array sampler left on unit 0
     // beside 2D ones would fail every draw.
     // ...and only if the shader stays within the samplers a shader may use (a material with many maps of its own may not).
-    if (gfx::caps().boundUnits > kWeatherTexUnit && samplerCount(fsb.code) <= gfx::caps().textureUnits) // weatherTex is counted already
+    if (!p.depthVariant && gfx::caps().boundUnits > kWeatherTexUnit && samplerCount(fsb.code) <= gfx::caps().textureUnits) // weatherTex is counted already
         fsb.code = withDefine(std::move(fsb.code), "WEATHER_TEXTURES");
 
     p.diagnostics = vs.problems;
@@ -232,8 +235,10 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
 
     p.failed = !ok;
     if (!ok) {
-        TraceLog(LOG_WARNING, "MATERIAL: '%s'%s failed to compile%s", p.key.c_str(), p.instancedVariant ? " (instanced)" : "",
-                 p.valid && !p.instancedVariant ? ", keeping the last working version" : (p.instancedVariant ? ": drawing it without instancing" : ""));
+        const bool variant = p.instancedVariant || p.depthVariant;
+        TraceLog(LOG_WARNING, "MATERIAL: '%s'%s failed to compile%s", p.key.c_str(), p.instancedVariant ? " (instanced)" : p.depthVariant ? " (shadow depth)" : "",
+                 p.valid && !variant ? ", keeping the last working version"
+                                     : (p.instancedVariant ? ": drawing it without instancing" : p.depthVariant ? ": its shadow doesn't follow its vertex section" : ""));
         return p;
     }
 
@@ -245,6 +250,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     // material moves: the prepass would draw where the mesh was).
     p.clips = source && (source->find("alphaClip") != std::string::npos || source->find("discard") != std::string::npos ||
                          shader::hasVertexSection(*source));
+    p.movesVertices = source && shader::hasVertexSection(*source);
     p.blend = source ? shader::blendOf(*source) : shader::Blend::Opaque;
     p.clips = p.clips || p.blend != shader::Blend::Opaque;
     p.locs.assign(p.params.size(), -1);
@@ -269,7 +275,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     p.boundInstance = nullptr;
     p.boundFrame = 0;
     ++p.revision;
-    TraceLog(LOG_INFO, "MATERIAL: compiled '%s'%s (%zu parameters)", p.key.c_str(), p.instancedVariant ? " (instanced)" : "", p.params.size());
+    TraceLog(LOG_INFO, "MATERIAL: compiled '%s'%s (%zu parameters)", p.key.c_str(), p.instancedVariant ? " (instanced)" : p.depthVariant ? " (shadow depth)" : "", p.params.size());
     return p;
 }
 
@@ -604,6 +610,32 @@ MaterialProgram* MaterialLibrary::variant(MaterialProgram& p) {
     return p.instanced->valid ? p.instanced.get() : nullptr;
 }
 
+MaterialProgram* MaterialLibrary::depthVariant(MaterialProgram& p) {
+    if (!p.valid || !p.movesVertices) return nullptr;
+    if (!p.depth || p.depthFrom != p.revision) {
+        if (!p.depth) p.depth = std::make_unique<MaterialProgram>();
+        MaterialProgram& v = *p.depth;
+        v.key = p.key;
+        v.depthVariant = true;
+        if (v.valid) gfx::unloadProgram(v.shader), v.valid = false; // broken: the plain depth shader (undisplaced) instead
+        compileInto(v, {});
+        p.depthFrom = p.revision;
+    }
+    return p.depth->valid ? p.depth.get() : nullptr;
+}
+
+bool MaterialLibrary::movesVertices(std::string_view instanceKey) {
+    MaterialInstance* inst = nullptr;
+    return resolve(instanceKey, inst).movesVertices;
+}
+
+const Material* MaterialLibrary::bindDepth(std::string_view instanceKey) {
+    if (!scratch_.maps) scratch_ = LoadMaterialDefault();
+    MaterialInstance* inst = nullptr;
+    MaterialProgram* p = depthVariant(resolve(instanceKey, inst));
+    return p ? &bindProgram(p, inst, WHITE) : nullptr;
+}
+
 bool MaterialLibrary::instanceable(std::string_view instanceKey) {
     MaterialInstance* inst = nullptr;
     return variant(resolve(instanceKey, inst)) != nullptr;
@@ -662,7 +694,10 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
     MaterialProgram* p = &resolve(instanceKey, inst);
     if (instanced)
         if (MaterialProgram* v = variant(*p)) p = v;
+    return bindProgram(p, inst, tint);
+}
 
+const Material& MaterialLibrary::bindProgram(MaterialProgram* p, MaterialInstance* inst, Color tint) {
     for (int i = 0; i < kMaxMaps; ++i) scratch_.maps[i].texture = Texture2D{};
     scratch_.maps[MATERIAL_MAP_DIFFUSE].texture = {gfx::whiteTexture(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
     scratch_.maps[MATERIAL_MAP_DIFFUSE].color = tint;

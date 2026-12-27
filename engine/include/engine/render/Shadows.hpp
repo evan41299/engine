@@ -1,5 +1,7 @@
 #pragma once
 #include <array>
+#include <functional>
+#include <string_view>
 #include <span>
 #include <vector>
 #include <unordered_map>
@@ -63,7 +65,10 @@ public:
         const Model* farModel = nullptr; // what the far map draws (a coarse LOD); null: `model`
         Vector4 sphere{0.0f, 0.0f, 0.0f, -1.0f}; // the model's bounding sphere if known (w >= 0); else measured once per mesh
         uint64_t revision = 0;                    // bumped when the model's contents change in place (terrain): redraws the far map
+        std::string_view material{}; // a material instance whose vertex section moves its vertices (snow sinking into tracks, wind): drawn with its depth variant
     };
+    /// The depth material for a caster's `material` (MaterialLibrary::bindDepth), or null for the plain depth shader.
+    using DepthMaterials = std::function<const Material*(std::string_view)>;
 
     ShadowRenderer() = default;
     ~ShadowRenderer();
@@ -73,7 +78,7 @@ public:
     /// Fits cascades and draws every caster into them; `read` loads engine:shaders/shadow.vs/.fs.
     /// Returns the frame for MaterialLibrary::setShadows (count 0 when nothing could be drawn).
     const ShadowFrame& render(std::span<const Caster> casters, const Camera3D& view, float aspect, Vector3 lightDir,
-                              const ShadowSettings& s, const shader::Reader& read);
+                              const ShadowSettings& s, const shader::Reader& read, const DepthMaterials& depthMaterials = {});
     /// Identical casters in a map draw as one instanced call (on by default).
     void setInstancing(const InstancingSettings& s) noexcept { instancing_ = s; }
     /// Frees the atlas (e.g. when shadows are switched off).
@@ -106,9 +111,15 @@ private:
         int tile;
         const Model* model;
         uint32_t first, count;
+        std::string_view material; // non-empty: drawn one by one with its depth material
     };
     std::vector<Run> runs_;
-    std::vector<std::pair<const Model*, const Matrix*>> picked_; // scratch: one tile's casters
+    struct Picked {
+        const Model* model;
+        const Matrix* transform;
+        std::string_view material;
+    };
+    std::vector<Picked> picked_; // scratch: one tile's casters
     bool tried_ = false, valid_ = false;
     unsigned fbo_ = 0;
     Texture2D depth_{};
@@ -127,7 +138,7 @@ private:
     } far_;
     uint32_t farRedraws_ = 0;
     void gather(int tile, const Cascade& cs, bool staticOnly, Vector3 dir); // into runs_/instances_
-    void drawRuns(std::span<const Cascade* const> tiles, int tileCount, int res);
+    void drawRuns(std::span<const Cascade* const> tiles, int tileCount, int res, const DepthMaterials& depthMaterials);
 };
 
 } // namespace eng

@@ -42,6 +42,8 @@ struct MaterialProgram {
     std::vector<std::string> files;              // every file it's built from (hot reload)
     uint64_t revision = 0;                       // bumps on every successful compile
     bool instancedVariant = false;               // compiled with INSTANCED (per-instance model, tint, LOD fade)
+    bool depthVariant = false;                   // its vertex section in the shadow depth template (shadow.vs/.fs)
+    bool movesVertices = false;                  // has a vertex section (`#pragma vertex`)
 
     // internal
     std::vector<int> locs;  // per param
@@ -54,6 +56,8 @@ struct MaterialProgram {
     float boundLodLevel = 0.0f;
     std::unique_ptr<MaterialProgram> instanced; // the INSTANCED variant, compiled on first instanced use
     uint64_t instancedFrom = 0;                 // the revision it was compiled from (stale after a recompile)
+    std::unique_ptr<MaterialProgram> depth;     // the depth variant (shadow maps), compiled on first use
+    uint64_t depthFrom = 0;
 };
 
 /// Parameter overrides of a material (a .mat.json, or an implicit one for a bare material).
@@ -175,6 +179,11 @@ public:
     /// Whether draws with this material instance can be instanced: its INSTANCED variant compiles
     /// (it does unless the material's code relies on per-draw uniforms). Compiles it on first ask.
     bool instanceable(std::string_view instanceKey);
+    /// Its vertex section moves vertices (`#pragma vertex`): shadow maps must draw it with bindDepth, not a plain depth shader.
+    [[nodiscard]] bool movesVertices(std::string_view instanceKey);
+    /// For shadow maps: the instance's vertex section in the depth template, its uniforms and engine textures bound (as
+    /// bind). Null if it has no vertex section or that variant doesn't compile. Shared scratch, as bind's.
+    const Material* bindDepth(std::string_view instanceKey);
 
     /// What GI sees on surfaces using this material or instance: its own override, else derived from
     /// the material's parameters (material::deriveGI). Not yet multiplied by a MeshRenderer tint.
@@ -188,6 +197,8 @@ public:
 private:
     MaterialProgram& compileInto(MaterialProgram& p, const std::unordered_map<std::string, std::string>& overlay);
     MaterialProgram* variant(MaterialProgram& p); // its INSTANCED variant if that works, else null
+    MaterialProgram* depthVariant(MaterialProgram& p); // its depth variant if it has a vertex section and that works
+    const Material& bindProgram(MaterialProgram* p, MaterialInstance* inst, Color tint);
     MaterialProgram& resolve(std::string_view instanceKey, MaterialInstance*& inst);
     void upload(MaterialProgram& p, MaterialInstance& inst);
     bool loadInstance(MaterialInstance& inst);

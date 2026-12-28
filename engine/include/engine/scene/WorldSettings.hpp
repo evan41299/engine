@@ -114,6 +114,8 @@ struct WeatherSettings {
     float trampleEdge = 0.3f;   // m: how far a track's edge blends from packed into fresh snow (0: crisp to the trail map's 12.5 cm)
     bool trampleDither = true;  // blend the edge with a dither pattern (pixel art); off: a smooth gradient
     float trampleThinning = 0.6f; // 0 .. 1: how much painted snow thins where trampled (the ground showing through)
+    float meltWater = 0.8f;     // 0 .. 1: how wet snow melting leaves the ground (puddles fill where it lay longest)
+    float meltDrySeconds = 120.0f; // s: how long that takes to dry off
     float shafts = 1.0f;        // 0 .. 2: how visible rain curtains under distant clouds are
 };
 
@@ -127,6 +129,7 @@ void visitFields(T& w, F&& f) {
     f("snowPatchScale", w.snowPatchScale), f("snowPatchEdge", w.snowPatchEdge), f("snowLumps", w.snowLumps),
       f("snowLumpSize", w.snowLumpSize), f("snowRim", w.snowRim), f("snowSides", w.snowSides), f("snowSideIntensity", w.snowSideIntensity), f("snowDrifts", w.snowDrifts), f("snowShading", w.snowShading), f("snowBands", w.snowBands);
     f("trampleColor", w.trampleColor), f("trampleEdge", w.trampleEdge), f("trampleDither", w.trampleDither), f("trampleThinning", w.trampleThinning);
+    f("meltWater", w.meltWater), f("meltDrySeconds", w.meltDrySeconds);
 }
 
 /// World partition: the level is a grid of cells (the terrain's tiles); during Play, entities in cells

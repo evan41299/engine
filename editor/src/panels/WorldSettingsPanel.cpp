@@ -242,6 +242,10 @@ void worldSettings(EditorContext& ctx, bool* open) {
         ImGui::SetItemTooltip("Blend the edge with a dither pattern (pixel art); off: a smooth gradient");
         done |= edit(changed, [&] { return ui::SliderFloat("Trampled Thinning", &wt.trampleThinning, 0.0f, 1.0f); });
         ImGui::SetItemTooltip("How much painted snow (on pavements, flat ground) thins where trampled, the ground showing through");
+        done |= edit(changed, [&] { return ui::SliderFloat("Melt Water", &wt.meltWater, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("How wet melting snow leaves the ground: puddles fill where it lay longest (they share its patches)");
+        done |= edit(changed, [&] { return ui::SliderFloat("Melt Dries In", &wt.meltDrySeconds, 5.0f, 600.0f, "%.0f s", ImGuiSliderFlags_Logarithmic); });
+        ImGui::SetItemTooltip("How long the melt water takes to dry off");
         done |= edit(changed, [&] { return ui::SliderFloat("Lumps", &wt.snowLumps, 0.0f, 1.0f); });
         ImGui::SetItemTooltip("How lumpy the snow's surface is: smooth mounds and hollows");
         done |= edit(changed, [&] { return ui::SliderFloat("Lump Size", &wt.snowLumpSize, 0.25f, 20.0f, "%.2f m", ImGuiSliderFlags_Logarithmic); });

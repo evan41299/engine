@@ -15,7 +15,7 @@
 
 namespace eng {
 
-RenderPipeline::RenderPipeline(MaterialLibrary& materials) : renderer_(materials), post_(materials), buffers_(materials), clouds_(materials), weather_(materials) {
+RenderPipeline::RenderPipeline(MaterialLibrary& materials) : renderer_(materials), post_(materials), buffers_(materials), clouds_(materials), weather_(materials), interaction_(materials), materials_(materials) {
     gfx::useClipPlanes(); // also where there's no Application (tests, tools)
 }
 
@@ -36,6 +36,7 @@ void RenderPipeline::configure(const ProjectSettings& s) {
     gfx::setClipPlanes(s.nearPlane, s.farPlane);
     weather_.setSnowBuilder(static_cast<SnowBuilder>(std::clamp(s.snowCaps, 0, 2)));
     weather_.setSnowDetail({s.snowDetail, s.snowLodDistance, s.snowBudget, 4.0, s.snowMinSize});
+    interaction_.configure({s.interactionResolution, s.interactionCoverage});
 }
 
 void RenderPipeline::setView(const ViewOptions& view) {
@@ -72,6 +73,11 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     const bool weatherOn = scene.world().weather.enabled && renderer_.view().weather;
     if (weatherOn) renderer_.setWeather(weather_.prepare(scene, camera));
     else weather_.release();
+    // The interaction map: only the channels something asks for this frame (none: no map at all).
+    InteractionRequest interact;
+    if (weatherOn) interact = weather_.interactionRequest();
+    interaction_.update(scene, camera, interact);
+    materials_.setInteraction(interaction_.frame());
     renderer_.setEngineDraws(weatherOn && renderer_.view().snowCaps ? &weather_.snowDraws() : nullptr);
     {
         ENG_PROFILE_GPU("Lighting Passes");

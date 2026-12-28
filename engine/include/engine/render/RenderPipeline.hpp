@@ -11,6 +11,7 @@
 #include "engine/render/SceneRenderer.hpp"
 #include "engine/render/ViewBuffers.hpp"
 #include "engine/render/weather/Weather.hpp"
+#include "engine/render/InteractionMap.hpp"
 
 namespace eng {
 
@@ -61,6 +62,8 @@ public:
     [[nodiscard]] SceneRenderer& scene() noexcept { return renderer_; }
     [[nodiscard]] const WeatherRenderer& weather() const noexcept { return weather_; }
     [[nodiscard]] WeatherRenderer& weather() noexcept { return weather_; }
+    /// What moving bodies did around the camera (tracks, ripples): written for what's asked of it this frame.
+    [[nodiscard]] const InteractionMap& interaction() const noexcept { return interaction_; }
     [[nodiscard]] const Resolution& resolution() const noexcept { return resolution_; }
 
 private:
@@ -69,6 +72,8 @@ private:
     ViewBuffers buffers_;
     CloudRenderer clouds_;
     WeatherRenderer weather_;
+    InteractionMap interaction_; // after weather_: it asks what to write
+    MaterialLibrary& materials_;
     Resolution resolution_;
     RenderTexture2D plain_{}; // when post processing is off
     LightingSettings lighting_; // the project's, before the view's show flags

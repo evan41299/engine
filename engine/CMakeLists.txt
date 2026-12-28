@@ -64,6 +64,7 @@ add_library(engine STATIC
     src/scene/SceneSubsystem.cpp
     src/plugin/Plugins.cpp
     src/scene/WorldPartition.cpp
+    src/render/InteractionMap.cpp
     src/render/MaterialLibrary.cpp
     src/render/Astronomy.cpp
     src/render/GameView.cpp

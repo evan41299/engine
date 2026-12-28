@@ -1,6 +1,6 @@
 #version 450
-// The snow's trail map (Weather.cpp, trail.glsl): one quad over a stretch of it, in world texels (rect), drawn where
-// those texels sit in the wrapping 512 x 512 map (shift: the multiple of 512 taken off).
+// The interaction map (InteractionMap.cpp, include/interaction.glsl): one quad over a stretch of it, in world texels
+// (rect), drawn where those texels sit in the wrapping map (shift: the multiple of res taken off).
 uniform vec4 rect;   // world texels: x0, z0, x1, z1
 uniform vec2 shift;  // texels taken off to land in the map
 uniform float res;   // the map's texels a side

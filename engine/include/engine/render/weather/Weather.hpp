@@ -1,6 +1,8 @@
 #pragma once
 #include <array>
 #include <limits>
+
+#include "engine/render/InteractionMap.hpp"
 #include <memory>
 #include <unordered_map>
 #include <cstdint>
@@ -86,8 +88,9 @@ public:
     /// Tests: tile (ix, iz)'s height grid at a level of detail as the GPU renders it, or the CPU rasterizes it (after a
     /// prepare(), from the static meshes it found).
     [[nodiscard]] SnowTileGrid tileTopsForTest(int ix, int iz, int lod, bool gpu);
-    /// Tests: the trail map at p (the lowest bottom of what pressed in there; 1e9 nothing), read back. Slow.
-    [[nodiscard]] float trailCeilingForTest(Vector3 p) const;
+    /// What the weather needs from the interaction map this frame (after prepare): the snow's tracks while snow lies,
+    /// the water while the ground's wet (puddles ripple).
+    [[nodiscard]] const InteractionRequest& interactionRequest() const noexcept { return request_; }
 
 private:
     bool ready();
@@ -103,13 +106,9 @@ private:
     void drawShelter(const Scene& scene, Vector2 corner, float baseY, Vector2 slope);
     MaterialLibrary& materials_;
     Shader shelter_{}, rain_{}, snow_{};
-    // The snow's trail map (trail.glsl): what pressed into the snow around the camera.
-    void updateTrail(const Scene& scene, const Camera3D& camera);
-    void trailQuad(int x0, int z0, int x1, int z1); // the bound trail program over these world texels (wrapping)
-    RenderTexture2D trail_{};
-    Shader trailShader_{};
-    int trailX_ = std::numeric_limits<int>::min(), trailZ_ = 0; // its corner, in world texels
-    double trailTime_ = -1.0;
+    InteractionRequest request_;
+    double meltTime_ = -1.0; // melt water: what melting snow has left wet (dries off), and the cover last frame
+    float melt_ = 0.0f, lastCover_ = -1.0f;
     bool tried_ = false;
     RenderTexture2D shelterMap_{};
     Vector4 shelterArea_{};

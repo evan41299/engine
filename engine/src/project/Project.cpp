@@ -313,6 +313,8 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             s.snowLodDistance = std::clamp(it->value("snowLodDistance", s.snowLodDistance), 1.0f, 500.0f);
             s.snowBudget = std::clamp(it->value("snowBudget", s.snowBudget), 1000, 5000000);
             s.snowMinSize = std::clamp(it->value("snowMinSize", s.snowMinSize), 0.0f, 20.0f);
+            s.interactionResolution = std::clamp(it->value("interactionResolution", s.interactionResolution), 128, 2048);
+            s.interactionCoverage = std::clamp(it->value("interactionCoverage", s.interactionCoverage), 8.0f, 1024.0f);
             {
                 const std::string b = it->value("snowCaps", std::string("auto"));
                 s.snowCaps = b == "cpu" ? 1 : b == "gpu" ? 2 : 0;
@@ -385,7 +387,7 @@ bool Project::save(std::string* error) const {
                  {"settings",
                   {{"physicsRate", s.physicsRate}, {"physicsSubSteps", s.physicsSubSteps}, {"scriptRate", s.scriptRate}, {"keepPlayChanges", s.keepPlayChanges}, {"workerThreads", s.workerThreads}, {"localPlayers", s.localPlayers}, {"maxPlayers", s.maxPlayers},
                    {"splitScreen", s.splitScreen}, {"allowLeaving", s.allowLeaving}, {"splitScreenGI", s.splitScreenGI}, {"splitLayout", s.splitLayout == SplitLayout::Stacked ? "stacked" : "sideBySide"},
-                   {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated}, {"nearPlane", s.nearPlane}, {"farPlane", s.farPlane}, {"snowCaps", s.snowCaps == 1 ? "cpu" : s.snowCaps == 2 ? "gpu" : "auto"}, {"snowDetail", s.snowDetail}, {"snowLodDistance", s.snowLodDistance}, {"snowBudget", s.snowBudget}, {"snowMinSize", s.snowMinSize},
+                   {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated}, {"nearPlane", s.nearPlane}, {"farPlane", s.farPlane}, {"snowCaps", s.snowCaps == 1 ? "cpu" : s.snowCaps == 2 ? "gpu" : "auto"}, {"snowDetail", s.snowDetail}, {"snowLodDistance", s.snowLodDistance}, {"snowBudget", s.snowBudget}, {"snowMinSize", s.snowMinSize}, {"interactionResolution", s.interactionResolution}, {"interactionCoverage", s.interactionCoverage},
                    {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
                    {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen},
                    {"antiAliasing", kAntiAliasingNames[static_cast<size_t>(s.antiAliasing)]}, {"depthPrepass", s.depthPrepass},

@@ -1,3 +1,4 @@
+#include <cmath>
 #include "ui/NumberFields.hpp"
 #include "RenderSettingsUI.hpp"
 
@@ -131,6 +132,17 @@ bool RenderSettingsUI::meshes(ProjectSettings& s) {
     done |= ImGui::IsItemDeactivatedAfterEdit();
     ImGui::SetItemTooltip("Things narrower than this (across, seen from above) get no raised snow, only the painted-on\n"
                           "snow (crates, barrels, bins, benches): far fewer chunks to build and draw. 0: everything");
+    ImGui::SeparatorText("Interaction Map");
+    {
+        int k = std::clamp(static_cast<int>(std::lround(std::log2(static_cast<float>(s.interactionResolution)))) - 7, 0, 4);
+        if (ImGui::Combo("Resolution##interaction", &k, "128\0" "256\0" "512\0" "1024\0" "2048\0")) s.interactionResolution = 128 << k, done = true;
+    }
+    ImGui::SetItemTooltip("Texels a side of the map moving bodies write into around the camera: tracks in the snow, ripples\n"
+                          "in puddles. More: finer tracks (each step up: 4x the memory, 16 bytes a texel; 512: 4 MB, 8 with puddles)");
+    ui::DragFloat("Coverage##interaction", &s.interactionCoverage, 1.0f, 8.0f, 1024.0f, "%.0f m");
+    done |= ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::SetItemTooltip("How far it reaches: a square this wide around the camera (tracks farther behind are forgotten).\n"
+                          "Its texel: Coverage / Resolution (64 m / 512: 12.5 cm)");
     ImGui::SeparatorText("Level of Detail");
     done |= ImGui::Checkbox("Enabled##lod", &s.lod.enabled);
     ImGui::SetItemTooltip("Models get simplified copies (about 1/2, 1/4, 1/8 of the triangles, made automatically and cached),\n"

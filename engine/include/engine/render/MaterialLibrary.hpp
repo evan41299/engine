@@ -11,6 +11,7 @@
 #include <raylib.h>
 
 #include "engine/assets/AssetManager.hpp"
+#include "engine/render/InteractionMap.hpp"
 #include "engine/render/Environment.hpp"
 #include "engine/render/GIFrame.hpp"
 #include "engine/render/BlobShadows.hpp"
@@ -137,6 +138,8 @@ public:
     /// This view's contact shadows: materials in the prepass darken their indirect light by them.
     /// This view's weather (WeatherRenderer::prepare), until the next beginFrame.
     void setWeather(const WeatherFrame& weather) noexcept;
+    /// The interaction map (InteractionMap): tracks in the snow, ripples in puddles. Kept until changed.
+    void setInteraction(const InteractionFrame& frame) noexcept;
     /// This view's cloud shadow on the ground (CloudRenderer::shadow), until the next beginFrame.
     void setCloudShadow(const CloudShadowFrame& shadow) noexcept;
     void setContactShadows(const AOFrame& ao) noexcept;
@@ -227,10 +230,11 @@ private:
     AOFrame ao_;
     CloudShadowFrame cloudShadow_;
     WeatherFrame weather_;
+    InteractionFrame interaction_;
     unsigned weatherTex_ = 0; // sampler2DArray: ripples, drops, drips, puddle noise (weather.glsl)
     bool weatherTexTried_ = false;
     [[nodiscard]] bool shelterOn() const noexcept;
-    [[nodiscard]] bool trailOn() const noexcept; // the snow's trail map is bound (weather/shaders/trail.glsl)
+    [[nodiscard]] bool interactionOn() const noexcept; // the interaction map is bound (include/interaction.glsl)
     [[nodiscard]] bool weatherTexOn(); // weather's on and the surface textures are (loaded lazily, once)
     ReflectionFrame reflection_;
     BlobFrame blobs_;

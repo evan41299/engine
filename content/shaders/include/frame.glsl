@@ -33,7 +33,9 @@ layout(std140, binding = 0) uniform Frame {
     vec4 rainDir;           // the way the rain falls (normalized: wind and gravity), wind speed (m/s)
     vec4 snow;              // snowfall 0..1, snow cover 0..1, snow depth (m), on walls (0..1, heaviest facing the wind)
     vec4 snowStyle;         // shading (0 faceted, 1 smooth, 2 pixel bands), bands, patch scale, patch edge
-    vec4 snowSide;          // Side Snow Intensity (0..1: how solid its patches are), trail map texel (m), its corner (world texels)
+    vec4 snowSide;          // Side Snow Intensity (0..1: how solid its patches are), -, -, -
     vec4 trample;           // packed snow (tracks): linear colour, edge width (m)
     vec4 trampleParams;     // x 1: dithered edge (0 smooth), y how much painted snow thins where trampled, -, -
+    vec4 interactionArea;   // the interaction map (include/interaction.glsl): texel (m, 0: none), corner (world texels), resolution
+    vec4 interactionChannels; // which hold data: x snow, y water
 };

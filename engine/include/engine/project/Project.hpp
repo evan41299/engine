@@ -34,6 +34,8 @@ struct ProjectSettings {
     float snowLodDistance = 12.0f; // m: the snow's first level of detail; each next one at twice the distance
     int snowBudget = 200000;      // the snow's triangles at most: its levels of detail coarsen to fit
     float snowMinSize = 1.0f;     // m: things narrower than this get no raised snow, only painted
+    int interactionResolution = 512;   // the interaction map (tracks, ripples): texels a side
+    float interactionCoverage = 64.0f; // m a side, around the camera
     int physicsSubSteps = 4; // solver sub-steps per physics step (more = stiffer stacks, slower)
     int scriptRate = 60;     // script ticks per second (`when tick`, deltaTime)
     bool keepPlayChanges = true; // editor: what Enter answers when Play stops after edits made during it

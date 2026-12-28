@@ -2235,11 +2235,11 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
         auto& col = reg.emplace<Collider>(ball);
         col.shape = ColliderShape::Sphere, col.radius = 0.5f;
         (void)pipeline.render(scene, 1.0f, cam, 160, 90);
-        const float under = pipeline.weather().trailCeilingForTest({-10.0f, 0.0f, -35.0f});
-        const float side = pipeline.weather().trailCeilingForTest({-10.0f + 0.45f, 0.0f, -35.0f});
-        const float beside = pipeline.weather().trailCeilingForTest({-10.0f + 0.7f, 0.0f, -35.0f});
+        const float under = pipeline.interaction().snowCeilingForTest({-10.0f, 0.0f, -35.0f});
+        const float side = pipeline.interaction().snowCeilingForTest({-10.0f + 0.45f, 0.0f, -35.0f});
+        const float beside = pipeline.interaction().snowCeilingForTest({-10.0f + 0.7f, 0.0f, -35.0f});
         for (int f = 0; f < 4; ++f) reg.get<TransformComponent>(ball).position.x += 0.5f, (void)pipeline.render(scene, 1.0f, cam, 160, 90);
-        const float behind = pipeline.weather().trailCeilingForTest({-10.0f, 0.0f, -35.0f});
+        const float behind = pipeline.interaction().snowCeilingForTest({-10.0f, 0.0f, -35.0f});
         std::printf("     trail: under a ball %.3f m, near its edge %.3f, beside it %.0g; where it was, after it rolled on %.3f\n", under, side, beside, behind);
         check(std::abs(under - (-0.1f)) < 0.07f && side > under + 0.1f && side < 0.4f && beside > 1e8f, "a body pressing into the snow leaves its collider's shape (the trail map)");
         check(std::abs(behind - under) < 0.01f, "...and the track stays where it was as it rolls on");
@@ -2285,6 +2285,35 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
         pipeline.setView({});
         std::printf("     the track's floor in the Shadows view: %.0f\n", lit);
         check(lit > 200.0f, "...and the shadows sink with it: its floor isn't shaded by the snow that was there");
+        // Puddles: on wet ground the interaction map's water channel is written too, and a body moving across the floor
+        // pushes it down; the wave simulation spreads it out as ripples (the snow's tracks stay as they were).
+        auto& wt = scene.world().weather;
+        const float wasWet = wt.wetness;
+        wt.wetness = 1.0f;
+        reg.emplace<RigidBody>(floor).type = BodyType::Static;
+        reg.emplace<Collider>(floor).halfExtents = {0.5f, 0.5f, 0.5f};
+        scene.setSimulating(true);
+        (void)scene.ensureBody(floor);
+        const entt::entity wader = scene.create("Wader");
+        reg.get<TransformComponent>(wader).position = {-8.0f, 0.5f, -30.0f}; // resting on the floor (its top: y 0)
+        reg.emplace<RigidBody>(wader).type = BodyType::Kinematic;
+        reg.emplace<Collider>(wader).shape = ColliderShape::Sphere;
+        reg.get<Collider>(wader).radius = 0.5f;
+        float pushed = 0.0f;
+        for (int f = 0; f < 6; ++f) {
+            reg.get<TransformComponent>(wader).position.x += 0.3f;
+            (void)pipeline.render(scene, 1.0f, near, w, h);
+            pushed = std::min(pushed, pipeline.interaction().waterForTest({-8.0f + 0.3f * static_cast<float>(f + 1), 0.0f, -30.0f}));
+        }
+        scene.destroy(wader);
+        for (int f = 0; f < 8; ++f) (void)pipeline.render(scene, 1.0f, near, w, h);
+        const float spread = pipeline.interaction().waterForTest({-7.0f, 0.0f, -29.0f}); // 1 m off its path: only what spread there
+        const bool trackKept = pipeline.interaction().snowCeilingForTest({-7.0f, 0.0f, -35.0f}) < 1e8f;
+        std::printf("     puddle water: pushed down %.4f m under a body moving through, %.5f m a metre off its path afterwards\n", pushed, spread);
+        check(pushed < -0.003f && std::abs(spread) > 1e-5f && trackKept, "a body moving through puddles pushes the water, ripples spread (the interaction map's water channel)");
+        scene.setSimulating(false);
+        reg.remove<RigidBody>(floor), reg.remove<Collider>(floor);
+        wt.wetness = wasWet;
     }
     reg.get<TransformComponent>(moved).position.x += 0.5f;
     const SnowBuild one = settle();

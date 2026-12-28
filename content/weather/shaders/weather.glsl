@@ -13,7 +13,7 @@ uniform float weatherGloss = 1.0;      // @range(0,1) @label(Wet Gloss) how glos
 uniform bool weatherRipples = true;    // @label(Ripples) rings where drops land on flat ground (strongest in puddles)
 uniform bool weatherPuddles = false;   // @label(Puddles) water pools on flat open ground as it gets wet (floors, roads)
 uniform float weatherPuddleAmount = 0.5; // @range(0,1) @label(Puddle Amount) how much of the ground they cover when soaked
-uniform float weatherPuddleSize = 3.0; // @range(0.5,20) @label(Puddle Size) about how far across, in metres
+uniform float weatherPuddleSize = 3.0; // @range(0.5,20) @label(Puddle Edge Detail) how far apart the wobbles in their edges are, in metres (where they lie follows the snow's patches: World Settings > Weather > Patch Size)
 uniform bool weatherDrops = false;     // @label(Drops) beads of water landing on it, staying while it's wet (props)
 uniform float weatherDropSize = 1.0;   // @range(0.25,4) @label(Drop Size) how big the beads are (1: real raindrops)
 uniform bool weatherDrips = false;     // @label(Drips) water running down its sides
@@ -74,12 +74,12 @@ void applyWeather(inout Surface s, SurfaceInput i) {
     const bool fx = false;
 #endif
 
-    // Puddles: noise thresholded by how soaked it is, on flat open ground.
+    // Puddles: noise thresholded by how soaked it is, on flat open ground. The snow's patch noise, so they fill where it
+    // lay longest (melt water: the last patches turn into puddles), its edges wobbled by a finer octave.
     float puddle = 0.0;
 #ifdef WEATHER_TEXTURES
     if (fx && weatherPuddles && up > 0.0) {
-        vec2 q = p.xz / weatherPuddleSize;
-        float field = texture(weatherTex, vec3(q * 0.25, 3.0)).r * 0.65 + texture(weatherTex, vec3(q * 0.9 + 0.3, 3.0)).g * 0.35;
+        float field = snowPatchNoise(p) + (texture(weatherTex, vec3(p.xz / weatherPuddleSize * 0.9 + 0.3, 3.0)).g - 0.5) * 0.15;
         float fill = wet * weatherPuddleAmount;
         // The field's spread (measured on the noise): about 0.677 - 0.464 c leaves a share c of the ground above it.
         float edge = 0.677 - 0.464 * fill * 0.5; // soaked with Puddle Amount 1: half the ground under water
@@ -96,11 +96,12 @@ void applyWeather(inout Surface s, SurfaceInput i) {
         s.roughness = mix(s.roughness, max(s.roughness * 0.4, 0.18), gloss); // glossy, but its texture still breaks it up
         s.normal = normalize(mix(s.normal, n, gloss * 0.4));
     }
-    if (puddle > 0.0) { // standing water: a flat mirror over darkened ground
+    if (puddle > 0.0) { // standing water: a flat mirror over darkened ground, rippled where bodies move through (the interaction map)
         s.albedo *= mix(1.0, 0.55, puddle);
         s.roughness = mix(s.roughness, 0.02, puddle);
         s.metallic = mix(s.metallic, 0.0, puddle);
         s.normal = normalize(mix(s.normal, n, puddle));
+        s.normal = weatherBend(s.normal, vec3(1, 0, 0), vec3(0, 0, 1), -interactionWaterSlope(p) * puddle * 4.0);
     }
 #ifdef WEATHER_TEXTURES
     if (!fx) return;

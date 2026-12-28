@@ -101,7 +101,7 @@ void applyWeather(inout Surface s, SurfaceInput i) {
         s.roughness = mix(s.roughness, 0.02, puddle);
         s.metallic = mix(s.metallic, 0.0, puddle);
         s.normal = normalize(mix(s.normal, n, puddle));
-        s.normal = weatherBend(s.normal, vec3(1, 0, 0), vec3(0, 0, 1), -interactionWaterSlope(p) * puddle * 4.0);
+        s.normal = interactionRipple(s.normal, p, puddle);
     }
 #ifdef WEATHER_TEXTURES
     if (!fx) return;

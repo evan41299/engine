@@ -15,6 +15,7 @@ Rain, snow, wetness and the raised snow. World Settings > Weather sets it per le
 | The raised snow's shape on the GPU | `shaders/snowtile.comp` (keep in step with `SnowCaps.cpp`: tests compare them) |
 | The shelter map, and the raised snow's top-down height render | `shaders/shelter.vs`, `shaders/shelter.fs`, `shaders/snowtop.fs` |
 | Tracks: what pressed into the snow, as the snow reads it | `shaders/trail.glsl` (over the engine's interaction map: `engine:shaders/include/interaction.glsl`; its writes: `engine:shaders/interaction.vs/.fs`, `engine/src/render/InteractionMap.cpp`) |
+| Spray's look (snow puffs, water splashes: a particle material, flipbook-ready) | `materials/Spray.mat.json`; how they move: `engine/src/render/weather/Spray.cpp` |
 | Ripple, drop, drip and distortion textures | `textures/` |
 
 ## Change how many, how big, how it's built (`engine/src/render/weather/`)

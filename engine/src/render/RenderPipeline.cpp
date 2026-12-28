@@ -76,9 +76,16 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     // The interaction map: only the channels something asks for this frame (none: no map at all).
     InteractionRequest interact;
     if (weatherOn) interact = weather_.interactionRequest();
+    interact.channels |= materials_.takeInteractionUse(); // what the materials drawn last frame read (a pond's ripples)
+    {
+        const WeatherSettings& ws = scene.world().weather; // the ripples' settings: World Settings > Weather, weather on or off
+        interact.wake = ws.rippleWake, interact.waveSpeed = ws.rippleSpeed, interact.waveFade = ws.rippleFade, interact.rippleLook = ws.rippleLook;
+    }
     interaction_.update(scene, camera, interact);
     materials_.setInteraction(interaction_.frame());
-    renderer_.setEngineDraws(weatherOn && renderer_.view().snowCaps ? &weather_.snowDraws() : nullptr);
+    if (weatherOn) weather_.updateSpray(scene, interaction_.contacts()); // what bodies kick up moving through snow and water
+    renderer_.setEngineDraws(weatherOn ? &weather_.draws(renderer_.view().snowCaps) : nullptr);
+
     {
         ENG_PROFILE_GPU("Lighting Passes");
         renderer_.setViewHeight(h);

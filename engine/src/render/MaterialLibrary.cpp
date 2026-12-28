@@ -251,6 +251,12 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     p.clips = source && (source->find("alphaClip") != std::string::npos || source->find("discard") != std::string::npos ||
                          shader::hasVertexSection(*source));
     p.movesVertices = source && shader::hasVertexSection(*source);
+    p.interaction = 0;
+    if (source) { // the interaction map channels its own code reads: drawing it asks for them
+        const auto uses = [&](std::string_view f) { return source->find(f) != std::string::npos; };
+        if (uses("interactionWater") || uses("interactionRipple")) p.interaction |= kInteractWater;
+        if (uses("interactionSnow") || uses("trailCeiling") || uses("trailPressed")) p.interaction |= kInteractSnow;
+    }
     p.blend = source ? shader::blendOf(*source) : shader::Blend::Opaque;
     p.clips = p.clips || p.blend != shader::Blend::Opaque;
     p.locs.assign(p.params.size(), -1);
@@ -690,7 +696,7 @@ void MaterialLibrary::uploadFrame() {
         }
         if (interactionOn())
             f.interactionArea = v4(interaction_.area),
-            f.interactionChannels = {(interaction_.channels & kInteractSnow) ? 1.0f : 0.0f, (interaction_.channels & kInteractWater) ? 1.0f : 0.0f, 0.0f, 0.0f};
+            f.interactionChannels = {(interaction_.channels & kInteractSnow) ? 1.0f : 0.0f, (interaction_.channels & kInteractWater) ? 1.0f : 0.0f, interaction_.rippleLook, 0.0f};
         gfx::updateUniformBuffer(frameBuffer_, &f, sizeof f);
         uploadedFrame_ = frame_;
     }
@@ -707,6 +713,7 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
 }
 
 const Material& MaterialLibrary::bindProgram(MaterialProgram* p, MaterialInstance* inst, Color tint) {
+    interactionUse_ |= p->interaction;
     for (int i = 0; i < kMaxMaps; ++i) scratch_.maps[i].texture = Texture2D{};
     scratch_.maps[MATERIAL_MAP_DIFFUSE].texture = {gfx::whiteTexture(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
     scratch_.maps[MATERIAL_MAP_DIFFUSE].color = tint;

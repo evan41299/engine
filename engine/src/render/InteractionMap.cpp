@@ -111,7 +111,7 @@ void InteractionMap::simulate(float dt) {
         gfx::bindTexture(0, from.texture.id);
         setInt(shader_, "prevMap", 0);
         setInt(shader_, "mode", 3);
-        set(shader_, "wave", Vector2{1.2f, 0.985f}, gfx::Uniform::Vec2);
+        set(shader_, "wave", wave_, gfx::Uniform::Vec2);
         quad(x_, z_, x_ + res, z_ + res);
         gfx::bindTexture(0, 0);
         gfx::setCulling(true);
@@ -144,6 +144,8 @@ void InteractionMap::update(const Scene& scene, const Camera3D& camera, const In
     const float dt = time_ < 0.0 ? 0.0f : static_cast<float>(std::min(now - time_, 0.25));
     time_ = now;
 
+    // Ripples: stiffness (how fast they run; stable to 2), damping per step (1: ~1.5 s to settle at 60 steps a second).
+    wave_ = {std::clamp(1.2f * request.waveSpeed, 0.1f, 1.95f), std::pow(0.985f, 1.0f / std::clamp(request.waveFade, 0.1f, 4.0f))};
     if (water && (active_ & kInteractWater)) simulate(dt);
 
     // The window: res x res world texels around the camera, its corner snapped to whole texels.
@@ -190,6 +192,8 @@ void InteractionMap::update(const Scene& scene, const Camera3D& camera, const In
     const auto& reg = scene.registry();
     const float x0 = static_cast<float>(x) * texel, z0 = static_cast<float>(z) * texel, span = settings_.coverage;
     std::unordered_map<uint32_t, Vector3> seen;
+    contacts_.clear();
+    const bool snow = (want & kInteractSnow) != 0;
     for (auto [e, body, collider, tr] : reg.view<const RigidBody, const Collider, const TransformComponent>(entt::exclude<Inactive>).each()) {
         if (body.type == BodyType::Static || collider.trigger) continue;
         const Matrix m = hierarchy::worldMatrix(reg, e);
@@ -213,12 +217,23 @@ void InteractionMap::update(const Scene& scene, const Camera3D& camera, const In
         if (s.center.x + s.reach < x0 || s.center.x - s.reach > x0 + span || s.center.z + s.reach < z0 || s.center.z - s.reach > z0 + span) continue;
         const auto id = static_cast<uint32_t>(entt::to_integral(e));
         seen[id] = s.center;
-        if (water) { // its wake: moving, standing on something (whatever's under it holds the puddle), pushes the water down
-            const auto was = last_.find(id);
-            const float moved = was == last_.end() ? 0.0f : Vector3Distance(was->second, s.center);
+        // Moving and standing on something (whatever's under it holds the puddle, or the snow): its wake pushes the
+        // water down, and it kicks up spray (contacts_).
+        if (const auto was = last_.find(id); (water || snow) && was != last_.end() && dt > 0.0f) {
+            const Vector3 step = Vector3Subtract(s.center, was->second);
+            const float moved = Vector3Length(step);
             if (moved > 0.002f && moved < 2.0f) {
-                const auto hit = scene.physics().raycast({s.center.x, s.center.y, s.center.z}, {0.0f, -(s.center.y - s.bottom) - 0.3f, 0.0f}, id);
-                if (hit && s.bottom < hit->point.y + 0.15f) s.push = -std::min(moved * 0.06f, 0.03f);
+                const float depth = std::max(request.snowDepth, 0.0f);
+                const auto hit = scene.physics().raycast({s.center.x, s.center.y, s.center.z}, {0.0f, -(s.center.y - s.bottom) - 0.3f - depth, 0.0f}, id);
+                if (hit) {
+                    const Vector3 at{s.center.x, hit->point.y, s.center.z}, v = Vector3Scale(step, 1.0f / dt);
+                    const float size = std::min(s.reach, 2.0f);
+                    if (water && s.bottom < hit->point.y + 0.15f) {
+                        s.push = -std::min(moved * 0.06f, 0.03f) * std::clamp(request.wake, 0.0f, 4.0f);
+                        contacts_.push_back({at, v, size, kInteractWater});
+                    }
+                    if (snow && s.bottom < hit->point.y + depth + 0.05f) contacts_.push_back({at, v, size, kInteractSnow});
+                }
             }
         }
         stamps.push_back(s);
@@ -258,7 +273,7 @@ void InteractionMap::update(const Scene& scene, const Camera3D& camera, const In
     gfx::setCulling(true);
     EndTextureMode();
 
-    frame_ = {maps_[cur_].texture.id, {texel, static_cast<float>(x), static_cast<float>(z), static_cast<float>(res)}, want};
+    frame_ = {maps_[cur_].texture.id, {texel, static_cast<float>(x), static_cast<float>(z), static_cast<float>(res)}, want, std::clamp(request.rippleLook, 0.0f, 4.0f)};
 }
 
 Vector4 InteractionMap::texelAt(Vector3 p) const {

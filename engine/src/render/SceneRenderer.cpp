@@ -362,10 +362,13 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     // Plugins' draws that aren't entities (terrain tiles): as this view needs them.
     extraDraws_.clear();
     for (const auto& sub : scene.subsystems()) sub->collectDraws(view.position, view_.staticMeshes, extraDraws_);
-    if (engineDraws_ && view_.staticMeshes) extraDraws_.insert(extraDraws_.end(), engineDraws_->begin(), engineDraws_->end());
+    if (engineDraws_) extraDraws_.insert(extraDraws_.end(), engineDraws_->begin(), engineDraws_->end());
+    const Model* quadModel = assets.get(quad_);
     for (const SubsystemDraw& x : extraDraws_) {
-        Draw& d = draws_.emplace_back(Draw{x.renderer, x.model, x.transform});
-        d.base = x.model;
+        if (x.particles ? !view_.movableMeshes || !quadModel || x.particles->empty() : !view_.staticMeshes) continue; // Show flags
+        Draw& d = draws_.emplace_back(Draw{x.renderer, x.particles ? quadModel : x.model, x.particles ? MatrixIdentity() : x.transform});
+        d.particles = x.particles;
+        d.base = d.model;
         d.center = x.center, d.extent = x.extent;
         d.ownBounds = true;
         d.revision = x.revision;

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <unordered_map>
+#include <vector>
 
 namespace eng {
 
@@ -38,6 +39,19 @@ struct InteractionSettings {
 struct InteractionRequest {
     unsigned channels = 0;
     float snowRefill = 0.0f; // m/s the snow channel's tracks fill back in (falling snow)
+    float snowDepth = 0.0f;  // m the snow stands on open ground: bodies lower than that are in it (contacts)
+    float wake = 1.0f;       // how hard moving bodies push the water
+    float waveSpeed = 1.0f;  // how fast ripples run (times the default)
+    float waveFade = 1.0f;   // how long they last (times the default)
+    float rippleLook = 1.0f; // how strongly they bend what reads them (interactionRipple)
+};
+
+/// A body moving through the snow or the water this frame (InteractionMap::contacts): what kicks up spray.
+struct InteractionContact {
+    Vector3 point;    // under it, where it meets the ground (world)
+    Vector3 velocity; // m/s
+    float size;       // its footprint's radius (m)
+    unsigned channel; // kInteractSnow or kInteractWater
 };
 
 /// For the lit shaders (MaterialLibrary::setInteraction): the texture, where it lies, which channels hold data.
@@ -45,6 +59,7 @@ struct InteractionFrame {
     unsigned texture = 0;
     Vector4 area{};        // texel size (m), its corner in world texels (x, z), resolution
     unsigned channels = 0; // InteractionChannel bits written this frame
+    float rippleLook = 1.0f;
     [[nodiscard]] bool active() const noexcept { return texture != 0 && channels != 0; }
 };
 
@@ -63,6 +78,9 @@ public:
 
     [[nodiscard]] const InteractionFrame& frame() const noexcept { return frame_; }
     [[nodiscard]] const InteractionSettings& settings() const noexcept { return settings_; }
+    /// Bodies moving through the snow or water this frame (standing on something, lower than the snow's depth /
+    /// in reach of puddles). Needs the physics world (while simulating): it looks for the ground under each.
+    [[nodiscard]] const std::vector<InteractionContact>& contacts() const noexcept { return contacts_; }
 
     /// Read back (slow: tests): the snow channel at p (1e9: nothing pressed, or off the map), the water height.
     [[nodiscard]] float snowCeilingForTest(Vector3 p) const;
@@ -87,6 +105,8 @@ private:
     double time_ = -1.0;
     float simCarry_ = 0.0f;
     std::unordered_map<uint32_t, Vector3> last_; // each body's position last frame (how far it moved: its wake)
+    std::vector<InteractionContact> contacts_;
+    Vector2 wave_{1.2f, 0.985f};                 // the simulation: stiffness, damping per step
 };
 
 } // namespace eng

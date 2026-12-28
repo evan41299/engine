@@ -36,3 +36,15 @@ vec2 interactionWaterSlope(vec3 p) {
     return vec2(interactionWaterAt(t + ivec2(1, 0)) - interactionWaterAt(t - ivec2(1, 0)),
                 interactionWaterAt(t + ivec2(0, 1)) - interactionWaterAt(t - ivec2(0, 1))) / (2.0 * interactionArea.x);
 }
+
+// A surface normal rippled where bodies moved through the water (World Settings > Weather > Ripple Look; `amount` 0..1:
+// how much of it is water). Any material can use it: a pond, a flooded floor, a river.
+//
+//     #include "engine:shaders/include/interaction.glsl"
+//     void surface(SurfaceInput i, inout Surface s) { ...; s.normal = interactionRipple(s.normal, i.worldPos, 1.0); }
+//
+// A material calling it asks for the water channel by itself (MaterialLibrary: the engine sees the call in its code).
+vec3 interactionRipple(vec3 n, vec3 p, float amount) {
+    vec2 slope = interactionWaterSlope(p) * (4.0 * interactionChannels.z * amount);
+    return normalize(n - vec3(slope.x, 0.0, slope.y));
+}

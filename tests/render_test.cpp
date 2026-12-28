@@ -2299,21 +2299,44 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
         reg.emplace<RigidBody>(wader).type = BodyType::Kinematic;
         reg.emplace<Collider>(wader).shape = ColliderShape::Sphere;
         reg.get<Collider>(wader).radius = 0.5f;
-        float pushed = 0.0f;
+        float wake = 0.0f;
+        size_t sprayed = 0;
         for (int f = 0; f < 6; ++f) {
             reg.get<TransformComponent>(wader).position.x += 0.3f;
             (void)pipeline.render(scene, 1.0f, near, w, h);
-            pushed = std::min(pushed, pipeline.interaction().waterForTest({-8.0f + 0.3f * static_cast<float>(f + 1), 0.0f, -30.0f}));
+            wake = std::min(wake, pipeline.interaction().waterForTest({-8.0f + 0.3f * static_cast<float>(f + 1), 0.0f, -30.0f}));
+            sprayed = std::max(sprayed, pipeline.weather().sprayCount());
+        }
+        {
+            const Camera3D close{{-6.2f, 0.9f, -32.2f}, {-6.6f, 0.2f, -30.0f}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE}; // the spray up close
+            Image shotImg = LoadImageFromTexture(pipeline.render(scene, 1.0f, close, w, h));
+            if (const char* dir = std::getenv("RENDER_TEST_PNG")) ExportImage(shotImg, TextFormat("%s/spray.png", dir));
+            UnloadImage(shotImg);
         }
         scene.destroy(wader);
         for (int f = 0; f < 8; ++f) (void)pipeline.render(scene, 1.0f, near, w, h);
         const float spread = pipeline.interaction().waterForTest({-7.0f, 0.0f, -29.0f}); // 1 m off its path: only what spread there
         const bool trackKept = pipeline.interaction().snowCeilingForTest({-7.0f, 0.0f, -35.0f}) < 1e8f;
-        std::printf("     puddle water: pushed down %.4f m under a body moving through, %.5f m a metre off its path afterwards\n", pushed, spread);
-        check(pushed < -0.003f && std::abs(spread) > 1e-5f && trackKept, "a body moving through puddles pushes the water, ripples spread (the interaction map's water channel)");
+        std::printf("     puddle water: pushed down %.4f m under a body moving through, %.5f m a metre off its path afterwards; %zu spray particles\n", wake, spread, sprayed);
+        check(wake < -0.003f && std::abs(spread) > 1e-5f && trackKept, "a body moving through puddles pushes the water, ripples spread (the interaction map's water channel)");
+        check(sprayed > 20 && sprayed < SprayPool::kMax, "...and kicks up spray (snow puffs and splashes: one particle pool)");
+        for (int f = 0; f < 30; ++f) (void)pipeline.render(scene, 1.0f, near, w, h);
+        check(pipeline.weather().sprayCount() == 0, "...that settles: none left a second after it stopped");
         scene.setSimulating(false);
         reg.remove<RigidBody>(floor), reg.remove<Collider>(floor);
         wt.wetness = wasWet;
+        { // A material that reads the ripples (interactionRipple) asks for the water channel by being drawn (dry weather)
+            MeshRenderer& fm = reg.get<MeshRenderer>(floor);
+            const std::string was = fm.material;
+            wt.wetness = 0.0f;
+            (void)pipeline.render(scene, 1.0f, near, w, h);
+            const bool dry = (pipeline.interaction().frame().channels & kInteractWater) == 0;
+            fm.material = "materials/Pond.material.glsl";
+            for (int f = 0; f < 2; ++f) (void)pipeline.render(scene, 1.0f, near, w, h);
+            const bool pond = (pipeline.interaction().frame().channels & kInteractWater) != 0;
+            fm.material = was, wt.wetness = wasWet;
+            check(dry && pond, "a material calling interactionRipple gets the water channel written; on dry ground nothing else does");
+        }
     }
     reg.get<TransformComponent>(moved).position.x += 0.5f;
     const SnowBuild one = settle();

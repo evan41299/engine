@@ -116,6 +116,16 @@ struct WeatherSettings {
     float trampleThinning = 0.6f; // 0 .. 1: how much painted snow thins where trampled (the ground showing through)
     float meltWater = 0.8f;     // 0 .. 1: how wet snow melting leaves the ground (puddles fill where it lay longest)
     float meltDrySeconds = 120.0f; // s: how long that takes to dry off
+    // Ripples: bodies moving through water (puddles; materials reading interactionRipple) push it, and it ripples out.
+    float rippleWake = 1.0f;    // 0 .. 4: how hard moving bodies push the water
+    float rippleSpeed = 1.0f;   // 0.25 .. 1.6: how fast ripples run outward
+    float rippleFade = 1.0f;    // 0.1 .. 4: how long they last (1: about a second and a half)
+    float rippleLook = 1.0f;    // 0 .. 4: how strongly they bend reflections
+    // Spray: puffs of snow / splashes of water kicked up by bodies moving through them (one particle pool).
+    float sprayAmount = 1.0f;   // 0 .. 4 (0: none)
+    float spraySize = 1.0f;     // 0.25 .. 4: times the puffs' size
+    Color snowSprayColor{235, 240, 250, 255};
+    Color waterSprayColor{170, 195, 215, 200};
     float shafts = 1.0f;        // 0 .. 2: how visible rain curtains under distant clouds are
 };
 
@@ -130,6 +140,8 @@ void visitFields(T& w, F&& f) {
       f("snowLumpSize", w.snowLumpSize), f("snowRim", w.snowRim), f("snowSides", w.snowSides), f("snowSideIntensity", w.snowSideIntensity), f("snowDrifts", w.snowDrifts), f("snowShading", w.snowShading), f("snowBands", w.snowBands);
     f("trampleColor", w.trampleColor), f("trampleEdge", w.trampleEdge), f("trampleDither", w.trampleDither), f("trampleThinning", w.trampleThinning);
     f("meltWater", w.meltWater), f("meltDrySeconds", w.meltDrySeconds);
+    f("rippleWake", w.rippleWake), f("rippleSpeed", w.rippleSpeed), f("rippleFade", w.rippleFade), f("rippleLook", w.rippleLook);
+    f("sprayAmount", w.sprayAmount), f("spraySize", w.spraySize), f("snowSprayColor", w.snowSprayColor), f("waterSprayColor", w.waterSprayColor);
 }
 
 /// World partition: the level is a grid of cells (the terrain's tiles); during Play, entities in cells

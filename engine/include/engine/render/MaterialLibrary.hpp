@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <raylib.h>
@@ -45,6 +46,7 @@ struct MaterialProgram {
     bool instancedVariant = false;               // compiled with INSTANCED (per-instance model, tint, LOD fade)
     bool depthVariant = false;                   // its vertex section in the shadow depth template (shadow.vs/.fs)
     bool movesVertices = false;                  // has a vertex section (`#pragma vertex`)
+    unsigned interaction = 0;                    // interaction map channels its own code reads (InteractionChannel bits)
 
     // internal
     std::vector<int> locs;  // per param
@@ -140,6 +142,9 @@ public:
     void setWeather(const WeatherFrame& weather) noexcept;
     /// The interaction map (InteractionMap): tracks in the snow, ripples in puddles. Kept until changed.
     void setInteraction(const InteractionFrame& frame) noexcept;
+    /// Interaction map channels the materials drawn since the last call read in their own code (interactionRipple,
+    /// interactionWater..., interactionSnow...), then starts over: what to ask the map for next frame.
+    [[nodiscard]] unsigned takeInteractionUse() noexcept { return std::exchange(interactionUse_, 0u); }
     /// This view's cloud shadow on the ground (CloudRenderer::shadow), until the next beginFrame.
     void setCloudShadow(const CloudShadowFrame& shadow) noexcept;
     void setContactShadows(const AOFrame& ao) noexcept;
@@ -231,6 +236,7 @@ private:
     CloudShadowFrame cloudShadow_;
     WeatherFrame weather_;
     InteractionFrame interaction_;
+    unsigned interactionUse_ = 0;
     unsigned weatherTex_ = 0; // sampler2DArray: ripples, drops, drips, puddle noise (weather.glsl)
     bool weatherTexTried_ = false;
     [[nodiscard]] bool shelterOn() const noexcept;

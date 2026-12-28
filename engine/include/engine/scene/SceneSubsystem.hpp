@@ -16,6 +16,7 @@ class Scene;
 class MaterialLibrary;
 struct MeshRenderer;
 struct StaticMesh;
+struct Instance;
 
 /// Something a subsystem draws that isn't an entity (terrain chunks): culled, shadowed and lit like
 /// any mesh. `revision` changes when the model's contents change in place (its address doesn't).
@@ -25,6 +26,7 @@ struct SubsystemDraw {
     Matrix transform;
     Vector3 center, extent; // world bounds
     uint64_t revision = 0;
+    const std::vector<Instance>* particles = nullptr; // set: particle cards (model and transform unused: builtin:quad, one instanced draw)
 };
 
 /// A per-level system a plugin adds to every Scene (Unreal's world subsystems): the terrain is one.

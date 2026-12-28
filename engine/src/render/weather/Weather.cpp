@@ -432,6 +432,7 @@ void WeatherRenderer::updateSnow(const Scene& scene, const Camera3D& camera, con
 
 void WeatherRenderer::release() {
     releaseSnow();
+    spray_.clear(), sprayTime_ = -1.0;
     gfx::unloadComputeProgram(snowCompute_), snowCompute_ = 0, snowComputeTried_ = false;
     freeTarget(shelterMap_, true);
     for (auto& [side, target] : topTargets_) freeTarget(target, true);
@@ -511,6 +512,29 @@ void WeatherRenderer::drawShelter(const Scene& scene, Vector2 corner, float base
     EndTextureMode();
 }
 
+void WeatherRenderer::updateSpray(const Scene& scene, std::span<const InteractionContact> contacts) {
+    const WeatherSettings& w = scene.world().weather;
+    const double now = GetTime();
+    const float dt = sprayTime_ < 0.0 ? 0.0f : static_cast<float>(std::min(now - sprayTime_, 0.1));
+    sprayTime_ = now;
+    if (!w.enabled || (w.sprayAmount <= 0.0f && spray_.count() == 0)) return spray_.clear();
+    spray_.update(w.sprayAmount > 0.0f ? contacts : std::span<const InteractionContact>{}, {w.sprayAmount, w.spraySize, w.snowSprayColor, w.waterSprayColor}, dt);
+}
+
+const std::vector<SubsystemDraw>& WeatherRenderer::draws(bool snowCaps) {
+    draws_.clear();
+    if (snowCaps) draws_ = snowDraws_;
+    if (spray_.count()) {
+        if (sprayRenderer_.material.empty())
+            sprayRenderer_.material = "engine:weather/materials/Spray.mat.json", sprayRenderer_.castShadow = false, sprayRenderer_.isStatic = false;
+        const Vector3 lo = spray_.boundsMin(), hi = spray_.boundsMax();
+        SubsystemDraw d{&sprayRenderer_, nullptr, MatrixIdentity(), Vector3Scale(Vector3Add(lo, hi), 0.5f), Vector3Scale(Vector3Subtract(hi, lo), 0.5f)};
+        d.particles = &spray_.instances();
+        draws_.push_back(d);
+    }
+    return draws_;
+}
+
 WeatherFrame WeatherRenderer::prepare(const Scene& scene, const Camera3D& camera) {
     const WeatherSettings& w = scene.world().weather;
     if (!w.enabled || !ready()) return {};
@@ -567,7 +591,7 @@ WeatherFrame WeatherRenderer::prepare(const Scene& scene, const Camera3D& camera
         f.wetness = std::max(f.wetness, melt_ * (1.0f - f.snowCover));
     }
     request_ = {};
-    if (f.snowCover > 0.0f) request_.channels |= kInteractSnow, request_.snowRefill = f.snow * 0.03f; // tracks (about 3 cm/s at full snowfall)
+    if (f.snowCover > 0.0f) request_.channels |= kInteractSnow, request_.snowRefill = f.snow * 0.03f, request_.snowDepth = shape.depth; // tracks (about 3 cm/s at full snowfall)
     if (f.wetness > 0.05f) request_.channels |= kInteractWater;                                         // puddles ripple where bodies move
     return f;
 }

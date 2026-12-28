@@ -246,6 +246,23 @@ void worldSettings(EditorContext& ctx, bool* open) {
         ImGui::SetItemTooltip("How wet melting snow leaves the ground: puddles fill where it lay longest (they share its patches)");
         done |= edit(changed, [&] { return ui::SliderFloat("Melt Dries In", &wt.meltDrySeconds, 5.0f, 600.0f, "%.0f s", ImGuiSliderFlags_Logarithmic); });
         ImGui::SetItemTooltip("How long the melt water takes to dry off");
+        ImGui::SeparatorText("Ripples");
+        done |= edit(changed, [&] { return ui::SliderFloat("Wake", &wt.rippleWake, 0.0f, 4.0f); });
+        ImGui::SetItemTooltip("How hard bodies moving through water push it (puddles, and any material using interactionRipple)");
+        done |= edit(changed, [&] { return ui::SliderFloat("Ripple Speed", &wt.rippleSpeed, 0.25f, 1.6f); });
+        ImGui::SetItemTooltip("How fast ripples run outward");
+        done |= edit(changed, [&] { return ui::SliderFloat("Ripple Fade", &wt.rippleFade, 0.1f, 4.0f, "%.2fx", ImGuiSliderFlags_Logarithmic); });
+        ImGui::SetItemTooltip("How long they last (1: about a second and a half)");
+        done |= edit(changed, [&] { return ui::SliderFloat("Ripple Look", &wt.rippleLook, 0.0f, 4.0f); });
+        ImGui::SetItemTooltip("How strongly they bend reflections");
+        ImGui::SeparatorText("Spray");
+        done |= edit(changed, [&] { return ui::SliderFloat("Spray Amount", &wt.sprayAmount, 0.0f, 4.0f); });
+        ImGui::SetItemTooltip("Puffs of snow and splashes of water kicked up by bodies moving through them (0: none).\n"
+                              "Their look: engine:weather/materials/Spray.mat.json (a particle material: a flipbook Picture, its shape, softness)");
+        done |= edit(changed, [&] { return ui::SliderFloat("Spray Size", &wt.spraySize, 0.25f, 4.0f, "%.2fx"); });
+        done |= color("Snow Spray Color", wt.snowSprayColor, changed);
+        done |= color("Water Spray Color", wt.waterSprayColor, changed);
+        ImGui::SeparatorText("Shape");
         done |= edit(changed, [&] { return ui::SliderFloat("Lumps", &wt.snowLumps, 0.0f, 1.0f); });
         ImGui::SetItemTooltip("How lumpy the snow's surface is: smooth mounds and hollows");
         done |= edit(changed, [&] { return ui::SliderFloat("Lump Size", &wt.snowLumpSize, 0.25f, 20.0f, "%.2f m", ImGuiSliderFlags_Logarithmic); });

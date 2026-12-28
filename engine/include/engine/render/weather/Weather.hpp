@@ -1,8 +1,10 @@
 #pragma once
 #include <array>
 #include <limits>
+#include <span>
 
 #include "engine/render/InteractionMap.hpp"
+#include "engine/render/weather/Spray.hpp"
 #include <memory>
 #include <unordered_map>
 #include <cstdint>
@@ -73,6 +75,12 @@ public:
     /// culled, shadowed, lit by the Snow material. Tiles are rebuilt by prepare() as static meshes near them change,
     /// as the snow's shape changes, and as their level of detail does; empty with no snow cover or depth.
     [[nodiscard]] const std::vector<SubsystemDraw>& snowDraws() const noexcept { return snowDraws_; }
+    /// Moves the spray (snow and water kicked up by bodies moving through them: InteractionMap::contacts) and spawns
+    /// this frame's. After prepare and the interaction map's update.
+    void updateSpray(const Scene& scene, std::span<const InteractionContact> contacts);
+    /// What the scene draws for the weather: the raised snow (if `snowCaps`) and the spray.
+    [[nodiscard]] const std::vector<SubsystemDraw>& draws(bool snowCaps);
+    [[nodiscard]] size_t sprayCount() const noexcept { return spray_.count(); }
     /// CPU or GPU (compute: GL 4.3 / GLES 3.1) for the raised snow; changing it rebuilds it.
     void setSnowBuilder(SnowBuilder b) noexcept;
     void setSnowDetail(const SnowDetail& d) noexcept;
@@ -107,6 +115,10 @@ private:
     MaterialLibrary& materials_;
     Shader shelter_{}, rain_{}, snow_{};
     InteractionRequest request_;
+    SprayPool spray_;
+    MeshRenderer sprayRenderer_;
+    std::vector<SubsystemDraw> draws_;
+    double sprayTime_ = -1.0;
     double meltTime_ = -1.0; // melt water: what melting snow has left wet (dries off), and the cover last frame
     float melt_ = 0.0f, lastCover_ = -1.0f;
     bool tried_ = false;

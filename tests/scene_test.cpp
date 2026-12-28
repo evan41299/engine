@@ -1446,6 +1446,16 @@ void coopEditing() {
     const bool blocked = h.undo(1, s, [&](EntityId id) { return id == boxId; }).empty() && s.find(boxId) != entt::null;
     const bool gone = h.undo(1, s) == "Box" && s.find(boxId) == entt::null && h.redo(1, s) == "Box" && s.find(boxId) != entt::null;
     check(own && blocked && gone && h.redo(0, s) == "Crate" && x(crateId) == 3.0f, "Co-op undo: per member, by id, held things wait");
+    { // B held deletes (EditorCoop: the step's after is ""), and their undo brings it back as it was
+        const entt::entity c = s.find(crateId);
+        editor::EntityEdit deletion{crateId, EntityId{}, CoopHistory::capture(s, c), {}};
+        s.destroy(c);
+        h.record(0, {"Delete Crate", {std::move(deletion)}});
+        const bool deleted = s.find(crateId) == entt::null;
+        check(deleted && h.undo(0, s) == "Delete Crate" && x(crateId) == 3.0f && h.redo(0, s) == "Delete Crate" && s.find(crateId) == entt::null &&
+                  h.undo(0, s) == "Delete Crate" && x(crateId) == 3.0f,
+              "Co-op delete (B held): undo brings it back where it was, redo deletes it again");
+    }
 
     // Simulate: the level goes back as it was, then what people did during it goes back on, and undo
     // puts things where they were in the level (not where the simulation had rolled them).

@@ -281,6 +281,20 @@ void EditorLayer::buildQuickMenu(quickmenu::RadialMenu& radial, std::vector<std:
     radial.open(at, std::move(sections), last);
 }
 
+bool EditorLayer::holdToDelete(float& held, bool down, float dt, ImDrawList& dl, ImVec2 at, ImU32 color) {
+    if (!down) return held = 0.0f, false;
+    if (held < 0.0f) return false; // done: waiting for B to come up
+    held += dt;
+    const float t = std::min(held / kHoldDelete, 1.0f);
+    if (held > 0.08f) { // a ring filling round the crosshair (a quick tap shows nothing)
+        dl.PathArcTo(at, 22.0f, -3.14159265f / 2.0f, -3.14159265f / 2.0f + t * 2.0f * 3.14159265f, 32);
+        dl.PathStroke(color, 0, 4.0f);
+    }
+    if (t < 1.0f) return false;
+    held = -1.0f;
+    return true;
+}
+
 bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
     ImGuiIO& io = ImGui::GetIO();
     const Workspace::Prefs& prefs = workspace_->prefs();
@@ -387,7 +401,36 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         return true;
     }
 
-    // Pad, nothing on: RT does the last choice again; A picks what's under the crosshair and moves it.
+    // Pad, nothing on: RT does the last choice again; A picks what's under the crosshair and moves it; B held deletes
+    // it; D-pad left / right undo / redo (as in co-op editing).
+    ImDrawList& dl = *ImGui::GetWindowDrawList();
+    if (const double left = padToastUntil_ - ImGui::GetTime(); left > 0.0 && pad_.active()) {
+        const auto a = static_cast<unsigned char>(std::min(left / 0.4, 1.0) * 255.0);
+        const ImVec2 ts = ImGui::CalcTextSize(padToast_.c_str()), tp{middle.x - ts.x / 2.0f, min.y + size.y * 0.68f};
+        dl.AddRectFilled({tp.x - 8, tp.y - 4}, {tp.x + ts.x + 8, tp.y + ts.y + 4}, IM_COL32(10, 12, 16, a * 200 / 255), 5.0f);
+        dl.AddText(tp, IM_COL32(255, 255, 255, a), padToast_.c_str());
+    }
+    const auto toast = [this](std::string text) { padToast_ = std::move(text), padToastUntil_ = ImGui::GetTime() + 1.8; };
+    if (pad_.active() && holdToDelete(padBHeld_, pad_.down(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT), io.DeltaTime, dl, middle, IM_COL32(235, 80, 70, 255))) {
+        const entt::entity e = viewport::pick(*scene_, renderCam_, {size.x / 2.0f, size.y / 2.0f}, viewportW_, viewportH_);
+        if (e != entt::null) {
+            const auto* tag = scene_->registry().try_get<eng::Tag>(e);
+            toast("Deleted " + (tag ? tag->name : std::string("it")) + "   (D-pad left: undo)");
+            ctx_->selection.set(e);
+            actions_->remove();
+        } else {
+            toast("Nothing there");
+        }
+        return true;
+    }
+    if (padBHeld_ != 0.0f) return true; // B down: the sticks still fly, the buttons wait
+    if (pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) || pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) {
+        const bool undo = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT);
+        if (undo ? !mode().undo(*ctx_) : !mode().redo(*ctx_)) undo ? actions_->undo() : actions_->redo();
+        ctx_->selection.prune(scene_->registry());
+        toast(undo ? "Undo" : "Redo");
+        return true;
+    }
     if (pad_.pressed(EditorGamepad::RT) && !lastCommand_.empty()) {
         runEditorCommand(lastCommand_, lastLabel_);
         return true;

@@ -1,504 +1,9588 @@
 {
-  "entities": [
-    {
-      "Collider": {
-        "halfExtents": [
-          0.5,
-          0.5,
-          0.5
-        ],
-        "radius": 0.5,
-        "shape": "box",
-        "trigger": false
-      },
-      "Id": "9d4c31c34724c659",
-      "MeshRenderer": {
-        "material": "materials/Stone.mat.json",
-        "model": "builtin:cube",
-        "tint": [
-          90,
-          95,
-          105,
-          255
-        ]
-      },
-      "RigidBody": {
-        "density": 1.0,
-        "friction": 0.6000000238418579,
-        "lockRotation": false,
-        "restitution": 0.0,
-        "type": "static"
-      },
-      "Tag": "Ground",
-      "Transform": {
-        "position": [
-          0.0,
-          -0.5,
-          0.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ],
-        "scale": [
-          24.0,
-          1.0,
-          24.0
-        ]
-      }
-    },
-    {
-      "Collider": {
-        "halfExtents": [
-          0.5,
-          0.5,
-          0.5
-        ],
-        "radius": 0.5,
-        "shape": "box",
-        "trigger": false
-      },
-      "Id": "7b3412b21bf06f0d",
-      "MeshRenderer": {
-        "material": "materials/Player.mat.json",
-        "model": "builtin:cube",
-        "tint": [
-          70,
-          140,
-          240,
-          255
-        ]
-      },
-      "RigidBody": {
-        "density": 1.0,
-        "friction": 0.6000000238418579,
-        "lockRotation": true,
-        "restitution": 0.0,
-        "type": "dynamic"
-      },
-      "Script": {
-        "path": "player.swag"
-      },
-      "Tag": "Player",
-      "Transform": {
-        "position": [
-          0.0,
-          1.0,
-          0.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ],
-        "scale": [
-          1.0,
-          1.0,
-          1.0
-        ]
-      }
-    },
-    {
-      "Collider": {
-        "halfExtents": [
-          0.5,
-          0.5,
-          0.5
-        ],
-        "radius": 0.5,
-        "shape": "sphere",
-        "trigger": true
-      },
-      "Id": "cef10a4b3590da49",
-      "MeshRenderer": {
-        "material": "materials/Gold.mat.json",
-        "model": "builtin:sphere",
-        "tint": [
-          250,
-          200,
-          40,
-          255
-        ]
-      },
-      "RigidBody": {
-        "density": 1.0,
-        "friction": 0.6000000238418579,
-        "lockRotation": false,
-        "restitution": 0.0,
-        "type": "static"
-      },
-      "Script": {
-        "path": "coin.swag"
-      },
-      "Tag": "Coin",
-      "Transform": {
-        "position": [
-          0.0,
-          0.800000011920929,
-          -4.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ],
-        "scale": [
-          0.6000000238418579,
-          0.6000000238418579,
-          0.6000000238418579
-        ]
-      }
-    },
-    {
-      "Collider": {
-        "halfExtents": [
-          0.5,
-          0.5,
-          0.5
-        ],
-        "radius": 0.5,
-        "shape": "box",
-        "trigger": false
-      },
-      "Id": "a70342cf74e57792",
-      "MeshRenderer": {
-        "material": "materials/Lava.mat.json",
-        "model": "builtin:cube",
-        "tint": [
-          200,
-          90,
-          160,
-          255
-        ]
-      },
-      "RigidBody": {
-        "density": 1.0,
-        "friction": 0.6000000238418579,
-        "lockRotation": false,
-        "restitution": 0.0,
-        "type": "kinematic"
-      },
-      "Script": {
-        "path": "spinner.swag"
-      },
-      "Tag": "Spinner",
-      "Transform": {
-        "position": [
-          -5.0,
-          1.5,
-          -2.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ],
-        "scale": [
-          1.0,
-          3.0,
-          0.4000000059604645
-        ]
-      }
-    },
-    {
-      "Id": "ead9ba66f7448caa",
-      "Script": {
-        "path": "spawner.swag"
-      },
-      "Tag": "Spawner",
-      "Transform": {
-        "position": [
-          5.0,
-          8.0,
-          -3.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ],
-        "scale": [
-          1.0,
-          1.0,
-          1.0
-        ]
-      }
-    },
-    {
-      "Collider": {
-        "halfExtents": [
-          0.5,
-          0.5,
-          0.5
-        ],
-        "radius": 0.5,
-        "shape": "box",
-        "trigger": false
-      },
-      "Id": "b76dc8d55861a7f9",
-      "MeshRenderer": {
-        "material": "materials/Wood.mat.json",
-        "model": "builtin:cube",
-        "tint": [
-          216,
-          157,
-          97,
-          255
-        ]
-      },
-      "RigidBody": {
-        "density": 1.0,
-        "friction": 0.6000000238418579,
-        "lockRotation": false,
-        "restitution": 0.0,
-        "type": "dynamic"
-      },
-      "Tag": "Crate",
-      "Transform": {
-        "position": [
-          4.0,
-          0.5,
-          2.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ],
-        "scale": [
-          1.0,
-          1.0,
-          1.0
-        ]
-      }
-    },
-    {
-      "Collider": {
-        "halfExtents": [
-          0.5,
-          0.5,
-          0.5
-        ],
-        "radius": 0.5,
-        "shape": "box",
-        "trigger": false
-      },
-      "Id": "9754295e9533358c",
-      "MeshRenderer": {
-        "material": "materials/Wood.mat.json",
-        "model": "builtin:cube",
-        "tint": [
-          216,
-          180,
-          97,
-          255
-        ]
-      },
-      "RigidBody": {
-        "density": 1.0,
-        "friction": 0.6000000238418579,
-        "lockRotation": false,
-        "restitution": 0.0,
-        "type": "dynamic"
-      },
-      "Tag": "Crate",
-      "Transform": {
-        "position": [
-          4.0,
-          1.5,
-          2.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ],
-        "scale": [
-          1.0,
-          1.0,
-          1.0
-        ]
-      }
-    },
-    {
-      "Collider": {
-        "halfExtents": [
-          0.5,
-          0.5,
-          0.5
-        ],
-        "radius": 0.5,
-        "shape": "box",
-        "trigger": false
-      },
-      "Id": "49b5c1330ac94635",
-      "MeshRenderer": {
-        "material": "materials/Wood.mat.json",
-        "model": "builtin:cube",
-        "tint": [
-          216,
-          204,
-          97,
-          255
-        ]
-      },
-      "RigidBody": {
-        "density": 1.0,
-        "friction": 0.6000000238418579,
-        "lockRotation": false,
-        "restitution": 0.0,
-        "type": "dynamic"
-      },
-      "Tag": "Crate",
-      "Transform": {
-        "position": [
-          4.0,
-          2.5,
-          2.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ],
-        "scale": [
-          1.0,
-          1.0,
-          1.0
-        ]
-      }
-    },
-    {
-      "Collider": {
-        "halfExtents": [
-          0.5,
-          0.5,
-          0.5
-        ],
-        "radius": 0.5,
-        "shape": "box",
-        "trigger": false
-      },
-      "Id": "41c08ec0b4f2b560",
-      "MeshRenderer": {
-        "material": "materials/Wood.mat.json",
-        "model": "builtin:cube",
-        "tint": [
-          204,
-          216,
-          97,
-          255
-        ]
-      },
-      "RigidBody": {
-        "density": 1.0,
-        "friction": 0.6000000238418579,
-        "lockRotation": false,
-        "restitution": 0.0,
-        "type": "dynamic"
-      },
-      "Tag": "Crate",
-      "Transform": {
-        "position": [
-          4.0,
-          3.5,
-          2.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ],
-        "scale": [
-          1.0,
-          1.0,
-          1.0
-        ]
-      }
-    },
-    {
-      "Camera": {
-        "fov": 60.0,
-        "primary": true
-      },
-      "Id": "8caecbcbdb6bf4b8",
-      "Parent": "7b3412b21bf06f0d",
-      "Tag": "Camera",
-      "Transform": {
-        "position": [
-          0.0,
-          8.0,
-          13.0
-        ],
-        "rotation": [
-          -0.27563735842704773,
-          0.0,
-          0.0,
-          0.9612616896629333
-        ],
-        "scale": [
-          1.0,
-          1.0,
-          1.0
-        ]
-      }
-    },
-    {
-      "Follow": {
-        "height": 1.0,
-        "speed": 3.0,
-        "stopDistance": 1.5,
-        "target": "7b3412b21bf06f0d"
-      },
-      "Id": "5eed00000000c0de",
-      "MeshRenderer": {
-        "material": "materials/Gold.mat.json",
-        "model": "builtin:sphere",
-        "tint": [
-          250,
-          200,
-          40,
-          255
-        ]
-      },
-      "Spin": {
-        "axis": [
-          0.0,
-          1.0,
-          0.0
-        ],
-        "degreesPerSecond": 180.0
-      },
-      "Tag": "Pet",
-      "Transform": {
-        "position": [
-          3.0,
-          1.0,
-          3.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ],
-        "scale": [
-          0.4,
-          0.4,
-          0.4
-        ]
-      }
-    }
+ "version": 2,
+ "world": {
+  "sky": {
+   "cloudCover": 0.7,
+   "cloudSpeed": 1.0,
+   "date": [
+    2026,
+    12,
+    21
+   ],
+   "drivesLight": true,
+   "enabled": true,
+   "latitude": 47.6,
+   "longitude": -122.3,
+   "sunSize": 1.0,
+   "timeOfDay": 13.5,
+   "timeRunning": false,
+   "timeScale": 60.0,
+   "utcOffset": -8.0
+  },
+  "fogColor": [
+   200,
+   206,
+   215,
+   255
   ],
-  "version": 2
+  "fogDensity": 0.006,
+  "fogHeight": 40,
+  "weather": {
+   "enabled": true,
+   "rain": 0.0,
+   "underClouds": false,
+   "wetness": 0.0,
+   "slant": [
+    0.8,
+    0.3
+   ],
+   "snow": 0.35,
+   "snowCover": 0.7,
+   "snowDepth": 0.2,
+   "flakeDensity": 2.0,
+   "windStreaks": 0.4,
+   "snowSides": 0.5,
+   "snowDrifts": 1.0,
+   "sprayAmount": 1.0,
+   "meltWater": 0.8
+  }
+ },
+ "entities": [
+  {
+   "Id": "5c1e000000000001",
+   "Tag": "Ground",
+   "Transform": {
+    "position": [
+     0.0,
+     -1.0,
+     -14.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     90,
+     2,
+     61
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/WetPavers.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     200,
+     200,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000002",
+   "Tag": "Ground",
+   "Transform": {
+    "position": [
+     0.0,
+     -1.0,
+     33.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     90,
+     2,
+     23
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/WetPavers.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     200,
+     200,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000003",
+   "Tag": "Ground",
+   "Transform": {
+    "position": [
+     -25.0,
+     -1.0,
+     19.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     40,
+     2,
+     6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/WetPavers.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     200,
+     200,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000004",
+   "Tag": "Ground",
+   "Transform": {
+    "position": [
+     25.0,
+     -1.0,
+     19.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     40,
+     2,
+     6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/WetPavers.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     200,
+     200,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000005",
+   "Tag": "PoolFloor",
+   "Transform": {
+    "position": [
+     0.0,
+     -1.8,
+     19.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     10,
+     0.8,
+     6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/PolishedTiles.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     90,
+     140,
+     160,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000006",
+   "Tag": "PoolSteps",
+   "Transform": {
+    "position": [
+     0,
+     -0.7,
+     17
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2,
+     1.4,
+     2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:stairs",
+    "tint": [
+     170,
+     170,
+     175,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000007",
+   "Tag": "Pool",
+   "Transform": {
+    "position": [
+     0,
+     -0.875,
+     19
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     10,
+     1.05,
+     6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Pond.material.glsl",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "castShadow": false
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": true
+   }
+  },
+  {
+   "Id": "5c1e000000000008",
+   "Tag": "WallWest",
+   "Transform": {
+    "position": [
+     -14.25,
+     2.5,
+     -7.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.5,
+     5.0,
+     31.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     225,
+     225,
+     220,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000009",
+   "Tag": "WallEast",
+   "Transform": {
+    "position": [
+     14.25,
+     2.5,
+     -7.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.5,
+     5.0,
+     31.0
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     225,
+     225,
+     220,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000000a",
+   "Tag": "WallNorth",
+   "Transform": {
+    "position": [
+     0.0,
+     2.5,
+     -22.75
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     29.0,
+     5.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     225,
+     225,
+     220,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000000b",
+   "Tag": "WallSouth",
+   "Transform": {
+    "position": [
+     -8.75,
+     2.5,
+     8.25
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     11.5,
+     5.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     225,
+     225,
+     220,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000000c",
+   "Tag": "WallSouth",
+   "Transform": {
+    "position": [
+     8.75,
+     2.5,
+     8.25
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     11.5,
+     5.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     225,
+     225,
+     220,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000000d",
+   "Tag": "Lintel",
+   "Transform": {
+    "position": [
+     0.0,
+     4.5,
+     8.25
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     6,
+     1.0,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     225,
+     225,
+     220,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000000e",
+   "Tag": "HallFloor",
+   "Transform": {
+    "position": [
+     0.0,
+     0.025,
+     -7.25
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     28,
+     0.05,
+     30.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/PolishedTiles.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     205,
+     205,
+     200,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000000f",
+   "Tag": "GalleryRoof",
+   "Transform": {
+    "position": [
+     -11.5,
+     4.15,
+     -7.25
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     5,
+     0.3,
+     30.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     200,
+     200,
+     195,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000010",
+   "Tag": "GalleryRoof",
+   "Transform": {
+    "position": [
+     11.5,
+     4.15,
+     -7.25
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     5,
+     0.3,
+     30.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     200,
+     200,
+     195,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000011",
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -9,
+     2.0,
+     -15
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     215,
+     215,
+     210,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000012",
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     9,
+     2.0,
+     -15
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     215,
+     215,
+     210,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000013",
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -9,
+     2.0,
+     -9
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     215,
+     215,
+     210,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000014",
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     9,
+     2.0,
+     -9
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     215,
+     215,
+     210,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000015",
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -9,
+     2.0,
+     -3
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     215,
+     215,
+     210,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000016",
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     9,
+     2.0,
+     -3
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     215,
+     215,
+     210,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000017",
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -9,
+     2.0,
+     3
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     215,
+     215,
+     210,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000018",
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     9,
+     2.0,
+     3
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     215,
+     215,
+     210,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000019",
+   "Tag": "ExhibitRoof",
+   "Transform": {
+    "position": [
+     0.0,
+     4.15,
+     -18.75
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     18,
+     0.3,
+     7.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     200,
+     200,
+     195,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000001a",
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -6,
+     2.0,
+     -15
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     215,
+     215,
+     210,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000001b",
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     -2,
+     2.0,
+     -15
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     215,
+     215,
+     210,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000001c",
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     2,
+     2.0,
+     -15
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     215,
+     215,
+     210,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000001d",
+   "Tag": "Column",
+   "Transform": {
+    "position": [
+     6,
+     2.0,
+     -15
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     4.0,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     215,
+     215,
+     210,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000001e",
+   "Tag": "BuildArea",
+   "Transform": {
+    "position": [
+     0.0,
+     0.125,
+     -5.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     14,
+     0.15,
+     16
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     150,
+     175,
+     205,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000001f",
+   "Tag": "Curb",
+   "Transform": {
+    "position": [
+     0.0,
+     0.2,
+     -13.15
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     14.6,
+     0.3,
+     0.3
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     240,
+     200,
+     60,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000020",
+   "Tag": "Curb",
+   "Transform": {
+    "position": [
+     0.0,
+     0.2,
+     3.15
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     14.6,
+     0.3,
+     0.3
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     240,
+     200,
+     60,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000021",
+   "Tag": "Curb",
+   "Transform": {
+    "position": [
+     -7.15,
+     0.2,
+     -5.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.3,
+     0.3,
+     16
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     240,
+     200,
+     60,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000022",
+   "Tag": "Curb",
+   "Transform": {
+    "position": [
+     7.15,
+     0.2,
+     -5.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.3,
+     0.3,
+     16
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     240,
+     200,
+     60,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000023",
+   "Tag": "Sign",
+   "Transform": {
+    "position": [
+     -5.5,
+     0.65,
+     4.6
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.12,
+     1.3,
+     0.12
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     140,
+     100,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000024",
+   "Tag": "SignBoard",
+   "Transform": {
+    "position": [
+     -5.5,
+     1.4,
+     4.6
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.0,
+     0.5,
+     0.08
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     190,
+     255
+    ],
+    "static": true
+   },
+   "Script": {
+    "path": "sign.swag",
+    "args": {
+     "text": "Build here! Pad: A grab / place, hold B delete, D-pad left undo",
+     "radius": 6.0
+    }
+   }
+  },
+  {
+   "Id": "5c1e000000000025",
+   "Tag": "WallPanel",
+   "Transform": {
+    "position": [
+     -13.3,
+     1.5,
+     -18
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     3,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     230,
+     230,
+     225,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000026",
+   "Tag": "WallPanel",
+   "Transform": {
+    "position": [
+     -12.75,
+     1.5,
+     -18
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     3,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     230,
+     230,
+     225,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000027",
+   "Tag": "WallPanel",
+   "Transform": {
+    "position": [
+     -12.2,
+     1.5,
+     -18
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     3,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     230,
+     230,
+     225,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000028",
+   "Tag": "WallPanel",
+   "Transform": {
+    "position": [
+     -11.65,
+     1.5,
+     -18
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     3,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     230,
+     230,
+     225,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000029",
+   "Tag": "FloorTile",
+   "Transform": {
+    "position": [
+     -11.2,
+     0.15,
+     -11.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     3,
+     0.2,
+     3
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     190,
+     190,
+     200,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000002a",
+   "Tag": "FloorTile",
+   "Transform": {
+    "position": [
+     -11.2,
+     0.37,
+     -11.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     3,
+     0.2,
+     3
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     190,
+     190,
+     200,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000002b",
+   "Tag": "FloorTile",
+   "Transform": {
+    "position": [
+     -11.2,
+     0.59,
+     -11.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     3,
+     0.2,
+     3
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     190,
+     190,
+     200,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000002c",
+   "Tag": "FloorTile",
+   "Transform": {
+    "position": [
+     -11.2,
+     0.81,
+     -11.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     3,
+     0.2,
+     3
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     190,
+     190,
+     200,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000002d",
+   "Tag": "Ramp",
+   "Transform": {
+    "position": [
+     -12.6,
+     0.55,
+     -6.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2,
+     1,
+     3
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:wedge",
+    "tint": [
+     200,
+     210,
+     225,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000002e",
+   "Tag": "Ramp",
+   "Transform": {
+    "position": [
+     -10.2,
+     0.55,
+     -6.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2,
+     1,
+     3
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:wedge",
+    "tint": [
+     200,
+     210,
+     225,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000002f",
+   "Tag": "Stairs",
+   "Transform": {
+    "position": [
+     -12.6,
+     0.55,
+     -2.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2,
+     1,
+     2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:stairs",
+    "tint": [
+     200,
+     210,
+     225,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000030",
+   "Tag": "Stairs",
+   "Transform": {
+    "position": [
+     -10.2,
+     0.55,
+     -2.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2,
+     1,
+     2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:stairs",
+    "tint": [
+     200,
+     210,
+     225,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000031",
+   "Tag": "Pillar",
+   "Transform": {
+    "position": [
+     -13.2,
+     1.55,
+     1.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     3,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     220,
+     220,
+     215,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000032",
+   "Tag": "Pillar",
+   "Transform": {
+    "position": [
+     -12.3,
+     1.55,
+     1.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     3,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     220,
+     220,
+     215,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000033",
+   "Tag": "Pillar",
+   "Transform": {
+    "position": [
+     -11.4,
+     1.55,
+     1.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     3,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     220,
+     220,
+     215,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000034",
+   "Tag": "Pillar",
+   "Transform": {
+    "position": [
+     -10.5,
+     1.55,
+     1.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     3,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     220,
+     220,
+     215,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000035",
+   "Tag": "Pillar",
+   "Transform": {
+    "position": [
+     -9.6,
+     1.55,
+     1.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     3,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     220,
+     220,
+     215,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000036",
+   "Tag": "Block",
+   "Transform": {
+    "position": [
+     -12.8,
+     0.55,
+     5.2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     240,
+     180,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000037",
+   "Tag": "Block",
+   "Transform": {
+    "position": [
+     -11.5,
+     0.55,
+     5.2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     240,
+     180,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000038",
+   "Tag": "Block",
+   "Transform": {
+    "position": [
+     -10.2,
+     0.55,
+     5.2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "engine:materials/Blockout.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     240,
+     180,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000039",
+   "Tag": "Sign",
+   "Transform": {
+    "position": [
+     -9.8,
+     0.65,
+     -21.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.12,
+     1.3,
+     0.12
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     140,
+     100,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e00000000003a",
+   "Tag": "SignBoard",
+   "Transform": {
+    "position": [
+     -9.8,
+     1.4,
+     -21.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.0,
+     0.5,
+     0.08
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     190,
+     255
+    ],
+    "static": true
+   },
+   "Script": {
+    "path": "sign.swag",
+    "args": {
+     "text": "Building kit: aim, A to grab (hold: whole thing), A to place",
+     "radius": 5.0
+    }
+   }
+  },
+  {
+   "Id": "5c1e00000000003b",
+   "Tag": "Shelf",
+   "Transform": {
+    "position": [
+     12.7,
+     0.09,
+     -17.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.08,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     130,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000003c",
+   "Tag": "Shelf",
+   "Transform": {
+    "position": [
+     12.7,
+     1.04,
+     -17.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.08,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     130,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000003d",
+   "Tag": "Shelf",
+   "Transform": {
+    "position": [
+     12.7,
+     1.99,
+     -17.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.08,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     130,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000003e",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     11.85,
+     1.025,
+     -18.95
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e00000000003f",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     13.55,
+     1.025,
+     -18.95
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000040",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     11.85,
+     1.025,
+     -15.05
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000041",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     13.55,
+     1.025,
+     -15.05
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000042",
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     12.7,
+     0.45,
+     -18.3
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.7,
+     0.7,
+     0.7
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     216,
+     170,
+     97,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 150,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Crate",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000043",
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     12.7,
+     0.45,
+     -17.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.7,
+     0.7,
+     0.7
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     216,
+     185,
+     97,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 150,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Crate",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000044",
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     12.7,
+     0.45,
+     -15.7
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.7,
+     0.7,
+     0.7
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     216,
+     200,
+     97,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 150,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Crate",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000045",
+   "Tag": "Ball",
+   "Transform": {
+    "position": [
+     12.7,
+     1.3,
+     -18.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.45,
+     0.45,
+     0.45
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     230,
+     80,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 20,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "sphere",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Ball",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000046",
+   "Tag": "Ball",
+   "Transform": {
+    "position": [
+     12.7,
+     1.3,
+     -17.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.45,
+     0.45,
+     0.45
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     230,
+     120,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 20,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "sphere",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Ball",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000047",
+   "Tag": "Ball",
+   "Transform": {
+    "position": [
+     12.7,
+     1.3,
+     -16.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.45,
+     0.45,
+     0.45
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     230,
+     160,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 20,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "sphere",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Ball",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000048",
+   "Tag": "Ball",
+   "Transform": {
+    "position": [
+     12.7,
+     1.3,
+     -15.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.45,
+     0.45,
+     0.45
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     230,
+     200,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 20,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "sphere",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Ball",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000049",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -18.6
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000004a",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -17.8
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowGreen.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000004b",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -17.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowMagenta.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000004c",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -16.2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowAmber.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000004d",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -15.4
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000004e",
+   "Tag": "Shelf",
+   "Transform": {
+    "position": [
+     12.7,
+     0.09,
+     -9.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.08,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     130,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000004f",
+   "Tag": "Shelf",
+   "Transform": {
+    "position": [
+     12.7,
+     1.04,
+     -9.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.08,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     130,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000050",
+   "Tag": "Shelf",
+   "Transform": {
+    "position": [
+     12.7,
+     1.99,
+     -9.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.08,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     130,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000051",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     11.85,
+     1.025,
+     -10.95
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000052",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     13.55,
+     1.025,
+     -10.95
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000053",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     11.85,
+     1.025,
+     -7.05
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000054",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     13.55,
+     1.025,
+     -7.05
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000055",
+   "Tag": "Barrel",
+   "Transform": {
+    "position": [
+     12.7,
+     0.53,
+     -10.3
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     0.85,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     150,
+     110,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 120,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Barrel",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000056",
+   "Tag": "Barrel",
+   "Transform": {
+    "position": [
+     12.7,
+     0.53,
+     -9.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     0.85,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     150,
+     110,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 120,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Barrel",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000057",
+   "Tag": "Barrel",
+   "Transform": {
+    "position": [
+     12.7,
+     0.53,
+     -7.7
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     0.85,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     150,
+     110,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 120,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Barrel",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000058",
+   "Tag": "Cone",
+   "Transform": {
+    "position": [
+     12.7,
+     1.38,
+     -10.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     250,
+     120,
+     30,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 30,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Cone",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000059",
+   "Tag": "Cone",
+   "Transform": {
+    "position": [
+     12.7,
+     1.38,
+     -9.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     250,
+     120,
+     30,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 30,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Cone",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000005a",
+   "Tag": "Cone",
+   "Transform": {
+    "position": [
+     12.7,
+     1.38,
+     -8.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     250,
+     120,
+     30,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 30,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Cone",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000005b",
+   "Tag": "Cone",
+   "Transform": {
+    "position": [
+     12.7,
+     1.38,
+     -7.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     250,
+     120,
+     30,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 30,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Cone",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000005c",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -10.6
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowGreen.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000005d",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -9.8
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowMagenta.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000005e",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -9.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowAmber.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000005f",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -8.2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000060",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -7.4
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowGreen.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000061",
+   "Tag": "Shelf",
+   "Transform": {
+    "position": [
+     12.7,
+     0.09,
+     -1.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.08,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     130,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000062",
+   "Tag": "Shelf",
+   "Transform": {
+    "position": [
+     12.7,
+     1.04,
+     -1.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.08,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     130,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000063",
+   "Tag": "Shelf",
+   "Transform": {
+    "position": [
+     12.7,
+     1.99,
+     -1.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.08,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     130,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000064",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     11.85,
+     1.025,
+     -2.95
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000065",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     13.55,
+     1.025,
+     -2.95
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000066",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     11.85,
+     1.025,
+     0.95
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000067",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     13.55,
+     1.025,
+     0.95
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000068",
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     12.7,
+     0.45,
+     -2.3
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.7,
+     0.7,
+     0.7
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     216,
+     170,
+     97,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 150,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Crate",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000069",
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     12.7,
+     0.45,
+     -1.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.7,
+     0.7,
+     0.7
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     216,
+     185,
+     97,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 150,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Crate",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000006a",
+   "Tag": "Crate",
+   "Transform": {
+    "position": [
+     12.7,
+     0.45,
+     0.3
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.7,
+     0.7,
+     0.7
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     216,
+     200,
+     97,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 150,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Crate",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000006b",
+   "Tag": "Ball",
+   "Transform": {
+    "position": [
+     12.7,
+     1.3,
+     -2.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.45,
+     0.45,
+     0.45
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     230,
+     80,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 20,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "sphere",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Ball",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000006c",
+   "Tag": "Ball",
+   "Transform": {
+    "position": [
+     12.7,
+     1.3,
+     -1.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.45,
+     0.45,
+     0.45
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     230,
+     120,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 20,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "sphere",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Ball",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000006d",
+   "Tag": "Ball",
+   "Transform": {
+    "position": [
+     12.7,
+     1.3,
+     -0.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.45,
+     0.45,
+     0.45
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     230,
+     160,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 20,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "sphere",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Ball",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000006e",
+   "Tag": "Ball",
+   "Transform": {
+    "position": [
+     12.7,
+     1.3,
+     0.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.45,
+     0.45,
+     0.45
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     230,
+     200,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 20,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "sphere",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Ball",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000006f",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -2.6
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowMagenta.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000070",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -1.8
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowAmber.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000071",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -1.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000072",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     -0.2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowGreen.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000073",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     0.6
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowMagenta.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000074",
+   "Tag": "Shelf",
+   "Transform": {
+    "position": [
+     12.7,
+     0.09,
+     6.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.08,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     130,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000075",
+   "Tag": "Shelf",
+   "Transform": {
+    "position": [
+     12.7,
+     1.04,
+     6.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.08,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     130,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000076",
+   "Tag": "Shelf",
+   "Transform": {
+    "position": [
+     12.7,
+     1.99,
+     6.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.08,
+     4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     130,
+     90,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000077",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     11.85,
+     1.025,
+     4.05
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000078",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     13.55,
+     1.025,
+     4.05
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000079",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     11.85,
+     1.025,
+     7.95
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e00000000007a",
+   "Tag": "ShelfPost",
+   "Transform": {
+    "position": [
+     13.55,
+     1.025,
+     7.95
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.1,
+     2.05,
+     0.1
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     120,
+     90,
+     60,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e00000000007b",
+   "Tag": "Barrel",
+   "Transform": {
+    "position": [
+     12.7,
+     0.53,
+     4.7
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     0.85,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     150,
+     110,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 120,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Barrel",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000007c",
+   "Tag": "Barrel",
+   "Transform": {
+    "position": [
+     12.7,
+     0.53,
+     6.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     0.85,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     150,
+     110,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 120,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Barrel",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000007d",
+   "Tag": "Barrel",
+   "Transform": {
+    "position": [
+     12.7,
+     0.53,
+     7.3
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.6,
+     0.85,
+     0.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Stone.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     150,
+     110,
+     70,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 120,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Barrel",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000007e",
+   "Tag": "Cone",
+   "Transform": {
+    "position": [
+     12.7,
+     1.38,
+     4.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     250,
+     120,
+     30,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 30,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Cone",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e00000000007f",
+   "Tag": "Cone",
+   "Transform": {
+    "position": [
+     12.7,
+     1.38,
+     5.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     250,
+     120,
+     30,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 30,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Cone",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000080",
+   "Tag": "Cone",
+   "Transform": {
+    "position": [
+     12.7,
+     1.38,
+     6.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     250,
+     120,
+     30,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 30,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Cone",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000081",
+   "Tag": "Cone",
+   "Transform": {
+    "position": [
+     12.7,
+     1.38,
+     7.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.4,
+     0.6,
+     0.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     250,
+     120,
+     30,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 30,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Cone",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000082",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     4.4
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowAmber.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000083",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     5.2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000084",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     6.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowGreen.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000085",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     6.8
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowMagenta.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000086",
+   "Tag": "Beaker",
+   "Transform": {
+    "position": [
+     12.7,
+     2.22,
+     7.6
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.22,
+     0.36,
+     0.22
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowAmber.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "RigidBody": {
+    "density": 40,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   },
+   "Pickup": {
+    "holdOffset": [
+     0,
+     0,
+     0
+    ],
+    "holdRotation": [
+     0,
+     0,
+     0
+    ],
+    "name": "Beaker",
+    "twoHanded": false
+   }
+  },
+  {
+   "Id": "5c1e000000000087",
+   "Tag": "Sign",
+   "Transform": {
+    "position": [
+     9.8,
+     0.65,
+     -21.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.12,
+     1.3,
+     0.12
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     140,
+     100,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000088",
+   "Tag": "SignBoard",
+   "Transform": {
+    "position": [
+     9.8,
+     1.4,
+     -21.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.0,
+     0.5,
+     0.08
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     190,
+     255
+    ],
+    "static": true
+   },
+   "Script": {
+    "path": "sign.swag",
+    "args": {
+     "text": "Prop shelves: E / X picks up in Play; A grabs while editing",
+     "radius": 5.0
+    }
+   }
+  },
+  {
+   "Id": "5c1e000000000089",
+   "Tag": "ExhibitFloor",
+   "Transform": {
+    "position": [
+     0.0,
+     0.085,
+     -18.75
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     18,
+     0.07,
+     7.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/PolishedTiles.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     60,
+     65,
+     80,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000008a",
+   "Tag": "Plinth",
+   "Transform": {
+    "position": [
+     -5,
+     0.6,
+     -19
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.6,
+     1.0,
+     1.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/PolishedTiles.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     235,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000008b",
+   "Tag": "Planet",
+   "Transform": {
+    "position": [
+     -5,
+     1.7,
+     -19
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.2,
+     1.2,
+     1.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     60,
+     110,
+     200,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000008c",
+   "Tag": "PlanetLight",
+   "Transform": {
+    "position": [
+     -5,
+     3.6,
+     -18.2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     0.25,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     120,
+     160,
+     255,
+     255
+    ],
+    "castShadow": false
+   },
+   "Light": {
+    "color": [
+     120,
+     160,
+     255,
+     255
+    ],
+    "flicker": 0,
+    "intensity": 8.0,
+    "radius": 0.1,
+    "range": 7.0
+   }
+  },
+  {
+   "Id": "5c1e00000000008d",
+   "Tag": "Bench",
+   "Transform": {
+    "position": [
+     -5,
+     0.25,
+     -16.4
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.4,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     150,
+     110,
+     70,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000008e",
+   "Tag": "Plinth",
+   "Transform": {
+    "position": [
+     0,
+     0.6,
+     -19
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.6,
+     1.0,
+     1.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/PolishedTiles.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     235,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e00000000008f",
+   "Tag": "Reactor",
+   "Transform": {
+    "position": [
+     0,
+     1.9,
+     -19
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.8,
+     1.6,
+     0.8
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/GlowCyan.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000090",
+   "Tag": "ReactorLight",
+   "Transform": {
+    "position": [
+     0,
+     3.6,
+     -18.2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     0.25,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     80,
+     220,
+     255,
+     255
+    ],
+    "castShadow": false
+   },
+   "Light": {
+    "color": [
+     80,
+     220,
+     255,
+     255
+    ],
+    "flicker": 0,
+    "intensity": 8.0,
+    "radius": 0.1,
+    "range": 7.0
+   }
+  },
+  {
+   "Id": "5c1e000000000091",
+   "Tag": "Bench",
+   "Transform": {
+    "position": [
+     0,
+     0.25,
+     -16.4
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.4,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     150,
+     110,
+     70,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000092",
+   "Tag": "Plinth",
+   "Transform": {
+    "position": [
+     5,
+     0.6,
+     -19
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.6,
+     1.0,
+     1.6
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/PolishedTiles.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     235,
+     240,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000093",
+   "Tag": "Volcano",
+   "Transform": {
+    "position": [
+     5,
+     1.75,
+     -19
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.4,
+     1.3,
+     1.4
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Sandstone.mat.json",
+    "model": "builtin:cone",
+    "tint": [
+     170,
+     110,
+     80,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000094",
+   "Tag": "VolcanoLight",
+   "Transform": {
+    "position": [
+     5,
+     3.6,
+     -18.2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     0.25,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     140,
+     60,
+     255
+    ],
+    "castShadow": false
+   },
+   "Light": {
+    "color": [
+     255,
+     140,
+     60,
+     255
+    ],
+    "flicker": 0,
+    "intensity": 8.0,
+    "radius": 0.1,
+    "range": 7.0
+   }
+  },
+  {
+   "Id": "5c1e000000000095",
+   "Tag": "Bench",
+   "Transform": {
+    "position": [
+     5,
+     0.25,
+     -16.4
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.8,
+     0.4,
+     0.5
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     150,
+     110,
+     70,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e000000000096",
+   "Tag": "Sign",
+   "Transform": {
+    "position": [
+     0,
+     0.65,
+     -14.2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.12,
+     1.3,
+     0.12
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     140,
+     100,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e000000000097",
+   "Tag": "SignBoard",
+   "Transform": {
+    "position": [
+     0,
+     1.4,
+     -14.2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.0,
+     0.5,
+     0.08
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     190,
+     255
+    ],
+    "static": true
+   },
+   "Script": {
+    "path": "sign.swag",
+    "args": {
+     "text": "Exhibits: snow falls on the open middle, not under the roofs",
+     "radius": 4.0
+    }
+   }
+  },
+  {
+   "Id": "5c1e000000000098",
+   "Tag": "GalleryLamp",
+   "Transform": {
+    "position": [
+     -11.5,
+     3.6,
+     -18
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     0.25,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     214,
+     170,
+     255
+    ],
+    "castShadow": false
+   },
+   "Light": {
+    "color": [
+     255,
+     214,
+     170,
+     255
+    ],
+    "flicker": 0,
+    "intensity": 6.0,
+    "radius": 0.1,
+    "range": 9.0
+   }
+  },
+  {
+   "Id": "5c1e000000000099",
+   "Tag": "GalleryLamp",
+   "Transform": {
+    "position": [
+     11.5,
+     3.6,
+     -18
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     0.25,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     200,
+     220,
+     255,
+     255
+    ],
+    "castShadow": false
+   },
+   "Light": {
+    "color": [
+     200,
+     220,
+     255,
+     255
+    ],
+    "flicker": 0,
+    "intensity": 6.0,
+    "radius": 0.1,
+    "range": 9.0
+   }
+  },
+  {
+   "Id": "5c1e00000000009a",
+   "Tag": "GalleryLamp",
+   "Transform": {
+    "position": [
+     -11.5,
+     3.6,
+     -10
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     0.25,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     214,
+     170,
+     255
+    ],
+    "castShadow": false
+   },
+   "Light": {
+    "color": [
+     255,
+     214,
+     170,
+     255
+    ],
+    "flicker": 0,
+    "intensity": 6.0,
+    "radius": 0.1,
+    "range": 9.0
+   }
+  },
+  {
+   "Id": "5c1e00000000009b",
+   "Tag": "GalleryLamp",
+   "Transform": {
+    "position": [
+     11.5,
+     3.6,
+     -10
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     0.25,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     200,
+     220,
+     255,
+     255
+    ],
+    "castShadow": false
+   },
+   "Light": {
+    "color": [
+     200,
+     220,
+     255,
+     255
+    ],
+    "flicker": 0,
+    "intensity": 6.0,
+    "radius": 0.1,
+    "range": 9.0
+   }
+  },
+  {
+   "Id": "5c1e00000000009c",
+   "Tag": "GalleryLamp",
+   "Transform": {
+    "position": [
+     -11.5,
+     3.6,
+     -2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     0.25,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     214,
+     170,
+     255
+    ],
+    "castShadow": false
+   },
+   "Light": {
+    "color": [
+     255,
+     214,
+     170,
+     255
+    ],
+    "flicker": 0,
+    "intensity": 6.0,
+    "radius": 0.1,
+    "range": 9.0
+   }
+  },
+  {
+   "Id": "5c1e00000000009d",
+   "Tag": "GalleryLamp",
+   "Transform": {
+    "position": [
+     11.5,
+     3.6,
+     -2
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     0.25,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     200,
+     220,
+     255,
+     255
+    ],
+    "castShadow": false
+   },
+   "Light": {
+    "color": [
+     200,
+     220,
+     255,
+     255
+    ],
+    "flicker": 0,
+    "intensity": 6.0,
+    "radius": 0.1,
+    "range": 9.0
+   }
+  },
+  {
+   "Id": "5c1e00000000009e",
+   "Tag": "GalleryLamp",
+   "Transform": {
+    "position": [
+     -11.5,
+     3.6,
+     5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     0.25,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     255,
+     214,
+     170,
+     255
+    ],
+    "castShadow": false
+   },
+   "Light": {
+    "color": [
+     255,
+     214,
+     170,
+     255
+    ],
+    "flicker": 0,
+    "intensity": 6.0,
+    "radius": 0.1,
+    "range": 9.0
+   }
+  },
+  {
+   "Id": "5c1e00000000009f",
+   "Tag": "GalleryLamp",
+   "Transform": {
+    "position": [
+     11.5,
+     3.6,
+     5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.25,
+     0.25,
+     0.25
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:sphere",
+    "tint": [
+     200,
+     220,
+     255,
+     255
+    ],
+    "castShadow": false
+   },
+   "Light": {
+    "color": [
+     200,
+     220,
+     255,
+     255
+    ],
+    "flicker": 0,
+    "intensity": 6.0,
+    "radius": 0.1,
+    "range": 9.0
+   }
+  },
+  {
+   "Id": "5c1e0000000000a0",
+   "Tag": "PineTrunk",
+   "Transform": {
+    "position": [
+     -20,
+     0.6,
+     14
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.35,
+     1.2,
+     0.35
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     110,
+     80,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000a1",
+   "Tag": "Pine",
+   "Transform": {
+    "position": [
+     -20,
+     2.8,
+     14
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2.2,
+     3.2,
+     2.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     40,
+     85,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000a2",
+   "Tag": "PineTrunk",
+   "Transform": {
+    "position": [
+     -24,
+     0.78,
+     4
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.455,
+     1.56,
+     0.455
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     110,
+     80,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000a3",
+   "Tag": "Pine",
+   "Transform": {
+    "position": [
+     -24,
+     3.64,
+     4
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2.86,
+     4.16,
+     2.86
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     40,
+     85,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000a4",
+   "Tag": "PineTrunk",
+   "Transform": {
+    "position": [
+     -19,
+     0.66,
+     -12
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.385,
+     1.32,
+     0.385
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     110,
+     80,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000a5",
+   "Tag": "Pine",
+   "Transform": {
+    "position": [
+     -19,
+     3.08,
+     -12
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2.42,
+     3.52,
+     2.42
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     40,
+     85,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000a6",
+   "Tag": "PineTrunk",
+   "Transform": {
+    "position": [
+     -25,
+     0.84,
+     -24
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.49,
+     1.68,
+     0.49
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     110,
+     80,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000a7",
+   "Tag": "Pine",
+   "Transform": {
+    "position": [
+     -25,
+     3.92,
+     -24
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     3.08,
+     4.48,
+     3.08
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     40,
+     85,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000a8",
+   "Tag": "PineTrunk",
+   "Transform": {
+    "position": [
+     20,
+     0.72,
+     12
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.42,
+     1.44,
+     0.42
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     110,
+     80,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000a9",
+   "Tag": "Pine",
+   "Transform": {
+    "position": [
+     20,
+     3.36,
+     12
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2.64,
+     3.84,
+     2.64
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     40,
+     85,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000aa",
+   "Tag": "PineTrunk",
+   "Transform": {
+    "position": [
+     25,
+     0.6,
+     0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.35,
+     1.2,
+     0.35
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     110,
+     80,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000ab",
+   "Tag": "Pine",
+   "Transform": {
+    "position": [
+     25,
+     2.8,
+     0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2.2,
+     3.2,
+     2.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     40,
+     85,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000ac",
+   "Tag": "PineTrunk",
+   "Transform": {
+    "position": [
+     21,
+     0.78,
+     -16
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.455,
+     1.56,
+     0.455
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     110,
+     80,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000ad",
+   "Tag": "Pine",
+   "Transform": {
+    "position": [
+     21,
+     3.64,
+     -16
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2.86,
+     4.16,
+     2.86
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     40,
+     85,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000ae",
+   "Tag": "PineTrunk",
+   "Transform": {
+    "position": [
+     26,
+     0.66,
+     -28
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.385,
+     1.32,
+     0.385
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     110,
+     80,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000af",
+   "Tag": "Pine",
+   "Transform": {
+    "position": [
+     26,
+     3.08,
+     -28
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2.42,
+     3.52,
+     2.42
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     40,
+     85,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000b0",
+   "Tag": "PineTrunk",
+   "Transform": {
+    "position": [
+     -12,
+     0.72,
+     28
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.42,
+     1.44,
+     0.42
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     110,
+     80,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000b1",
+   "Tag": "Pine",
+   "Transform": {
+    "position": [
+     -12,
+     3.36,
+     28
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2.64,
+     3.84,
+     2.64
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     40,
+     85,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000b2",
+   "Tag": "PineTrunk",
+   "Transform": {
+    "position": [
+     10,
+     0.84,
+     30
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.49,
+     1.68,
+     0.49
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     110,
+     80,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000b3",
+   "Tag": "Pine",
+   "Transform": {
+    "position": [
+     10,
+     3.92,
+     30
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     3.08,
+     4.48,
+     3.08
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     40,
+     85,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000b4",
+   "Tag": "PineTrunk",
+   "Transform": {
+    "position": [
+     0,
+     0.6,
+     34
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.35,
+     1.2,
+     0.35
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cylinder",
+    "tint": [
+     110,
+     80,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000b5",
+   "Tag": "Pine",
+   "Transform": {
+    "position": [
+     0,
+     2.8,
+     34
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     2.2,
+     3.2,
+     2.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cone",
+    "tint": [
+     40,
+     85,
+     55,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "hull",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000b6",
+   "Tag": "Bench",
+   "Transform": {
+    "position": [
+     -7.5,
+     0.25,
+     19
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.5,
+     0.4,
+     2.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     150,
+     110,
+     70,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000b7",
+   "Tag": "Bench",
+   "Transform": {
+    "position": [
+     7.5,
+     0.25,
+     19
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.5,
+     0.4,
+     2.2
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     150,
+     110,
+     70,
+     255
+    ],
+    "static": true
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.6,
+    "lockRotation": false,
+    "restitution": 0.0,
+    "type": "static"
+   },
+   "Collider": {
+    "halfExtents": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "radius": 0.5,
+    "shape": "box",
+    "trigger": false
+   }
+  },
+  {
+   "Id": "5c1e0000000000b8",
+   "Tag": "Sign",
+   "Transform": {
+    "position": [
+     -6.5,
+     0.65,
+     14.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     0.12,
+     1.3,
+     0.12
+    ]
+   },
+   "MeshRenderer": {
+    "material": "materials/Wood.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     170,
+     140,
+     100,
+     255
+    ],
+    "static": true
+   }
+  },
+  {
+   "Id": "5c1e0000000000b9",
+   "Tag": "SignBoard",
+   "Transform": {
+    "position": [
+     -6.5,
+     1.4,
+     14.5
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.0,
+     0.5,
+     0.08
+    ]
+   },
+   "MeshRenderer": {
+    "material": "",
+    "model": "builtin:cube",
+    "tint": [
+     235,
+     225,
+     190,
+     255
+    ],
+    "static": true
+   },
+   "Script": {
+    "path": "sign.swag",
+    "args": {
+     "text": "The pool: wade in, it splashes and ripples",
+     "radius": 4.0
+    }
+   }
+  },
+  {
+   "Collider": {
+    "halfExtents": [
+     0.4,
+     0.9,
+     0.4
+    ],
+    "radius": 0.4,
+    "shape": "capsule",
+    "trigger": false
+   },
+   "Hands": {
+    "carryFraction": 0.25,
+    "dragBreak": 2.5,
+    "leftHold": [
+     -0.3,
+     -0.28,
+     -0.6
+    ],
+    "rightHold": [
+     0.3,
+     -0.28,
+     -0.6
+    ],
+    "strength": 60.0,
+    "throwSpeed": 14.0
+   },
+   "Id": "5c1e0000000000ba",
+   "Interactor": {
+    "aimAssist": 8.0,
+    "eyeHeight": 1.6,
+    "playerInput": true,
+    "reach": 3.0
+   },
+   "RigidBody": {
+    "density": 1.0,
+    "friction": 0.0,
+    "lockRotation": true,
+    "restitution": 0.0,
+    "type": "dynamic"
+   },
+   "Script": {
+    "path": "firstperson.swag"
+   },
+   "Tag": "FirstPersonPlayer",
+   "Transform": {
+    "position": [
+     0,
+     1.0,
+     6.0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "Id": "5c1e0000000000bb",
+   "MeshRenderer": {
+    "material": "materials/Player.mat.json",
+    "model": "builtin:cube",
+    "tint": [
+     255,
+     255,
+     255,
+     255
+    ]
+   },
+   "Parent": "5c1e0000000000ba",
+   "Tag": "Body",
+   "Transform": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     0.8,
+     1.8,
+     0.8
+    ]
+   }
+  },
+  {
+   "Camera": {
+    "fov": 75.0,
+    "primary": true
+   },
+   "Id": "5c1e0000000000bc",
+   "Parent": "5c1e0000000000ba",
+   "Tag": "Camera",
+   "Transform": {
+    "position": [
+     0,
+     0.7,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0,
+     1
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   }
+  }
+ ]
 }

@@ -8,5 +8,7 @@ when tick
     hero is world.player(1)
     if hero == null
         hero = find("ThirdPersonPlayer")
+    if hero == null
+        hero = find("FirstPersonPlayer")
     if hero != null and distance(position(hero), position(me)) < radius
         hud.text(text, hud.width / 2 - 240, hud.height - 60, 22, rgb(255, 230, 150))

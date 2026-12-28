@@ -185,6 +185,8 @@ private:
         float sprint = 0.0f;           // how long the left stick has been pushed all the way (flies fast)
         int player = -1;               // their player in the running game (-1: editing)
         float aHeld = -1.0f;           // A held on nothing in hand: seconds (tap: the part, hold: the whole thing)
+        float bHeld = 0.0f;            // B held on nothing in hand: deletes what they aim at (holdToDelete)
+        ImVec2 viewOrigin{};           // their view's top left on screen (this frame)
         editor::CoopCard card;         // Y: the tweak card
         std::string grabBefore;        // what they adopted, as it was (their undo step)
         int view = 0;                  // Up: render mode (kCoopViews)
@@ -209,7 +211,14 @@ private:
     /// Under their cursor: the part itself, or (whole) its topmost parent.
     [[nodiscard]] entt::entity coopPointedAt(const CoopMember& m, ImVec2 viewSize, bool whole) const;
     static constexpr float kCoopHoldWhole = 0.35f; // A held this long: grab the whole thing
-    float padAHeld_ = -1.0f; // solo pad: A held (tap: the part, hold: the whole thing)                     // the card has their controller this frame (false once it closes)
+    static constexpr float kHoldDelete = 0.6f;     // B held this long on nothing in hand: delete what's aimed at
+    /// B held to delete: counts `held` up while `down` (drawing a filling ring at `at`), true once it's full; then
+    /// nothing until let go (held < 0).
+    static bool holdToDelete(float& held, bool down, float dt, ImDrawList& dl, ImVec2 at, ImU32 color);
+    float padAHeld_ = -1.0f; // solo pad: A held (tap: the part, hold: the whole thing)
+    float padBHeld_ = 0.0f;  // solo pad: B held (deletes what's aimed at)
+    std::string padToast_;   // solo pad: a short note at the crosshair ("Deleted Crate", "Undo")
+    double padToastUntil_ = 0.0;                     // the card has their controller this frame (false once it closes)
     void coopCloseCard(CoopMember& m, bool remove = false);
     void coopFinish(CoopMember& m);
     void coopPlay(CoopMember& m);  // into the game: a fresh start if nobody's playing, else they join the running world

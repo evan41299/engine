@@ -400,6 +400,25 @@ void EditorLayer::coopIdle(CoopMember& m, ImVec2 sz) {
         return who < 0;
     };
     const auto blocked = [this, &m](EntityId id) { return coopHolder(id, &m) >= 0; };
+    // B held: delete the part they aim at (their undo takes it back: D-pad left).
+    const ImVec2 mid{m.viewOrigin.x + sz.x / 2.0f, m.viewOrigin.y + sz.y / 2.0f};
+    if (holdToDelete(m.bHeld, in.down(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT), ImGui::GetIO().DeltaTime, *ImGui::GetForegroundDrawList(), mid, im(m.color))) {
+        if (const entt::entity e = coopPointedAt(m, sz, false); e != entt::null && free(e)) {
+            const auto* tag = scene_->registry().try_get<Tag>(e);
+            const std::string name = tag ? tag->name : std::string("it");
+            const entt::entity up = hierarchy::parentOf(scene_->registry(), e);
+            editor::EntityEdit gone{scene_->idOf(e), up != entt::null ? scene_->idOf(up) : EntityId{}, editor::CoopHistory::capture(*scene_, e), {}};
+            ctx_->selection.clear();
+            scene_->destroy(e);
+            coopHistory_.record(m.pad, {"Delete " + name, {std::move(gone)}});
+            if (!playing()) actions_->commit();
+            m.say("Deleted " + name + "   (D-pad left: undo)");
+        } else if (e == entt::null) {
+            m.say("Nothing there");
+        }
+        return;
+    }
+    if (m.bHeld != 0.0f) return; // B down: the other buttons wait
     if (in.pressed(EditorGamepad::RT) && !m.lastCommand.empty()) {
         runEditorCommand(m.lastCommand, m.lastLabel, &m.placement);
     } else if (m.aHeld >= 0.0f || in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) {
@@ -637,6 +656,7 @@ void EditorLayer::coopImGui() {
             m.placement.drawHint(dl, o, sz, true);
             continue;
         }
+        m.viewOrigin = o;
         coopIdle(m, sz);
     }
 

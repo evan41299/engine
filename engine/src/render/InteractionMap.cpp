@@ -238,9 +238,16 @@ void InteractionMap::update(const Scene& scene, const Camera3D& camera, const In
                     contacts_.push_back({{s.center.x, surface, s.center.z}, v, size, kInteractWater});
                 };
                 if (const auto hit = scene.physics().raycast({s.center.x, s.center.y, s.center.z}, {0.0f, -(s.center.y - s.bottom) - 0.3f - depth, 0.0f}, id)) {
-                    const bool onWater = request.wetGround || isWater(reg, static_cast<entt::entity>(hit->userData));
+                    // Under a roof the weather doesn't reach: no snow lies there, the rain hasn't wet it (water
+                    // materials still splash). Something solid straight overhead (within 60 m) counts.
+                    bool covered = false, askedCover = false;
+                    const auto underCover = [&] {
+                        if (!askedCover) askedCover = true, covered = scene.physics().raycast({s.center.x, s.center.y + s.reach * 0.5f, s.center.z}, {0.0f, 60.0f, 0.0f}, id).has_value();
+                        return covered;
+                    };
+                    const bool onWater = isWater(reg, static_cast<entt::entity>(hit->userData)) || (request.wetGround && !underCover());
                     if (water && onWater && s.bottom < hit->point.y + 0.15f) splash(hit->point.y);
-                    if (snow && s.bottom < hit->point.y + depth + 0.05f) contacts_.push_back({{s.center.x, hit->point.y, s.center.z}, v, size, kInteractSnow});
+                    if (snow && s.bottom < hit->point.y + depth + 0.05f && !underCover()) contacts_.push_back({{s.center.x, hit->point.y, s.center.z}, v, size, kInteractSnow});
                 }
                 if (water && !wet) // wading: in a trigger whose material is water, through its top (the surface)
                     for (const uint32_t other : scene.physics().overlapSphere({s.center.x, s.center.y, s.center.z}, s.reach)) {

@@ -587,12 +587,15 @@ fits: ramps and stairs use a **Hull** collider (the convex hull of the mesh), so
 looks, LB / RB go down / up, R3 turns fast on and off and the D-pad's up/down sets the fly speed.
 **LT** opens the quick menu in the middle of the view: push the left stick half way toward a section and
 all the way toward an item (the D-pad steps too), then A or RT chooses; B or LT closes it. **RT** on its
-own does the last quick menu choice again. **A** picks what's under the crosshair (the whole thing, from
-its root) and moves it: it follows the crosshair over the level, A puts it down (one undo step), B puts
-it back, LB / RB or D-pad left/right turn it, D-pad up/down size it and Y lines it up with the surface.
-Placing from the menu works the same, plus X to put one down and keep placing. With nothing in hand, **B held** (a
-ring fills round the crosshair) deletes the part under the crosshair, and **D-pad left / right** undo / redo, as in
-co-op editing (the editor's undo: Ctrl+Z's). Moving the mouse hands
+own does the last quick menu choice again. **Select first:** **A** picks (selects) the part under the
+crosshair, held the whole thing it's part of; **A** on what's picked moves it: it follows the crosshair
+over the level, A puts it down (one undo step), B puts it back, LB / RB or D-pad left/right turn it,
+D-pad up/down size it and Y lines it up with the surface. A on nothing, or a tap of B, lets go. **X**
+duplicates the pick (or what's aimed at) and puts the copy right beside it, along the level axis
+nearest the view's right, picked: X X X lays a row of walls. **B held** (a ring fills round the
+crosshair) deletes the pick (or what's aimed at). Placing from the menu works the same as moving, plus
+X to put one down and keep placing. **D-pad left / right** undo / redo, as in co-op editing (the
+editor's undo: Ctrl+Z's). Moving the mouse hands
 aiming back to the cursor. **L3** plays. In Play, **Share** switches to editing while playing: the pads
 drive the editor (the game gets none), the view is the editor camera and L3 stops; Share again goes back
 to the game. Pads whose Share can't be read (XInput has none) use **Back + Start** instead.
@@ -608,11 +611,12 @@ console makes one any time).
 | Left stick / right stick | fly / look (stick held all the way: faster) |
 | LB / RB | down / up (turn what you're placing, smoothly while held) |
 | LT | your quick menu (its first section, **Co-op**: Simulate / Stop, Play, Restart, Leave) |
-| A | tap: grab the part under your cursor and move it; hold: the whole thing it's part of (its topmost parent). A / RT put it down, X puts a copy down and keeps going, B puts it back |
+| A | tap: pick (select) the part under your cursor, a box in your colour; hold: the whole thing it's part of (its topmost parent). A on your pick moves it: A / RT put it down, X puts a copy down and keeps going, B puts it back. A on nothing (or a tap of B) lets go |
+| X | duplicate your pick (or what you aim at): the copy goes right beside it, picked (X X X: a row) |
 | Y | the **tweak card** of what you're pointing at or holding: its components and settings, a Script's `arg`s (with their `@range`), the MeshRenderer's material (pick from the project's) and that material's parameters (a bare material gets the entity's own instance, `materials/<Name>.mat.json`, on the first change; saved when the card closes; instance edits change everything using that instance and aren't in undo), **Add component** and Delete. D-pad up / down pick, stick (faster the longer it's held) or D-pad left / right change, A flips toggles, opens a dropdown for choices (enum names, materials, a call's functions: up / down, A picks, B backs out; left / right still steps through them), opens a component; B or Y closes it |
 | RT | again: your last placement |
 | (quick menu) Snap | controller placement snaps to the grid, the snap angle and size: on by default, toggled in the quick menu (co-op section, or Controller when opened with a pad) |
-| B (held) | delete the part under your cursor (a ring fills first; your undo brings it back) |
+| B (held) | delete your pick, or the part under your cursor (a ring fills first; your undo brings it back) |
 | D-pad left / right | **undo / redo, yours only** |
 | D-pad up / down | render mode in your view (lit, unlit, wireframe, lighting, collision, normals) / clean view (no grid, helpers, boxes) |
 | R3 | ping where you're looking: everyone sees a marker in your color (at the screen edge if it's off screen) |

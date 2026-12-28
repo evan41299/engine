@@ -2327,14 +2327,14 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
             wt.wetness = 0.0f;
             MeshRenderer& fm = reg.get<MeshRenderer>(floor);
             const std::string floorWas = fm.material;
-            const auto splashes = [&](entt::entity body, Vector3 from, float* surface) {
+            const auto splashes = [&](entt::entity body, Vector3 from, float* surface, unsigned channel = kInteractWater) {
                 reg.get<TransformComponent>(body).position = from;
                 int n = 0;
                 for (int f = 0; f < 6; ++f) {
                     reg.get<TransformComponent>(body).position.x += 0.3f;
                     (void)pipeline.render(scene, 1.0f, near, w, h);
                     for (const InteractionContact& c : pipeline.interaction().contacts())
-                        if (c.channel == kInteractWater) ++n, *surface = c.point.y;
+                        if (c.channel == channel) ++n, *surface = c.point.y;
                 }
                 return n;
             };
@@ -2360,7 +2360,18 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
             std::printf("     splashes on dry ground: %d plain floor, %d on a Pond floor, %d wading a Pond trigger (surface %.2f m)\n", dry, onPond, wading, surface);
             check(dry == 0 && onPond > 0 && wading > 0 && std::abs(surface - 0.8f) < 0.01f,
                   "splashes come off water materials (interactionRipple): a floor of it, or a trigger of it waded through at its top");
-            scene.destroy(walker), scene.destroy(pool);
+            // Snow puffs: in the open, not under a roof (no snow lies there)
+            const int open = splashes(walker, {-8.0f, 0.5f, -31.0f}, &y, kInteractSnow);
+            const entt::entity roof = scene.create("Roof");
+            reg.get<TransformComponent>(roof).position = {-7.0f, 4.0f, -31.0f};
+            reg.get<TransformComponent>(roof).scale = {6.0f, 0.3f, 4.0f};
+            reg.emplace<RigidBody>(roof).type = BodyType::Static;
+            reg.emplace<Collider>(roof).halfExtents = {0.5f, 0.5f, 0.5f};
+            (void)scene.ensureBody(roof);
+            const int covered = splashes(walker, {-8.0f, 0.5f, -31.0f}, &y, kInteractSnow);
+            std::printf("     snow contacts: %d in the open, %d under a roof\n", open, covered);
+            check(open > 0 && covered == 0, "...and snow puffs only where snow can lie: none under a roof");
+            scene.destroy(walker), scene.destroy(pool), scene.destroy(roof);
             wt.wetness = wasWet;
         }
         scene.setSimulating(false);

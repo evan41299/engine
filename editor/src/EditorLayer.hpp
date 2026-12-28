@@ -186,6 +186,7 @@ private:
         int player = -1;               // their player in the running game (-1: editing)
         float aHeld = -1.0f;           // A held on nothing in hand: seconds (tap: the part, hold: the whole thing)
         float bHeld = 0.0f;            // B held on nothing in hand: deletes what they aim at (holdToDelete)
+        eng::EntityId selected;        // A picked it (a box in their colour): A again moves it, X duplicates, Y edits, B lets go
         ImVec2 viewOrigin{};           // their view's top left on screen (this frame)
         editor::CoopCard card;         // Y: the tweak card
         std::string grabBefore;        // what they adopted, as it was (their undo step)
@@ -215,6 +216,9 @@ private:
     /// B held to delete: counts `held` up while `down` (drawing a filling ring at `at`), true once it's full; then
     /// nothing until let go (held < 0).
     static bool holdToDelete(float& held, bool down, float dt, ImDrawList& dl, ImVec2 at, ImU32 color);
+    /// X: a copy of `e` (its subtree), put right beside it along the level axis nearest the view's right (by its
+    /// width: a row of walls, X X X). Not committed.
+    entt::entity duplicateBeside(entt::entity e, const Camera3D& view);
     float padAHeld_ = -1.0f; // solo pad: A held (tap: the part, hold: the whole thing)
     float padBHeld_ = 0.0f;  // solo pad: B held (deletes what's aimed at)
     std::string padToast_;   // solo pad: a short note at the crosshair ("Deleted Crate", "Undo")

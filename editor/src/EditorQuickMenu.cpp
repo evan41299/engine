@@ -411,19 +411,34 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         dl.AddText(tp, IM_COL32(255, 255, 255, a), padToast_.c_str());
     }
     const auto toast = [this](std::string text) { padToast_ = std::move(text), padToastUntil_ = ImGui::GetTime() + 1.8; };
+    auto& reg = scene_->registry();
+    const auto nameOf = [&](entt::entity e) { const auto* tag = reg.try_get<eng::Tag>(e); return tag ? tag->name : std::string("it"); };
+    const auto aimed = [&] { return viewport::pick(*scene_, renderCam_, {size.x / 2.0f, size.y / 2.0f}, viewportW_, viewportH_); };
+    ctx_->selection.prune(reg);
+    const entt::entity sel = ctx_->selection.primary();
+    const float bWas = padBHeld_;
     if (pad_.active() && holdToDelete(padBHeld_, pad_.down(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT), io.DeltaTime, dl, middle, IM_COL32(235, 80, 70, 255))) {
-        const entt::entity e = viewport::pick(*scene_, renderCam_, {size.x / 2.0f, size.y / 2.0f}, viewportW_, viewportH_);
-        if (e != entt::null) {
-            const auto* tag = scene_->registry().try_get<eng::Tag>(e);
-            toast("Deleted " + (tag ? tag->name : std::string("it")) + "   (D-pad left: undo)");
-            ctx_->selection.set(e);
+        // B held: delete what's picked, or what's under the crosshair
+        if (const entt::entity e = sel != entt::null ? sel : aimed(); e != entt::null) {
+            toast("Deleted " + nameOf(e) + "   (D-pad left: undo)");
+            if (sel == entt::null) ctx_->selection.set(e);
             actions_->remove();
         } else {
             toast("Nothing there");
         }
         return true;
     }
+    if (pad_.active() && !pad_.down(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT) && bWas > 0.0f && sel != entt::null) return ctx_->selection.clear(), true; // B tapped: let go
     if (padBHeld_ != 0.0f) return true; // B down: the sticks still fly, the buttons wait
+    if (pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_LEFT)) { // X: a copy beside the pick (or what's aimed at), picked
+        if (const entt::entity e = sel != entt::null ? sel : aimed(); e != entt::null) {
+            const entt::entity copy = duplicateBeside(e, renderCam_);
+            ctx_->selection.set(copy);
+            actions_->commit();
+            toast("Copy of " + nameOf(e) + "   (X again: another)");
+        }
+        return true;
+    }
     if (pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) || pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) {
         const bool undo = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT);
         if (undo ? !mode().undo(*ctx_) : !mode().redo(*ctx_)) undo ? actions_->undo() : actions_->redo();
@@ -435,23 +450,48 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         runEditorCommand(lastCommand_, lastLabel_);
         return true;
     }
-    // A: tap moves the part under the crosshair, hold (kCoopHoldWhole) the whole thing it's part of.
+    // A: tap picks the part under the crosshair (selects it), hold (kCoopHoldWhole) the whole thing it's part of; a tap
+    // on what's picked already moves it, on nothing lets go.
     if (padAHeld_ >= 0.0f || pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) {
         padAHeld_ = padAHeld_ < 0.0f ? 0.0f : padAHeld_ + io.DeltaTime;
         const bool whole = padAHeld_ >= kCoopHoldWhole;
         if (!whole && pad_.down(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) return true;
         padAHeld_ = -1.0f;
-        entt::entity e = viewport::pick(*scene_, renderCam_, {size.x / 2.0f, size.y / 2.0f}, viewportW_, viewportH_);
-        auto& reg = scene_->registry();
+        entt::entity e = aimed();
         if (whole)
             for (entt::entity up = e; up != entt::null; up = eng::hierarchy::parentOf(reg, up)) e = up;
-        if (e != entt::null) {
-            const auto* tag = reg.try_get<eng::Tag>(e);
+        bool onPick = false;
+        for (entt::entity x = e; x != entt::null && sel != entt::null && !whole; x = eng::hierarchy::parentOf(reg, x)) onPick |= x == sel;
+        if (e == entt::null) {
+            if (sel != entt::null) ctx_->selection.clear(), toast("Let go");
+        } else if (onPick) {
+            if (placement_.adopt(*scene_, sel, nameOf(sel))) return true;
+        } else {
             ctx_->selection.set(e);
-            if (placement_.adopt(*scene_, e, tag ? tag->name : "it")) return true;
+            toast((whole ? "Whole " : "") + nameOf(e) + ":  A move   X duplicate   hold B delete");
         }
+        return true;
     }
     return false;
+}
+
+entt::entity EditorLayer::duplicateBeside(entt::entity e, const Camera3D& view) {
+    auto& reg = scene_->registry();
+    const entt::entity copy = eng::scene_io::instantiate(*scene_, eng::scene_io::entityToJson(*scene_, e));
+    if (const entt::entity parent = eng::hierarchy::parentOf(reg, e); parent != entt::null) reg.emplace<eng::Parent>(copy, parent); // local pose copied as-is
+    BoundingBox b{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+    for (const entt::entity x : eng::hierarchy::subtree(reg, e))
+        if (reg.all_of<eng::MeshRenderer>(x)) {
+            const BoundingBox xb = viewport::worldBounds(*scene_, x);
+            b.min = Vector3Min(b.min, xb.min), b.max = Vector3Max(b.max, xb.max);
+        }
+    if (b.min.x > b.max.x) b = {{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}}; // nothing drawn: a metre
+    const Vector3 f = Vector3Subtract(view.target, view.position);
+    const bool alongX = std::abs(f.z) >= std::abs(f.x); // the view's right (-f.z, 0, f.x), snapped to a level axis
+    const float sign = alongX ? (-f.z >= 0.0f ? 1.0f : -1.0f) : (f.x >= 0.0f ? 1.0f : -1.0f);
+    const Vector3 step = alongX ? Vector3{sign * (b.max.x - b.min.x), 0, 0} : Vector3{0, 0, sign * (b.max.z - b.min.z)};
+    eng::hierarchy::setWorldPosition(reg, copy, Vector3Add(eng::hierarchy::worldPose(reg, copy).position, step));
+    return copy;
 }
 
 int EditorLayer::setPivot(std::string_view where, std::string* why) {

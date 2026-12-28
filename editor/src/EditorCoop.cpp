@@ -324,6 +324,8 @@ bool EditorLayer::coopRender(float blend) {
             m->placement.drawWorld(*scene_, m->color);
             if (const entt::entity e = m->card.isOpen() ? scene_->find(m->card.id()) : entt::null; e != entt::null)
                 for (const entt::entity x : hierarchy::subtree(scene_->registry(), e)) viewport::drawSelectionBox(*scene_, x, m->color);
+            if (const entt::entity e = m->selected ? scene_->find(m->selected) : entt::null; e != entt::null) // their pick
+                for (const entt::entity x : hierarchy::subtree(scene_->registry(), e)) viewport::drawSelectionBox(*scene_, x, m->color);
         }
         for (const auto& m : coopMembers_) { // where the others are: a box and the way they're looking
             if (m.get() == me || clean || (m->player >= 0 && playing())) continue; // (players are their characters)
@@ -400,15 +402,26 @@ void EditorLayer::coopIdle(CoopMember& m, ImVec2 sz) {
         return who < 0;
     };
     const auto blocked = [this, &m](EntityId id) { return coopHolder(id, &m) >= 0; };
-    // B held: delete the part they aim at (their undo takes it back: D-pad left).
+    // Select first: A picks (a box in their colour), A on what they picked moves it, X duplicates it, Y edits it, B lets
+    // go of it, B held deletes it (or what they aim at); their undo takes any of it back (D-pad left).
+    auto& reg = scene_->registry();
+    entt::entity sel = m.selected ? scene_->find(m.selected) : entt::null;
+    if (sel == entt::null) m.selected = {};
+    const auto nameOf = [&](entt::entity e) { const auto* tag = reg.try_get<Tag>(e); return tag ? tag->name : std::string("it"); };
+    const auto within = [&](entt::entity e, entt::entity root) { // e is root or inside it
+        for (; e != entt::null; e = hierarchy::parentOf(reg, e))
+            if (e == root) return true;
+        return false;
+    };
     const ImVec2 mid{m.viewOrigin.x + sz.x / 2.0f, m.viewOrigin.y + sz.y / 2.0f};
+    const float bWas = m.bHeld;
     if (holdToDelete(m.bHeld, in.down(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT), ImGui::GetIO().DeltaTime, *ImGui::GetForegroundDrawList(), mid, im(m.color))) {
-        if (const entt::entity e = coopPointedAt(m, sz, false); e != entt::null && free(e)) {
-            const auto* tag = scene_->registry().try_get<Tag>(e);
-            const std::string name = tag ? tag->name : std::string("it");
-            const entt::entity up = hierarchy::parentOf(scene_->registry(), e);
+        if (const entt::entity e = sel != entt::null ? sel : coopPointedAt(m, sz, false); e != entt::null && free(e)) {
+            const std::string name = nameOf(e);
+            const entt::entity up = hierarchy::parentOf(reg, e);
             editor::EntityEdit gone{scene_->idOf(e), up != entt::null ? scene_->idOf(up) : EntityId{}, editor::CoopHistory::capture(*scene_, e), {}};
             ctx_->selection.clear();
+            m.selected = {};
             scene_->destroy(e);
             coopHistory_.record(m.pad, {"Delete " + name, {std::move(gone)}});
             if (!playing()) actions_->commit();
@@ -418,26 +431,43 @@ void EditorLayer::coopIdle(CoopMember& m, ImVec2 sz) {
         }
         return;
     }
+    if (!in.down(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT) && bWas > 0.0f && sel != entt::null) return void(m.selected = {}); // B tapped: let go of it
     if (m.bHeld != 0.0f) return; // B down: the other buttons wait
     if (in.pressed(EditorGamepad::RT) && !m.lastCommand.empty()) {
         runEditorCommand(m.lastCommand, m.lastLabel, &m.placement);
     } else if (m.aHeld >= 0.0f || in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) {
-        // A: tap grabs the part under their cursor; hold grabs the whole thing it's part of (its topmost parent).
+        // A: tap picks the part under their cursor, hold the whole thing it's part of (its topmost parent); on what
+        // they've picked already, a tap moves it.
         const bool down = in.down(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
         m.aHeld = m.aHeld < 0.0f ? 0.0f : m.aHeld + ImGui::GetIO().DeltaTime;
         const bool whole = m.aHeld >= kCoopHoldWhole;
         if (whole || !down) {
             m.aHeld = -1.0f;
-            if (const entt::entity e = coopPointedAt(m, sz, whole); e != entt::null && free(e)) {
-                const auto* tag = scene_->registry().try_get<Tag>(e);
-                m.grabBefore = editor::CoopHistory::capture(*scene_, e);
-                ctx_->selection.set(e);
-                m.placement.adopt(*scene_, e, tag ? tag->name : "it");
-                if (whole) m.say("Whole " + (tag ? tag->name : std::string("thing")));
+            const entt::entity e = coopPointedAt(m, sz, whole);
+            if (e == entt::null) {
+                if (sel != entt::null) m.selected = {}, m.say("Let go");
+            } else if (!whole && sel != entt::null && within(e, sel)) { // on their pick: move it
+                if (free(sel)) {
+                    m.grabBefore = editor::CoopHistory::capture(*scene_, sel);
+                    ctx_->selection.set(sel);
+                    m.placement.adopt(*scene_, sel, nameOf(sel));
+                    m.selected = {};
+                }
+            } else {
+                m.selected = scene_->idOf(e);
+                m.say((whole ? "Whole " : "") + nameOf(e) + ":  A move   X duplicate   Y edit   hold B delete");
             }
         }
-    } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP)) { // Y: the card of the part they're aiming at
-        if (const entt::entity e = coopPointedAt(m, sz, false); e != entt::null && free(e)) m.card.open(*scene_, e, scripts_.get(), &app_->materials(), editor::callSuggestions());
+    } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_LEFT)) { // X: a copy beside it (their pick, or what they aim at), picked
+        if (const entt::entity e = sel != entt::null ? sel : coopPointedAt(m, sz, false); e != entt::null) {
+            const entt::entity copy = duplicateBeside(e, m.camera.camera());
+            coopHistory_.record(m.pad, {"Duplicate " + nameOf(e), {editor::CoopHistory::change(*scene_, copy, {})}});
+            if (!playing()) actions_->commit();
+            m.selected = scene_->idOf(copy);
+            m.say("Copy of " + nameOf(e) + "   (X again: another)");
+        }
+    } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP)) { // Y: the card of their pick, or of the part they're aiming at
+        if (const entt::entity e = sel != entt::null ? sel : coopPointedAt(m, sz, false); e != entt::null && free(e)) m.card.open(*scene_, e, scripts_.get(), &app_->materials(), editor::callSuggestions());
     } else if (in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) || in.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) { // undo / redo, theirs only
         const bool undo = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT);
         const std::string what = undo ? coopHistory_.undo(m.pad, *scene_, blocked) : coopHistory_.redo(m.pad, *scene_, blocked);
@@ -663,7 +693,7 @@ void EditorLayer::coopImGui() {
     // The bar along the bottom: what's going on and the controls.
     const char* state = !playing() ? "Editing" : runMode_ == RunMode::Simulate ? "Simulating (edits stick)" : "Running (edits stick; L3 joins, the last one out ends it)";
     const std::string bar = std::string("CO-OP  ") + state +
-                            (gameRunning ? "" : "    LT menu   A grab   Y edit   RT again   Left/Right undo/redo   Up view   Down clean   R3 ping   L3 play") +
+                            (gameRunning ? "" : "    LT menu   A pick / move   X duplicate   Y edit   hold B delete   RT again   Left/Right undo/redo   Up view   Down clean   R3 ping   L3 play") +
                             "    F8 leave   ` console";
     const ImVec2 bs = ImGui::CalcTextSize(bar.c_str());
     const ImVec2 bp{min.x + (size.x - bs.x) / 2.0f, min.y + size.y - bs.y - 10.0f};

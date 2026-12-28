@@ -38,6 +38,8 @@ struct WeatherFrame {
     float snowPatchScale = 1.0f, snowPatchEdge = 0.12f, snowSides = 0.0f, snowSideIntensity = 1.0f, windSpeed = 0.0f;
     unsigned trail = 0;   // the snow's trail map (trail.glsl): the lowest bottom of what pressed in, per texel
     Vector4 trailArea{};  // its texel size (m), its corner in world texels (x, z), -
+    Vector4 trample{0.40f, 0.45f, 0.55f, 0.3f}; // packed snow: linear colour, edge width (m)
+    float trampleDither = 1.0f, trampleThinning = 0.6f;
     [[nodiscard]] bool active() const noexcept { return wetness > 0.0f || rain > 0.0f || snow > 0.0f || snowCover > 0.0f; }
 };
 

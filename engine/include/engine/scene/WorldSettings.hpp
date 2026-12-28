@@ -110,6 +110,10 @@ struct WeatherSettings {
     float snowDrifts = 1.0f;    // 0 .. 2: how much it piles up in the lee of walls and against them (along Wind)
     int snowShading = 2;        // 0 faceted (each triangle flat), 1 smooth, 2 pixel bands (smooth, lit in dithered steps)
     int snowBands = 4;          // 2 .. 8: the steps of light with pixel bands
+    Color trampleColor{168, 178, 194, 255}; // sRGB: packed snow where something went through (tracks)
+    float trampleEdge = 0.3f;   // m: how far a track's edge blends from packed into fresh snow (0: crisp to the trail map's 12.5 cm)
+    bool trampleDither = true;  // blend the edge with a dither pattern (pixel art); off: a smooth gradient
+    float trampleThinning = 0.6f; // 0 .. 1: how much painted snow thins where trampled (the ground showing through)
     float shafts = 1.0f;        // 0 .. 2: how visible rain curtains under distant clouds are
 };
 
@@ -122,6 +126,7 @@ void visitFields(T& w, F&& f) {
     f("flakeDensity", w.flakeDensity), f("flakeSizeVariation", w.flakeSizeVariation), f("windStreaks", w.windStreaks);
     f("snowPatchScale", w.snowPatchScale), f("snowPatchEdge", w.snowPatchEdge), f("snowLumps", w.snowLumps),
       f("snowLumpSize", w.snowLumpSize), f("snowRim", w.snowRim), f("snowSides", w.snowSides), f("snowSideIntensity", w.snowSideIntensity), f("snowDrifts", w.snowDrifts), f("snowShading", w.snowShading), f("snowBands", w.snowBands);
+    f("trampleColor", w.trampleColor), f("trampleEdge", w.trampleEdge), f("trampleDither", w.trampleDither), f("trampleThinning", w.trampleThinning);
 }
 
 /// World partition: the level is a grid of cells (the terrain's tiles); during Play, entities in cells

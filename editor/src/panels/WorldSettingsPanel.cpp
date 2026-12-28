@@ -234,6 +234,14 @@ void worldSettings(EditorContext& ctx, bool* open) {
                               "on the side Wind blows at (no wind: all round), and in the lee of walls. Never under a roof");
         done |= edit(changed, [&] { return ui::SliderFloat("Side Snow Intensity", &wt.snowSideIntensity, 0.0f, 1.0f); });
         ImGui::SetItemTooltip("How solid Side Snow's patches are: 1 solid white, lower a thinner dithered speckle (Side Snow: how much they cover)");
+        done |= color("Trampled Color", wt.trampleColor, changed);
+        ImGui::SetItemTooltip("Packed snow where something went through: tracks of moving bodies (their colliders)");
+        done |= edit(changed, [&] { return ui::SliderFloat("Trampled Edge", &wt.trampleEdge, 0.0f, 1.0f, "%.2f m"); });
+        ImGui::SetItemTooltip("How far a track's edge blends from packed into fresh snow (0: crisp, 12.5 cm steps)");
+        done |= edit(changed, [&] { return ImGui::Checkbox("Dithered Trampled Edge", &wt.trampleDither); });
+        ImGui::SetItemTooltip("Blend the edge with a dither pattern (pixel art); off: a smooth gradient");
+        done |= edit(changed, [&] { return ui::SliderFloat("Trampled Thinning", &wt.trampleThinning, 0.0f, 1.0f); });
+        ImGui::SetItemTooltip("How much painted snow (on pavements, flat ground) thins where trampled, the ground showing through");
         done |= edit(changed, [&] { return ui::SliderFloat("Lumps", &wt.snowLumps, 0.0f, 1.0f); });
         ImGui::SetItemTooltip("How lumpy the snow's surface is: smooth mounds and hollows");
         done |= edit(changed, [&] { return ui::SliderFloat("Lump Size", &wt.snowLumpSize, 0.25f, 20.0f, "%.2f m", ImGuiSliderFlags_Logarithmic); });

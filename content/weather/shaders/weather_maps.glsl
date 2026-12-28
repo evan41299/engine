@@ -100,7 +100,7 @@ float snowPatches(vec3 p, vec3 n, float noise, float wallNoise) {
 // ...as pixels: 0 or 1, a dithered edge (crisp, no blur), so it reads as pixel art at low render resolutions.
 float snowCoverage(vec3 p, vec3 n, float noise, float wallNoise) {
     float m = max(snowAmount(p, n, noise), snowPatches(p, n, noise, wallNoise));
-    m *= 1.0 - 0.6 * trailPressed(p); // trampled: packed thin, the ground showing through (dithered)
+    m *= 1.0 - trampleParams.y * trailPressedSoft(p, gl_FragCoord.xy); // trampled: packed thin, the ground showing through (dithered)
     return m >= 0.999 ? 1.0 : (m <= 0.001 ? 0.0 : step(ditherThreshold(gl_FragCoord.xy), m));
 }
 
@@ -108,8 +108,11 @@ float snowCoverage(vec3 p, vec3 n, float noise, float wallNoise) {
 // sparkle where the sun glints off a crystal (each sparkles from some angles only, so they twinkle as you move).
 void snowLook(inout Surface s, SurfaceInput i, float m) {
     if (m <= 0.0) return;
-    // Packed where something went through (the trail map): darker and bluer, crisp to its texel.
-    s.albedo = mix(s.albedo, trailPressed(i.worldPos) > 0.5 ? vec3(0.40, 0.45, 0.55) : vec3(0.86, 0.89, 0.94), m);
+    // Packed where something went through (the trail map): World Settings > Weather > Trampled Color, its edge blended
+    // over Trampled Edge, dithered (pixel art) or smooth.
+    float t = trailPressedSoft(i.worldPos, gl_FragCoord.xy);
+    if (trampleParams.x > 0.5) t = step(ditherThreshold(gl_FragCoord.xy) + 1e-4, t);
+    s.albedo = mix(s.albedo, mix(vec3(0.86, 0.89, 0.94), trample.rgb, t), m);
     s.roughness = mix(s.roughness, 0.8, m);
     s.metallic *= 1.0 - m;
     s.normal = normalize(mix(s.normal, i.normal, m * 0.8));

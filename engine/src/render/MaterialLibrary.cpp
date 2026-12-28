@@ -680,6 +680,7 @@ void MaterialLibrary::uploadFrame() {
             f.rainDir = {weather_.rainDir.x, weather_.rainDir.y, weather_.rainDir.z, weather_.windSpeed};
             f.snow = {weather_.snow, weather_.snowCover, weather_.snowDepth, weather_.snowSides};
             f.snowStyle = {static_cast<float>(weather_.snowShading), static_cast<float>(weather_.snowBands), weather_.snowPatchScale, weather_.snowPatchEdge};
+            f.trample = v4(weather_.trample), f.trampleParams = {weather_.trampleDither, weather_.trampleThinning, 0.0f, 0.0f};
             f.snowSide = {weather_.snowSideIntensity, trailOn() ? weather_.trailArea.x : 0.0f, weather_.trailArea.y, weather_.trailArea.z};
         }
         gfx::updateUniformBuffer(frameBuffer_, &f, sizeof f);

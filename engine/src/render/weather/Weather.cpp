@@ -636,6 +636,11 @@ WeatherFrame WeatherRenderer::prepare(const Scene& scene, const Camera3D& camera
     f.snow = std::clamp(w.snow, 0.0f, 1.0f), f.snowCover = std::clamp(w.snowCover, 0.0f, 1.0f), f.snowDepth = std::max(w.snowDepth, 0.0f);
     f.snowShading = std::clamp(w.snowShading, 0, 2), f.snowBands = std::clamp(w.snowBands, 2, 8);
     f.snowPatchScale = std::clamp(w.snowPatchScale, 0.05f, 16.0f), f.snowPatchEdge = std::clamp(w.snowPatchEdge, 0.01f, 1.0f);
+    {
+        const auto lin = [](unsigned char c) { return material::toLinear(static_cast<float>(c) / 255.0f); };
+        f.trample = {lin(w.trampleColor.r), lin(w.trampleColor.g), lin(w.trampleColor.b), std::clamp(w.trampleEdge, 0.0f, 2.0f)};
+        f.trampleDither = w.trampleDither ? 1.0f : 0.0f, f.trampleThinning = std::clamp(w.trampleThinning, 0.0f, 1.0f);
+    }
     f.snowSides = std::clamp(w.snowSides, 0.0f, 2.0f), f.snowSideIntensity = std::clamp(w.snowSideIntensity, 0.0f, 1.0f), f.windSpeed = Vector2Length(w.slant);
     // The shelter map follows the heavier of the two. Snow falls ~8x slower, so wind would slant it nearly flat, but
     // flakes flutter and settle from every side: what shelters it is taken at no more than ~20 degrees off vertical.

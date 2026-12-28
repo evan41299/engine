@@ -101,6 +101,11 @@ public:
 
     void applyImpulse(BodyId id, Vec3f impulse) noexcept;
     void applyForce(BodyId id, Vec3f force) noexcept;
+    /// For the next step, at a world point (it turns the body too: buoyancy righting a boat).
+    void applyForceAt(BodyId id, Vec3f force, Vec3f point) noexcept;
+    void applyTorque(BodyId id, Vec3f torque) noexcept;
+    [[nodiscard]] Vec3f angularVelocity(BodyId id) const noexcept; // rad/s, world
+    [[nodiscard]] Vec3f centerOfMass(BodyId id) const noexcept;    // world
     [[nodiscard]] Vec3f velocity(BodyId id) const noexcept;
     [[nodiscard]] float mass(BodyId id) const noexcept;
     void setVelocity(BodyId id, Vec3f v) noexcept;

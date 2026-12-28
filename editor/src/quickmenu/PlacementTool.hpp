@@ -41,19 +41,27 @@ struct PlacementInput {
                       // snap): moved about in the air. A click while it's on puts it down there.
 };
 
-/// A pad's A while placing: a tap puts it down (on release), held past kAirHold lifts it into the air (PlacementInput::
-/// air) until let go, which puts it down there. `held` < 0: A isn't down. Sets in.click / in.air.
+/// A pad's A while placing: a tap puts it down (on release); held past kAirHold it lifts into the air (PlacementInput::
+/// air) and stays there when let go, following the aim, until a tap puts it down where it is (held again: back onto
+/// the surface). Sets in.click / in.air. Start a fresh one with each thing placed.
 inline constexpr float kAirHold = 0.3f;
-inline void padPlaceA(float& held, bool pressed, bool down, float dt, PlacementInput& in) {
-    if (pressed) held = 0.0f;
-    if (held < 0.0f) return;
-    if (down) {
-        held += dt;
-        in.air = held >= kAirHold;
-        return;
+struct PadPlaceA {
+    float held = -1.0f; // A down this long (< 0: up)
+    bool air = false;   // carried in the air (latched)
+    void update(bool pressed, bool down, float dt, PlacementInput& in) {
+        if (pressed) held = 0.0f;
+        if (held >= 0.0f) {
+            const bool wasLong = held >= kAirHold;
+            held = down ? held + dt : held;
+            if (down && !wasLong && held >= kAirHold) air = !air; // a hold toggles: into the air, or back to the surface
+            if (!down) {
+                if (!wasLong) in.click = true; // a tap: put it down (in the air if it's there)
+                held = -1.0f;
+            }
+        }
+        in.air = air;
     }
-    in.air = held >= kAirHold, in.click = true, held = -1.0f;
-}
+};
 
 class PlacementTool {
 public:

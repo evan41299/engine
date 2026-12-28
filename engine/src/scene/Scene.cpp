@@ -7,6 +7,7 @@
 #include "engine/scene/Components.hpp"
 #include "engine/scene/CameraRig.hpp"
 #include "engine/scene/Hierarchy.hpp"
+#include "engine/game/Water.hpp"
 #include "engine/scene/SceneSubsystem.hpp"
 
 #include <nlohmann/json.hpp>
@@ -258,6 +259,7 @@ void Scene::fixedUpdate(float dt) {
         const float m = physics_.mass(body.id);
         physics_.applyForce(body.id, toPhys(Vector3Add(held.force, Vector3Scale(held.acceleration, m))));
     }
+    water::applyBuoyancy(registry_, physics_); // bodies in water float or sink (WaterVolume)
     {
         ENG_PROFILE("Physics (Box3D)");
         physics_.step(dt, subSteps_);

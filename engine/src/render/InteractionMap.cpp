@@ -7,6 +7,7 @@
 #include <raymath.h>
 
 #include "engine/core/Profiler.hpp"
+#include "engine/game/Water.hpp"
 #include "engine/gfx/Gfx.hpp"
 #include "engine/physics/PhysicsWorld.hpp"
 #include "engine/render/MaterialLibrary.hpp"
@@ -44,7 +45,9 @@ struct Stamp {
 } // namespace
 
 bool InteractionMap::isWater(const entt::registry& reg, entt::entity e) const {
-    const MeshRenderer* mr = reg.valid(e) ? reg.try_get<MeshRenderer>(e) : nullptr;
+    if (!reg.valid(e)) return false;
+    if (reg.all_of<WaterVolume>(e)) return true;
+    const MeshRenderer* mr = reg.try_get<MeshRenderer>(e);
     return mr && (materials_.readsInteraction(mr->material) & kInteractWater) != 0;
 }
 

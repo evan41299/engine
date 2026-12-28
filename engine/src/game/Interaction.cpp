@@ -8,6 +8,7 @@
 
 #include "engine/core/Input.hpp"
 #include "engine/game/Registry.hpp"
+#include "engine/game/Water.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
@@ -120,6 +121,7 @@ void Interactions::registerTypes() {
         game::registry().addComponent<Interactor>();
         game::registry().addComponent<Pickup>();
         game::registry().addComponent<Hands>();
+        water::registerTypes();
         // A light switched off keeps its intensity aside (SwitchedOff) for switching it back on.
         const auto light = [](int to) { // 0 off, 1 on, -1 toggle
             return [to](Scene& s, entt::entity t, entt::entity) {

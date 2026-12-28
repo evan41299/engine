@@ -186,7 +186,7 @@ private:
         int player = -1;               // their player in the running game (-1: editing)
         float aHeld = -1.0f;           // A held on nothing in hand: seconds (tap: the part, hold: the whole thing)
         float bHeld = 0.0f;            // B held on nothing in hand: deletes what they aim at (holdToDelete)
-        float placeAHeld = -1.0f;      // placing: A held (quickmenu::padPlaceA: in the air)
+        quickmenu::PadPlaceA placeA;   // placing: A held: into the air
         eng::EntityId selected;        // A picked it (a box in their colour): A again moves it, X duplicates, Y edits, B lets go
         ImVec2 viewOrigin{};           // their view's top left on screen (this frame)
         editor::CoopCard card;         // Y: the tweak card
@@ -222,7 +222,7 @@ private:
     entt::entity duplicateBeside(entt::entity e, const Camera3D& view);
     float padAHeld_ = -1.0f; // solo pad: A held (tap: the part, hold: the whole thing)
     float padBHeld_ = 0.0f;  // solo pad: B held (deletes what's aimed at)
-    float padPlaceAHeld_ = -1.0f; // solo pad, placing: A held (quickmenu::padPlaceA: in the air)
+    quickmenu::PadPlaceA padPlaceA_; // solo pad, placing: A held: into the air
     std::string padToast_;   // solo pad: a short note at the crosshair ("Deleted Crate", "Undo")
     double padToastUntil_ = 0.0;                     // the card has their controller this frame (false once it closes)
     void coopCloseCard(CoopMember& m, bool remove = false);

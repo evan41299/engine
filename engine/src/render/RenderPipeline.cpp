@@ -1,4 +1,6 @@
 #include "engine/render/RenderPipeline.hpp"
+
+#include "engine/game/Water.hpp"
 #include "engine/gfx/Gfx.hpp"
 
 #include <cmath>
@@ -77,6 +79,7 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     InteractionRequest interact;
     if (weatherOn) interact = weather_.interactionRequest();
     interact.channels |= materials_.takeInteractionUse(); // what the materials drawn last frame read (a pond's ripples)
+    if (!scene.registry().view<WaterVolume>().empty()) interact.channels |= kInteractWater; // bodies of water ripple and splash
     {
         const WeatherSettings& ws = scene.world().weather; // the ripples' settings: World Settings > Weather, weather on or off
         interact.wake = ws.rippleWake, interact.waveSpeed = ws.rippleSpeed, interact.waveFade = ws.rippleFade, interact.rippleLook = ws.rippleLook;

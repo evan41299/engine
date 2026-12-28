@@ -233,6 +233,26 @@ void PhysicsWorld::applyForce(BodyId id, Vec3f v) noexcept {
     withBody(id, [&](b3BodyId b) { b3Body_ApplyForceToCenter(b, toB3v(v), true); });
 }
 
+void PhysicsWorld::applyForceAt(BodyId id, Vec3f f, Vec3f point) noexcept {
+    withBody(id, [&](b3BodyId b) { b3Body_ApplyForce(b, toB3v(f), toB3(point), true); });
+}
+
+void PhysicsWorld::applyTorque(BodyId id, Vec3f t) noexcept {
+    withBody(id, [&](b3BodyId b) { b3Body_ApplyTorque(b, toB3v(t), true); });
+}
+
+Vec3f PhysicsWorld::angularVelocity(BodyId id) const noexcept {
+    Vec3f out{};
+    withBody(id, [&](b3BodyId b) { out = fromB3v(b3Body_GetAngularVelocity(b)); });
+    return out;
+}
+
+Vec3f PhysicsWorld::centerOfMass(BodyId id) const noexcept {
+    Vec3f out{};
+    withBody(id, [&](b3BodyId b) { out = fromB3(b3Body_GetWorldCenterOfMass(b)); });
+    return out;
+}
+
 Vec3f PhysicsWorld::velocity(BodyId id) const noexcept {
     Vec3f out{};
     withBody(id, [&](b3BodyId b) { out = fromB3v(b3Body_GetLinearVelocity(b)); });

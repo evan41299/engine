@@ -702,32 +702,34 @@ void placement(AssetManager& assets) {
     in.wheel = 0.0f, in.click = true, in.shift = true;
     check(tool.update(scene, in) == quickmenu::PlacementTool::Result::Placed && tool.placed() == ghost && tool.again() && !tool.active(),
           "click puts it down (Shift: the caller starts another)");
-    { // A held (padPlaceA): lifted off the surface, it keeps its distance from the camera, following the aim in the air
+    { // A held (PadPlaceA): lifted off the surface and left there when let go: it keeps its distance from the camera
+      // and follows the aim through the air (no holding needed), until a tap puts it down where it is
         tool.begin(scene, tool.request());
-        quickmenu::PlacementInput pad;
-        pad.hovered = true;
-        pad.ray = {{0, 2, 10}, {0, 0, -1}}; // aiming level, at nothing nearby
-        float held = -1.0f;
-        quickmenu::padPlaceA(held, true, true, 0.1f, pad);
-        tool.update(scene, pad);
+        quickmenu::PadPlaceA a;
+        const auto frame = [&](bool pressed, bool down, Vector3 dir) {
+            quickmenu::PlacementInput pad;
+            pad.hovered = true, pad.ray = {{0, 2, 10}, Vector3Normalize(dir)};
+            a.update(pressed, down, 0.1f, pad);
+            return tool.update(scene, pad);
+        };
+        frame(true, true, {0, 0, -1});
         const entt::entity lifted = tool.target();
         const Vector3 first = reg.get<TransformComponent>(lifted).position;
-        for (int f = 0; f < 4; ++f) pad = {}, pad.hovered = true, pad.ray = {{0, 2, 10}, {0, 0, -1}}, quickmenu::padPlaceA(held, false, true, 0.1f, pad), tool.update(scene, pad);
-        const Vector3 still = reg.get<TransformComponent>(lifted).position; // lifting it doesn't move it
-        pad = {}, pad.hovered = true, pad.ray = {{0, 2, 10}, Vector3Normalize({0.3f, 0.2f, -1})}; // looking up and right: it follows
-        quickmenu::padPlaceA(held, false, true, 0.1f, pad);
-        tool.update(scene, pad);
+        for (int f = 0; f < 4; ++f) frame(false, true, {0, 0, -1}); // held: into the air
+        frame(false, false, {0, 0, -1});                              // let go: it stays up
+        const Vector3 still = reg.get<TransformComponent>(lifted).position;
+        const bool stays = tool.active() && a.air;
+        frame(false, false, {0.3f, 0.2f, -1}); // look up and right, A up: it follows
         const Vector3 moved = reg.get<TransformComponent>(lifted).position;
-        pad = {}, pad.hovered = true, pad.ray = {{0, 2, 10}, Vector3Normalize({0.3f, 0.2f, -1})};
-        quickmenu::padPlaceA(held, false, false, 0.1f, pad); // let go: down there
-        const bool placed = tool.update(scene, pad) == quickmenu::PlacementTool::Result::Placed;
+        frame(true, true, {0.3f, 0.2f, -1});
+        const bool placed = frame(false, false, {0.3f, 0.2f, -1}) == quickmenu::PlacementTool::Result::Placed; // a tap: down there
         const Vector3 at = reg.get<TransformComponent>(lifted).position;
-        check(placed && Vector3Distance(still, first) < 1e-3f && moved.y > first.y + 1.0f && moved.x > first.x + 1.5f && Vector3Distance(at, moved) < 1e-4f,
-              "A held: in the air at its distance from the camera, following the aim; let go: put down there");
-        float tap = -1.0f;
+        check(stays && placed && Vector3Distance(still, first) < 1e-3f && moved.y > first.y + 1.0f && moved.x > first.x + 1.5f && Vector3Distance(at, moved) < 1e-4f,
+              "A held: into the air, and it stays there let go, following the aim; a tap puts it down there");
+        quickmenu::PadPlaceA tapper;
         quickmenu::PlacementInput t1, t2;
-        quickmenu::padPlaceA(tap, true, true, 0.016f, t1);
-        quickmenu::padPlaceA(tap, false, false, 0.016f, t2);
+        tapper.update(true, true, 0.016f, t1);
+        tapper.update(false, false, 0.016f, t2);
         check(!t1.click && !t1.air && t2.click && !t2.air, "...and a tap puts it down on the surface, on release");
     }
     tool.begin(scene, tool.request());

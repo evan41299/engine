@@ -49,7 +49,8 @@ box('Ground',-45,-2,16, -5,0,22, mat=PAVE, tint=(200,200,205,255))
 box('Ground',5,-2,16, 45,0,22, mat=PAVE, tint=(200,200,205,255))
 box('PoolFloor',-5,-2.2,16, 5,-1.4,22, mat=TILE, tint=(90,140,160,255))
 ent('PoolSteps',(0,-0.7,17),(2,1.4,2),'builtin:stairs',STONE,(170,170,175,255),shape='hull')
-water=ent('Pool',(0,-0.875,19),(10,1.05,6),'builtin:cube',POND,static=False,trigger=True,shadow=False)  # its top: the water's surface
+water=ent('Pool',(0,-0.875,19),(10,1.05,6),'builtin:cube',POND,static=False,trigger=True,shadow=False,
+          extra={'WaterVolume':{'density':1000.0,'drag':2.5,'angularDrag':1.5,'current':[0,0,0]}})  # its top: the water's surface; things float or sink
 
 # ---- The hall: x -14..14, z -22..8, walls 5 m; covered galleries (west kit, east props) and exhibits (north) ----
 H=5.0
@@ -83,6 +84,8 @@ for i in range(3): ent('Block',(-12.8+1.3*i,0.55,5.2),(1,1,1),mat=BLOCK,tint=(24
 sign('Building kit: aim, A to grab (hold: whole thing), A to place',(-9.8,0.65,-21.0),5.0)
 
 # ---- East gallery: prop shelves (pickups: grab in Play, move with the pad tools) ----
+# Densities (kg/m³) as a whole thing, light enough to carry: hollow crates, empty barrels, balls and cones float in
+# the pool (water 1000), glass beakers sink.
 def rack(z):
     for y in (0.05,1.0,1.95): box('Shelf',11.8,y,z-2, 13.6,y+0.08,z+2, mat=WOOD, tint=(170,130,90,255))
     for dz in (-1.95,1.95):
@@ -93,12 +96,12 @@ for k,z in enumerate((-17,-9,-1,6)):
     rack(z)
     for j in range(3): # bottom: crates and barrels
         if k%2==0: prop('Crate',(12.7,0.45,z-1.3+1.3*j),(0.7,0.7,0.7),mat=WOOD,tint=(216,170+15*j,97,255),density=150)
-        else: prop('Barrel',(12.7,0.53,z-1.3+1.3*j),(0.6,0.85,0.6),'builtin:cylinder',STONE,(150,110,70,255),120)
+        else: prop('Barrel',(12.7,0.53,z-1.3+1.3*j),(0.6,0.85,0.6),'builtin:cylinder',STONE,(150,110,70,255),160)
     for j in range(4): # middle: balls and cones
-        if k%2==0: prop('Ball',(12.7,1.3,z-1.5+1.0*j),(0.45,0.45,0.45),'builtin:sphere','',(230,80+40*j,70,255),20,'sphere')
-        else: prop('Cone',(12.7,1.38,z-1.5+1.0*j),(0.4,0.6,0.4),'builtin:cone','',(250,120,30,255),30)
+        if k%2==0: prop('Ball',(12.7,1.3,z-1.5+1.0*j),(0.45,0.45,0.45),'builtin:sphere','',(230,80+40*j,70,255),150,'sphere')
+        else: prop('Cone',(12.7,1.38,z-1.5+1.0*j),(0.4,0.6,0.4),'builtin:cone','',(250,120,30,255),300)
     for j in range(5): # top: glowing beakers
-        prop('Beaker',(12.7,2.22,z-1.6+0.8*j),(0.22,0.36,0.22),'builtin:cylinder',glow[(j+k)%4],density=40)
+        prop('Beaker',(12.7,2.22,z-1.6+0.8*j),(0.22,0.36,0.22),'builtin:cylinder',glow[(j+k)%4],density=1800)
 sign('Prop shelves: E / X picks up in Play; A grabs while editing',(9.8,0.65,-21.0),5.0)
 
 # ---- North: the exhibits (sheltered), lit ----
@@ -122,7 +125,7 @@ for (x,z,s) in ((-20,14,1.0),(-24,4,1.3),(-19,-12,1.1),(-25,-24,1.4),(20,12,1.2)
     ent('PineTrunk',(x,0.6*s,z),(0.35*s,1.2*s,0.35*s),'builtin:cylinder',WOOD,(110,80,55,255))
     ent('Pine',(x,1.2*s+1.6*s,z),(2.2*s,3.2*s,2.2*s),'builtin:cone','',(40,85,55,255),shape='hull')
 for x in (-7.5,7.5): ent('Bench',(x,0.25,19),(0.5,0.4,2.2),mat=WOOD,tint=(150,110,70,255))
-sign('The pool: wade in, it splashes and ripples',(-6.5,0.65,14.5),4.0)
+sign('The pool: throw things in, crates and balls float',(-6.5,0.65,14.5),4.0)
 
 # ---- The player: the first-person one (walk, look, E / X use and pick up), from FirstPerson.scene ----
 src={e['Id']:e for e in fp['entities']}

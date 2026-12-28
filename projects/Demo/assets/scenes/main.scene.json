@@ -396,6 +396,16 @@
     "radius": 0.5,
     "shape": "box",
     "trigger": true
+   },
+   "WaterVolume": {
+    "density": 1000.0,
+    "drag": 2.5,
+    "angularDrag": 1.5,
+    "current": [
+     0,
+     0,
+     0
+    ]
    }
   },
   {
@@ -3397,7 +3407,7 @@
     ]
    },
    "RigidBody": {
-    "density": 20,
+    "density": 150,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -3460,7 +3470,7 @@
     ]
    },
    "RigidBody": {
-    "density": 20,
+    "density": 150,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -3523,7 +3533,7 @@
     ]
    },
    "RigidBody": {
-    "density": 20,
+    "density": 150,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -3586,7 +3596,7 @@
     ]
    },
    "RigidBody": {
-    "density": 20,
+    "density": 150,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -3649,7 +3659,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -3712,7 +3722,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -3775,7 +3785,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -3838,7 +3848,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -3901,7 +3911,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -4246,7 +4256,7 @@
     ]
    },
    "RigidBody": {
-    "density": 120,
+    "density": 160,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -4309,7 +4319,7 @@
     ]
    },
    "RigidBody": {
-    "density": 120,
+    "density": 160,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -4372,7 +4382,7 @@
     ]
    },
    "RigidBody": {
-    "density": 120,
+    "density": 160,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -4435,7 +4445,7 @@
     ]
    },
    "RigidBody": {
-    "density": 30,
+    "density": 300,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -4498,7 +4508,7 @@
     ]
    },
    "RigidBody": {
-    "density": 30,
+    "density": 300,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -4561,7 +4571,7 @@
     ]
    },
    "RigidBody": {
-    "density": 30,
+    "density": 300,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -4624,7 +4634,7 @@
     ]
    },
    "RigidBody": {
-    "density": 30,
+    "density": 300,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -4687,7 +4697,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -4750,7 +4760,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -4813,7 +4823,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -4876,7 +4886,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -4939,7 +4949,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -5473,7 +5483,7 @@
     ]
    },
    "RigidBody": {
-    "density": 20,
+    "density": 150,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -5536,7 +5546,7 @@
     ]
    },
    "RigidBody": {
-    "density": 20,
+    "density": 150,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -5599,7 +5609,7 @@
     ]
    },
    "RigidBody": {
-    "density": 20,
+    "density": 150,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -5662,7 +5672,7 @@
     ]
    },
    "RigidBody": {
-    "density": 20,
+    "density": 150,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -5725,7 +5735,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -5788,7 +5798,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -5851,7 +5861,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -5914,7 +5924,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -5977,7 +5987,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -6322,7 +6332,7 @@
     ]
    },
    "RigidBody": {
-    "density": 120,
+    "density": 160,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -6385,7 +6395,7 @@
     ]
    },
    "RigidBody": {
-    "density": 120,
+    "density": 160,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -6448,7 +6458,7 @@
     ]
    },
    "RigidBody": {
-    "density": 120,
+    "density": 160,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -6511,7 +6521,7 @@
     ]
    },
    "RigidBody": {
-    "density": 30,
+    "density": 300,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -6574,7 +6584,7 @@
     ]
    },
    "RigidBody": {
-    "density": 30,
+    "density": 300,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -6637,7 +6647,7 @@
     ]
    },
    "RigidBody": {
-    "density": 30,
+    "density": 300,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -6700,7 +6710,7 @@
     ]
    },
    "RigidBody": {
-    "density": 30,
+    "density": 300,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -6763,7 +6773,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -6826,7 +6836,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -6889,7 +6899,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -6952,7 +6962,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -7015,7 +7025,7 @@
     ]
    },
    "RigidBody": {
-    "density": 40,
+    "density": 1800,
     "friction": 0.6,
     "lockRotation": false,
     "restitution": 0.0,
@@ -9455,7 +9465,7 @@
    "Script": {
     "path": "sign.swag",
     "args": {
-     "text": "The pool: wade in, it splashes and ripples",
+     "text": "The pool: throw things in, crates and balls float",
      "radius": 4.0
     }
    }

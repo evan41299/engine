@@ -667,7 +667,7 @@ void EditorLayer::coopImGui() {
             pi.hovered = true;
             const bool keepOn = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_LEFT), edit = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP);
             pi.click = in.pressed(EditorGamepad::RT) || keepOn || edit; // Y: put it down and edit it
-            quickmenu::padPlaceA(m.placeAHeld, in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), in.down(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), io.DeltaTime, pi); // tap: down; held: in the air
+            m.placeA.update(in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), in.down(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), io.DeltaTime, pi); // tap: down; held: into the air
             pi.shift = keepOn;
             pi.cancel = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
             pi.toggleAlign = in.pressed(GAMEPAD_BUTTON_RIGHT_THUMB);
@@ -676,7 +676,9 @@ void EditorLayer::coopImGui() {
             if (const int grow = in.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP) - in.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) pi.wheel = static_cast<float>(grow), pi.shift = true;
             pi.snap = prefs.padSnap, pi.snapMove = prefs.snapMove, pi.snapRotate = prefs.snapRotate, pi.snapScale = prefs.snapScale;
             const bool adopted = m.placement.adopted();
-            if (m.placement.update(*scene_, pi) == quickmenu::PlacementTool::Result::Placed) {
+            const auto placed = m.placement.update(*scene_, pi);
+            if (placed != quickmenu::PlacementTool::Result::Active) m.placeA = {}; // the next thing starts on the surface
+            if (placed == quickmenu::PlacementTool::Result::Placed) {
                 const entt::entity put = m.placement.placed();
                 coopHistory_.record(m.pad, {m.placement.request().label, {editor::CoopHistory::change(*scene_, put, adopted ? std::exchange(m.grabBefore, {}) : std::string{})}});
                 ctx_->selection.set(put);

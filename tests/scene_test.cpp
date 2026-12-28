@@ -24,6 +24,7 @@
 #include <engine/game/GameSession.hpp>
 #include <engine/game/Interaction.hpp>
 #include <engine/game/Registry.hpp>
+#include <engine/game/Water.hpp>
 #include <engine/project/Project.hpp>
 #include <engine/project/QuickMenu.hpp>
 #include <engine/render/Clouds.hpp>
@@ -1111,6 +1112,42 @@ void arenaDemo() {
 
 /// A body that doesn't exist yet (spawned this tick, or just rebuilt: me.scale) can still be moved:
 /// scripts make its physics body on the spot instead of failing with "no physics body".
+void buoyancy() {
+    // A WaterVolume (a trigger box, its top the surface at y 0): lighter than water floats, at the depth Archimedes
+    // says (half a 500 kg/m³ cube under); heavier sinks; the current carries what floats.
+    const auto dir = std::filesystem::temp_directory_path() / "eng_buoyancy";
+    std::filesystem::create_directories(dir);
+    AssetManager assets{dir};
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const entt::entity pool = scene.create("Pool");
+    reg.get<TransformComponent>(pool).position = {0, -2, 0};
+    reg.get<TransformComponent>(pool).scale = {20, 4, 20};
+    reg.emplace<RigidBody>(pool).type = BodyType::Static;
+    reg.emplace<Collider>(pool).trigger = true;
+    WaterVolume& water = reg.emplace<WaterVolume>(pool);
+    const auto cube = [&](const char* name, float density, float x) {
+        const entt::entity e = scene.create(name);
+        reg.get<TransformComponent>(e).position = {x, 1.0f, 0};
+        RigidBody& rb = reg.emplace<RigidBody>(e);
+        rb.density = density;
+        reg.emplace<Collider>(e);
+        return e;
+    };
+    const entt::entity wood = cube("Wood", 500.0f, -3.0f), stone = cube("Stone", 2500.0f, 3.0f);
+    scene.setSimulating(true);
+    for (int i = 0; i < 360; ++i) scene.fixedUpdate(1.0f / 60.0f);
+    const float woodY = reg.get<TransformComponent>(wood).position.y, stoneY = reg.get<TransformComponent>(stone).position.y;
+    std::printf("     after 6 s: a 500 kg/m3 cube floats at %.3f (half under: 0), a 2500 one is at %.2f\n", woodY, stoneY);
+    check(std::abs(woodY) < 0.06f && stoneY < -2.0f, "WaterVolume: lighter than water floats, half under at half its density; heavier sinks");
+    water.current = {1.0f, 0.0f, 0.0f};
+    const float before = reg.get<TransformComponent>(wood).position.x;
+    for (int i = 0; i < 120; ++i) scene.fixedUpdate(1.0f / 60.0f);
+    const float carried = reg.get<TransformComponent>(wood).position.x - before;
+    check(carried > 0.8f && carried < 2.2f, "...and its current carries what floats along (1 m/s for 2 s: about 1.5 m)");
+    scene.setSimulating(false);
+}
+
 void spawnedBodyMoves() {
     const auto dir = std::filesystem::temp_directory_path() / "eng_spawn_body";
     std::filesystem::remove_all(dir);
@@ -2194,6 +2231,7 @@ int main() {
     particlesDemo();
     sequences();
     spawnedBodyMoves();
+    buoyancy();
     interaction();
     hands();
     consoleAndStarts();

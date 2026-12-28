@@ -385,7 +385,7 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         // D-pad left/right turn, D-pad up/down size.
         const bool keepOn = pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
         in.click |= pad_.pressed(EditorGamepad::RT) || keepOn;
-        if (pad_.active()) quickmenu::padPlaceA(padPlaceAHeld_, pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), pad_.down(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), io.DeltaTime, in); // tap: down; held: in the air
+        if (pad_.active()) padPlaceA_.update(pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), pad_.down(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), io.DeltaTime, in); // tap: down; held: into the air
         in.shift |= keepOn;
         in.cancel |= pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
         if (const int turn = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) - pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT)) in.wheel = static_cast<float>(turn); // a snap step
@@ -393,7 +393,9 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         if (const int grow = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP) - pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) in.wheel = static_cast<float>(grow), in.shift = true;
         in.snap = pad_.active() ? prefs.padSnap : prefs.snap != io.KeyCtrl; // Ctrl inverts, as for the gizmo; a controller has its own
         in.snapMove = prefs.snapMove, in.snapRotate = prefs.snapRotate, in.snapScale = prefs.snapScale;
-        if (placement_.update(*scene_, in) == quickmenu::PlacementTool::Result::Placed) {
+        const auto placed = placement_.update(*scene_, in);
+        if (placed != quickmenu::PlacementTool::Result::Active) padPlaceA_ = {}; // the next thing starts on the surface
+        if (placed == quickmenu::PlacementTool::Result::Placed) {
             ctx_->selection.set(placement_.placed());
             actions_->commit();
             if (placement_.again()) placement_.begin(*scene_, placement_.request()); // Shift-click: the next one

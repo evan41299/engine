@@ -517,7 +517,7 @@ void WeatherRenderer::updateSpray(const Scene& scene, std::span<const Interactio
     const double now = GetTime();
     const float dt = sprayTime_ < 0.0 ? 0.0f : static_cast<float>(std::min(now - sprayTime_, 0.1));
     sprayTime_ = now;
-    if (!w.enabled || (w.sprayAmount <= 0.0f && spray_.count() == 0)) return spray_.clear();
+    if (w.sprayAmount <= 0.0f && spray_.count() == 0) return spray_.clear(); // (weather on or off: a pond splashes too)
     spray_.update(w.sprayAmount > 0.0f ? contacts : std::span<const InteractionContact>{}, {w.sprayAmount, w.spraySize, w.snowSprayColor, w.waterSprayColor}, dt);
 }
 
@@ -592,7 +592,7 @@ WeatherFrame WeatherRenderer::prepare(const Scene& scene, const Camera3D& camera
     }
     request_ = {};
     if (f.snowCover > 0.0f) request_.channels |= kInteractSnow, request_.snowRefill = f.snow * 0.03f, request_.snowDepth = shape.depth; // tracks (about 3 cm/s at full snowfall)
-    if (f.wetness > 0.05f) request_.channels |= kInteractWater;                                         // puddles ripple where bodies move
+    if (f.wetness > 0.05f) request_.channels |= kInteractWater, request_.wetGround = true;                                         // puddles ripple where bodies move
     return f;
 }
 

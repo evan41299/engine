@@ -635,6 +635,11 @@ MaterialProgram* MaterialLibrary::depthVariant(MaterialProgram& p) {
     return p.depth->valid ? p.depth.get() : nullptr;
 }
 
+unsigned MaterialLibrary::readsInteraction(std::string_view instanceKey) {
+    MaterialInstance* inst = nullptr;
+    return resolve(instanceKey, inst).interaction;
+}
+
 bool MaterialLibrary::movesVertices(std::string_view instanceKey) {
     MaterialInstance* inst = nullptr;
     return resolve(instanceKey, inst).movesVertices;

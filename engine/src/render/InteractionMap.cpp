@@ -43,6 +43,11 @@ struct Stamp {
 
 } // namespace
 
+bool InteractionMap::isWater(const entt::registry& reg, entt::entity e) const {
+    const MeshRenderer* mr = reg.valid(e) ? reg.try_get<MeshRenderer>(e) : nullptr;
+    return mr && (materials_.readsInteraction(mr->material) & kInteractWater) != 0;
+}
+
 InteractionMap::~InteractionMap() {
     release();
     if (shader_.id) gfx::unloadProgram(shader_);
@@ -217,23 +222,35 @@ void InteractionMap::update(const Scene& scene, const Camera3D& camera, const In
         if (s.center.x + s.reach < x0 || s.center.x - s.reach > x0 + span || s.center.z + s.reach < z0 || s.center.z - s.reach > z0 + span) continue;
         const auto id = static_cast<uint32_t>(entt::to_integral(e));
         seen[id] = s.center;
-        // Moving and standing on something (whatever's under it holds the puddle, or the snow): its wake pushes the
-        // water down, and it kicks up spray (contacts_).
+        // Moving: its wake pushes the water down and it kicks up spray (contacts_) where it stands on something in the
+        // snow, or in water: standing on a water material (or any ground while it's wet), or wading in a body of water.
         if (const auto was = last_.find(id); (water || snow) && was != last_.end() && dt > 0.0f) {
             const Vector3 step = Vector3Subtract(s.center, was->second);
             const float moved = Vector3Length(step);
             if (moved > 0.002f && moved < 2.0f) {
-                const float depth = std::max(request.snowDepth, 0.0f);
-                const auto hit = scene.physics().raycast({s.center.x, s.center.y, s.center.z}, {0.0f, -(s.center.y - s.bottom) - 0.3f - depth, 0.0f}, id);
-                if (hit) {
-                    const Vector3 at{s.center.x, hit->point.y, s.center.z}, v = Vector3Scale(step, 1.0f / dt);
-                    const float size = std::min(s.reach, 2.0f);
-                    if (water && s.bottom < hit->point.y + 0.15f) {
-                        s.push = -std::min(moved * 0.06f, 0.03f) * std::clamp(request.wake, 0.0f, 4.0f);
-                        contacts_.push_back({at, v, size, kInteractWater});
-                    }
-                    if (snow && s.bottom < hit->point.y + depth + 0.05f) contacts_.push_back({at, v, size, kInteractSnow});
+                const Vector3 v = Vector3Scale(step, 1.0f / dt);
+                const float size = std::min(s.reach, 2.0f), depth = std::max(request.snowDepth, 0.0f);
+                bool wet = false;
+                const auto splash = [&](float surface) {
+                    if (wet) return;
+                    wet = true;
+                    s.push = -std::min(moved * 0.06f, 0.03f) * std::clamp(request.wake, 0.0f, 4.0f);
+                    contacts_.push_back({{s.center.x, surface, s.center.z}, v, size, kInteractWater});
+                };
+                if (const auto hit = scene.physics().raycast({s.center.x, s.center.y, s.center.z}, {0.0f, -(s.center.y - s.bottom) - 0.3f - depth, 0.0f}, id)) {
+                    const bool onWater = request.wetGround || isWater(reg, static_cast<entt::entity>(hit->userData));
+                    if (water && onWater && s.bottom < hit->point.y + 0.15f) splash(hit->point.y);
+                    if (snow && s.bottom < hit->point.y + depth + 0.05f) contacts_.push_back({{s.center.x, hit->point.y, s.center.z}, v, size, kInteractSnow});
                 }
+                if (water && !wet) // wading: in a trigger whose material is water, through its top (the surface)
+                    for (const uint32_t other : scene.physics().overlapSphere({s.center.x, s.center.y, s.center.z}, s.reach)) {
+                        const auto o = static_cast<entt::entity>(other);
+                        const Collider* oc = reg.valid(o) ? reg.try_get<Collider>(o) : nullptr;
+                        if (o == e || !oc || !oc->trigger || !isWater(reg, o)) continue;
+                        const Matrix om = hierarchy::worldMatrix(reg, o);
+                        const float top = om.m13 + std::abs(oc->halfExtents.y * om.m5) + std::abs(oc->halfExtents.x * om.m1) + std::abs(oc->halfExtents.z * om.m9);
+                        if (s.bottom < top && top < s.center.y + s.reach) splash(top);
+                    }
             }
         }
         stamps.push_back(s);

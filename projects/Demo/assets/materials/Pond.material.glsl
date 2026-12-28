@@ -1,6 +1,7 @@
-// Pond: still water that bodies moving through ripple (the interaction map's water channel). Put it on a flat plane at
-// the water's surface; give the plane a collider (what's under a body is how it knows it's in the water). Calling
-// interactionRipple is all it takes: drawing this material asks the engine for the water channel, weather or no weather.
+// Pond: still water that bodies moving through ripple and splash (the interaction map's water channel; the spray).
+// Calling interactionRipple is all it takes: drawing this material asks the engine for the water channel, and makes the
+// mesh water, weather or no weather. Shallow: a plane at the surface with a solid collider (bodies walk on it). Deep: a
+// box with a *trigger* collider, its top at the surface: bodies wade through it, splashing where they cross the top.
 // The ripples' feel: World Settings > Weather > Ripples (Wake, Speed, Fade, Look).
 #include "engine:shaders/include/interaction.glsl"
 

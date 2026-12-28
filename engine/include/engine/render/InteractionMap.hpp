@@ -1,5 +1,6 @@
 #pragma once
 
+#include <entt/entity/registry.hpp>
 #include <raylib.h>
 
 #include <cstdint>
@@ -44,6 +45,7 @@ struct InteractionRequest {
     float waveSpeed = 1.0f;  // how fast ripples run (times the default)
     float waveFade = 1.0f;   // how long they last (times the default)
     float rippleLook = 1.0f; // how strongly they bend what reads them (interactionRipple)
+    bool wetGround = false;  // all ground holds water (rain: puddles anywhere); else only water materials do
 };
 
 /// A body moving through the snow or the water this frame (InteractionMap::contacts): what kicks up spray.
@@ -78,6 +80,9 @@ public:
 
     [[nodiscard]] const InteractionFrame& frame() const noexcept { return frame_; }
     [[nodiscard]] const InteractionSettings& settings() const noexcept { return settings_; }
+    /// Water: what a body stands on, or wades in, whose material reads the ripples (interactionRipple: MaterialLibrary::
+    /// readsInteraction), or any ground while it's wet (InteractionRequest::wetGround). Wading: a trigger Collider with
+    /// a water material is a body of water, its top the surface (a pond, a river: deep water you walk through).
     /// Bodies moving through the snow or water this frame (standing on something, lower than the snow's depth /
     /// in reach of puddles). Needs the physics world (while simulating): it looks for the ground under each.
     [[nodiscard]] const std::vector<InteractionContact>& contacts() const noexcept { return contacts_; }
@@ -91,6 +96,7 @@ private:
     void quad(int x0, int z0, int x1, int z1) const; // world texels, drawn where they wrap to
     void simulate(float dt);
     [[nodiscard]] Vector4 texelAt(Vector3 p) const;
+    [[nodiscard]] bool isWater(const entt::registry& reg, entt::entity e) const; // its material reads the ripples
 
     MaterialLibrary& materials_;
     InteractionSettings settings_;

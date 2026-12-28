@@ -2322,6 +2322,47 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
         check(sprayed > 20 && sprayed < SprayPool::kMax, "...and kicks up spray (snow puffs and splashes: one particle pool)");
         for (int f = 0; f < 30; ++f) (void)pipeline.render(scene, 1.0f, near, w, h);
         check(pipeline.weather().sprayCount() == 0, "...that settles: none left a second after it stopped");
+        { // Splashes off water materials on dry ground: walking on a floor whose material reads the ripples, and wading
+          // through a trigger whose material does (its top: the surface)
+            wt.wetness = 0.0f;
+            MeshRenderer& fm = reg.get<MeshRenderer>(floor);
+            const std::string floorWas = fm.material;
+            const auto splashes = [&](entt::entity body, Vector3 from, float* surface) {
+                reg.get<TransformComponent>(body).position = from;
+                int n = 0;
+                for (int f = 0; f < 6; ++f) {
+                    reg.get<TransformComponent>(body).position.x += 0.3f;
+                    (void)pipeline.render(scene, 1.0f, near, w, h);
+                    for (const InteractionContact& c : pipeline.interaction().contacts())
+                        if (c.channel == kInteractWater) ++n, *surface = c.point.y;
+                }
+                return n;
+            };
+            const entt::entity walker = scene.create("Walker");
+            reg.emplace<RigidBody>(walker).type = BodyType::Kinematic;
+            reg.emplace<Collider>(walker).shape = ColliderShape::Sphere;
+            reg.get<Collider>(walker).radius = 0.5f;
+            float y = -1.0f;
+            const int dry = splashes(walker, {-8.0f, 0.5f, -31.0f}, &y);
+            fm.material = "materials/Pond.material.glsl";
+            const int onPond = splashes(walker, {-8.0f, 0.5f, -31.0f}, &y);
+            fm.material = floorWas;
+            const entt::entity pool = scene.create("Pool");
+            reg.get<TransformComponent>(pool).position = {-6.0f, 0.3f, -27.0f};
+            reg.get<TransformComponent>(pool).scale = {6.0f, 1.0f, 3.0f};
+            reg.emplace<MeshRenderer>(pool, MeshRenderer{assets.model("builtin:cube"), WHITE, "materials/Pond.material.glsl", false});
+            reg.emplace<RigidBody>(pool).type = BodyType::Static;
+            reg.emplace<Collider>(pool).trigger = true;
+            reg.get<Collider>(pool).halfExtents = {0.5f, 0.5f, 0.5f};
+            (void)scene.ensureBody(pool);
+            float surface = -1.0f;
+            const int wading = splashes(walker, {-8.0f, 0.5f, -27.0f}, &surface);
+            std::printf("     splashes on dry ground: %d plain floor, %d on a Pond floor, %d wading a Pond trigger (surface %.2f m)\n", dry, onPond, wading, surface);
+            check(dry == 0 && onPond > 0 && wading > 0 && std::abs(surface - 0.8f) < 0.01f,
+                  "splashes come off water materials (interactionRipple): a floor of it, or a trigger of it waded through at its top");
+            scene.destroy(walker), scene.destroy(pool);
+            wt.wetness = wasWet;
+        }
         scene.setSimulating(false);
         reg.remove<RigidBody>(floor), reg.remove<Collider>(floor);
         wt.wetness = wasWet;
@@ -2329,7 +2370,7 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
             MeshRenderer& fm = reg.get<MeshRenderer>(floor);
             const std::string was = fm.material;
             wt.wetness = 0.0f;
-            (void)pipeline.render(scene, 1.0f, near, w, h);
+            for (int f = 0; f < 2; ++f) (void)pipeline.render(scene, 1.0f, near, w, h); // (what was drawn a frame ago still asks)
             const bool dry = (pipeline.interaction().frame().channels & kInteractWater) == 0;
             fm.material = "materials/Pond.material.glsl";
             for (int f = 0; f < 2; ++f) (void)pipeline.render(scene, 1.0f, near, w, h);

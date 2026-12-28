@@ -83,8 +83,8 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     }
     interaction_.update(scene, camera, interact);
     materials_.setInteraction(interaction_.frame());
-    if (weatherOn) weather_.updateSpray(scene, interaction_.contacts()); // what bodies kick up moving through snow and water
-    renderer_.setEngineDraws(weatherOn ? &weather_.draws(renderer_.view().snowCaps) : nullptr);
+    weather_.updateSpray(scene, interaction_.contacts()); // what bodies kick up moving through snow and water (a pond: weather off too)
+    renderer_.setEngineDraws(&weather_.draws(weatherOn && renderer_.view().snowCaps));
 
     {
         ENG_PROFILE_GPU("Lighting Passes");

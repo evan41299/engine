@@ -189,6 +189,8 @@ public:
     bool instanceable(std::string_view instanceKey);
     /// Its vertex section moves vertices (`#pragma vertex`): shadow maps must draw it with bindDepth, not a plain depth shader.
     [[nodiscard]] bool movesVertices(std::string_view instanceKey);
+    /// Interaction map channels its own code reads (InteractionChannel bits): kInteractWater makes it water (ripples, splashes).
+    [[nodiscard]] unsigned readsInteraction(std::string_view instanceKey);
     /// For shadow maps: the instance's vertex section in the depth template, its uniforms and engine textures bound (as
     /// bind). Null if it has no vertex section or that variant doesn't compile. Shared scratch, as bind's.
     const Material* bindDepth(std::string_view instanceKey);

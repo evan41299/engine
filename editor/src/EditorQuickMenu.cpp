@@ -384,7 +384,8 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
         // Pad: A / RT put it down, X and keep placing, B cancel (something moved goes back), LB / RB and
         // D-pad left/right turn, D-pad up/down size.
         const bool keepOn = pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
-        in.click |= pad_.pressed(EditorGamepad::RT) || pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN) || keepOn;
+        in.click |= pad_.pressed(EditorGamepad::RT) || keepOn;
+        if (pad_.active()) quickmenu::padPlaceA(padPlaceAHeld_, pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), pad_.down(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), io.DeltaTime, in); // tap: down; held: in the air
         in.shift |= keepOn;
         in.cancel |= pad_.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
         if (const int turn = pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) - pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT)) in.wheel = static_cast<float>(turn); // a snap step

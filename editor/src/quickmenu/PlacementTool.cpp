@@ -78,6 +78,29 @@ PlacementTool::Result PlacementTool::update(Scene& scene, const PlacementInput& 
     yaw_ += in.turn;
     if (in.toggleAlign) align_ = !align_;
 
+    // In the air (A held): it keeps its distance from the camera along the ray, no surface, no snap.
+    if (in.air) {
+        TransformComponent& t = reg.get<TransformComponent>(ghost_);
+        if (!air_) { // from where it is: its distance along the aim, and how far off the aim line it sits (no jump)
+            air_ = true;
+            airDistance_ = std::max(Vector3DotProduct(Vector3Subtract(t.position, in.ray.position), in.ray.direction), 0.75f);
+            airOffset_ = Vector3Subtract(t.position, Vector3Add(in.ray.position, Vector3Scale(in.ray.direction, airDistance_)));
+        }
+        t.rotation = QuaternionMultiply(QuaternionFromAxisAngle({0, 1, 0}, yaw_ * DEG2RAD), base_);
+        t.scale = Vector3Scale(request_.scale, scale_);
+        t.position = Vector3Add(Vector3Add(in.ray.position, Vector3Scale(in.ray.direction, airDistance_)), airOffset_);
+        surface_.reset();
+        if (restore_ && scene.simulating()) scene.invalidateBody(ghost_);
+        if ((in.click && in.hovered) || in.enter) {
+            placed_ = ghost_, ghost_ = entt::null, air_ = false;
+            again_ = in.shift && !restore_;
+            restore_.reset();
+            return Result::Placed;
+        }
+        return Result::Active;
+    }
+    air_ = false;
+
     // Where it goes: the surface under the mouse, else the y = 0 plane, else in front of the camera.
     Vector3 point, normal{0, 1, 0};
     if (const auto hit = viewport::raycastSurface(scene, in.ray, ghost_)) {

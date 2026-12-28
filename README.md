@@ -593,7 +593,10 @@ over the level, A puts it down (one undo step), B puts it back, LB / RB or D-pad
 D-pad up/down size it and Y lines it up with the surface. A on nothing, or a tap of B, lets go. **X**
 duplicates the pick (or what's aimed at) and puts the copy right beside it, along the level axis
 nearest the view's right, picked: X X X lays a row of walls. **B held** (a ring fills round the
-crosshair) deletes the pick (or what's aimed at). Placing from the menu works the same as moving, plus
+crosshair) deletes the pick (or what's aimed at). While moving, **A held** lifts it off the surface: it
+keeps its distance and its offset from your aim and follows it through the air (no snap), and letting
+go of A puts it down right there; a tap of A puts it down on the surface as before (on release).
+Placing from the menu works the same as moving, plus
 X to put one down and keep placing. **D-pad left / right** undo / redo, as in co-op editing (the
 editor's undo: Ctrl+Z's). Moving the mouse hands
 aiming back to the cursor. **L3** plays. In Play, **Share** switches to editing while playing: the pads
@@ -613,6 +616,7 @@ console makes one any time).
 | LT | your quick menu (its first section, **Co-op**: Simulate / Stop, Play, Restart, Leave) |
 | A | tap: pick (select) the part under your cursor, a box in your colour; hold: the whole thing it's part of (its topmost parent). A on your pick moves it: A / RT put it down, X puts a copy down and keeps going, B puts it back. A on nothing (or a tap of B) lets go |
 | X | duplicate your pick (or what you aim at): the copy goes right beside it, picked (X X X: a row) |
+| A held (moving) | lift it off the surface: it keeps its distance and follows your aim through the air (no snap); let go to put it down there |
 | Y | the **tweak card** of what you're pointing at or holding: its components and settings, a Script's `arg`s (with their `@range`), the MeshRenderer's material (pick from the project's) and that material's parameters (a bare material gets the entity's own instance, `materials/<Name>.mat.json`, on the first change; saved when the card closes; instance edits change everything using that instance and aren't in undo), **Add component** and Delete. D-pad up / down pick, stick (faster the longer it's held) or D-pad left / right change, A flips toggles, opens a dropdown for choices (enum names, materials, a call's functions: up / down, A picks, B backs out; left / right still steps through them), opens a component; B or Y closes it |
 | RT | again: your last placement |
 | (quick menu) Snap | controller placement snaps to the grid, the snap angle and size: on by default, toggled in the quick menu (co-op section, or Controller when opened with a pad) |
@@ -1206,7 +1210,7 @@ Keys: **1** drizzle, **2** rain, **3** downpour, **4** snow, **0** clear (the gr
 
 **Ripples on any material.** Include `engine:shaders/include/interaction.glsl` and bend the normal: `s.normal = interactionRipple(s.normal, i.worldPos, amount);` (amount 0..1: how much of the surface is water). The Demo's `materials/Pond.material.glsl` is a whole example. Such a material is water for splashes too: a body moving on a mesh with it (its collider under the body) splashes and leaves a wake, and so does one **wading** through a *trigger* Collider whose MeshRenderer uses it: the trigger's top is the water's surface (a pond or river you walk through, the mesh drawn at that height). Weather on or off; on wet weather ground any floor splashes. World Settings > Weather > Ripples: **Wake** (how hard bodies push), **Ripple Speed**, **Ripple Fade**, **Ripple Look**.
 
-**Spray.** Bodies moving through snow kick up puffs, through water splashes: one CPU particle pool (up to 4096), one instanced draw of dithered particle cards, spawned by how far each body moved and how big its footprint is (InteractionMap::contacts: bodies standing on something, in the snow's depth or puddle reach). Puffs rise slowly and grow, splashes fall fast. World Settings > Weather > Spray: **Spray Amount** (0: none), **Spray Size**, **Snow Spray Color**, **Water Spray Color**. Their look is `engine:weather/materials/Spray.mat.json`, an ordinary particle material instance: set its shape to Picture with a flipbook sheet for animated puffs. Nothing moving through snow or water: nothing simulated or drawn.
+**Spray.** Bodies moving through snow kick up puffs, through water splashes: one CPU particle pool (up to 4096), one instanced draw of dithered particle cards, spawned by how far each body moved and how big its footprint is (InteractionMap::contacts: bodies standing on something, in the snow's depth or puddle reach). Puffs rise slowly and grow, splashes fall fast. They're carried by the weather's wind (Slant) and swirled by curl noise (eddies a few metres across, no bunching up): light snow follows the air, drops barely. World Settings > Weather > Spray: **Spray Amount** (0: none), **Spray Size**, **Spray Wind**, **Spray Turbulence**, **Snow Spray Color**, **Water Spray Color**. Their look is `engine:weather/materials/Spray.material.glsl` (through `Spray.mat.json`): each card lit as a little sphere, snow rough with some light through it (Snow Glow), water glossy so the sky and sun glint off each drop (Water Roughness, Water Darkness: how much is reflection). Nothing moving through snow or water: nothing simulated or drawn.
 
 **Built on the CPU or the GPU** (Project Settings > Rendering > Snow Caps Built On: Auto / CPU / GPU):
 

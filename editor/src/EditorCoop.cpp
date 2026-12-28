@@ -666,7 +666,8 @@ void EditorLayer::coopImGui() {
             pi.ray = GetScreenToWorldRayEx({sz.x / 2.0f, sz.y / 2.0f}, m.camera.camera(), static_cast<int>(sz.x), static_cast<int>(sz.y));
             pi.hovered = true;
             const bool keepOn = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_LEFT), edit = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_UP);
-            pi.click = in.pressed(EditorGamepad::RT) || in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN) || keepOn || edit; // Y: put it down and edit it
+            pi.click = in.pressed(EditorGamepad::RT) || keepOn || edit; // Y: put it down and edit it
+            quickmenu::padPlaceA(m.placeAHeld, in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), in.down(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), io.DeltaTime, pi); // tap: down; held: in the air
             pi.shift = keepOn;
             pi.cancel = in.pressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
             pi.toggleAlign = in.pressed(GAMEPAD_BUTTON_RIGHT_THUMB);

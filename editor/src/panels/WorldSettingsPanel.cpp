@@ -260,6 +260,10 @@ void worldSettings(EditorContext& ctx, bool* open) {
         ImGui::SetItemTooltip("Puffs of snow and splashes of water kicked up by bodies moving through them (0: none).\n"
                               "Their look: engine:weather/materials/Spray.mat.json (a particle material: a flipbook Picture, its shape, softness)");
         done |= edit(changed, [&] { return ui::SliderFloat("Spray Size", &wt.spraySize, 0.25f, 4.0f, "%.2fx"); });
+        done |= edit(changed, [&] { return ui::SliderFloat("Spray Wind", &wt.sprayWind, 0.0f, 2.0f); });
+        ImGui::SetItemTooltip("How much the wind (Slant) carries the spray: light snow drifts off downwind, drops barely");
+        done |= edit(changed, [&] { return ui::SliderFloat("Spray Turbulence", &wt.sprayTurbulence, 0.0f, 2.0f); });
+        ImGui::SetItemTooltip("Eddies swirling it (curl noise: it swirls without bunching up), a few metres across");
         done |= color("Snow Spray Color", wt.snowSprayColor, changed);
         done |= color("Water Spray Color", wt.waterSprayColor, changed);
         ImGui::SeparatorText("Shape");

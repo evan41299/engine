@@ -126,9 +126,11 @@ int main() {
     program("shelter", "engine:weather/shaders/shelter.vs", "engine:weather/shaders/shelter.fs", engine);
     program("snowtop", "engine:weather/shaders/shelter.vs", "engine:weather/shaders/snowtop.fs", engine);
     program("interaction", "engine:shaders/interaction.vs", "engine:shaders/interaction.fs", engine);
-    for (const char* inst : {static_cast<const char*>(nullptr), "INSTANCED"})
-        program("Snow material", "engine:shaders/lit.vs", "engine:shaders/lit.fs", engine, "engine:weather/materials/Snow.material.glsl", inst),
+    for (const char* inst : {static_cast<const char*>(nullptr), "INSTANCED"}) {
+        program("Snow material", "engine:shaders/lit.vs", "engine:shaders/lit.fs", engine, "engine:weather/materials/Snow.material.glsl", inst);
         program("Snow material shadow", "engine:shaders/shadow.vs", "engine:shaders/shadow.fs", engine, "engine:weather/materials/Snow.material.glsl", inst);
+        program("Spray material", "engine:shaders/lit.vs", "engine:shaders/lit.fs", engine, "engine:weather/materials/Spray.material.glsl", inst);
+    }
     for (const char* pass : {"bloom.fs", "dof.fs", "screenfx.fs", "post.fs", "gi_resolve.fs", "clouds.fs", "clouds_composite.fs", "cloud_shadow.fs"})
         program(pass, "engine:shaders/post.vs", std::string("engine:shaders/") + pass, engine, pass == std::string("post.fs") ? "engine:post/CRT.post.glsl" : "");
     for (const char* pass : {"swaggi_gtao.fs", "swaggi_ao_blur.fs"}) program(pass, "engine:shaders/post.vs", std::string("swaggi:") + pass, engine);

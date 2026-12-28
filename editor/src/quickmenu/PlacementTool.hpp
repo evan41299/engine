@@ -37,7 +37,23 @@ struct PlacementInput {
     bool toggleAlign = false;     // N pressed
     bool snap = false;
     float snapMove = 0.5f, snapRotate = 15.0f, snapScale = 0.1f;
+    bool air = false; // held (a pad's A): off the surface, it keeps its distance from the camera and follows the ray (no
+                      // snap): moved about in the air. A click while it's on puts it down there.
 };
+
+/// A pad's A while placing: a tap puts it down (on release), held past kAirHold lifts it into the air (PlacementInput::
+/// air) until let go, which puts it down there. `held` < 0: A isn't down. Sets in.click / in.air.
+inline constexpr float kAirHold = 0.3f;
+inline void padPlaceA(float& held, bool pressed, bool down, float dt, PlacementInput& in) {
+    if (pressed) held = 0.0f;
+    if (held < 0.0f) return;
+    if (down) {
+        held += dt;
+        in.air = held >= kAirHold;
+        return;
+    }
+    in.air = held >= kAirHold, in.click = true, held = -1.0f;
+}
 
 class PlacementTool {
 public:
@@ -79,6 +95,9 @@ private:
     Quaternion base_{0, 0, 0, 1}; // the spawned ghost's own rotation
     bool align_ = false, again_ = false;
     std::optional<Vector3> surface_;
+    bool air_ = false;
+    float airDistance_ = 0.0f; // in the air: how far along the aim it's carried, and its offset from the aim line
+    Vector3 airOffset_{};
     std::optional<std::pair<Vector3, Quaternion>> restore_; // adopted: where it was (position, rotation; scale is request_.scale)
     Vector3 normal_{0, 1, 0};
 };

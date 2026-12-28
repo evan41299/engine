@@ -124,6 +124,8 @@ struct WeatherSettings {
     // Spray: puffs of snow / splashes of water kicked up by bodies moving through them (one particle pool).
     float sprayAmount = 1.0f;   // 0 .. 4 (0: none)
     float spraySize = 1.0f;     // 0.25 .. 4: times the puffs' size
+    float sprayWind = 1.0f;     // 0 .. 2: how much the wind (Slant) carries it
+    float sprayTurbulence = 1.0f; // 0 .. 2: eddies swirling it (curl noise)
     Color snowSprayColor{235, 240, 250, 255};
     Color waterSprayColor{170, 195, 215, 200};
     float shafts = 1.0f;        // 0 .. 2: how visible rain curtains under distant clouds are
@@ -141,7 +143,7 @@ void visitFields(T& w, F&& f) {
     f("trampleColor", w.trampleColor), f("trampleEdge", w.trampleEdge), f("trampleDither", w.trampleDither), f("trampleThinning", w.trampleThinning);
     f("meltWater", w.meltWater), f("meltDrySeconds", w.meltDrySeconds);
     f("rippleWake", w.rippleWake), f("rippleSpeed", w.rippleSpeed), f("rippleFade", w.rippleFade), f("rippleLook", w.rippleLook);
-    f("sprayAmount", w.sprayAmount), f("spraySize", w.spraySize), f("snowSprayColor", w.snowSprayColor), f("waterSprayColor", w.waterSprayColor);
+    f("sprayAmount", w.sprayAmount), f("spraySize", w.spraySize), f("sprayWind", w.sprayWind), f("sprayTurbulence", w.sprayTurbulence), f("snowSprayColor", w.snowSprayColor), f("waterSprayColor", w.waterSprayColor);
 }
 
 /// World partition: the level is a grid of cells (the terrain's tiles); during Play, entities in cells

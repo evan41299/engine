@@ -518,7 +518,7 @@ void WeatherRenderer::updateSpray(const Scene& scene, std::span<const Interactio
     const float dt = sprayTime_ < 0.0 ? 0.0f : static_cast<float>(std::min(now - sprayTime_, 0.1));
     sprayTime_ = now;
     if (w.sprayAmount <= 0.0f && spray_.count() == 0) return spray_.clear(); // (weather on or off: a pond splashes too)
-    spray_.update(w.sprayAmount > 0.0f ? contacts : std::span<const InteractionContact>{}, {w.sprayAmount, w.spraySize, w.snowSprayColor, w.waterSprayColor}, dt);
+    spray_.update(w.sprayAmount > 0.0f ? contacts : std::span<const InteractionContact>{}, {w.sprayAmount, w.spraySize, w.snowSprayColor, w.waterSprayColor, w.slant, w.sprayWind, w.sprayTurbulence}, dt);
 }
 
 const std::vector<SubsystemDraw>& WeatherRenderer::draws(bool snowCaps) {

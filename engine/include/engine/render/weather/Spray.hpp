@@ -18,6 +18,9 @@ namespace eng {
 struct SpraySettings {
     float amount = 1.0f, size = 1.0f;
     Color snow{235, 240, 250, 255}, water{170, 195, 215, 200};
+    Vector2 wind{};          // m/s (x, z): the air the spray drifts with (the weather's wind)
+    float windEffect = 1.0f; // 0 .. 2: how much the wind carries it
+    float turbulence = 1.0f; // 0 .. 2: curl noise swirling it (eddies, a few metres across)
 };
 
 class SprayPool {
@@ -38,6 +41,7 @@ private:
     std::vector<Instance> instances_;
     Vector3 lo_{}, hi_{};
     uint32_t rng_ = 0x9e3779b9u;
+    float time_ = 0.0f; // the swirl's clock
 };
 
 } // namespace eng

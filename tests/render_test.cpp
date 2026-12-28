@@ -2322,6 +2322,23 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
         check(sprayed > 20 && sprayed < SprayPool::kMax, "...and kicks up spray (snow puffs and splashes: one particle pool)");
         for (int f = 0; f < 30; ++f) (void)pipeline.render(scene, 1.0f, near, w, h);
         check(pipeline.weather().sprayCount() == 0, "...that settles: none left a second after it stopped");
+        { // Spray drifts with the wind and swirls (curl noise): light snow follows the air, drops barely
+            const auto drift = [](unsigned channel, Vector2 wind) {
+                SprayPool pool;
+                const InteractionContact c{{0, 0, 0}, {2, 0, 0}, 0.5f, channel};
+                SpraySettings st;
+                st.wind = wind, st.turbulence = 0.0f, st.amount = 4.0f;
+                for (int f = 0; f < 3; ++f) pool.update(std::span(&c, 1), st, 1.0f / 30.0f);
+                for (int f = 0; f < 9; ++f) pool.update({}, st, 1.0f / 30.0f);
+                float z = 0.0f;
+                for (const Instance& in : pool.instances()) z += in.model[14];
+                return pool.instances().empty() ? 0.0f : z / static_cast<float>(pool.instances().size());
+            };
+            const float snowCalm = drift(kInteractSnow, {0, 0}), snowWindy = drift(kInteractSnow, {0, 6});
+            const float waterCalm = drift(kInteractWater, {0, 0}), waterWindy = drift(kInteractWater, {0, 6});
+            std::printf("     spray in a 6 m/s wind, after 0.4 s: snow carried %.2f m, water %.2f m\n", snowWindy - snowCalm, waterWindy - waterCalm);
+            check(snowWindy - snowCalm > 0.3f && waterWindy - waterCalm < (snowWindy - snowCalm) * 0.5f, "spray drifts with the wind: snow far more than water");
+        }
         { // Splashes off water materials on dry ground: walking on a floor whose material reads the ripples, and wading
           // through a trigger whose material does (its top: the surface)
             wt.wetness = 0.0f;

@@ -1,4 +1,4 @@
 {
-  "material": "engine:materials/ParticleDithered.material.glsl",
-  "params": {"shape": 1, "softness": 0.7, "depthFade": 0.15, "lighting": 0.4, "roughness": 0.9}
+  "material": "engine:weather/materials/Spray.material.glsl",
+  "params": {}
 }

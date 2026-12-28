@@ -21,6 +21,18 @@ constexpr Kind kSnow{30.0f, 0.8f, 2.0f, 0.9f, 0.35f, 3.5f, 2.5f, 0.45f, 0.9f, 0.
 constexpr Kind kWater{24.0f, 1.2f, 2.8f, 0.7f, 0.25f, 9.81f, 0.4f, 0.3f, 0.55f, 0.035f, 0.07f};
 } // namespace
 
+// Curl noise: the curl of a smooth potential field, so the flow has no sources or sinks (it swirls, it doesn't bunch up
+// or thin out). P = (sin(ky + t) cos(kz), sin(kz + 1.3t) cos(kx), sin(kx + 0.7t) cos(ky)), its curl analytic.
+Vector3 curl(Vector3 p, float t) {
+    constexpr float k = 1.1f; // 1 / m: eddies about 5 m across
+    const float cx = std::cos(k * p.x), cy = std::cos(k * p.y), cz = std::cos(k * p.z);
+    // dP3/dy - dP2/dz, dP1/dz - dP3/dx, dP2/dx - dP1/dy
+    const float p3y = -k * std::sin(k * p.x + 0.7f * t) * std::sin(k * p.y), p2z = k * std::cos(k * p.z + 1.3f * t) * cx;
+    const float p1z = -k * std::sin(k * p.y + t) * std::sin(k * p.z), p3x = k * std::cos(k * p.x + 0.7f * t) * cy;
+    const float p2x = -k * std::sin(k * p.z + 1.3f * t) * std::sin(k * p.x), p1y = k * std::cos(k * p.y + t) * cz;
+    return {p3y - p2z, p1z - p3x, p2x - p1y};
+}
+
 float SprayPool::random() {
     rng_ ^= rng_ << 13, rng_ ^= rng_ >> 17, rng_ ^= rng_ << 5;
     return static_cast<float>(rng_ >> 8) * (1.0f / 16777216.0f);
@@ -33,6 +45,8 @@ void SprayPool::clear() {
 
 void SprayPool::update(std::span<const InteractionContact> contacts, const SpraySettings& s, float dt) {
     if (dt <= 0.0f) return;
+    time_ += dt;
+    const float windEffect = std::clamp(s.windEffect, 0.0f, 2.0f), swirl = std::clamp(s.turbulence, 0.0f, 2.0f) * 0.9f;
     // Age, move, and drop the dead (swap-remove: order doesn't matter, they're dithered: no sorting).
     for (size_t i = 0; i < age_.size();) {
         age_[i] += dt;
@@ -45,7 +59,11 @@ void SprayPool::update(std::span<const InteractionContact> contacts, const Spray
         }
         const Kind& k = water_[i] ? kWater : kSnow;
         vel_[i].y -= k.gravity * dt;
-        vel_[i] = Vector3Scale(vel_[i], std::max(1.0f - k.drag * dt, 0.0f));
+        // Air drag pulls it toward the air's own motion: the wind, and eddies in it (curl noise). Light snow follows
+        // the air closely, drops barely.
+        const Vector3 c = curl(pos_[i], time_);
+        const Vector3 air{s.wind.x * windEffect + c.x * swirl, c.y * swirl * 0.5f, s.wind.y * windEffect + c.z * swirl};
+        vel_[i] = Vector3Add(vel_[i], Vector3Scale(Vector3Subtract(air, vel_[i]), std::min(k.drag * dt, 1.0f)));
         pos_[i] = Vector3Add(pos_[i], Vector3Scale(vel_[i], dt));
         ++i;
     }
@@ -69,7 +87,7 @@ void SprayPool::update(std::span<const InteractionContact> contacts, const Spray
             age_.push_back(0.0f);
             life_.push_back(k.life0 + (k.life1 - k.life0) * random());
             size_.push_back((0.7f + 0.6f * random()) * scale);
-            angle_.push_back(random() * 6.2831853f);
+            angle_.push_back(random() * 6.2831853f + (water ? 100.0f : 0.0f)); // (Spray.material.glsl: water's angle +100)
             water_.push_back(water ? 1 : 0);
         }
     }

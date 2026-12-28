@@ -214,7 +214,7 @@ void EditorLayer::setCoop(bool on) {
         coopBackup(); // whatever happens next, the level as it was is in Backups
         coop_ = true;
         if (!IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) && !IsWindowFullscreen()) ToggleBorderlessWindowed(), coopBorderless_ = true;
-        console().print("Co-op editing: each controller gets a view. LT quick menu, A grab, Y edit, Left / Right undo / redo, R3 ping, L3 play. F8 leaves.");
+        console().print("Co-op editing: each controller gets a view. LT quick menu, A pick / move, X duplicate, Y edit, hold B delete, Left / Right undo / redo, R3 modes, L3 fast, Back frame (hold: ping), Start play. F8 leaves.");
     } else {
         for (auto& m : coopMembers_) coopFinish(*m);
         coopMembers_.clear();
@@ -277,15 +277,17 @@ void EditorLayer::coopUpdate(float dt) {
             if (in.sharePressed() || !playing() || !app_->input().playing(static_cast<PlayerId>(m->player))) coopLeave(*m); // (or the game let them go)
             continue;
         }
-        if (in.pressed(GAMEPAD_BUTTON_LEFT_THUMB)) { // L3: play (fresh if nobody's in, else join them)
+        if (in.pressed(GAMEPAD_BUTTON_MIDDLE_RIGHT) && !in.down(GAMEPAD_BUTTON_MIDDLE_LEFT)) { // Start: play (fresh if nobody's in, else join them)
             coopPlay(*m);
             continue;
         }
-        if (m->radial.isOpen() || (m->card.isOpen() && !m->card.picking())) continue; // they have the sticks
+        if (in.pressed(GAMEPAD_BUTTON_LEFT_THUMB)) m->fast = !m->fast, m->say(m->fast ? "Fast" : "Normal speed"); // L3
+        if (m->radial.isOpen() || (m->card.isOpen() && !m->card.picking()) || m->modes.wheelOpen()) continue; // they have the sticks
         const bool placing = m->placement.active(); // LB / RB turn it
         const float rise = placing ? 0.0f : (in.down(GAMEPAD_BUTTON_RIGHT_TRIGGER_1) ? 1.0f : 0.0f) - (in.down(GAMEPAD_BUTTON_LEFT_TRIGGER_1) ? 1.0f : 0.0f);
         m->sprint = EditorGamepad::len(in.leftStick()) > 0.92f ? m->sprint + dt : 0.0f; // held all the way: speeds up, like sprinting
-        m->camera.padFly(in.leftStick(), in.rightStick(), rise, m->sprint > 0.6f, dt);
+        const bool nudging = m->modes.holdsLeftStick(m->selected && scene_->find(m->selected) != entt::null); // Precise: the stick moves their pick
+        m->camera.padFly(nudging ? Vector2{} : in.leftStick(), in.rightStick(), rise, m->fast || m->sprint > 0.6f, dt);
     }
 }
 
@@ -402,6 +404,50 @@ void EditorLayer::coopIdle(CoopMember& m, ImVec2 sz) {
         return who < 0;
     };
     const auto blocked = [this, &m](EntityId id) { return coopHolder(id, &m) >= 0; };
+    // Their mode (R3: the wheel): Build is what follows; the others are editor::PadModes, through their own undo.
+    {
+        const ImVec2 at{m.viewOrigin.x + sz.x / 2.0f, m.viewOrigin.y + sz.y / 2.0f};
+        editor::PadTarget target{*scene_, m.camera.camera(), sz, *ImGui::GetForegroundDrawList(), at, im(m.color)};
+        target.selected = m.selected ? scene_->find(m.selected) : entt::null;
+        target.aimed = [&](bool whole) { return coopPointedAt(m, sz, whole); };
+        target.free = free;
+        target.edited = [&](entt::entity e, const std::string& before, const std::string& label) {
+            if (e != entt::null) coopHistory_.record(m.pad, {label, {editor::CoopHistory::change(*scene_, e, before)}});
+            if (!playing()) actions_->commit();
+        };
+        target.remove = [&](entt::entity e) {
+            const std::string name = scene_->registry().all_of<Tag>(e) ? scene_->registry().get<Tag>(e).name : std::string("it");
+            const entt::entity up = hierarchy::parentOf(scene_->registry(), e);
+            editor::EntityEdit gone{scene_->idOf(e), up != entt::null ? scene_->idOf(up) : EntityId{}, editor::CoopHistory::capture(*scene_, e), {}};
+            ctx_->selection.clear();
+            scene_->destroy(e);
+            coopHistory_.record(m.pad, {"Delete " + name, {std::move(gone)}});
+            if (!playing()) actions_->commit();
+            m.say("Deleted " + name + "   (D-pad left: undo)");
+        };
+        target.say = [&](const std::string& text) { m.say(text); };
+        m.modes.drawChip(*ImGui::GetForegroundDrawList(), {at.x, m.viewOrigin.y}, im(m.color));
+        const bool mine = m.modes.wheel(in, target, at) || m.modes.update(in, target, ImGui::GetIO().DeltaTime);
+        m.selected = target.selected != entt::null && scene_->registry().valid(target.selected) ? scene_->idOf(target.selected) : EntityId{};
+        if (mine) return;
+    }
+    // Back: a tap flies to their pick (or what they aim at), held pings where they're looking, for everyone
+    if (in.down(GAMEPAD_BUTTON_MIDDLE_LEFT) && !in.down(GAMEPAD_BUTTON_MIDDLE_RIGHT)) {
+        m.backHeld = m.backHeld < 0.0f ? 0.0f : m.backHeld + ImGui::GetIO().DeltaTime;
+        if (m.backHeld >= 0.4f && m.backHeld - ImGui::GetIO().DeltaTime < 0.4f) {
+            const Ray ray = GetScreenToWorldRayEx({sz.x / 2.0f, sz.y / 2.0f}, m.camera.camera(), static_cast<int>(sz.x), static_cast<int>(sz.y));
+            if (const auto hit = viewport::raycastSurface(*scene_, ray)) {
+                std::erase_if(coopPings_, [&](const CoopPing& p) { return p.pad == m.pad; }); // one each
+                coopPings_.push_back({hit->point, m.color, m.pad, GetTime() + 6.0});
+            }
+        }
+        return;
+    }
+    if (m.backHeld >= 0.0f) {
+        if (m.backHeld < 0.4f)
+            if (const entt::entity e = m.selected ? scene_->find(m.selected) : coopPointedAt(m, sz, false); e != entt::null) framePick(m.camera, e);
+        m.backHeld = -1.0f;
+    }
     // Select first: A picks (a box in their colour), A on what they picked moves it, X duplicates it, Y edits it, B lets
     // go of it, B held deletes it (or what they aim at); their undo takes any of it back (D-pad left).
     auto& reg = scene_->registry();
@@ -485,12 +531,6 @@ void EditorLayer::coopIdle(CoopMember& m, ImVec2 sz) {
     } else if (in.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) { // grid, helpers, boxes off: see it like the game
         m.clean = !m.clean;
         m.say(m.clean ? "Clean view" : "Editor view");
-    } else if (in.pressed(GAMEPAD_BUTTON_RIGHT_THUMB)) { // R3: ping where they're looking, for everyone
-        const Ray ray = GetScreenToWorldRayEx({sz.x / 2.0f, sz.y / 2.0f}, m.camera.camera(), static_cast<int>(sz.x), static_cast<int>(sz.y));
-        if (const auto hit = viewport::raycastSurface(*scene_, ray)) {
-            std::erase_if(coopPings_, [&](const CoopPing& p) { return p.pad == m.pad; }); // one each
-            coopPings_.push_back({hit->point, m.color, m.pad, GetTime() + 6.0});
-        }
     }
 }
 
@@ -696,7 +736,7 @@ void EditorLayer::coopImGui() {
     // The bar along the bottom: what's going on and the controls.
     const char* state = !playing() ? "Editing" : runMode_ == RunMode::Simulate ? "Simulating (edits stick)" : "Running (edits stick; L3 joins, the last one out ends it)";
     const std::string bar = std::string("CO-OP  ") + state +
-                            (gameRunning ? "" : "    LT menu   A pick / move   X duplicate   Y edit   hold B delete   RT again   Left/Right undo/redo   Up view   Down clean   R3 ping   L3 play") +
+                            (gameRunning ? "" : "    LT menu   A pick / move   X duplicate   Y edit   hold B delete   RT again   Left/Right undo/redo   Up view   Down clean   R3 modes   L3 fast   Back frame (hold: ping)   Start play") +
                             "    F8 leave   ` console";
     const ImVec2 bs = ImGui::CalcTextSize(bar.c_str());
     const ImVec2 bp{min.x + (size.x - bs.x) / 2.0f, min.y + size.y - bs.y - 10.0f};

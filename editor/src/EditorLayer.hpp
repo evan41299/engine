@@ -25,6 +25,7 @@
 #include "CoopCard.hpp"
 #include "CoopHistory.hpp"
 #include "EditorGamepad.hpp"
+#include "PadModes.hpp"
 #include <engine/ui/ConsoleWindow.hpp>
 #include "SplineEditing.hpp"
 #include "ViewportTools.hpp"
@@ -187,6 +188,9 @@ private:
         float aHeld = -1.0f;           // A held on nothing in hand: seconds (tap: the part, hold: the whole thing)
         float bHeld = 0.0f;            // B held on nothing in hand: deletes what they aim at (holdToDelete)
         quickmenu::PadPlaceA placeA;   // placing: A held: into the air
+        editor::PadModes modes;        // their controller edit mode (R3: the wheel)
+        bool fast = false;             // L3: fast flying
+        float backHeld = -1.0f;        // Back down this long: a tap frames their pick, held pings
         eng::EntityId selected;        // A picked it (a box in their colour): A again moves it, X duplicates, Y edits, B lets go
         ImVec2 viewOrigin{};           // their view's top left on screen (this frame)
         editor::CoopCard card;         // Y: the tweak card
@@ -213,7 +217,6 @@ private:
     /// Under their cursor: the part itself, or (whole) its topmost parent.
     [[nodiscard]] entt::entity coopPointedAt(const CoopMember& m, ImVec2 viewSize, bool whole) const;
     static constexpr float kCoopHoldWhole = 0.35f; // A held this long: grab the whole thing
-    static constexpr float kHoldDelete = 0.6f;     // B held this long on nothing in hand: delete what's aimed at
     /// B held to delete: counts `held` up while `down` (drawing a filling ring at `at`), true once it's full; then
     /// nothing until let go (held < 0).
     static bool holdToDelete(float& held, bool down, float dt, ImDrawList& dl, ImVec2 at, ImU32 color);
@@ -223,6 +226,9 @@ private:
     float padAHeld_ = -1.0f; // solo pad: A held (tap: the part, hold: the whole thing)
     float padBHeld_ = 0.0f;  // solo pad: B held (deletes what's aimed at)
     quickmenu::PadPlaceA padPlaceA_; // solo pad, placing: A held: into the air
+    editor::PadModes padModes_;      // solo pad: the controller edit mode (R3: the wheel)
+    /// The solo pad's or a co-op member's mode target: what it works on, through the editor's undo or theirs.
+    void framePick(EditorCamera& camera, entt::entity e); // Back: fly to it and look at it
     std::string padToast_;   // solo pad: a short note at the crosshair ("Deleted Crate", "Undo")
     double padToastUntil_ = 0.0;                     // the card has their controller this frame (false once it closes)
     void coopCloseCard(CoopMember& m, bool remove = false);

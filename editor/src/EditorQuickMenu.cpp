@@ -282,17 +282,7 @@ void EditorLayer::buildQuickMenu(quickmenu::RadialMenu& radial, std::vector<std:
 }
 
 bool EditorLayer::holdToDelete(float& held, bool down, float dt, ImDrawList& dl, ImVec2 at, ImU32 color) {
-    if (!down) return held = 0.0f, false;
-    if (held < 0.0f) return false; // done: waiting for B to come up
-    held += dt;
-    const float t = std::min(held / kHoldDelete, 1.0f);
-    if (held > 0.08f) { // a ring filling round the crosshair (a quick tap shows nothing)
-        dl.PathArcTo(at, 22.0f, -3.14159265f / 2.0f, -3.14159265f / 2.0f + t * 2.0f * 3.14159265f, 32);
-        dl.PathStroke(color, 0, 4.0f);
-    }
-    if (t < 1.0f) return false;
-    held = -1.0f;
-    return true;
+    return editor::holdRing(held, down, dt, dl, at, color);
 }
 
 bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
@@ -418,6 +408,30 @@ bool EditorLayer::quickMenuFrame(ImVec2 min, ImVec2 size, bool imageHovered) {
     const auto nameOf = [&](entt::entity e) { const auto* tag = reg.try_get<eng::Tag>(e); return tag ? tag->name : std::string("it"); };
     const auto aimed = [&] { return viewport::pick(*scene_, renderCam_, {size.x / 2.0f, size.y / 2.0f}, viewportW_, viewportH_); };
     ctx_->selection.prune(reg);
+    // The pad's mode (R3: the wheel): Build is what follows; the others are editor::PadModes, through the editor's undo.
+    if (pad_.active()) {
+        editor::PadTarget target{*scene_, renderCam_, size, dl, middle, IM_COL32(110, 190, 255, 255)};
+        target.selected = ctx_->selection.primary();
+        target.aimed = [&](bool whole) {
+            entt::entity e = aimed();
+            if (whole)
+                for (entt::entity up = e; up != entt::null; up = eng::hierarchy::parentOf(reg, up)) e = up;
+            return e;
+        };
+        target.free = [](entt::entity) { return true; };
+        target.edited = [this](entt::entity, const std::string&, const std::string&) { actions_->commit(); };
+        target.remove = [this, &toast, &nameOf](entt::entity e) {
+            toast("Deleted " + nameOf(e) + "   (D-pad left: undo)");
+            ctx_->selection.set(e);
+            actions_->remove();
+        };
+        target.say = [&toast](const std::string& text) { toast(text); };
+        padModes_.drawChip(dl, {middle.x, min.y}, IM_COL32(110, 190, 255, 255));
+        const entt::entity before = target.selected;
+        const bool mine = padModes_.wheel(pad_, target, middle) || padModes_.update(pad_, target, io.DeltaTime);
+        if (target.selected != before) target.selected != entt::null && reg.valid(target.selected) ? ctx_->selection.set(target.selected) : ctx_->selection.clear();
+        if (mine) return true;
+    }
     const entt::entity sel = ctx_->selection.primary();
     const float bWas = padBHeld_;
     if (pad_.active() && holdToDelete(padBHeld_, pad_.down(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT), io.DeltaTime, dl, middle, IM_COL32(235, 80, 70, 255))) {

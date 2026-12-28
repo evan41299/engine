@@ -1,5 +1,6 @@
 #pragma once
 #include <bitset>
+#include <initializer_list>
 #include <cmath>
 
 #include <raylib.h>
@@ -8,14 +9,15 @@
 /// blocked out and played without putting the controller down. Editor only: a shipped game has none of it.
 ///
 ///     left stick   fly                  right stick   look            LB / RB   down / up
-///     R3           fast on / off        D-pad up/down fly speed
+///     L3           fast on / off        D-pad up/down fly speed (Build mode)
 ///     LT           quick menu (stick picks, A / RT chooses, B or LT closes)
 ///     RT           the last quick menu choice again
 ///     A            pick what's under the crosshair and move it: it follows the crosshair over the
 ///                  level; A puts it down, B puts it back, LB / RB and D-pad left/right turn it,
 ///                  D-pad up/down size it, Y lines it up with the surface
 ///     placing      the same buttons (and X: put down and keep placing)
-///     L3           Play; editing while playing: Stop
+///     Start        Play; editing while playing: Stop     Back   fly to the pick
+///     R3           the mode wheel (PadModes: Build, Precise, Paint, Light, Terrain, Shape)
 ///     Share        in Play: edit while playing (the pads drive the editor) and back
 ///                  (pads without a readable Share: Back + Start)
 ///
@@ -43,6 +45,14 @@ public:
     }
 
     static float len(Vector2 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
+
+    /// Tests: this frame's state, as if read from a pad (pressed: down this frame, not last).
+    void simulate(std::initializer_list<int> down, std::initializer_list<int> pressed, Vector2 left = {}, Vector2 right = {}) {
+        down_.reset(), pressed_.reset();
+        for (const int b : down) down_.set(static_cast<size_t>(b));
+        for (const int b : pressed) pressed_.set(static_cast<size_t>(b)), down_.set(static_cast<size_t>(b));
+        ls_ = left, rs_ = right, active_ = true;
+    }
 
 private:
     std::bitset<32> down_, pressed_;

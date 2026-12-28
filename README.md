@@ -584,7 +584,7 @@ Blockout shapes (cube, wall, floor, ramp, stairs, cylinder, pillar, sphere, cone
 fits: ramps and stairs use a **Hull** collider (the convex hull of the mesh), so you can walk up them.
 
 **With a controller** (editor only; a shipped game has none of this): left stick flies, right stick
-looks, LB / RB go down / up, R3 turns fast on and off and the D-pad's up/down sets the fly speed.
+looks, LB / RB go down / up, L3 turns fast on and off and the D-pad's up/down sets the fly speed (Build mode).
 **LT** opens the quick menu in the middle of the view: push the left stick half way toward a section and
 all the way toward an item (the D-pad steps too), then A or RT chooses; B or LT closes it. **RT** on its
 own does the last quick menu choice again. **Select first:** **A** picks (selects) the part under the
@@ -599,10 +599,25 @@ snap) with A let go, until a tap of A puts it down right there (hold A again: ba
 A tap of A puts it down on the surface as before (on release).
 Placing from the menu works the same as moving, plus
 X to put one down and keep placing. **D-pad left / right** undo / redo, as in co-op editing (the
-editor's undo: Ctrl+Z's). Moving the mouse hands
-aiming back to the cursor. **L3** plays. In Play, **Share** switches to editing while playing: the pads
-drive the editor (the game gets none), the view is the editor camera and L3 stops; Share again goes back
-to the game. Pads whose Share can't be read (XInput has none) use **Back + Start** instead.
+editor's undo: Ctrl+Z's). **Back** flies to the pick (or what's aimed at) and looks at it. Moving the
+mouse hands aiming back to the cursor. **Start** plays (and stops). In Play, **Share** switches to editing
+while playing: the pads drive the editor (the game gets none), the view is the editor camera and Start
+stops; Share again goes back to the game. Pads whose Share can't be read (XInput has none) use **Back +
+Start** together instead.
+
+**Controller edit modes** (`editor/src/PadModes.cpp`, solo and each co-op player alike): **R3** opens the
+mode wheel, the right stick points at a mode, A (or R3) picks it, B closes it. A chip at the top of the
+view names the mode and its buttons. Every mode keeps the home row: sticks fly / look, LB / RB down / up,
+D-pad left / right undo / redo, L3 fast, R3 the wheel, Start play, Back frame the pick; the pick carries
+across modes, and a tap of B goes back to Build.
+
+| Mode | Buttons |
+|---|---|
+| **Build** | the above: A pick / move, X duplicate, hold B delete, LT place menu, RT again |
+| **Precise** | A picks (then cycles the step: 1 cm, 10 cm, 25 cm, 50 cm, 1 m); the **left stick nudges** the pick a step at a time along the level axis nearest your view (held: repeats; RT held: fly instead), D-pad up / down raise / lower it, LT / RT taps turn it by 15°, Y switches the stick to scaling, X copies it a step over (X X X: an array), hold B deletes. One undo step per nudge gesture |
+| **Paint** | A paints the aimed part with the current material and tint (held: sweep over several), Y takes both off what's aimed at, X cycles the tint, LT / RT the material (the project's), D-pad up / down the whole thing / the part, hold B resets to the default look |
+| **Light** | A selects a light or places one where you aim; RT / LT held brighter / dimmer (nothing picked: the time of day), X cycles warm / neutral / cool, D-pad up / down its range, hold B deletes it |
+| **Terrain**, **Shape** | to come (in the wheel already) |
 
 **Co-op editing (F8, or `coop` in the console).** The editor goes full window and every connected
 controller gets its own split-screen view, colored frame, cursor (the middle of their view), quick menu
@@ -624,8 +639,10 @@ console makes one any time).
 | B (held) | delete your pick, or the part under your cursor (a ring fills first; your undo brings it back) |
 | D-pad left / right | **undo / redo, yours only** |
 | D-pad up / down | render mode in your view (lit, unlit, wireframe, lighting, collision, normals) / clean view (no grid, helpers, boxes) |
-| R3 | ping where you're looking: everyone sees a marker in your color (at the screen edge if it's off screen) |
-| L3 | Play, just you: if nobody's playing the level starts fresh with you in it (where you were looking from); if someone is, you join their running game. Your view becomes your character's (with its HUD) while the others keep editing the live world, and what they change sticks. Share (Back + Start) brings you back to editing; when the last player leaves, the run ends and the next Play starts fresh |
+| R3 | the mode wheel (controller edit modes, above): your own mode |
+| L3 | fast flying on / off |
+| Back | a tap flies to your pick (or what you aim at); held, ping where you're looking: everyone sees a marker in your color (at the screen edge if it's off screen) |
+| Start | Play, just you: if nobody's playing the level starts fresh with you in it (where you were looking from); if someone is, you join their running game. Your view becomes your character's (with its HUD) while the others keep editing the live world, and what they change sticks. Share (Back + Start) brings you back to editing; when the last player leaves, the run ends and the next Play starts fresh |
 
 Everyone has their own undo: each step holds only the entities it touched, so undoing yours never takes
 back a friend's work. What someone is holding (grabbed or open in their card) is theirs until they let

@@ -33,6 +33,7 @@
 #include "modeling/EditMesh.hpp"
 #include "modeling/ModelingMode.hpp"
 #include "SelectionMode.hpp"
+#include "PadModes.hpp"
 #include "DockTabs.hpp"
 #include "Hiding.hpp"
 #include "sequencer/Sequencer.hpp"
@@ -913,6 +914,101 @@ when tick
     std::filesystem::remove_all(dir);
 }
 
+// Controller edit modes (editor::PadModes, R3's wheel): Precise nudges, turns, raises and copies a pick, a step at a
+// time (one undo step a gesture); Paint paints and takes materials and tints; Light places, brightens and colours lights.
+void padModes(AssetManager& assets) {
+    using editor::PadMode;
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const entt::entity cube = scene.create("Cube");
+    reg.emplace<MeshRenderer>(cube, MeshRenderer{assets.model("builtin:cube"), WHITE, "", false});
+    const Camera3D view{{0, 2, 8}, {0, 0.5f, 0}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE}; // looking down -Z: right is +X
+    ImGui::NewFrame();
+    ImDrawList dl(ImGui::GetDrawListSharedData());
+    dl._ResetForNewFrame();
+    entt::entity aim = cube;
+    std::vector<std::string> steps;
+    std::vector<entt::entity> removed;
+    editor::PadTarget t{scene, view, {640, 360}, dl, {320, 180}, IM_COL32(255, 255, 255, 255)};
+    t.aimed = [&](bool) { return aim; };
+    t.free = [](entt::entity) { return true; };
+    t.edited = [&](entt::entity, const std::string&, const std::string& label) { steps.push_back(label); };
+    t.remove = [&](entt::entity e) { removed.push_back(e), scene.destroy(e); };
+    t.say = [](const std::string&) {};
+    EditorGamepad pad;
+    editor::PadModes modes;
+    const auto frame = [&](std::initializer_list<int> down, std::initializer_list<int> pressed, Vector2 ls = {}, Vector2 rs = {}) {
+        pad.simulate(down, pressed, ls, rs);
+        if (!modes.wheel(pad, t, {320, 180})) modes.update(pad, t, 1.0f / 60.0f);
+    };
+    // R3: the wheel; the right stick at 2 o'clock is the second slice (Precise, Build at the top); A picks it
+    frame({}, {GAMEPAD_BUTTON_RIGHT_THUMB});
+    const bool opened = modes.wheelOpen();
+    frame({}, {}, {}, {0.866f, -0.5f});
+    frame({}, {GAMEPAD_BUTTON_RIGHT_FACE_DOWN}, {}, {0.866f, -0.5f});
+    check(opened && !modes.wheelOpen() && modes.mode() == PadMode::Precise, "Pad modes: R3 opens the wheel, the right stick points, A picks (Precise)");
+
+    // Precise: A picks, the stick nudges a step (25 cm) along the level axis nearest the view, held repeats; let go: one undo step
+    frame({}, {GAMEPAD_BUTTON_RIGHT_FACE_DOWN});
+    const bool picked = t.selected == cube && modes.holdsLeftStick(true);
+    frame({}, {}, {1, 0}); // right: +X, at once
+    const float once = reg.get<TransformComponent>(cube).position.x;
+    for (int f = 0; f < 30; ++f) frame({}, {}, {1, 0}); // held half a second: repeats after 0.3 s
+    const float held = reg.get<TransformComponent>(cube).position.x;
+    frame({}, {});
+    check(picked && std::abs(once - 0.25f) < 1e-4f && held > 0.6f && std::abs(std::fmod(held, 0.25f)) < 1e-3f && steps.size() == 1,
+          "Precise: A picks, the left stick nudges it a step at a time (held: repeats), one undo step when let go");
+    frame({}, {GAMEPAD_BUTTON_LEFT_FACE_UP});
+    frame({}, {GAMEPAD_BUTTON_RIGHT_FACE_DOWN}); // the step: 50 cm
+    frame({}, {}, {0, -1});                      // up: away from the camera (-Z)
+    frame({}, {});
+    const Vector3 p = reg.get<TransformComponent>(cube).position;
+    frame({}, {EditorGamepad::LT}); // turn -15
+    const float yaw = QuaternionToEuler(reg.get<TransformComponent>(cube).rotation).y * RAD2DEG;
+    check(std::abs(p.y - 0.25f) < 1e-4f && std::abs(p.z + 0.5f) < 1e-4f && std::abs(yaw + 15.0f) < 0.1f && steps.size() == 4,
+          "...D-pad up raises it a step, A cycles the step, the stick forward moves it away, LT turns it 15 degrees");
+    frame({}, {GAMEPAD_BUTTON_RIGHT_FACE_LEFT}); // X: a copy a step over, along the last nudge
+    const entt::entity copy = t.selected;
+    check(copy != cube && reg.valid(copy) && std::abs(reg.get<TransformComponent>(copy).position.z - (p.z - 0.5f)) < 1e-4f && steps.back().starts_with("Duplicate"),
+          "...X copies it a step over (picked: X again, a row)");
+
+    // Paint: RT the next material, A paints what's aimed at with it and the tint, Y takes them off something
+    modes.setMode(PadMode::Paint, &t);
+    frame({}, {GAMEPAD_BUTTON_RIGHT_FACE_LEFT});   // tint: red
+    frame({GAMEPAD_BUTTON_RIGHT_FACE_DOWN}, {GAMEPAD_BUTTON_RIGHT_FACE_DOWN});
+    const MeshRenderer& mr = reg.get<MeshRenderer>(cube);
+    const bool painted = mr.tint.r == 230 && mr.tint.g == 70;
+    frame({}, {});
+    reg.get<MeshRenderer>(copy).tint = WHITE;
+    aim = copy;
+    frame({}, {GAMEPAD_BUTTON_RIGHT_FACE_UP}); // take white off the copy
+    aim = cube;
+    frame({GAMEPAD_BUTTON_RIGHT_FACE_DOWN}, {GAMEPAD_BUTTON_RIGHT_FACE_DOWN});
+    frame({}, {});
+    check(painted && ColorToInt(reg.get<MeshRenderer>(cube).tint) == ColorToInt(WHITE), "Paint: A paints the tint on, Y takes another thing's look");
+
+    // Light: A on nothing places a light where it's aimed (6 m ahead), RT held brightens it, X changes its colour
+    modes.setMode(PadMode::Light, &t);
+    aim = entt::null;
+    frame({}, {GAMEPAD_BUTTON_RIGHT_FACE_DOWN});
+    const entt::entity lamp = t.selected;
+    const bool placed = lamp != entt::null && reg.all_of<Light>(lamp);
+    const float before = placed ? reg.get<Light>(lamp).intensity : 0.0f;
+    for (int f = 0; f < 30; ++f) frame({EditorGamepad::RT}, {});
+    frame({}, {});
+    const Color was = placed ? reg.get<Light>(lamp).color : WHITE;
+    frame({}, {GAMEPAD_BUTTON_RIGHT_FACE_LEFT});
+    check(placed && reg.get<Light>(lamp).intensity > before * 1.5f && ColorToInt(reg.get<Light>(lamp).color) != ColorToInt(was),
+          "Light: A places a light at the aim, RT held brightens it, X cycles its colour");
+    // B tapped: lets go; tapped again (nothing picked): back to Build
+    frame({GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}, {GAMEPAD_BUTTON_RIGHT_FACE_RIGHT});
+    frame({}, {});
+    frame({GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}, {GAMEPAD_BUTTON_RIGHT_FACE_RIGHT});
+    frame({}, {});
+    check(t.selected == entt::null && modes.mode() == PadMode::Build, "...B lets go of it, again goes back to Build");
+    ImGui::EndFrame();
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -939,6 +1035,7 @@ int main() {
         hiding(assets);
         sequencerPreview(assets);
         swagAssist();
+        padModes(assets);
         ImGui::DestroyContext();
     }
     CloseWindow();

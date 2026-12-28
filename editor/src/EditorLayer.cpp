@@ -644,16 +644,38 @@ void EditorLayer::gamepad(float dt) {
         return;
     }
     if (playing() && pad_.sharePressed()) return setPadEditing(false); // back to the game
-    if (pad_.pressed(GAMEPAD_BUTTON_LEFT_THUMB) && !mode().busy() && !radial_.isOpen()) return playing() ? stop() : play();
-    if (pad_.pressed(GAMEPAD_BUTTON_RIGHT_THUMB)) padFast_ = !padFast_;
-    if (gameCamActive_ || radial_.isOpen() || mode().busy()) return; // the menu has the sticks
+    // Start: Play / Stop; L3: fast; Back: fly to the pick (or what's aimed at); R3: the mode wheel (quickMenuFrame)
+    if (pad_.pressed(GAMEPAD_BUTTON_MIDDLE_RIGHT) && !pad_.down(GAMEPAD_BUTTON_MIDDLE_LEFT) && !mode().busy() && !radial_.isOpen()) return playing() ? stop() : play();
+    if (pad_.pressed(GAMEPAD_BUTTON_LEFT_THUMB)) padFast_ = !padFast_;
+    if (pad_.pressed(GAMEPAD_BUTTON_MIDDLE_LEFT) && !pad_.down(GAMEPAD_BUTTON_MIDDLE_RIGHT) && !padModes_.wheelOpen()) {
+        entt::entity e = ctx_->selection.primary();
+        if (e == entt::null) e = viewport::pick(*scene_, renderCam_, {static_cast<float>(viewportW_) / 2.0f, static_cast<float>(viewportH_) / 2.0f}, viewportW_, viewportH_);
+        if (e != entt::null && scene_->registry().valid(e)) framePick(camera_, e);
+    }
+    if (gameCamActive_ || radial_.isOpen() || mode().busy() || padModes_.wheelOpen()) return; // the menu has the sticks
     const bool placing = placement_.active(); // LB / RB and the D-pad turn and size it
     const float rise = placing ? 0.0f : (pad_.down(GAMEPAD_BUTTON_RIGHT_TRIGGER_1) ? 1.0f : 0.0f) - (pad_.down(GAMEPAD_BUTTON_LEFT_TRIGGER_1) ? 1.0f : 0.0f);
-    camera_.padFly(pad_.leftStick(), pad_.rightStick(), rise, padFast_, dt);
-    if (!placing) {
+    const bool nudging = padModes_.holdsLeftStick(ctx_->selection.primary() != entt::null); // Precise: the stick moves the pick
+    camera_.padFly(nudging ? Vector2{} : pad_.leftStick(), pad_.rightStick(), rise, padFast_, dt);
+    if (!placing && !padModes_.holdsDpadUpDown()) {
         if (pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_UP)) camera_.scaleFlySpeed(1.25f);
         if (pad_.pressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) camera_.scaleFlySpeed(0.8f);
     }
+}
+
+void EditorLayer::framePick(EditorCamera& camera, entt::entity e) {
+    auto& reg = scene_->registry();
+    BoundingBox b{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+    for (const entt::entity x : eng::hierarchy::subtree(reg, e))
+        if (reg.all_of<eng::MeshRenderer>(x)) {
+            const BoundingBox xb = viewport::worldBounds(*scene_, x);
+            b.min = Vector3Min(b.min, xb.min), b.max = Vector3Max(b.max, xb.max);
+        }
+    if (b.min.x > b.max.x) { // nothing drawn (a light): around where it is
+        const Vector3 p = eng::hierarchy::worldPose(reg, e).position;
+        b = {Vector3SubtractValue(p, 0.5f), Vector3AddValue(p, 0.5f)};
+    }
+    camera.focus(Vector3Scale(Vector3Add(b.min, b.max), 0.5f), Vector3Length(Vector3Subtract(b.max, b.min)) * 0.5f);
 }
 
 void EditorLayer::shortcuts() {

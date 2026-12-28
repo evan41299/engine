@@ -307,6 +307,7 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
 
 void SceneRenderer::depthOnlyPrepass() { // depth only, into the target draw() is drawing to
     ENG_PROFILE_GPU("Depth Prepass");
+    materials_.uploadFrame(); // depth.vs reads it (Retro Precision's snapping, as lit.vs)
     gfx::setColorWrite(false, false, false, false);
     drawDepth();
     gfx::setColorWrite(true, true, true, true);
@@ -317,6 +318,7 @@ void SceneRenderer::drawPrepass(const Camera3D& view) {
     prepassView_ = gfx::viewMatrix(); // what BeginMode3D(view) set: positions rebuilt from depth must match exactly
     prepassProjection_ = gfx::projectionMatrix();
     gfx::setBlending(false); // the G-buffer holds data (normal, depth in alpha): raylib's default alpha blending would mix it
+    materials_.uploadFrame(); // depth.vs reads it (Retro Precision's snapping, as lit.vs)
     drawDepth();
     gfx::setBlending(true);
     prepassDone_ = true;

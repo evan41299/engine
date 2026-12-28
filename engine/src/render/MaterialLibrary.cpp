@@ -458,6 +458,12 @@ bool MaterialLibrary::weatherTexOn() {
     return weatherTex_ != 0;
 }
 
+void MaterialLibrary::setRetro(Vector4 retro) noexcept {
+    if (retro.x == retro_.x && retro.y == retro_.y && retro.z == retro_.z && retro.w == retro_.w) return;
+    retro_ = retro;
+    ++frame_;
+}
+
 void MaterialLibrary::setInteraction(const InteractionFrame& frame) noexcept {
     interaction_ = frame;
     ++frame_;
@@ -702,6 +708,7 @@ void MaterialLibrary::uploadFrame() {
         if (interactionOn())
             f.interactionArea = v4(interaction_.area),
             f.interactionChannels = {(interaction_.channels & kInteractSnow) ? 1.0f : 0.0f, (interaction_.channels & kInteractWater) ? 1.0f : 0.0f, interaction_.rippleLook, 0.0f};
+        f.retro = v4(retro_);
         gfx::updateUniformBuffer(frameBuffer_, &f, sizeof f);
         uploadedFrame_ = frame_;
     }

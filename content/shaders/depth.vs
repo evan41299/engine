@@ -10,13 +10,14 @@ uniform mat4 mvp;
 uniform mat4 matModel;
 uniform mat4 matNormal;
 #include "include/instancing.glsl"
+#include "include/retro.glsl" // the same snapping as lit.vs
 out vec3 vNormal;
 out float vDepth; // view depth (clip w): the G-buffer keeps it, so nothing depends on the depth buffer's precision
 
 void main() {
     passInstance();
     vNormal = normalMatrix() * vertexNormal;
-    gl_Position = clipPosition(vertexPosition);
+    gl_Position = retroPosition(vertexPosition);
     vDepth = gl_Position.w;
     gl_Position.z += 2e-6 * gl_Position.w; // ~16 steps of a 24-bit depth buffer
 }

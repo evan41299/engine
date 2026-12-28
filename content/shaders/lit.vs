@@ -24,6 +24,7 @@ struct Vertex {
     vec3 worldNormal;
 };
 #include "include/frame.glsl" // viewPos, viewForward, time, viewProj: the camera the fragment side has too
+#include "include/retro.glsl" // retroPosition: Retro Precision's snapping
 
 #pragma vertexhook
 
@@ -35,6 +36,7 @@ out vec3 vObjectPos;     // object space in metres (the model's scale applied, n
 flat out vec3 vObjectUp; // world up, in object space
 out vec2 vUV;
 out vec4 vColor;
+noperspective out vec2 vUVAffine; // vUV straight across the screen (Retro Precision: affine textures)
 
 void main() {
     passInstance();
@@ -59,12 +61,13 @@ void main() {
     vNormal = normalize(v.worldNormal);
     vUV = v.uv;
     vColor = v.color;
-    gl_Position = viewProj * vec4(v.worldPos, 1.0);
+    gl_Position = retroSnapClip(viewProj * vec4(retroSnapWorld(v.worldPos), 1.0));
 #else
     vWorldPos = (modelMatrix() * vec4(vertexPosition, 1.0)).xyz;
     vNormal = normalize(normalMatrix() * vertexNormal);
     vUV = vertexTexCoord;
     vColor = vertexColor;
-    gl_Position = clipPosition(vertexPosition);
+    gl_Position = retroPosition(vertexPosition);
 #endif
+    vUVAffine = vUV;
 }

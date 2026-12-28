@@ -38,4 +38,5 @@ layout(std140, binding = 0) uniform Frame {
     vec4 trampleParams;     // x 1: dithered edge (0 smooth), y how much painted snow thins where trampled, -, -
     vec4 interactionArea;   // the interaction map (include/interaction.glsl): texel (m, 0: none), corner (world texels), resolution
     vec4 interactionChannels; // which hold data: x snow, y water; z the ripples' look (normal strength)
+    vec4 retro;             // Retro Precision (include/retro.glsl): vertex snap (px tall), world snap (m), affine textures, aspect
 };

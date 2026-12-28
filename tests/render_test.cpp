@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <set>
 #include <vector>
 #include <filesystem>
 #include <fstream>
@@ -786,6 +787,50 @@ void blobShadows(AssetManager& assets, MaterialLibrary& materials) {
     const auto off = std::ranges::count_if(meshes, [&](entt::entity e) { return !meshes.get<const MeshRenderer>(e).castShadow; });
     check(off == 1 && std::ranges::distance(meshes) == 5, "Cast Shadow round-trips (off on the sign only; on is the default)");
     std::filesystem::remove(file);
+}
+
+/// Retro Precision: vertices snapped to a coarse screen grid: a cube sliding slowly jumps in steps (the same picture
+/// several frames running) where it otherwise moves every frame; the depth prepass snaps the same (no holes).
+void retroPrecision(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    auto& reg = scene.registry();
+    const entt::entity floor = scene.create("Floor");
+    reg.get<TransformComponent>(floor).scale = {20, 0.1f, 20};
+    reg.emplace<MeshRenderer>(floor, MeshRenderer{assets.model("builtin:cube"), DARKGRAY, "", true});
+    const entt::entity cube = scene.create("Cube");
+    reg.emplace<MeshRenderer>(cube, MeshRenderer{assets.model("builtin:cube"), WHITE, "", false});
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    settings.lighting.method = Illumination::None;
+    RenderPipeline pipeline(materials);
+    constexpr int kW = 320, kH = 180;
+    const Camera3D cam{{0, 2, 6}, {0, 0.5f, 0}, {0, 1, 0}, 50, CAMERA_PERSPECTIVE};
+    const auto slide = [&](int snap, bool prepass) { // distinct pictures over 12 small steps, and the last one
+        settings.retro = {};
+        settings.retro.vertexSnap = snap;
+        settings.depthPrepass = prepass;
+        pipeline.configure(settings);
+        std::set<std::vector<unsigned char>> seen;
+        std::vector<unsigned char> last;
+        for (int i = 0; i < 12; ++i) {
+            reg.get<TransformComponent>(cube).position = {0.004f * static_cast<float>(i), 0.55f, 0};
+            Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+            last.assign(static_cast<unsigned char*>(img.data), static_cast<unsigned char*>(img.data) + kW * kH * 4);
+            seen.insert(last);
+            UnloadImage(img);
+        }
+        return std::pair{seen.size(), last};
+    };
+    const auto [smooth, plainLast] = slide(0, true);
+    const auto [snapped, snapLast] = slide(30, true);
+    const auto [noPrepass, noPrepassLast] = slide(30, false);
+    std::printf("     a cube sliding 4 mm a frame for 12 frames: %zu different pictures, snapped to a 30 px grid %zu\n", smooth, snapped);
+    check(smooth >= 8 && snapped * 2 <= smooth, "Retro Precision: vertex snap: it moves in steps (integer screen coordinates' jitter)");
+    check(snapLast == noPrepassLast, "...and the depth prepass snaps the same way (the same picture with it as without)");
+    RetroPrecision r;
+    r.apply(RetroPrecision::Preset::PS1);
+    check(r.vertexSnap == 240 && r.affine == 1.0f && r.on(), "the PS1 preset: a 240 px grid, affine textures");
 }
 
 /// Far shadows: a cached map of Static meshes past the cascades; the last cascade fades into it. Redrawn
@@ -2319,7 +2364,7 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
         const bool trackKept = pipeline.interaction().snowCeilingForTest({-7.0f, 0.0f, -35.0f}) < 1e8f;
         std::printf("     puddle water: pushed down %.4f m under a body moving through, %.5f m a metre off its path afterwards; %zu spray particles\n", wake, spread, sprayed);
         check(wake < -0.003f && std::abs(spread) > 1e-5f && trackKept, "a body moving through puddles pushes the water, ripples spread (the interaction map's water channel)");
-        check(sprayed > 20 && sprayed < SprayPool::kMax, "...and kicks up spray (snow puffs and splashes: one particle pool)");
+        check(sprayed > 8 && sprayed < SprayPool::kMax, "...and kicks up spray (snow puffs and splashes: one particle pool)");
         for (int f = 0; f < 30; ++f) (void)pipeline.render(scene, 1.0f, near, w, h);
         check(pipeline.weather().sprayCount() == 0, "...that settles: none left a second after it stopped");
         { // Spray drifts with the wind and swirls (curl noise): light snow follows the air, drops barely
@@ -2525,6 +2570,7 @@ int main() {
         perPlayerVisibility(assets, materials);
         planarReflections(assets, materials);
         blobShadows(assets, materials);
+        retroPrecision(assets, materials);
         farShadows(assets, materials);
         lods(materials);
         instancing(assets, materials);

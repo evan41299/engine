@@ -142,6 +142,12 @@ public:
     void setWeather(const WeatherFrame& weather) noexcept;
     /// The interaction map (InteractionMap): tracks in the snow, ripples in puddles. Kept until changed.
     void setInteraction(const InteractionFrame& frame) noexcept;
+    /// Retro Precision (include/retro.glsl): vertex snap (px tall, 0 off), world snap (m, 0 off), affine textures (0..1),
+    /// and the view's aspect. Kept until changed.
+    void setRetro(Vector4 retro) noexcept;
+    /// The Frame uniform block, when anything in it moved on since the last upload (before drawing with shaders that read
+    /// it but aren't materials: the depth prepass).
+    void uploadFrame();
     /// Interaction map channels the materials drawn since the last call read in their own code (interactionRipple,
     /// interactionWater..., interactionSnow...), then starts over: what to ask the map for next frame.
     [[nodiscard]] unsigned takeInteractionUse() noexcept { return std::exchange(interactionUse_, 0u); }
@@ -224,7 +230,6 @@ private:
     Material scratch_{};
     Environment env_;
     uint64_t frame_ = 1;
-    void uploadFrame(); // the Frame uniform block, when frame_ moved on since the last upload
     [[nodiscard]] std::string withParamIncludes(const std::string& source) const;
     unsigned frameBuffer_ = 0;
     uint64_t uploadedFrame_ = 0;
@@ -239,6 +244,7 @@ private:
     WeatherFrame weather_;
     InteractionFrame interaction_;
     unsigned interactionUse_ = 0;
+    Vector4 retro_{};
     unsigned weatherTex_ = 0; // sampler2DArray: ripples, drops, drips, puddle noise (weather.glsl)
     bool weatherTexTried_ = false;
     [[nodiscard]] bool shelterOn() const noexcept;

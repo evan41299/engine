@@ -24,6 +24,29 @@ namespace eng {
 ///
 /// Asset paths everywhere (scenes, Script components, prefabs) are relative to assets/.
 /// Project-wide settings (File > Project Settings), saved in project.json under "settings".
+/// Retro Precision: the jitter and warping of old consoles' integer / fixed-point maths, faked in the vertex and
+/// fragment shaders (a few instructions; it doesn't make anything faster: today's GPUs run full floats natively).
+struct RetroPrecision {
+    enum class Preset : uint8_t { Off, PS1, Saturn, Wobbly, Custom };
+    Preset preset = Preset::Off;
+    int vertexSnap = 0;      // vertices land on a grid this many pixels tall (0 off): integer screen coordinates' jitter
+    float worldSnap = 0.0f;  // m: world positions rounded to this step (0 off): fixed-point geometry
+    float affine = 0.0f;     // 0 perspective-correct textures .. 1 affine (warping, as on the PS1)
+    /// The preset's values (Custom: unchanged).
+    void apply(Preset p) noexcept {
+        preset = p;
+        switch (p) {
+        case Preset::Off: vertexSnap = 0, worldSnap = 0.0f, affine = 0.0f; break;
+        case Preset::PS1: vertexSnap = 240, worldSnap = 0.0f, affine = 1.0f; break;   // integer screen coords, no perspective correction
+        case Preset::Saturn: vertexSnap = 224, worldSnap = 0.0f, affine = 0.6f; break; // quads: their warp is milder
+        case Preset::Wobbly: vertexSnap = 120, worldSnap = 0.0625f, affine = 1.0f; break; // exaggerated: everything swims
+        case Preset::Custom: break;
+        }
+    }
+    [[nodiscard]] bool on() const noexcept { return vertexSnap > 0 || worldSnap > 0.0f || affine > 0.0f; }
+};
+inline constexpr std::array<const char*, 5> kRetroPresetNames{"off", "ps1", "saturn", "wobbly", "custom"};
+
 struct ProjectSettings {
     // Simulation: how often things update, independent of the frame rate.
     int physicsRate = 60;    // physics steps per second
@@ -50,6 +73,7 @@ struct ProjectSettings {
     Resolution resolution;                    // what the 3D view (and post effects) render at, and the upscale filter
     AntiAliasing antiAliasing = AntiAliasing::Off;
     bool depthPrepass = true; // draw depth first so the lit shader runs once per pixel (no overdraw)
+    RetroPrecision retro;     // old consoles' wobble, faked (include/retro.glsl)
     LodSettings lod;          // simplified mesh levels, by size on screen
     InstancingSettings instancing; // identical meshes drawn together
     int maxFps = 0;                           // 0 = unlimited

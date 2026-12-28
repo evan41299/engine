@@ -14,6 +14,7 @@ in vec3 vObjectPos;
 flat in vec3 vObjectUp;
 in vec2 vUV;
 in vec4 vColor;
+noperspective in vec2 vUVAffine;
 
 #ifdef INSTANCED
 flat in vec4 vTint; // per instance
@@ -35,7 +36,7 @@ void main() {
     i.objectPos = vObjectPos;
     i.objectUp = vObjectUp;
     i.viewDir = normalize(viewPos - vWorldPos);
-    i.uv = vUV;
+    i.uv = retro.z > 0.0 ? mix(vUV, vUVAffine, retro.z) : vUV; // Retro Precision: affine (warping) textures
     i.vertexColor = vColor;
     i.tint = vec4(toLinear(colDiffuse.rgb), colDiffuse.a);
     i.time = time;

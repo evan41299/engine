@@ -30,6 +30,7 @@ void RenderPipeline::configure(const ProjectSettings& s) {
     lighting_ = s.lighting;
     applyLighting();
     renderer_.setDepthPrepass(s.depthPrepass);
+    retro_ = {static_cast<float>(s.retro.vertexSnap), s.retro.worldSnap, s.retro.affine};
     renderer_.setLod(s.lod);
     renderer_.setInstancing(s.instancing);
     post_.setSettings(s.post);
@@ -64,6 +65,7 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     ENG_PROFILE("Render View");
     const auto [w, h] = resolution_.size(outW, outH);
     stats_.width = w, stats_.height = h;
+    materials_.setRetro({retro_.x, retro_.y, retro_.z, static_cast<float>(w) / static_cast<float>(std::max(h, 1))});
     unsigned gbuffer = 0; // the prepass G-buffer this frame, for depth-reading post passes
     // The level's Post Process (highest priority applying at the camera) over the project's.
     const PostProcess* volume = activePostProcess(scene, camera.position);

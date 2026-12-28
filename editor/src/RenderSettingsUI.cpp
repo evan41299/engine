@@ -84,6 +84,24 @@ bool RenderSettingsUI::resolution(ProjectSettings& s) {
     done |= ImGui::Checkbox("Depth Prepass", &s.depthPrepass);
     ImGui::SetItemTooltip("Draw every opaque mesh's depth first, so the lit shader (shadows, GI) runs only for the surface\n"
                           "you see in each pixel instead of everything behind it too. Costs a second, cheap draw per mesh.");
+    ImGui::SeparatorText("Retro Precision");
+    {
+        RetroPrecision& rp = s.retro;
+        int p = static_cast<int>(rp.preset);
+        if (ImGui::Combo("Preset##retro", &p, "Off\0PS1\0Saturn\0Wobbly\0Custom\0")) rp.apply(static_cast<RetroPrecision::Preset>(p)), done = true;
+        ImGui::SetItemTooltip("Old consoles' wobble, faked: PS1 (integer screen coordinates, warping textures), Saturn (milder),\n"
+                              "Wobbly (exaggerated). Pair with a low Resolution (pixelated) and the Retro post effect (colour depth).\n"
+                              "Costs a few shader instructions; it's the look, not a speed-up.");
+        const auto custom = [&](bool changed) { if (changed) rp.preset = RetroPrecision::Preset::Custom; return changed; };
+        done |= custom(ImGui::SliderInt("Vertex Snap", &rp.vertexSnap, 0, 1080, rp.vertexSnap ? "%d px tall" : "off"));
+        ImGui::SetItemTooltip("Vertices land on a grid this many pixels tall: the jitter as things and the camera move (PS1: 240). 0: off");
+        float cm = rp.worldSnap * 100.0f;
+        if (custom(ImGui::SliderFloat("World Snap", &cm, 0.0f, 50.0f, cm > 0.0f ? "%.1f cm" : "off"))) rp.worldSnap = cm / 100.0f, done = true;
+        ImGui::SetItemTooltip("World positions rounded to this step: fixed-point geometry, everything swims a little. 0: off");
+        done |= custom(ImGui::SliderFloat("Affine Textures", &rp.affine, 0.0f, 1.0f));
+        ImGui::SetItemTooltip("0: perspective-correct. 1: interpolated straight across the screen, so textures warp and swim on\n"
+                              "big polygons (the PS1's floors). Subdivide what's close to the camera to tame it, as PS1 games did");
+    }
     return done;
 }
 

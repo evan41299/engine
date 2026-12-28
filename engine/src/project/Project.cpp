@@ -329,6 +329,14 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             for (size_t i = 0; i < kAntiAliasingNames.size(); ++i)
                 if (kAntiAliasingNames[i] == aa) s.antiAliasing = static_cast<AntiAliasing>(i);
             s.depthPrepass = it->value("depthPrepass", s.depthPrepass);
+            if (const auto r = it->find("retroPrecision"); r != it->end() && r->is_object()) {
+                const std::string preset = r->value("preset", std::string("off"));
+                for (size_t i = 0; i < kRetroPresetNames.size(); ++i)
+                    if (preset == kRetroPresetNames[i]) s.retro.preset = static_cast<RetroPrecision::Preset>(i);
+                s.retro.vertexSnap = std::clamp(r->value("vertexSnap", s.retro.vertexSnap), 0, 2160);
+                s.retro.worldSnap = std::clamp(r->value("worldSnap", s.retro.worldSnap), 0.0f, 10.0f);
+                s.retro.affine = std::clamp(r->value("affine", s.retro.affine), 0.0f, 1.0f);
+            }
             if (const auto l = it->find("lod"); l != it->end() && l->is_object()) {
                 s.lod.enabled = l->value("enabled", s.lod.enabled);
                 s.lod.pixelError = std::clamp(l->value("pixelError", s.lod.pixelError), 0.1f, 50.0f);
@@ -391,6 +399,7 @@ bool Project::save(std::string* error) const {
                    {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
                    {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen},
                    {"antiAliasing", kAntiAliasingNames[static_cast<size_t>(s.antiAliasing)]}, {"depthPrepass", s.depthPrepass},
+                   {"retroPrecision", {{"preset", kRetroPresetNames[static_cast<size_t>(s.retro.preset)]}, {"vertexSnap", s.retro.vertexSnap}, {"worldSnap", s.retro.worldSnap}, {"affine", s.retro.affine}}},
                    {"lod", {{"enabled", s.lod.enabled}, {"pixelError", s.lod.pixelError}, {"fade", s.lod.fade}}},
                    {"instancing", {{"enabled", s.instancing.enabled}, {"minBatch", s.instancing.minBatch}}},
                    {"lighting",

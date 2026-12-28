@@ -74,6 +74,7 @@ private:
     WeatherRenderer weather_;
     InteractionMap interaction_; // after weather_: it asks what to write
     MaterialLibrary& materials_;
+    Vector3 retro_{}; // Retro Precision: vertex snap, world snap, affine (MaterialLibrary::setRetro, with the view's aspect)
     Resolution resolution_;
     RenderTexture2D plain_{}; // when post processing is off
     LightingSettings lighting_; // the project's, before the view's show flags

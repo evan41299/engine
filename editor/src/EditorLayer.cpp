@@ -3,6 +3,7 @@
 #include "Hiding.hpp"
 #include "sequencer/Sequencer.hpp"
 #include "EditorLayer.hpp"
+#include "Keymap.hpp"
 #include "ModelMaterial.hpp"
 #include "engine/scene/CameraLens.hpp"
 #include "EditorExtensions.hpp"
@@ -69,6 +70,7 @@ bool toggleButton(const char* label, bool active) {
 void EditorLayer::onAttach(Application& app) {
     app_ = &app;
     workspace_ = std::make_unique<Workspace>(); // before the first ImGui frame: loads the saved layout
+    editor::keymap::load(workspace_->configDir() / "keymap.json"); // the user's own shortcuts (Edit > Keyboard Shortcuts)
     editor::bindEngineContentToggle(&workspace_->prefs().pickerEngineContent);
     editor::bindBrowseTo([this](const std::string& key) { // Ctrl+B / the magnifier buttons
         if (!browser_.reveal(key)) return;
@@ -679,83 +681,82 @@ void EditorLayer::framePick(EditorCamera& camera, entt::entity e) {
 }
 
 void EditorLayer::shortcuts() {
+    // Every key here is a command in the keymap (Edit > Keyboard Shortcuts: Keymap.cpp has the defaults); what's
+    // around each is when it applies.
+    namespace km = editor::keymap;
+    if (km::recording()) return; // the next keys are being recorded as a shortcut
     // Play: Esc stops (and gives the mouse back); Shift+F1 frees the mouse but keeps playing.
-    if (playing() && IsKeyPressed(KEY_ESCAPE)) return stop();
-    if (playing() && shiftDown() && IsKeyPressed(KEY_F1)) setMouseCaptured(!mouseCaptured_); // free / take back
-    if (shiftDown() && IsKeyPressed(KEY_F2)) toggleDebugOverlay(); // works with the mouse captured: keep playing
+    if (playing() && km::pressed("play.stop")) return stop();
+    if (playing() && km::pressed("play.freeMouse")) setMouseCaptured(!mouseCaptured_); // free / take back
+    if (km::pressed("view.debugOverlay")) toggleDebugOverlay(); // works with the mouse captured: keep playing
     if (!playing() && IsCursorHidden() && IsKeyPressed(KEY_ESCAPE)) EnableCursor(); // a script locked it
-    if (IsKeyPressed(KEY_F5)) playing() ? stop() : play();
-    if (IsKeyPressed(KEY_F8) && !ImGui::GetIO().WantTextInput) runRequest_ = coop_ ? RunRequest::CoopOff : RunRequest::CoopOn; // co-op editing
-    if (IsKeyPressed(KEY_F6) && playing()) paused_ = !paused_;
-    if (IsKeyPressed(KEY_F7) && playing()) paused_ = stepOnce_ = true;
+    if (km::pressed("play.toggle")) playing() ? stop() : play();
+    if (km::pressed("play.coop") && !ImGui::GetIO().WantTextInput) runRequest_ = coop_ ? RunRequest::CoopOff : RunRequest::CoopOn; // co-op editing
+    if (km::pressed("play.pause") && playing()) paused_ = !paused_;
+    if (km::pressed("play.step") && playing()) paused_ = stepOnce_ = true;
 
     if (quickMenuBusy() || spaceHeld_) return; // the quick menu and placing have the keys (Esc, Enter, arrows, numbers)
     // Typing: keys belong to the field / code. The prefab editor handles its own keys.
     if (ImGui::GetIO().WantTextInput || code_.focused() || prefab_->focused() || pixel_.focused() || sequencer_.focused()) return; // these have their own (Ctrl+S...)
-    const bool ctrl = ctrlDown();
-    if (shiftDown() && !ctrl && !playing() && !mode().busy()) // modes: Shift+1..9, Unreal's
+    if (!playing() && !mode().busy()) // modes: their slots (Shift+1..9, Unreal's)
         for (const auto& m : editor::extensions::modes())
-            if (m.slot >= 1 && m.slot <= 9 && IsKeyPressed(KEY_ONE + m.slot - 1) && m.name != modeName_) {
+            if (m.slot >= 1 && m.slot <= 9 && km::pressed("mode.slot" + std::to_string(m.slot)) && m.name != modeName_) {
                 setMode(m.name);
                 return;
             }
-    if (ctrl && shiftDown() && IsKeyPressed(KEY_P)) { // pilot the selected camera (Unreal's Ctrl+Shift+P), again to stop
+    if (km::pressed("viewport.pilot")) { // pilot the selected camera (Unreal's Ctrl+Shift+P), again to stop
         pilot(ctx_->piloting != entt::null ? entt::null : ctx_->selection.primary());
         return;
     }
-    if (ctrl && IsKeyPressed(KEY_P)) palette_.open();
-    if (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT)) // view modes, Unreal's keys
-        for (const auto& [key, mode] : {std::pair{KEY_TWO, eng::ViewMode::Wireframe}, std::pair{KEY_THREE, eng::ViewMode::Unlit},
-                                        std::pair{KEY_FOUR, eng::ViewMode::Lit}, std::pair{KEY_SIX, eng::ViewMode::LightingOnly}})
-            if (IsKeyPressed(key)) workspace_->prefs().viewMode = eng::viewModeInfo(mode).name;
-    if (ctrl && IsKeyPressed(KEY_M) && !playing()) materialPick_ = true; // a material for the selected meshes
-    if (ctrl && IsKeyPressed(KEY_S)) save();
-    if (ctrl && IsKeyPressed(KEY_Q)) requestClose();
-    if (ctrl && IsKeyPressed(KEY_Z) && !(shiftDown() ? mode().redo(*ctx_) : mode().undo(*ctx_))) shiftDown() ? actions_->redo() : actions_->undo();
-    if (ctrl && IsKeyPressed(KEY_Y) && !mode().redo(*ctx_)) actions_->redo();
-    if (ctrl && IsKeyPressed(KEY_B) && !focusedWindowIs("Material")) { // the Material panel browses to its own
+    if (km::pressed("edit.palette")) palette_.open();
+    for (const auto& [id, mode] : {std::pair{"view.wireframe", eng::ViewMode::Wireframe}, std::pair{"view.unlit", eng::ViewMode::Unlit},
+                                   std::pair{"view.lit", eng::ViewMode::Lit}, std::pair{"view.lightingOnly", eng::ViewMode::LightingOnly}})
+        if (km::pressed(id)) workspace_->prefs().viewMode = eng::viewModeInfo(mode).name;
+    if (km::pressed("edit.materialPick") && !playing()) materialPick_ = true; // a material for the selected meshes
+    if (km::pressed("file.save")) save();
+    if (km::pressed("app.quit")) requestClose();
+    if (km::pressed("edit.undo") && !mode().undo(*ctx_)) actions_->undo();
+    if (km::pressed("edit.redo") && !mode().redo(*ctx_)) actions_->redo();
+    if (km::pressed("edit.browseTo") && !focusedWindowIs("Material")) { // the Material panel browses to its own
         if (const std::string key = selectedAssetKey(); !key.empty()) editor::browseTo(key);
         return;
     }
     if (browser_.focused()) return; // its keys (F2, Delete, Enter) are for files
     if (!playing() && (!mode().editorKeys() || mode().busy())) return; // the mode has its own (ModeFrame), or is mid-move
-    if (ctrl && IsKeyPressed(KEY_C)) actions_->copy();
-    if (ctrl && IsKeyPressed(KEY_X)) actions_->cut();
-    if (ctrl && IsKeyPressed(KEY_V)) actions_->paste();
-    if (ctrl && IsKeyPressed(KEY_D)) actions_->duplicate();
+    if (km::pressed("edit.copy")) actions_->copy();
+    if (km::pressed("edit.cut")) actions_->cut();
+    if (km::pressed("edit.paste")) actions_->paste();
+    if (km::pressed("edit.duplicate")) actions_->duplicate();
     if (!playing() && splines_.keys(*scene_)) return actions_->commit(); // Delete / Esc on a selected spline point
-    if (IsKeyPressed(KEY_DELETE)) actions_->remove();
-    if (IsKeyPressed(KEY_ESCAPE)) ctx_->selection.clear();
-    if (ctrl && IsKeyPressed(KEY_G)) actions_->group();
-    if (ctrl && IsKeyPressed(KEY_A)) selectAll();
-    if (IsKeyPressed(KEY_F2) && !shiftDown()) renameSelection();
-    if (IsKeyPressed(KEY_END)) dropSelection();
+    if (km::pressed("edit.delete")) actions_->remove();
+    if (km::pressed("edit.selectNone")) ctx_->selection.clear();
+    if (km::pressed("edit.group")) actions_->group();
+    if (km::pressed("edit.selectAll")) selectAll();
+    if (km::pressed("edit.rename")) renameSelection();
+    if (km::pressed("edit.drop")) dropSelection();
 
-    // H hides the selection in the editor's view (again: shows it), Ctrl+H shows everything; from the
-    // viewport or the Hierarchy. Unreal's.
-    if (!playing() && IsKeyPressed(KEY_H) && (viewportHovered_ || focusedWindowIs("Hierarchy")) && !camera_.capturingMouse()) {
-        if (ctrl) editor::showAll(*ctx_);
-        else if (!shiftDown()) editor::toggleHidden(*ctx_, ctx_->selection.all());
+    // Hide the selection in the editor's view (again: shows it), show everything; from the viewport or the Hierarchy.
+    if (!playing() && (viewportHovered_ || focusedWindowIs("Hierarchy")) && !camera_.capturingMouse()) {
+        if (km::pressed("viewport.showAll")) editor::showAll(*ctx_);
+        else if (km::pressed("viewport.hide")) editor::toggleHidden(*ctx_, ctx_->selection.all());
     }
-    if (!viewportHovered_ || camera_.capturingMouse() || ctrl) return;
-    if (IsKeyPressed(KEY_G)) workspace_->prefs().showGizmos = !workspace_->prefs().showGizmos, gizmosAuto_ = false; // works in Play too
+    if (!viewportHovered_ || camera_.capturingMouse()) return;
+    if (km::pressed("viewport.gizmos")) workspace_->prefs().showGizmos = !workspace_->prefs().showGizmos, gizmosAuto_ = false; // works in Play too
 
     // Tool keys only while the viewport has the mouse (not while flying, or while the game has the mouse).
     if (playing() && mouseCaptured_) return;
-    if (IsKeyPressed(KEY_W)) gizmoOp_ = ImGuizmo::TRANSLATE;
-    if (IsKeyPressed(KEY_E)) gizmoOp_ = ImGuizmo::ROTATE;
-    if (IsKeyPressed(KEY_R)) gizmoOp_ = ImGuizmo::SCALE;
-    if (IsKeyPressed(KEY_F)) focusSelection();
+    if (km::pressed("viewport.translate")) gizmoOp_ = ImGuizmo::TRANSLATE;
+    if (km::pressed("viewport.rotate")) gizmoOp_ = ImGuizmo::ROTATE;
+    if (km::pressed("viewport.scale")) gizmoOp_ = ImGuizmo::SCALE;
+    if (km::pressed("viewport.focus")) focusSelection();
 }
 
 const char* viewModeShortcut(eng::ViewMode m) {
-    switch (m) { // Unreal's
-    case eng::ViewMode::Wireframe: return "Alt+2";
-    case eng::ViewMode::Unlit: return "Alt+3";
-    case eng::ViewMode::Lit: return "Alt+4";
-    case eng::ViewMode::LightingOnly: return "Alt+6";
-    default: return nullptr;
-    }
+    const char* id = m == eng::ViewMode::Wireframe ? "view.wireframe" : m == eng::ViewMode::Unlit ? "view.unlit" : m == eng::ViewMode::Lit ? "view.lit"
+                     : m == eng::ViewMode::LightingOnly ? "view.lightingOnly" : nullptr;
+    if (!id) return nullptr;
+    const char* keys = editor::keymap::label(id);
+    return *keys ? keys : nullptr;
 }
 
 eng::ViewOptions EditorLayer::viewOptions() const {
@@ -851,7 +852,7 @@ bool EditorLayer::viewMenus() {
         flag("World Partition", p.showPartition, "The partition's cells (World Settings): crossed out in red while put away during Play");
         ImGui::SeparatorText("Debug");
         ImGui::BeginDisabled(!eng::DebugDraw::kEnabled);
-        if (ImGui::MenuItem("Debug Overlay in Play", "Shift+F2", p.debugOverlay)) toggleDebugOverlay();
+        if (ImGui::MenuItem("Debug Overlay in Play", editor::keymap::label("view.debugOverlay"), p.debugOverlay)) toggleDebugOverlay();
         ImGui::SetItemTooltip("During Play: debug drawing (debug.* from scripts, scene.debug() from C++), \"Debug only\" meshes\n"
                               "and collision. While editing they always show. Builds without dev tools (release) have none of it.");
         const auto channels = scene_->debug().channels();
@@ -1159,29 +1160,31 @@ void EditorLayer::menuBar() {
     }
     if (ImGui::BeginMenu("Edit")) {
         const bool sel = edit.hasSelection();
-        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, edit.canUndo())) edit.undo();
-        if (ImGui::MenuItem("Redo", "Ctrl+Y", false, edit.canRedo())) edit.redo();
+        if (ImGui::MenuItem("Undo", editor::keymap::label("edit.undo"), false, edit.canUndo())) edit.undo();
+        if (ImGui::MenuItem("Redo", editor::keymap::label("edit.redo"), false, edit.canRedo())) edit.redo();
         ImGui::Separator();
-        if (ImGui::MenuItem("Cut", "Ctrl+X", false, sel)) edit.cut();
-        if (ImGui::MenuItem("Copy", "Ctrl+C", false, sel)) edit.copy();
-        if (ImGui::MenuItem("Paste", "Ctrl+V")) edit.paste();
-        if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, sel)) edit.duplicate();
-        if (ImGui::MenuItem("Delete", "Del", false, sel)) edit.remove();
-        if (ImGui::MenuItem("Rename", "F2", false, ctx_->selection.size() == 1)) renameSelection();
-        if (ImGui::MenuItem("Group", "Ctrl+G", false, sel)) edit.group();
-        if (ImGui::MenuItem("Drop to Surface", "End", false, sel)) dropSelection();
+        if (ImGui::MenuItem("Cut", editor::keymap::label("edit.cut"), false, sel)) edit.cut();
+        if (ImGui::MenuItem("Copy", editor::keymap::label("edit.copy"), false, sel)) edit.copy();
+        if (ImGui::MenuItem("Paste", editor::keymap::label("edit.paste"))) edit.paste();
+        if (ImGui::MenuItem("Duplicate", editor::keymap::label("edit.duplicate"), false, sel)) edit.duplicate();
+        if (ImGui::MenuItem("Delete", editor::keymap::label("edit.delete"), false, sel)) edit.remove();
+        if (ImGui::MenuItem("Rename", editor::keymap::label("edit.rename"), false, ctx_->selection.size() == 1)) renameSelection();
+        if (ImGui::MenuItem("Group", editor::keymap::label("edit.group"), false, sel)) edit.group();
+        if (ImGui::MenuItem("Drop to Surface", editor::keymap::label("edit.drop"), false, sel)) dropSelection();
         ImGui::SetItemTooltip("Move the selection straight down onto whatever is under it");
         ImGui::Separator();
-        if (ImGui::MenuItem("Select All", "Ctrl+A")) selectAll();
-        if (ImGui::MenuItem("Select None", "Esc", false, sel)) ctx_->selection.clear();
-        if (ImGui::MenuItem("Focus Selection", "F", false, sel)) focusSelection();
+        if (ImGui::MenuItem("Select All", editor::keymap::label("edit.selectAll"))) selectAll();
+        if (ImGui::MenuItem("Select None", editor::keymap::label("edit.selectNone"), false, sel)) ctx_->selection.clear();
+        if (ImGui::MenuItem("Focus Selection", editor::keymap::label("viewport.focus"), false, sel)) focusSelection();
         ImGui::Separator();
-        if (ImGui::MenuItem("Command Palette...", "Ctrl+P")) palette_.open();
+        if (ImGui::MenuItem("Command Palette...", editor::keymap::label("edit.palette"))) palette_.open();
         ImGui::SetItemTooltip("Search actions, entities, assets and settings pages, and run or open one");
+        if (ImGui::MenuItem("Keyboard Shortcuts...")) keymapOpen_ = true;
+        ImGui::SetItemTooltip("See and change the editor's keys (Unreal's Editor Preferences > Keyboard Shortcuts)");
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
-        ImGui::MenuItem("Show Gizmos", "G", &prefs.showGizmos);
+        ImGui::MenuItem("Show Gizmos", editor::keymap::label("viewport.gizmos"), &prefs.showGizmos);
         ImGui::MenuItem("Capture Mouse in Play", nullptr, &prefs.captureMouse);
         ImGui::SetItemTooltip("Play focuses the viewport and hides the mouse for the game. Esc stops; Shift+F1 frees the mouse.");
         ImGui::MenuItem("Game Camera in Play", nullptr, &prefs.gameCamera);
@@ -1311,7 +1314,7 @@ void EditorLayer::fileMenu() {
             if (ImGui::MenuItem(rel.c_str(), nullptr, project_.assets() / rel == scenePath_)) openScene(project_.assets() / rel);
         ImGui::EndMenu();
     }
-    if (ImGui::MenuItem("Save Scene", "Ctrl+S")) save();
+    if (ImGui::MenuItem("Save Scene", editor::keymap::label("file.save"))) save();
     if (ImGui::MenuItem("Save Scene As...")) {
         setText(text1_, scenePath_.empty() ? "main" : scenePath_.filename().string());
         openPopup_ = Popup::SaveAs;
@@ -1356,7 +1359,7 @@ void EditorLayer::fileMenu() {
     if (ImGui::MenuItem("Project Settings...")) *workspace_->open(Workspace::ProjectSettings) = true;
     if (ImGui::MenuItem("Show Project Folder")) OpenURL(("file://" + project_.root.string()).c_str());
     ImGui::Separator();
-    if (ImGui::MenuItem("Quit", "Ctrl+Q")) requestClose();
+    if (ImGui::MenuItem("Quit", editor::keymap::label("app.quit"))) requestClose();
 }
 
 void EditorLayer::popups() {
@@ -1719,6 +1722,7 @@ void EditorLayer::onImGui() {
     workspace_->popups();
     popups();
     palette_.draw([this](std::vector<editor::PaletteItem>& items) { paletteItems(items); });
+    editor::keymap::window(&keymapOpen_);
     chrome_.edges();
     console_.draw(); // ` : over everything
 

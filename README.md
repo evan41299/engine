@@ -394,10 +394,21 @@ The window has its own title bar (drag to move, double-click to maximize, edges 
 minimize/maximize/close buttons). If your desktop won't let it move (some native Wayland sessions),
 turn it off under **View > Custom Title Bar** to get the normal OS frame back.
 
+**Keyboard shortcuts** (Edit > Keyboard Shortcuts, or the command palette): every editor command with
+its keys, by category (Play, File, Edit, Viewport, View Modes, Modes), searchable by name or key. Click a
+shortcut and press the new keys (Esc cancels, right-click clears); each command has a primary and a
+secondary. Keys another command already uses show the clash (Esc to stop in Play and to select none
+aren't one: they never apply at once), Reset puts one back and Reset All all of them. The menus and the
+command palette show the keys as bound. What you change is kept for you, not the project
+(`~/.config/engine-editor/keymap.json`, only what differs from the defaults, so new defaults still reach
+you), and plugins add their own commands with `editor::keymap::add` (`editor/src/Keymap.hpp`). The keys
+inside a mode (Modeling's Blender keys, the Sequencer, the pixel editor, the code editor) are still their
+own.
+
 | Menu | What's there |
 |---|---|
 | File | Save (Ctrl+S), Reload From Disk, New Demo Scene, Quit (Ctrl+Q, asks about unsaved changes) |
-| Edit | Undo/Redo (Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z), Cut/Copy/Paste (system clipboard), Duplicate (Ctrl+D), Delete, Rename (F2), Group (Ctrl+G), Drop to Surface (End), Select All (Ctrl+A), Select None (Esc), Focus (F), Command Palette (Ctrl+P) |
+| Edit | Undo/Redo (Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z), Cut/Copy/Paste (system clipboard), Duplicate (Ctrl+D), Delete, Rename (F2), Group (Ctrl+G), Drop to Surface (End), Select All (Ctrl+A), Select None (Esc), Focus (F), Command Palette (Ctrl+P), Keyboard Shortcuts |
 | View | Game camera in Play, gizmo world/local, snap, custom title bar |
 | Window | Show/hide each panel; Reset Layout |
 | Layout | Save Layout As..., switch between saved layouts, delete them, Reset to Default |

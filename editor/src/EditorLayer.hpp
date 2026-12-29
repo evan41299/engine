@@ -123,6 +123,7 @@ private:
     // Ctrl+M: a searchable list of materials for the selected meshes (any mode)
     void materialPicker();
     bool materialPick_ = false;
+    bool keymapOpen_ = false; // Edit > Keyboard Shortcuts
     std::string materialKey_;
     std::unique_ptr<editor::EditorMode> mode_ = std::make_unique<editor::EditorMode>();
 

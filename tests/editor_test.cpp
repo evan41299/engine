@@ -34,6 +34,7 @@
 #include "modeling/ModelingMode.hpp"
 #include "SelectionMode.hpp"
 #include "PadModes.hpp"
+#include "Keymap.hpp"
 #include "DockTabs.hpp"
 #include "Hiding.hpp"
 #include "sequencer/Sequencer.hpp"
@@ -1009,6 +1010,39 @@ void padModes(AssetManager& assets) {
     ImGui::EndFrame();
 }
 
+// Keyboard shortcuts (editor::keymap): chords read and written as text, rebound, clashes found, reset; the user's file
+// keeps only what differs from the defaults, and comes back on load.
+void keymapTest() {
+    namespace km = editor::keymap;
+    const km::Chord pilot = km::Chord::parse("Ctrl+Shift+P");
+    check(pilot.key == KEY_P && pilot.ctrl && pilot.shift && !pilot.alt && pilot.text() == "Ctrl+Shift+P" && km::Chord::parse("Num+").key == KEY_KP_ADD &&
+              km::Chord::parse("Alt+2").text() == "Alt+2" && km::Chord::parse("Hyper+Q").empty(),
+          "Keymap: chords to text and back (modifiers, numpad keys); nonsense is none");
+    check(std::string(km::label("edit.redo")) == "Ctrl+Y, Ctrl+Shift+Z" && std::string(km::label("file.save")) == "Ctrl+S", "...menus show a command's keys, both");
+    const auto file = std::filesystem::temp_directory_path() / "eng_keymap_test.json";
+    std::filesystem::remove(file);
+    km::load(file);
+    km::bind("file.save", 0, km::Chord::parse("Ctrl+Alt+S"));
+    km::bind("viewport.focus", 0, km::Chord::parse("W")); // the Move tool's key too
+    km::save();
+    const auto clash = km::conflicts(km::Chord::parse("W"), "viewport.focus");
+    check(std::string(km::label("file.save")) == "Ctrl+Alt+S" && clash.size() == 1 && clash[0]->id == "viewport.translate",
+          "...rebinding changes it everywhere; the same keys on another command are a clash");
+    check(km::conflicts(km::Chord::parse("Esc"), "edit.selectNone").empty(), "...but Esc to stop (only in Play) and to select none aren't");
+    nlohmann::json saved = nlohmann::json::parse(std::ifstream(file));
+    check(saved["bindings"].size() == 2 && saved["bindings"]["file.save"][0] == "Ctrl+Alt+S", "...the user's file keeps only what differs from the defaults");
+    km::resetAll();
+    km::load(file);
+    const bool back = std::string(km::label("file.save")) == "Ctrl+Alt+S";
+    km::reset("file.save"), km::reset("viewport.focus");
+    km::save();
+    saved = nlohmann::json::parse(std::ifstream(file));
+    check(back && std::string(km::label("file.save")) == "Ctrl+S" && saved["bindings"].empty(), "...loading brings them back; reset returns the defaults (and empties the file)");
+    km::add({"plugin.thing", "Plugins", "Do the Thing", "", {km::Chord::parse("Ctrl+T"), {}}, {}});
+    check(km::find("plugin.thing") && std::string(km::label("plugin.thing")) == "Ctrl+T", "...plugins add their own commands");
+    std::filesystem::remove(file);
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -1036,6 +1070,7 @@ int main() {
         sequencerPreview(assets);
         swagAssist();
         padModes(assets);
+        keymapTest();
         ImGui::DestroyContext();
     }
     CloseWindow();

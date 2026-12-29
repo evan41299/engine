@@ -76,20 +76,27 @@ Vector4 ShadowRenderer::bounds(const Model& m) {
 
 namespace {
 
-/// FNV-1a over the Static casters (model and transform): changes when one moves, appears or goes.
+/// The Static casters (what the far map draws of each, where, and its revision), whatever order they come in: the
+/// draw list is re-sorted as the camera moves, and the view's level of detail changes with distance, neither of which
+/// changes the far map. Changes when one moves, appears or goes.
 uint64_t staticSignature(std::span<const ShadowRenderer::Caster> casters) {
-    uint64_t h = 1469598103934665603ULL;
-    const auto mix = [&](const void* data, size_t n) {
-        const auto* b = static_cast<const unsigned char*>(data);
-        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ULL;
-    };
+    uint64_t sum = 0, count = 0;
     for (const ShadowRenderer::Caster& c : casters) {
         if (!c.isStatic) continue;
-        mix(&c.model, sizeof c.model);
+        uint64_t h = 1469598103934665603ULL;
+        const auto mix = [&](const void* data, size_t n) {
+            const auto* b = static_cast<const unsigned char*>(data);
+            for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ULL;
+        };
+        const Model* drawn = c.farModel ? c.farModel : c.model;
+        mix(&drawn, sizeof drawn);
         mix(&c.transform, sizeof c.transform);
         mix(&c.revision, sizeof c.revision);
+        mix(c.material.data(), c.material.size()); // only set for materials that move vertices: their shape
+        h ^= h >> 33, h *= 0xff51afd7ed558ccdULL, h ^= h >> 33; // spread before summing: order-free, duplicates still count
+        sum += h, ++count;
     }
-    return h;
+    return sum ^ (count * 0x9e3779b97f4a7c15ULL);
 }
 
 } // namespace

@@ -377,7 +377,10 @@ void WeatherRenderer::updateSnow(const Scene& scene, const Camera3D& camera, con
         size_t total = 0;
         for (size_t i = 0; i < tiles.size(); ++i) {
             const float d = distance(*tiles[i]);
-            const int lod = (d <= snowDetail_.lodDistance ? 0 : static_cast<int>(std::floor(std::log2(d / snowDetail_.lodDistance))) + 1) + bias;
+            const auto level = [&](float at) { return (at <= snowDetail_.lodDistance ? 0 : static_cast<int>(std::floor(std::log2(at / snowDetail_.lodDistance))) + 1) + bias; };
+            // A little slack either side of each boundary: walking along one doesn't rebuild a tile back and forth.
+            const int built = std::abs(tiles[i]->built) - 1, nearer = level(d * 0.85f), farther = level(d * 1.15f);
+            const int lod = built >= nearer && built <= farther ? built : level(d);
             want[i] = lod > 4 ? 0 : lod + 1;
             if (want[i]) total += perLevel[static_cast<size_t>(lod)];
         }
@@ -409,7 +412,7 @@ void WeatherRenderer::updateSnow(const Scene& scene, const Camera3D& camera, con
     snowScratch_.clear();
     if (done) {
         if (snowGpu_) gfx::memoryBarrier(gfx::Barrier::VertexAttributes); // drawn as vertices next
-        if (!snowPending_ && snowGpu_) gfx::finish();                     // the last of them: wait, so the time is honest
+        if (!snowPending_ && snowGpu_ && !lastSnowBuild_.done) gfx::finish(); // the first build's last: wait, so the logged time is honest (not on later rebuilds: a stall)
         lastSnowBuild_.buildMs += elapsed();
         lastSnowBuild_.ms = lastSnowBuild_.prepareMs + lastSnowBuild_.buildMs;
         if (!snowPending_ && !lastSnowBuild_.done) {

@@ -897,6 +897,11 @@ void farShadows(AssetManager& assets, MaterialLibrary& materials) {
     check(redraws() == r0 + 3, "...and when a Static mesh moves");
     (void)frame({});
     check(redraws() == r0 + 3, "then it's cached again");
+    // The same casters in another order (the draw list re-sorts as the camera moves): still the same far map.
+    // (A material key sorts the draws; it isn't something the depth-only far map cares about.)
+    reg.get<MeshRenderer>(tower).material = "engine:materials/Blockout.mat.json";
+    (void)frame({});
+    check(redraws() == r0 + 3, "...whatever order the casters come in");
 }
 
 /// A UV sphere as an OBJ file (what modelling tools export): `rings` x `sectors`, radius 1.

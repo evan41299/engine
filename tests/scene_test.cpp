@@ -1145,6 +1145,33 @@ void buoyancy() {
     for (int i = 0; i < 120; ++i) scene.fixedUpdate(1.0f / 60.0f);
     const float carried = reg.get<TransformComponent>(wood).position.x - before;
     check(carried > 0.8f && carried < 2.2f, "...and its current carries what floats along (1 m/s for 2 s: about 1.5 m)");
+    // Dropped in from 2 m up, a floater settles without bouncing: it comes back up through the surface no more than
+    // a little, and doesn't spring out; a player (a rotation-locked capsule, density 1: ever so light) wades and sinks
+    // instead of being thrown back up like off a trampoline.
+    water.current = {};
+    const entt::entity crate = cube("Crate", 300.0f, 6.0f);
+    reg.get<TransformComponent>(crate).position.y = 2.5f;
+    const entt::entity player = scene.create("Player");
+    reg.get<TransformComponent>(player).position = {-7.0f, 2.5f, 0};
+    RigidBody& prb = reg.emplace<RigidBody>(player);
+    prb.lockRotation = true;
+    Collider& pc = reg.emplace<Collider>(player);
+    pc.shape = ColliderShape::Capsule, pc.radius = 0.4f, pc.halfExtents = {0.4f, 0.9f, 0.4f};
+    (void)scene.ensureBody(crate), (void)scene.ensureBody(player);
+    float crateLow = 10.0f, crateHighAfter = -10.0f, playerHigh = -10.0f;
+    bool wentDown = false;
+    for (int i = 0; i < 360; ++i) {
+        scene.fixedUpdate(1.0f / 60.0f);
+        const float y = reg.get<TransformComponent>(crate).position.y;
+        if (y < 0.0f) wentDown = true;
+        if (wentDown) crateLow = std::min(crateLow, y), crateHighAfter = std::max(crateHighAfter, y);
+        if (reg.get<TransformComponent>(player).position.y < 0.5f) playerHigh = std::max(playerHigh, reg.get<TransformComponent>(player).position.y);
+    }
+    const float crateEnd = reg.get<TransformComponent>(crate).position.y, playerEnd = reg.get<TransformComponent>(player).position.y;
+    std::printf("     dropped in: a 300 kg/m3 crate dips to %.2f, comes back up to %.2f, rests at %.2f (0.2: 30%% under); a player ends at %.2f\n", crateLow,
+                crateHighAfter, crateEnd, playerEnd);
+    check(crateHighAfter < crateEnd + 0.12f && std::abs(crateEnd - 0.2f) < 0.06f && playerEnd < -1.0f,
+          "...dropped in, it settles without bouncing; a player wades and sinks, not thrown back out");
     scene.setSimulating(false);
 }
 

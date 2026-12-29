@@ -21,6 +21,7 @@ struct WaterVolume {
     float drag = 2.5f;          ///< 1/s: how fast the water slows what's in it (times how much of it is under)
     float angularDrag = 1.5f;   ///< 1/s: the same for turning
     Vector3 current{};          ///< m/s: the water's flow (a river): drag pulls bodies along with it
+    bool liftCharacters = false; ///< characters (rotation-locked bodies: players) float too; off: they wade, slowed, and sink
     void fields(Fields& f);
 };
 

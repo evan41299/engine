@@ -19,6 +19,7 @@ void WaterVolume::fields(Fields& f) {
     f("drag", drag, {.min = 0.0f, .max = 50.0f, .tip = "1/s: how fast the water slows what's in it"});
     f("angularDrag", angularDrag, {.min = 0.0f, .max = 50.0f, .tip = "1/s: how fast it stops what's in it turning"});
     f("current", current, {.speed = 0.05f, .tip = "m/s: the water's flow (a river): what's in it drifts along"});
+    f("liftCharacters", liftCharacters, {.tip = "Characters (rotation-locked bodies, players) float too. Off: they wade through it, slowed, and walk on the bottom"});
 }
 
 namespace water {
@@ -31,8 +32,10 @@ void registerTypes() {
 namespace {
 
 constexpr float kGravity = 9.81f;
-constexpr float kMaxRatio = 20.0f; // water / body density, at most: lighter bodies float as if this light (a stiffer
+constexpr float kMaxRatio = 10.0f; // water / body density, at most: lighter bodies float as if this light (a stiffer
                                    // spring than a 60 Hz step holds steady)
+constexpr float kBobDamping = 1.0f; // of critical: floaters settle without bouncing (the bob dies in about one swing)
+constexpr float kStep = 1.0f / 60.0f;
 
 Vec3f toPhys(Vector3 v) { return {v.x, v.y, v.z}; }
 Vector3 fromPhys(Vec3f v) { return {v.x, v.y, v.z}; }
@@ -88,7 +91,8 @@ void applyBuoyancy(entt::registry& reg, PhysicsWorld& physics) {
             if (c.x + reach < vol.bounds.min.x || c.x - reach > vol.bounds.max.x || c.z + reach < vol.bounds.min.z || c.z - reach > vol.bounds.max.z ||
                 c.y - reach > vol.bounds.max.y || c.y + reach < vol.bounds.min.y)
                 continue;
-            const float ratio = std::min(vol.water->density / bodyDensity, kMaxRatio);
+            const bool character = rb.lockRotation && !vol.water->liftCharacters; // wades: drag, no lift
+            const float ratio = character ? 0.0f : std::min(vol.water->density / bodyDensity, kMaxRatio);
             float under = 0.0f; // the share of it under water
             for (int k = 0; k < 8; ++k) {
                 const Vector3 p = Vector3Transform({k & 1 ? h.x * 0.5f : -h.x * 0.5f, k & 2 ? h.y * 0.5f : -h.y * 0.5f, k & 4 ? h.z * 0.5f : -h.z * 0.5f}, m);
@@ -106,8 +110,16 @@ void applyBuoyancy(entt::registry& reg, PhysicsWorld& physics) {
                 const Vector3 drag = Vector3Scale(rel, -vol.water->drag * (mass / 8.0f) * f);
                 physics.applyForceAt(body.id, toPhys(Vector3Add(lift, drag)), toPhys(p));
             }
-            if (under > 0.0f) { // turning, slowed (its inertia about as a solid of its size)
-                const float inertia = mass * cellHeight * cellHeight * 0.66f;
+            if (under > 0.0f) {
+                // The bob: buoyancy is a spring (its stiffness from how fast lift grows with depth), damped near
+                // critically on the vertical so a floater settles instead of bouncing; never more than the step
+                // can take (it mustn't flip the motion).
+                if (ratio > 0.0f) {
+                    const float omega = std::sqrt(ratio * kGravity / (2.0f * cellHeight));
+                    const float damp = std::min(2.0f * kBobDamping * omega * under, 0.8f / kStep);
+                    physics.applyForce(body.id, {0.0f, -mass * damp * (v.y - vol.water->current.y), 0.0f});
+                }
+                const float inertia = mass * cellHeight * cellHeight * 0.66f; // turning, slowed (as a solid of its size)
                 physics.applyTorque(body.id, toPhys(Vector3Scale(w, -vol.water->angularDrag * inertia * under)));
             }
         }

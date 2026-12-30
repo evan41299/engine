@@ -1,4 +1,6 @@
 #include "engine/scene/SceneSerializer.hpp"
+
+#include "engine/game/Interaction.hpp"
 #include "engine/scene/ComponentJson.hpp"
 #include "engine/core/Platform.hpp"
 
@@ -493,6 +495,7 @@ json writeEntities(const entt::registry& reg, const Codec& codec, const std::vec
 /// file's ids, or gives every entity a fresh one (`freshIds`: prefab instances, pastes, duplicates);
 /// parents are found by the file's ids either way.
 std::vector<entt::entity> readEntities(Scene& scene, const Codec& codec, const json& list, bool freshIds) {
+    Interactions::registerTypes(); // the engine's own game components (Interactor, Pickup, Hands...): known before anything reads them
     std::vector<entt::entity> made;
     std::unordered_map<std::string, entt::entity> byFileId;
     for (const json& je : list) {

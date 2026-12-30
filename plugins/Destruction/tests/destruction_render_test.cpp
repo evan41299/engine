@@ -6,14 +6,22 @@
 #include <cstdlib>
 
 #include <raylib.h>
+#include <raymath.h>
 
 #include <engine/assets/AssetManager.hpp>
+#include <engine/audio/AudioEngine.hpp>
+#include <engine/core/Input.hpp>
+#include <engine/game/GameSession.hpp>
+#include <engine/game/Hands.hpp>
+#include <engine/game/Interaction.hpp>
+#include <engine/script/ScriptSystem.hpp>
 #include <engine/plugin/Plugins.hpp>
 #include <engine/project/Project.hpp>
 #include <engine/render/MaterialLibrary.hpp>
 #include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Scene.hpp>
+#include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 
 #include <destruction/Destruction.hpp>
@@ -138,6 +146,38 @@ void house(MaterialLibrary& materials, AssetManager& assets) {
     check(sub->breaks() >= 5 && (reg.all_of<Broken>(roof) || heightOf("Roof") < 4.0f), "knock out the ground floor and the floors above come down (and break)");
 }
 
+/// The whole stack in the Snow Lab (meshes, the project's input map, scripts): a crate in front of the player is in
+/// focus with its prompt, and a tap of E picks it up. (Loading a level before any game session still knows Interactor.)
+void pickup(AssetManager& assets) {
+    Scene scene(assets);
+    if (!scene_io::load(scene, assets.path("scenes/main.scene.json"))) return check(false, "the Snow Lab loads");
+    auto& reg = scene.registry();
+    const entt::entity me = named(scene, "FirstPersonPlayer");
+    const entt::entity crate = scene.create("TestCrate");
+    reg.get<TransformComponent>(crate).position = {0, 1.0f, 3.6f};
+    reg.get<TransformComponent>(crate).scale = {2.0f, 2.0f, 2.0f};
+    reg.emplace<Collider>(crate);
+    reg.emplace<RigidBody>(crate).density = 1.0f;
+    reg.emplace<Pickup>(crate);
+    AudioEngine audio;
+    Input input;
+    const auto project = Project::load(assets.root().parent_path());
+    if (project) input.setMap(project->input);
+    ScriptSystem scripts(assets.root(), input, audio);
+    GameSession session(scene, scripts, input);
+    scene.setSimulating(true);
+    session.start(project ? project->settings : ProjectSettings{});
+    DeviceState dev;
+    const auto run = [&](int n) { for (int i = 0; i < n; ++i) input.process(dev), session.fixedUpdate(1.0f / 60.0f); };
+    run(20);
+    const auto* st = session.interactions().state(me);
+    const std::string prompt = session.interactions().prompt(scene, me, InteractButton::Use);
+    check(reg.all_of<Interactor, Hands>(me) && st && st->focus == crate && prompt == "TestCrate: Pick up / hold: Drag",
+          "Snow Lab: the player has its Interactor and Hands, and a crate in front is in focus with its prompt");
+    dev.keysMouse.set(KEY_E), run(2), dev.keysMouse.reset(KEY_E), run(3);
+    check(reg.all_of<HeldBy>(crate), "...and a tap of E picks it up");
+}
+
 } // namespace
 
 int main() {
@@ -148,6 +188,7 @@ int main() {
     {
         AssetManager assets(DESTRUCTION_DEMO_ASSETS);
         MaterialLibrary materials(assets);
+        pickup(assets);
         snowLab(materials, assets);
         house(materials, assets);
     }

@@ -50,11 +50,14 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
     s.lifetime = std::clamp(j.value("lifetime", s.lifetime), 0.0f, 3600.0f);
     s.fadeTime = std::clamp(j.value("fadeTime", s.fadeTime), 0.0f, 30.0f);
     s.maxPieces = std::clamp(j.value("maxPieces", s.maxPieces), 0, 100000);
+    s.dropSmallest = std::clamp(j.value("dropSmallest", s.dropSmallest), 0.0f, 0.95f);
+
     return s;
 }
 
 std::string DebrisSettings::toJson() const {
-    return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces}}.dump();
+    return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces},
+                {"dropSmallest", dropSmallest}}.dump();
 }
 
 namespace destruction {
@@ -90,6 +93,8 @@ void DestructionSubsystem::restoreAll() {
         if (!wasInactive) reg.remove<Inactive>(e); // whole again (its body comes back at the next step if simulating)
     }
     reg.clear<HitsOn>(); // bodies are made again: their hits are switched on again
+    reg.clear<LevelOriginal>();
+    started_ = false;
 }
 
 bool DestructionSubsystem::breakable(entt::entity e) const {
@@ -126,6 +131,10 @@ size_t DestructionSubsystem::loosePieces() const {
 void DestructionSubsystem::beforePhysicsStep(float) {
     // Destructibles report their hard hits (bodies made since the last step), and their pieces are ready.
     auto& reg = scene_.registry();
+    if (!started_) { // the first step of Play: what's here now is the level's
+        started_ = true;
+        for (const entt::entity e : reg.view<const Destructible>()) reg.emplace_or_replace<LevelOriginal>(e);
+    }
     std::vector<entt::entity> fresh;
     for (auto [e, d, body] : reg.view<const Destructible, const PhysicsBody>(entt::exclude<HitsOn, Broken>).each()) fresh.push_back(e);
     for (const entt::entity e : fresh) {
@@ -225,7 +234,19 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
     const float kick = std::min(std::sqrt(2.0f * std::max(energy - src.strength, 0.0f) / std::max(massTotal, 1e-3f)) * 0.35f, kMaxKick);
     const std::string_view kind = reg.all_of<DebrisChunk>(e) ? "Chunk" : "Debris";
 
-    for (const destruction::Group& g : groups) {
+    // The smallest loose pieces of a big break never get a body (the dust covers them).
+    std::vector<bool> dropped(groups.size(), false);
+    if (debris_.dropSmallest > 0.0f) {
+        std::vector<std::pair<float, size_t>> loose;
+        for (size_t i = 0; i < groups.size(); ++i)
+            if (groups[i].loose && groups[i].pieces.size() == 1) loose.emplace_back(f.geometry.pieces[groups[i].pieces[0]].volume, i);
+        std::ranges::sort(loose);
+        const auto n = static_cast<size_t>(static_cast<float>(loose.size()) * debris_.dropSmallest);
+        for (size_t k = 0; k < n; ++k) dropped[loose[k].second] = true;
+    }
+    for (size_t gi = 0; gi < groups.size(); ++gi) {
+        const destruction::Group& g = groups[gi];
+        if (dropped[gi]) continue;
         const entt::entity chunk = scene_.create(std::string(kind));
         reg.emplace<Transient>(chunk); // never saved; gone at Stop (its pieces with it)
         auto& t = reg.get<TransformComponent>(chunk);
@@ -258,7 +279,7 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
         reg.emplace<PhysicsBody>(chunk, id);
         reg.emplace<PreviousPose>(chunk, t.position, t.rotation);
         reg.emplace<DebrisChunk>(chunk, DebrisChunk{src.fracture, g.pieces, src.strength, src.spread, g.anchored, clock_, -1.0f, scale, src.effect,
-                                                    src.look, src.density, src.friction, src.restitution});
+                                                    src.look, src.density, src.friction, src.restitution, pose.position.y});
         if (g.anchored) continue;
         const Vector3 at = toWorld(volume > 0.0f ? Vector3Scale(center, 1.0f / volume) : center);
         Vector3 v = Vector3Add(v0, Vector3CrossProduct(w0, Vector3Subtract(at, com0)));
@@ -278,9 +299,9 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
             const float want = speed * std::clamp(1.0f - src.strength / std::max(energy, 1e-3f), 0.0f, 0.8f), along = Vector3DotProduct(hv, dir);
             if (along < want) physics.setVelocity(hb->id, toPhys(Vector3Add(hv, Vector3Scale(dir, want - along))));
         }
-    if (reg.all_of<DebrisChunk>(e)) {
+    if (!reg.all_of<LevelOriginal>(e)) { // a chunk, or spawned during Play: nothing to come back to
         scene_.destroy(e);
-    } else { // the whole: switched off, not removed (back as it was at Stop)
+    } else { // the level's own: switched off, not removed (back as it was at Stop)
         reg.emplace_or_replace<Broken>(e, Broken{reg.all_of<Inactive>(e)});
         reg.emplace_or_replace<Inactive>(e);
         reg.remove<PhysicsBody, HitsOn>(e);
@@ -331,6 +352,10 @@ void DestructionSubsystem::fade(float dt) {
     std::vector<entt::entity> gone;
     for (auto [e, c, t] : reg.view<DebrisChunk, TransformComponent>().each()) {
         if (c.anchored) continue;
+        if (t.position.y < c.fellFrom - 200.0f) { // off the edge of the world: gone, whatever the setting
+            gone.push_back(e);
+            continue;
+        }
         if (c.fading < 0.0f && fades && clock_ - c.born >= debris_.lifetime) c.fading = 0.0f;
         if (c.fading < 0.0f) continue;
         c.fading += dt;

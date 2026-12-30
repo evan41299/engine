@@ -1297,7 +1297,11 @@ the edge). The Demo's **Bomb** prefab (`bomb.swag`): picking it up lights the fu
 throw it and it goes off on impact or when the fuse runs out; args for fuse, radius, power, onImpact and armed.
 
 **Project Settings > Physics > Destruction**: loose debris **Stays** or **Fades away** after a Lifetime (shrinking over
-Fade Time); **Max Pieces** caps the loose ones either way (the oldest fade first). The Snow Lab has a brick wall, a
+Fade Time); **Max Pieces** caps the loose ones either way (the oldest fade first); **Drop Smallest** never gives
+that share of each break's smallest loose pieces a body (the dust covers them; physics cost follows the bodies). Debris
+200 m below where it broke has fallen off the world and is removed. Destructibles spawned during Play are removed
+when they break (only the level's own are kept to come back at Stop). `DESTRUCTION_BENCH=1 destruction_tests` blows up
+12 walls and 12 crates and prints the break cost, step cost over 10 s and how many bodies are still awake. The Snow Lab has a brick wall, a
 glass pane, breakable crates on the shelves and cannonballs to throw (hold E to wind up).
 
 ## Terrain and world partition

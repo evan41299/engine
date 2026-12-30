@@ -179,6 +179,7 @@ BodyId PhysicsWorld::createBody(const BodyDesc& d) {
     bd.rotation = toB3(d.rotation);
     bd.userData = packUser(d.userData);
     bd.motionLocks.angularX = bd.motionLocks.angularY = bd.motionLocks.angularZ = d.lockRotation;
+    if (d.sleepSpeed > 0.0f) bd.sleepThreshold = d.sleepSpeed;
     const b3BodyId body = b3CreateBody(impl_->world, &bd);
 
     b3ShapeDef sd = b3DefaultShapeDef();
@@ -190,6 +191,11 @@ BodyId PhysicsWorld::createBody(const BodyDesc& d) {
     sd.enableSensorEvents = true; // so this shape can be seen by sensors (and report, if it is one)
 
     sd.enableHitEvents = d.hitEvents && !d.sensor;
+    if (d.debris) { // its own category, and blind to it
+        constexpr uint64_t kDebris = 1ull << 62;
+        sd.filter.categoryBits = kDebris;
+        sd.filter.maskBits = ~kDebris;
+    }
 
     if (d.shape == ColliderShape::Hull && !d.hulls.empty()) {
         bool any = false;
@@ -385,6 +391,7 @@ void PhysicsWorld::step(float dt, int subSteps) {
 std::span<const BodyMove> PhysicsWorld::moves() const noexcept { return impl_->moves; }
 std::span<const BodyPair> PhysicsWorld::contactsBegan() const noexcept { return impl_->contacts; }
 std::span<const BodyHit> PhysicsWorld::hits() const noexcept { return impl_->hits; }
+int PhysicsWorld::awakeBodies() const noexcept { return b3World_GetAwakeBodyCount(impl_->world); }
 std::span<const BodyPair> PhysicsWorld::sensorsEntered() const noexcept { return impl_->entered; }
 std::span<const BodyPair> PhysicsWorld::sensorsExited() const noexcept { return impl_->exited; }
 uint32_t PhysicsWorld::bodyCount() const noexcept { return impl_->bodies; }

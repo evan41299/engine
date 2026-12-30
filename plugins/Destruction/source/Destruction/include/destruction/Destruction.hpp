@@ -38,6 +38,7 @@ struct DebrisChunk {
     std::string effect;
     MeshRenderer look;                   // how its pieces are drawn (the whole's material, tint, pivot)
     float density = 1.0f, friction = 0.6f, restitution = 0.0f;
+    float fellFrom = 0.0f; // height it broke at: 200 m below that it's fallen off the world (removed)
 };
 
 /// A Destructible that broke (runtime only): switched off (Inactive) while its pieces are out, and back as it was
@@ -45,6 +46,9 @@ struct DebrisChunk {
 struct Broken {
     bool wasInactive = false;
 };
+/// Part of the level when Play started (runtime only): broken, it's kept switched off to come back at Stop.
+/// Destructibles spawned during Play are removed outright when they break (nothing to come back to).
+struct LevelOriginal {};
 
 /// Project Settings > Destruction (project.json settings.plugins.Destruction).
 struct DebrisSettings {
@@ -53,6 +57,7 @@ struct DebrisSettings {
     float lifetime = 8.0f;  ///< s before loose debris fades (Fade)
     float fadeTime = 1.0f;  ///< s it takes to shrink away
     int maxPieces = 400;    ///< loose pieces at most: past this the oldest fade now (0: no limit)
+    float dropSmallest = 0.0f;  ///< this share of a break's loose pieces, the smallest, never get a body (the dust covers them)
     [[nodiscard]] static DebrisSettings fromJson(const std::string& text);
     [[nodiscard]] std::string toJson() const;
 };
@@ -95,6 +100,7 @@ private:
     FractureLibrary library_;
     DebrisSettings debris_;
     float clock_ = 0.0f;
+    bool started_ = false; // the level's own Destructibles are marked LevelOriginal
     uint64_t breaks_ = 0;
 };
 

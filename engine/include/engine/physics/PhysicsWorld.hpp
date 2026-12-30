@@ -33,6 +33,8 @@ struct BodyDesc {
     bool sensor = false;   // trigger volume: reports overlaps, doesn't collide
     bool contactEvents = false; // report when it starts touching something (contactsBegan): only bodies someone listens to
     bool hitEvents = false;     // report hard impacts (hits): their point, normal and speed
+    bool debris = false;        // small loose stuff: touches everything but other debris (cheap piles)
+    float sleepSpeed = 0.0f;    // m/s under which it may fall asleep (0: Box3D's 0.05; debris settles sooner higher)
     bool lockRotation = false; // collisions never turn it
     uint32_t userData = 0; // typically the owning entity
     std::vector<Vec3f> hull = {}; // Hull: points in body space (scale applied); its convex hull is the shape
@@ -146,6 +148,8 @@ public:
     /// Events from the last step, contiguous like moves().
     [[nodiscard]] std::span<const BodyPair> contactsBegan() const noexcept;
     [[nodiscard]] std::span<const BodyHit> hits() const noexcept;
+    /// Bodies being simulated right now (not asleep, not static).
+    [[nodiscard]] int awakeBodies() const noexcept;
     [[nodiscard]] std::span<const BodyPair> sensorsEntered() const noexcept;
     [[nodiscard]] std::span<const BodyPair> sensorsExited() const noexcept;
     [[nodiscard]] uint32_t bodyCount() const noexcept;

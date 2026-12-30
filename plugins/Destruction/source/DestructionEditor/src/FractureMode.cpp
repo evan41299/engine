@@ -458,6 +458,11 @@ bool settingsPage(ProjectSettings& project) {
     edit |= ImGui::SliderInt("Max Pieces", &s.maxPieces, 0, 4000);
     finished();
     ImGui::SetItemTooltip("Loose pieces at most, whatever Debris says: past this the oldest fade now (0: no limit)");
+    float drop = s.dropSmallest * 100.0f;
+    if (ImGui::SliderFloat("Drop Smallest", &drop, 0.0f, 90.0f, "%.0f%%")) s.dropSmallest = drop / 100.0f, edit = true;
+    finished();
+    ImGui::SetItemTooltip("This share of each break's loose pieces, the smallest, never get a body: the dust covers them. "
+                          "Physics cost follows the bodies, so 50%% about halves a big break's cost");
     if (edit || done) project.plugins["Destruction"] = s.toJson();
     return done;
 }

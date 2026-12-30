@@ -345,6 +345,34 @@ void inScene() {
     }
 }
 
+/// Destructibles spawned during Play aren't kept when they break (only the level's own come back at Stop).
+void spawned() {
+    World w;
+    FractureAsset asset;
+    asset.settings.pieces = 8;
+    (void)w.sub->library().buildFrom("crate", asset, box({0.5f, 0.5f, 0.5f}));
+    auto& reg = w.scene.registry();
+    const auto crate = [&](Vector3 at) {
+        const entt::entity e = w.body("Crate", at, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Dynamic, 100.0f);
+        reg.emplace<MeshRenderer>(e);
+        reg.emplace<Destructible>(e, Destructible{.asset = "crate", .strength = 100.0f, .spread = 0.35f, .anchor = Destructible::Anchor::None, .effect = ""});
+        return e;
+    };
+    const entt::entity level = crate({-3, 0.5f, 0});
+    w.steps(2);
+    size_t kept = 0;
+    for (int i = 0; i < 50; ++i) { // a spawner's worth
+        const entt::entity e = crate({3, 0.5f, 0});
+        w.steps(1);
+        (void)w.sub->damage(e, {3, 0.5f, 0}, 5000.0f);
+        kept += reg.valid(e);
+    }
+    (void)w.sub->damage(level, {-3, 0.5f, 0}, 5000.0f);
+    check(kept == 0 && reg.all_of<Broken>(level), "spawned Destructibles are removed when they break; the level's own are kept for Stop");
+    w.scene.setSimulating(false);
+    check(reg.valid(level) && !reg.all_of<Inactive>(level), "...and Stop brings the level's crate back");
+}
+
 /// The Demo's bomb.swag in a game session: lit from the start, it goes off, breaks the crate, throws the box.
 void bomb() {
     World w;
@@ -376,9 +404,65 @@ void bomb() {
     check(!reg.all_of<Broken>(crate) && w.sub->chunks() == 0, "Stop puts the crate back");
 }
 
+// DESTRUCTION_BENCH=1: 12 brick walls + 12 crates blown up at once; step cost and awake bodies over 10 s.
+void bench(const char* name, DebrisSettings debris, float energy = 8000.0f) {
+    World w;
+    w.sub->setDebris(debris);
+    FractureAsset brick, wood;
+    brick.applyPreset("Brick"), brick.settings.pieces = 40;
+    wood.applyPreset("Wood");
+    (void)w.sub->library().buildFrom("wall", brick, box({2.0f, 1.0f, 0.1f}, {0, 1, 0}));
+    (void)w.sub->library().buildFrom("crate", wood, box({0.35f, 0.35f, 0.35f}));
+    auto& reg = w.scene.registry();
+    const entt::entity ground = w.body("Ground", {0, -1.0f, 0}, ColliderShape::Box, {300, 0.5f, 300}, BodyType::Static, 1.0f);
+    (void)ground;
+    for (int i = 0; i < 12; ++i) {
+        const float x = static_cast<float>(i % 4) * 7.0f - 10.5f, z = static_cast<float>(i / 4) * 7.0f - 7.0f;
+        const entt::entity wall = w.body("Wall", {x, 1.0f, z}, ColliderShape::Box, {2.0f, 1.0f, 0.1f}, BodyType::Static, 1800.0f);
+        reg.emplace<MeshRenderer>(wall).pivot = {0, 1.0f, 0};
+        reg.emplace<Destructible>(wall, Destructible{.asset = "wall", .strength = 400.0f, .spread = 0.2f, .anchor = Destructible::Anchor::Ground, .effect = ""});
+        const entt::entity crate = w.body("Crate", {x + 1.0f, 0.35f, z - 1.0f}, ColliderShape::Box, {0.35f, 0.35f, 0.35f}, BodyType::Dynamic, 150.0f);
+        reg.emplace<MeshRenderer>(crate);
+        reg.emplace<Destructible>(crate, Destructible{.asset = "crate", .strength = 300.0f, .spread = 0.35f, .anchor = Destructible::Anchor::None, .effect = ""});
+    }
+    w.steps(5);
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 12; ++i) {
+        const float x = static_cast<float>(i % 4) * 7.0f - 10.5f, z = static_cast<float>(i / 4) * 7.0f - 7.0f;
+        (void)w.scene.explode({x + 0.3f, 0.8f, z - 1.2f}, 3.5f, energy);
+    }
+    const double breakMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const size_t bodies = w.sub->chunks();
+    double win[3] = {}, peak = 0;
+    int awake[3] = {};
+    for (int f = 0; f < 600; ++f) {
+        const auto s0 = std::chrono::steady_clock::now();
+        w.scene.fixedUpdate(1.0f / 60.0f);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count();
+        peak = std::max(peak, ms);
+        (f < 60 ? win[0] : f < 180 ? win[1] : win[2]) += ms;
+        if (f == 59) awake[0] = w.scene.physics().awakeBodies();
+        if (f == 179) awake[1] = w.scene.physics().awakeBodies();
+        if (f == 599) awake[2] = w.scene.physics().awakeBodies();
+    }
+    std::printf("BENCH %-34s break %5.1f ms | %4zu bodies %4zu loose | step 0-1s %5.2f  1-3s %5.2f  3-10s %5.2f ms (peak %5.1f) | awake %4d %4d %4d\n", name, breakMs,
+                bodies, w.sub->loosePieces(), win[0] / 60, win[1] / 120, win[2] / 420, peak, awake[0], awake[1], awake[2]);
+}
+
 } // namespace
 
 int main() {
+    if (std::getenv("DESTRUCTION_BENCH")) {
+        destruction::registerTypes();
+        scene_subsystems::add("Destruction", [](Scene& s) { return std::make_unique<DestructionSubsystem>(s); });
+        const DebrisSettings stay{DebrisSettings::Keep::Stay, 8, 1, 0};
+        bench("every piece", stay);
+        DebrisSettings a = stay;
+        a.dropSmallest = 0.5f;
+        bench("drop the smallest 50%", a);
+        bench("fade after 3 s", {DebrisSettings::Keep::Fade, 3, 1, 0});
+        return 0;
+    }
     destruction::registerTypes();
     scene_subsystems::add("Destruction", [](Scene& s) { return std::make_unique<DestructionSubsystem>(s); });
     fracturing();
@@ -388,6 +472,7 @@ int main() {
         breaking(lib);
     }
     inScene();
+    spawned();
     bomb();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;

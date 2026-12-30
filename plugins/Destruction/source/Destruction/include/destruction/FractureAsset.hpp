@@ -42,6 +42,7 @@ struct BuiltFracture {
     std::vector<ModelHandle> models;             // one per piece
     std::vector<std::vector<uint16_t>> touching; // per piece: its bonded neighbours
     std::string effect;
+    Color inside{150, 135, 120, 255}; // the cut faces' colour (and the dust's, greyed)
     float volume = 0.0f; // of all the pieces
     float size = 1.0f;   // the whole's diagonal (at `scale`)
     Vector3 scale{1, 1, 1}; // the size it was cut at (distances that decide what breaks are measured there)

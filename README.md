@@ -1307,7 +1307,11 @@ tower, a row of glass and a brick wall to practise on.
 Fade Time); **Max Pieces** caps the loose ones either way (the oldest fade first). Loose pieces go by size (the
 side of a cube of their volume): chunks and big pieces get their real shape; **Small Pieces** (under 20 cm) fly with
 no collision at all, no body, landing and bouncing on the ground found under them (blowing up 12 walls with bits
-under 40 cm took the first second from 15 to 1.4 ms a step); **Tiny Pieces** (under 6 cm) are gone with the dust. Debris
+under 40 cm took the first second from 15 to 1.4 ms a step); **Tiny Pieces** (under 6 cm) are gone with the dust. When debris fades, a chunk doesn't shrink: it **crumbles**
+into its pieces in a little dust, big pieces **sink** into the ground, and only small bits shrink away.
+**Dust** (an asset's effect "Dust") is the weather's spray, darker and far bigger: `Scene::dust(cloud)` puffs billowing
+balls that rise, spread on the wind and its eddies and hang around a few seconds; a break throws a burst sized to what
+came loose, then keeps crumbling for 2 s (the cut faces' colour, greyed). At most 700 dust puffs at once. Debris
 200 m below where it broke has fallen off the world and is removed. Destructibles spawned during Play are removed
 when they break (only the level's own are kept to come back at Stop). `DESTRUCTION_BENCH=1 destruction_tests` blows up
 12 walls and 12 crates and prints the break cost, step cost over 10 s and how many bodies are still awake. The Snow Lab has a brick wall, a

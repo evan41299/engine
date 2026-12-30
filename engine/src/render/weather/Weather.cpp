@@ -434,8 +434,7 @@ void WeatherRenderer::updateSnow(const Scene& scene, const Camera3D& camera, con
 }
 
 void WeatherRenderer::release() {
-    releaseSnow();
-    spray_.clear(), sprayTime_ = -1.0;
+    releaseSnow(); // (not the spray: it runs with the weather off too, ponds' splashes and dust)
     gfx::unloadComputeProgram(snowCompute_), snowCompute_ = 0, snowComputeTried_ = false;
     freeTarget(shelterMap_, true);
     for (auto& [side, target] : topTargets_) freeTarget(target, true);
@@ -520,8 +519,10 @@ void WeatherRenderer::updateSpray(const Scene& scene, std::span<const Interactio
     const double now = GetTime();
     const float dt = sprayTime_ < 0.0 ? 0.0f : static_cast<float>(std::min(now - sprayTime_, 0.1));
     sprayTime_ = now;
-    if (w.sprayAmount <= 0.0f && spray_.count() == 0) return spray_.clear(); // (weather on or off: a pond splashes too)
-    spray_.update(w.sprayAmount > 0.0f ? contacts : std::span<const InteractionContact>{}, {w.sprayAmount, w.spraySize, w.snowSprayColor, w.waterSprayColor, w.slant, w.sprayWind, w.sprayTurbulence}, dt);
+    const auto& dust = scene.dustClouds();
+    if (w.sprayAmount <= 0.0f && dust.empty() && spray_.count() == 0) return spray_.clear(); // (weather on or off: a pond splashes too)
+    spray_.update(w.sprayAmount > 0.0f ? contacts : std::span<const InteractionContact>{}, dust,
+                  {w.sprayAmount, w.spraySize, w.snowSprayColor, w.waterSprayColor, w.slant, w.sprayWind, w.sprayTurbulence}, dt);
 }
 
 const std::vector<SubsystemDraw>& WeatherRenderer::draws(bool snowCaps) {

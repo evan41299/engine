@@ -136,7 +136,11 @@ void house(MaterialLibrary& materials, AssetManager& assets) {
     // Bombs at the ground floor's walls, inside.
     for (const Vector3 at : {Vector3{-2.2f, 1.0f, -12.0f}, Vector3{2.2f, 1.0f, -12.0f}, Vector3{0.0f, 1.0f, -14.2f}, Vector3{0.0f, 1.0f, -9.8f}})
         (void)scene.explode(at, 3.0f, 30000.0f);
-    for (int i = 0; i < 60; ++i) scene.fixedUpdate(1.0f / 60.0f);
+    for (int i = 0; i < 60; ++i) { // drawn every step: the dust is spawned frame by frame
+        scene.fixedUpdate(1.0f / 60.0f);
+        if (std::getenv("RENDER_TEST_PNG")) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+    }
+    std::printf("     dust clouds %zu, spray puffs %zu\n", scene.dustClouds().size(), pipeline.weather().sprayCount());
     shoot("falling");
     for (int i = 0; i < 240; ++i) scene.fixedUpdate(1.0f / 60.0f);
     shoot("down");

@@ -8,10 +8,12 @@
 
 #include "engine/render/Instancing.hpp"
 #include "engine/render/InteractionMap.hpp"
+#include "engine/scene/Scene.hpp"
 
 namespace eng {
 
-/// Spray: puffs of snow and splashes of water kicked up where bodies move through them (InteractionMap::contacts).
+/// Spray: puffs of snow and splashes of water kicked up where bodies move through them (InteractionMap::contacts),
+/// and dust where things crumble (Scene::dust).
 /// One pool for both (each particle remembers which it is: its colour, how it falls), simulated on the CPU and drawn
 /// as one instanced draw of particle cards with engine:weather/materials/Spray.mat.json (a particle material: swap
 /// its shape for a flipbook Picture there). Costs nothing while nothing moves through snow or water.
@@ -26,7 +28,9 @@ struct SpraySettings {
 class SprayPool {
 public:
     static constexpr size_t kMax = 4096;
-    void update(std::span<const InteractionContact> contacts, const SpraySettings& s, float dt);
+    static constexpr size_t kMaxDust = 700;  // of them dust
+    /// Ages and moves the puffs; spawns from what moves through snow and water, and from dust clouds (Scene::dust).
+    void update(std::span<const InteractionContact> contacts, std::span<const Scene::DustCloud> dust, const SpraySettings& s, float dt);
     void clear();
     [[nodiscard]] const std::vector<Instance>& instances() const noexcept { return instances_; }
     [[nodiscard]] size_t count() const noexcept { return age_.size(); }
@@ -37,7 +41,8 @@ private:
     float random();               // 0..1
     std::vector<Vector3> pos_, vel_;
     std::vector<float> age_, life_, size_, angle_;
-    std::vector<uint8_t> water_;  // 1: a splash (else snow)
+    std::vector<uint8_t> kind_;   // 0 snow, 1 a splash, 2 dust
+    std::vector<Color> color_;    // dust's own (snow and water: the settings')
     std::vector<Instance> instances_;
     Vector3 lo_{}, hi_{};
     uint32_t rng_ = 0x9e3779b9u;

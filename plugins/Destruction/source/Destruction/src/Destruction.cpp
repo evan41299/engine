@@ -230,8 +230,11 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
     const auto toWorld = [&](Vector3 l) {
         return Vector3Add(Vector3RotateByQuaternion(Vector3Multiply(Vector3Subtract(l, src.look.pivot), scale), pose.rotation), pose.position);
     };
-    const std::vector<destruction::Group> groups =
-        destruction::breakApart(f, all, toLocal(point), energy, src.strength, src.spread, src.anchored);
+    std::vector<destruction::Group> groups;
+    if (crumbling_) // a chunk settling into its pieces: all of them, gently
+        for (const uint16_t i : all) groups.push_back({{i}, false, true});
+    else
+        groups = destruction::breakApart(f, all, toLocal(point), energy, src.strength, src.spread, src.anchored);
     if (groups.empty()) return false;
 
     // How it was moving: each part carries on from there (plus a kick away from the impact for the loose ones).
@@ -240,7 +243,8 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
         v0 = fromPhys(physics.velocity(body->id)), w0 = fromPhys(physics.angularVelocity(body->id)), com0 = fromPhys(physics.centerOfMass(body->id));
     }
     float massTotal = f.volume * scale.x * scale.y * scale.z * std::max(src.density, 1e-3f);
-    const float kick = std::min(std::sqrt(2.0f * std::max(energy - src.strength, 0.0f) / std::max(massTotal, 1e-3f)) * 0.35f, kMaxKick);
+    const float kick = crumbling_ ? 0.6f : std::min(std::sqrt(2.0f * std::max(energy - src.strength, 0.0f) / std::max(massTotal, 1e-3f)) * 0.35f, kMaxKick);
+    const float born = crumbling_ ? clock_ - debris_.lifetime * 0.5f : clock_; // crumbled pieces go sooner
     const std::string_view kind = reg.all_of<DebrisChunk>(e) ? "Chunk" : "Debris";
 
     // Loose pieces by size (the side of a cube of its volume, at its scale): tiny ones are gone with the dust, small ones fly
@@ -287,7 +291,7 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
         const BodyId id = physics.createBody(desc);
         reg.emplace<PhysicsBody>(chunk, id);
         reg.emplace<PreviousPose>(chunk, t.position, t.rotation);
-        reg.emplace<DebrisChunk>(chunk, DebrisChunk{src.fracture, g.pieces, src.strength, src.spread, g.anchored, clock_, -1.0f, scale, src.effect,
+        reg.emplace<DebrisChunk>(chunk, DebrisChunk{src.fracture, g.pieces, src.strength, src.spread, g.anchored, born, -1.0f, scale, src.effect,
                                                     src.look, src.density, src.friction, src.restitution, pose.position.y});
         if (g.anchored) continue;
         const Vector3 at = toWorld(volume > 0.0f ? Vector3Scale(center, 1.0f / volume) : center);
@@ -315,7 +319,19 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
         reg.emplace_or_replace<Inactive>(e);
         reg.remove<PhysicsBody, HitsOn>(e);
     }
-    if (!src.effect.empty()) spawnEffect(src.effect, point);
+    if (src.effect == "Dust") { // billowing dust (the spray's), more the more came loose, then a while of crumbling
+        size_t loose = 0;
+        for (const auto& g : groups) loose += g.loose ? g.pieces.size() : 0;
+        const float across = std::clamp(f.size * std::max({scale.x, scale.y, scale.z}) * 0.15f, 0.25f, 1.5f);
+        const Color c = dustColor(f);
+        const float n = static_cast<float>(std::min<size_t>(loose, 40));
+        scene_.dust({.at = point, .radius = across, .rate = crumbling_ ? 20.0f + 3.0f * n : 40.0f + 6.0f * n, .duration = 0.3f,
+                     .size = std::clamp(across, 0.5f, 1.4f), .color = c});
+        if (!crumbling_) // then it keeps crumbling a while
+            scene_.dust({.at = point, .radius = across * 1.5f, .rate = 6.0f + 1.5f * n, .duration = 2.0f, .size = std::clamp(across * 1.2f, 0.6f, 1.6f), .color = c});
+    } else if (!src.effect.empty() && !crumbling_) {
+        spawnEffect(src.effect, point);
+    }
     ++breaks_;
     return true;
 }
@@ -349,7 +365,7 @@ void DestructionSubsystem::spawnBit(const DebrisChunk& src, uint16_t piece, Vect
     const auto hit = scene_.physics().raycast(toPhys(at), {0, -60.0f, 0});
     b.ground = hit ? hit->point.y : at.y - 60.0f;
     reg.emplace<DebrisBit>(bit, b);
-    reg.emplace<DebrisChunk>(bit, DebrisChunk{src.fracture, {piece}, src.strength, src.spread, false, clock_, -1.0f, {1, 1, 1}, src.effect, src.look,
+    reg.emplace<DebrisChunk>(bit, DebrisChunk{src.fracture, {piece}, src.strength, src.spread, false, crumbling_ ? clock_ - debris_.lifetime * 0.5f : clock_, -1.0f, {1, 1, 1}, src.effect, src.look,
                                               src.density, src.friction, src.restitution, at.y});
 }
 
@@ -368,6 +384,12 @@ void DestructionSubsystem::moveBits(float dt) {
             if (Vector3Length(b.velocity) < 0.4f) b.resting = true, b.velocity = {}, b.spin = {};
         }
     }
+}
+
+Color DestructionSubsystem::dustColor(const BuiltFracture& f) {
+    // The cut faces' colour, greyed and darkened (dust is mostly the inside of things, and powdery).
+    const auto mix = [](unsigned char a, float b) { return static_cast<unsigned char>(std::clamp((static_cast<float>(a) * 0.55f + b * 0.45f) * 0.7f, 0.0f, 255.0f)); };
+    return {mix(f.inside.r, 120), mix(f.inside.g, 112), mix(f.inside.b, 104), 215};
 }
 
 void DestructionSubsystem::spawnEffect(const std::string& name, Vector3 at) {
@@ -408,7 +430,7 @@ void DestructionSubsystem::fade(float dt) {
             }
         }
     }
-    std::vector<entt::entity> gone;
+    std::vector<entt::entity> gone, crumble;
     for (auto [e, c, t] : reg.view<DebrisChunk, TransformComponent>().each()) {
         if (c.anchored) continue;
         if (t.position.y < c.fellFrom - 200.0f) { // off the edge of the world: gone, whatever the setting
@@ -417,11 +439,34 @@ void DestructionSubsystem::fade(float dt) {
         }
         if (c.fading < 0.0f && fades && clock_ - c.born >= debris_.lifetime) c.fading = 0.0f;
         if (c.fading < 0.0f) continue;
+        if (c.pieces.size() > 1) { // a chunk doesn't shrink: it crumbles into its pieces (which then go their way)
+            crumble.push_back(e);
+            continue;
+        }
+        const bool bit = reg.all_of<DebrisBit>(e);
+        if (!bit && c.fading == 0.0f) { // a big piece sinks into the ground in a little dust (no body: it goes through)
+            const auto* body = reg.try_get<PhysicsBody>(e);
+            const Vector3 mid = body ? fromPhys(scene_.physics().centerOfMass(body->id)) : t.position;
+            reg.remove<PhysicsBody>(e);
+            const fracture::Piece& pc = c.fracture->geometry.pieces[c.pieces[0]];
+            const Vector3 d = Vector3Multiply(Vector3Subtract(pc.max, pc.min), c.scale);
+            c.sink = std::max({d.x, d.y, d.z});
+            scene_.dust({.at = mid, .radius = c.sink * 0.5f, .rate = 30.0f, .duration = 0.5f, .size = std::clamp(c.sink, 0.5f, 2.0f), .color = dustColor(*c.fracture)});
+        }
+        const float time = bit ? debris_.fadeTime : std::max(debris_.fadeTime, 1.5f);
         c.fading += dt;
-        const float k = debris_.fadeTime > 0.0f ? 1.0f - c.fading / debris_.fadeTime : 0.0f;
+        const float k = time > 0.0f ? 1.0f - c.fading / time : 0.0f;
         if (k <= 0.0f) gone.push_back(e);
-        else t.scale = Vector3Scale(c.scale, k * k); // shrinks away (the body stays as it was: it's going)
+        else if (bit) t.scale = Vector3Scale(c.scale, k * k); // a bit shrinks away
+        else t.position.y -= c.sink * dt / time;
     }
+    crumbling_ = true;
+    for (const entt::entity e : crumble)
+        if (reg.valid(e)) {
+            const auto* body = reg.try_get<PhysicsBody>(e);
+            (void)shatter(e, body ? fromPhys(scene_.physics().centerOfMass(body->id)) : hierarchy::worldPose(reg, e).position, 0.0f, {}, entt::null, {0, 1, 0}, 0.0f);
+        }
+    crumbling_ = false;
     for (const entt::entity e : gone) scene_.destroy(e);
 }
 

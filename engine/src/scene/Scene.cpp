@@ -156,6 +156,7 @@ void Scene::setSimulating(bool on) {
     simulating_ = on;
     if (!on) {
         for (const auto& s : subsystems()) s->stoppedSimulating();
+        dust_.clear();
         std::vector<entt::entity> made; // what the game made while it ran goes with it
         for (const entt::entity e : registry_.view<Transient>()) made.push_back(e);
         for (const entt::entity e : made)
@@ -167,6 +168,10 @@ void Scene::setSimulating(bool on) {
 }
 
 void Scene::invalidateBody(entt::entity e) { registry_.remove<PhysicsBody>(e); }
+
+void Scene::dust(const DustCloud& cloud) {
+    if (dust_.size() < 256 && cloud.rate > 0.0f && cloud.duration > 0.0f) dust_.push_back(cloud);
+}
 
 int Scene::explode(Vector3 at, float radius, float energy) {
     if (!simulating_ || radius <= 0.0f) return 0;
@@ -312,6 +317,8 @@ void Scene::fixedUpdate(float dt) {
     }
 
     for (const auto& sub : subsystems()) sub->afterPhysicsStep(dt);
+    for (DustCloud& d : dust_) d.age += dt, d.at = Vector3Add(d.at, Vector3Scale(d.velocity, dt));
+    std::erase_if(dust_, [](const DustCloud& d) { return d.age >= d.duration; });
 
     {
         ENG_PROFILE("Camera Arms");

@@ -284,8 +284,13 @@ void inScene() {
         check(saved.find("builtin:fracture") == std::string::npos && saved.find("\"Debris\"") == std::string::npos && saved.find("\"Crate\"") != std::string::npos,
               "saving mid-game writes the crate whole, none of its pieces");
         w.sub->setDebris({DebrisSettings::Keep::Fade, 0.5f, 0.25f, 400});
-        w.steps(70);
-        check(w.sub->chunks() == 0, "Fade: loose debris shrinks away after its lifetime");
+        w.steps(40);
+        size_t chunked = 0, sinking = 0;
+        for (auto [e, c] : reg.view<const DebrisChunk>().each()) chunked += !c.anchored && c.pieces.size() > 1, sinking += c.sink > 0.0f;
+        std::printf("     0.65 s on (lifetime 0.5 s): %zu chunks left whole, %zu pieces sinking, %zu dust clouds\n", chunked, sinking, w.scene.dustClouds().size());
+        check(chunked == 0 && !w.scene.dustClouds().empty(), "Fade: past its lifetime a chunk crumbles into its pieces, in dust (not shrinking)");
+        w.steps(150);
+        check(w.sub->chunks() == 0, "...then big pieces sink into the ground and small ones shrink away");
         w.steps(1);
         w.scene.physics().setVelocity(reg.get<PhysicsBody>(ball).id, {0, 0, 0});
         w.scene.setSimulating(false);

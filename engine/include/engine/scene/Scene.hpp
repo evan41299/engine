@@ -77,6 +77,22 @@ public:
     /// `radius` is thrown away from it with its share of `energy` joules (all of it at the middle, none at the edge).
     /// Returns how many bodies it pushed.
     int explode(Vector3 at, float radius, float energy);
+
+    /// A cloud of dust (crumbling, a blast): billowing puffs drawn with the weather's spray (lit, carried by the wind
+    /// and eddies), `rate` a second for `duration` seconds within `radius` of `at`, drifting with `velocity`.
+    struct DustCloud {
+        Vector3 at{};
+        float radius = 0.5f;
+        float rate = 80.0f;     // puffs a second
+        float duration = 0.6f;  // s it keeps puffing
+        float size = 1.0f;      // times a puff's size (about 0.4 m born, 1.6 m at its end)
+        Color color{120, 112, 104, 210};
+        Vector3 velocity{};     // m/s: it moves (with what's crumbling)
+        float age = 0.0f;
+    };
+    void dust(const DustCloud& cloud);
+    /// The clouds still puffing (the renderer spawns from them).
+    [[nodiscard]] const std::vector<DustCloud>& dustClouds() const noexcept { return dust_; }
     /// The entity's physics body, made now if it has RigidBody + Collider but none yet (spawned this
     /// tick: bodies are otherwise made at the next physics step). Null: not a physics entity / not simulating.
     const PhysicsBody* ensureBody(entt::entity e);
@@ -112,6 +128,7 @@ public:
 
 private:
     mutable DebugDraw debug_; // drawing is allowed from const code (debug.* from anywhere)
+    std::vector<DustCloud> dust_;
     void createPendingBodies();
     void createBody(entt::entity e);
     /// A Hull collider's points: its mesh's vertices, scaled (body space).

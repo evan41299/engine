@@ -39,6 +39,7 @@ struct DebrisChunk {
     MeshRenderer look;                   // how its pieces are drawn (the whole's material, tint, pivot)
     float density = 1.0f, friction = 0.6f, restitution = 0.0f;
     float fellFrom = 0.0f; // height it broke at: 200 m below that it's fallen off the world (removed)
+    float sink = 0.0f;     // fading, a big piece: how far it sinks into the ground
 };
 
 /// A Destructible that broke (runtime only): switched off (Inactive) while its pieces are out, and back as it was
@@ -106,12 +107,14 @@ private:
     void spawnBit(const DebrisChunk& src, uint16_t piece, Vector3 at, Quaternion rot, Vector3 scale, Vector3 v0, Vector3 w0, Vector3 com0,
                   Vector3 from, Vector3 into, float kick, Vector3 push);
     void moveBits(float dt);
+    [[nodiscard]] static Color dustColor(const BuiltFracture& f);
     void fade(float dt);
 
     FractureLibrary library_;
     DebrisSettings debris_;
     float clock_ = 0.0f;
-    bool started_ = false; // the level's own Destructibles are marked LevelOriginal
+    bool started_ = false;
+    bool crumbling_ = false; // shatter() is crumbling a settled chunk: all its pieces, gently, a little dust // the level's own Destructibles are marked LevelOriginal
     uint64_t breaks_ = 0;
 };
 

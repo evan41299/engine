@@ -172,7 +172,7 @@ std::shared_ptr<BuiltFracture> FractureLibrary::make(const std::string& name, co
         if (!cache.empty() && !out->geometry.pieces.empty()) writeCache(cache, out->geometry);
     }
     const auto& g = out->geometry;
-    out->effect = asset.effect;
+    out->effect = asset.effect, out->inside = asset.inside;
     out->scale = asset.scale;
     out->size = std::max(Vector3Length(Vector3Multiply(Vector3Subtract(g.max, g.min), asset.scale)), 1e-3f);
     out->touching.resize(g.pieces.size());

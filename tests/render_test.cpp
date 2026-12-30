@@ -2378,8 +2378,8 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
                 const InteractionContact c{{0, 0, 0}, {2, 0, 0}, 0.5f, channel};
                 SpraySettings st;
                 st.wind = wind, st.turbulence = 0.0f, st.amount = 4.0f;
-                for (int f = 0; f < 3; ++f) pool.update(std::span(&c, 1), st, 1.0f / 30.0f);
-                for (int f = 0; f < 9; ++f) pool.update({}, st, 1.0f / 30.0f);
+                for (int f = 0; f < 3; ++f) pool.update(std::span(&c, 1), {}, st, 1.0f / 30.0f);
+                for (int f = 0; f < 9; ++f) pool.update({}, {}, st, 1.0f / 30.0f);
                 float z = 0.0f;
                 for (const Instance& in : pool.instances()) z += in.model[14];
                 return pool.instances().empty() ? 0.0f : z / static_cast<float>(pool.instances().size());
@@ -2388,6 +2388,22 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
             const float waterCalm = drift(kInteractWater, {0, 0}), waterWindy = drift(kInteractWater, {0, 6});
             std::printf("     spray in a 6 m/s wind, after 0.4 s: snow carried %.2f m, water %.2f m\n", snowWindy - snowCalm, waterWindy - waterCalm);
             check(snowWindy - snowCalm > 0.3f && waterWindy - waterCalm < (snowWindy - snowCalm) * 0.5f, "spray drifts with the wind: snow far more than water");
+        }
+        { // Dust (Scene::dust): a cloud puffs for its duration, the puffs billow out and up, grow big, last seconds
+            SprayPool pool;
+            Scene::DustCloud cloud;
+            cloud.at = {0, 1, 0}, cloud.radius = 0.5f, cloud.rate = 120.0f, cloud.duration = 1.0f, cloud.color = {110, 100, 90, 220};
+            SpraySettings st;
+            for (int f = 0; f < 30; ++f) pool.update({}, std::span(&cloud, 1), st, 1.0f / 30.0f);
+            const size_t made = pool.count();
+            for (int f = 0; f < 45; ++f) pool.update({}, {}, st, 1.0f / 30.0f); // 1.5 s on
+            float y = 0, out = 0, size = 0;
+            for (const Instance& in : pool.instances()) y += in.model[13], out += std::hypot(in.model[12], in.model[14]), size += in.model[0];
+            const float n = static_cast<float>(std::max<size_t>(pool.count(), 1));
+            std::printf("     dust: %zu puffs in 1 s, %zu still there 1.5 s later, %.2f m up, %.2f m out, %.2f m across, colour %.2f\n", made, pool.count(), y / n - 1.0f,
+                        out / n, size / n, pool.instances().empty() ? 0.0f : pool.instances()[0].tint[0]);
+            check(made > 100 && pool.count() > made / 2 && y / n > 1.3f && out / n > 0.8f && size / n > 0.6f,
+                  "dust billows: a cloud's puffs rise, spread and grow big, and hang around for seconds");
         }
         { // Splashes off water materials on dry ground: walking on a floor whose material reads the ripples, and wading
           // through a trigger whose material does (its top: the surface)

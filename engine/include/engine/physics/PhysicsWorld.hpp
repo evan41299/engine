@@ -32,9 +32,13 @@ struct BodyDesc {
     float restitution = 0.0f;
     bool sensor = false;   // trigger volume: reports overlaps, doesn't collide
     bool contactEvents = false; // report when it starts touching something (contactsBegan): only bodies someone listens to
+    bool hitEvents = false;     // report hard impacts (hits): their point, normal and speed
     bool lockRotation = false; // collisions never turn it
     uint32_t userData = 0; // typically the owning entity
     std::vector<Vec3f> hull = {}; // Hull: points in body space (scale applied); its convex hull is the shape
+    /// Hull: more than one convex piece (a compound, all moving as one body): each one's points in body space.
+    /// Set, it replaces `hull`.
+    std::vector<std::vector<Vec3f>> hulls = {};
 };
 
 struct BodyMove {
@@ -47,6 +51,16 @@ struct BodyMove {
 struct BodyPair {
     uint32_t a;
     uint32_t b;
+};
+
+/// Two bodies met faster than the hit threshold (1 m/s), either with hitEvents on: where, along which
+/// normal (from a toward b) and how fast they were closing.
+struct BodyHit {
+    uint32_t a;
+    uint32_t b;
+    Vec3f point;
+    Vec3f normal;
+    float speed;
 };
 
 struct RayHit {
@@ -109,6 +123,9 @@ public:
     [[nodiscard]] Vec3f velocity(BodyId id) const noexcept;
     [[nodiscard]] float mass(BodyId id) const noexcept;
     void setVelocity(BodyId id, Vec3f v) noexcept;
+    void setAngularVelocity(BodyId id, Vec3f w) noexcept; // rad/s, world
+    /// Report (or stop reporting) this body's hard impacts: hits().
+    void setHitEvents(BodyId id, bool on) noexcept;
     /// Report (or stop reporting) when this body starts touching something: contactsBegan. Off by default,
     /// so the crates stacked on a floor cost nothing; a contact is reported when either body has it on.
     void setContactEvents(BodyId id, bool on) noexcept;
@@ -128,6 +145,7 @@ public:
     [[nodiscard]] std::span<const BodyMove> moves() const noexcept;
     /// Events from the last step, contiguous like moves().
     [[nodiscard]] std::span<const BodyPair> contactsBegan() const noexcept;
+    [[nodiscard]] std::span<const BodyHit> hits() const noexcept;
     [[nodiscard]] std::span<const BodyPair> sensorsEntered() const noexcept;
     [[nodiscard]] std::span<const BodyPair> sensorsExited() const noexcept;
     [[nodiscard]] uint32_t bodyCount() const noexcept;

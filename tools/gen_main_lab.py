@@ -30,6 +30,9 @@ def prop(tag, pos, scale, model='builtin:cube', mat='', tint=(255,255,255,255), 
     e['RigidBody']['density']=density
     e['Pickup']={'holdOffset':[0,0,0],'holdRotation':[0,0,0],'name':tag,'twoHanded':max(scale)>0.9}
     return e
+# Breakables (the Destruction plugin): each points at a fracture asset in fracture/ (made in Fracture mode, Shift+6).
+def breakable(asset, strength, spread=0.35, anchor='none'):
+    return {'asset':'fracture/%s.fracture.json' % asset,'strength':strength,'spread':spread,'anchor':anchor,'effect':''}
 def light(tag,pos,color,intensity=6.0,rng=9.0,bulb=True):
     e=ent(tag,pos,(0.25,0.25,0.25),'builtin:sphere' if bulb else None,'',tuple(color[:3])+(255,),static=False,body=None,shadow=False)
     e['Light']={'color':list(color[:3])+[255],'flicker':0,'intensity':intensity,'radius':0.1,'range':rng}
@@ -95,7 +98,7 @@ glow=['materials/GlowCyan.mat.json','materials/GlowGreen.mat.json','materials/Gl
 for k,z in enumerate((-17,-9,-1,6)):
     rack(z)
     for j in range(3): # bottom: crates and barrels
-        if k%2==0: prop('Crate',(12.7,0.45,z-1.3+1.3*j),(0.7,0.7,0.7),mat=WOOD,tint=(216,170+15*j,97,255),density=150)
+        if k%2==0: prop('Crate',(12.7,0.45,z-1.3+1.3*j),(0.7,0.7,0.7),mat=WOOD,tint=(216,170+15*j,97,255),density=150)['Destructible']=breakable('Crate',300)
         else: prop('Barrel',(12.7,0.53,z-1.3+1.3*j),(0.6,0.85,0.6),'builtin:cylinder',STONE,(150,110,70,255),160)
     for j in range(4): # middle: balls and cones
         if k%2==0: prop('Ball',(12.7,1.3,z-1.5+1.0*j),(0.45,0.45,0.45),'builtin:sphere','',(230,80+40*j,70,255),150,'sphere')
@@ -114,6 +117,15 @@ for x,tag,model,mat,tint,scale,lc in ((-5,'Planet','builtin:sphere','',(60,110,2
     light(tag+'Light',(x,3.6,-18.2),lc,8.0,7.0)
     ent('Bench',(x,0.25,-16.4),(1.8,0.4,0.5),mat=WOOD,tint=(150,110,70,255))
 sign('Exhibits: snow falls on the open middle, not under the roofs',(0,0.65,-14.2),4.0)
+
+# ---- Outside, west of the entrance: things to break (a brick wall, a glass pane, heavy balls to throw at them) ----
+wall=ent('BrickWall',(-10,1.0,12),(4,2,0.25),mat=STONE,tint=(180,95,75,255),static=False,extra={'Destructible':breakable('BrickWall',400,0.2,'ground')})
+wall['RigidBody']['density']=1800.0 # what its bricks weigh once they come loose (static until then)
+ent('GlassFrame',(-6.0,0.1,12),(2.2,0.2,0.3),mat=WOOD,tint=(120,90,60,255))
+ent('GlassPane',(-6.0,0.95,12),(2.0,1.5,0.05),mat='materials/PolishedTiles.mat.json',tint=(190,225,235,255),static=False,
+    extra={'Destructible':breakable('GlassPane',40,0.25)})['RigidBody']['density']=2500.0
+for j in range(3): prop('Cannonball',(-8.0+0.6*j,0.3,9.6),(0.5,0.5,0.5),'builtin:sphere','',(60,60,66,255),180,'sphere')
+sign('Breakables: hold E to wind up a throw (or shove a crate off a shelf)',(-12.6,0.65,9.6),4.0)
 
 # ---- Gallery lamps ----
 for z in (-18,-10,-2,5):

@@ -119,6 +119,10 @@ public:
     /// key shows the new mesh; handles and Model pointers stay valid. Takes ownership; the old one is
     /// unloaded. The Modeling mode's live edits use this.
     ModelHandle replaceModel(std::string_view key, Model model);
+    /// A model made in code (fracture pieces, generated meshes) under `key` (use a prefix no file has, such
+    /// as "builtin:fracture/..."): no file is read, its LOD chain is just itself. An existing key is replaced
+    /// in place. Takes ownership.
+    ModelHandle addModel(std::string_view key, Model model);
     /// Puts `image`'s pixels in place of what `key` holds (loading it first if needed), filtered as its
     /// file's settings say. Same size: the same GL texture, updated; else a new one (textureRevision()
     /// bumps so materials pick it up). Doesn't take `image`. The Pixel Editor's live edits use this.

@@ -8,6 +8,9 @@
 #include "EditorMode.hpp"
 
 struct EditorContext;
+namespace eng {
+struct ProjectSettings;
+}
 
 /// What a plugin's editor module adds to the editor. Register from its Module::startup(), remove in
 /// shutdown(); the editor picks the changes up on its next frame.
@@ -48,6 +51,19 @@ struct Ticker {
 void addTicker(Ticker ticker);
 void removeTicker(std::string_view name);
 [[nodiscard]] const std::vector<Ticker>& tickers();
+
+/// A page in Project Settings (a plugin's own project-wide settings: keep them in settings.plugins[<plugin>]).
+struct ProjectSettingsPage {
+    std::string group;    // heading on the left ("Physics", "Rendering", or the plugin's own)
+    std::string name;     // the page
+    std::string keywords; // more words the search finds it by
+    std::function<bool(eng::ProjectSettings&)> draw; // true when an edit finished (the project is saved)
+};
+void addProjectSettingsPage(ProjectSettingsPage page);
+void removeProjectSettingsPage(std::string_view name);
+[[nodiscard]] const std::vector<ProjectSettingsPage>& projectSettingsPages();
+/// Changes on every add/remove (the Project Settings window rebuilds its list).
+[[nodiscard]] uint64_t projectSettingsGeneration();
 
 /// An editor mode (EditorMode.hpp): in the toolbar's Mode menu, and Shift+slot switches to it (Unreal's
 /// numbers: 1 Selection, 2 Landscape, 3 Foliage, 4 Mesh Paint, 5 Modeling...). One mode per slot; the

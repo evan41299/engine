@@ -1,0 +1,96 @@
+#pragma once
+// Destructible things. Until it breaks, a Destructible is the ordinary entity it was (one mesh, one collider, one
+// draw: it costs nothing but having Box3D report its hard hits). Hit harder than its Strength, it's swapped for its
+// fracture asset's pieces right there: the ones near the impact fly loose, the rest stay glued in chunks (one
+// compound body each) that can break again, and what was anchored to the ground (a wall's bottom row) stays put.
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <engine/game/Fields.hpp>
+#include <engine/scene/SceneSubsystem.hpp>
+
+#include "destruction/FractureAsset.hpp"
+
+namespace eng {
+
+struct Destructible {
+    static constexpr const char* kName = "Destructible";
+    enum class Anchor : uint8_t { None, Ground };
+    std::string asset;       ///< its fracture asset (.fracture.json)
+    float strength = 150.0f; ///< joules of impact it takes to break (a 1 kg ball at 17 m/s; a 5 kg crate dropped 3 m)
+    float spread = 0.35f;    ///< how much comes loose at once: of its size, at just enough impact (more past that)
+    Anchor anchor = Anchor::None; ///< Ground: the bottom row holds on to the ground (walls); None: it all falls (props)
+    std::string effect;      ///< played where it breaks; empty: the asset's
+    void fields(Fields& f);
+};
+
+/// A chunk of something broken (runtime only): which pieces, still glued, and when it came off.
+struct DebrisChunk {
+    std::shared_ptr<const BuiltFracture> fracture;
+    std::vector<uint16_t> pieces;
+    float strength = 0.0f, spread = 0.0f;
+    bool anchored = false;
+    float born = 0.0f;
+    float fading = -1.0f; // seconds into its fade (-1: not fading)
+    Vector3 scale{1, 1, 1};
+    std::string effect;
+    MeshRenderer look;                   // how its pieces are drawn (the whole's material, tint, pivot)
+    float density = 1.0f, friction = 0.6f, restitution = 0.0f;
+};
+
+/// Project Settings > Destruction (project.json settings.plugins.Destruction).
+struct DebrisSettings {
+    enum class Keep : uint8_t { Stay, Fade };
+    Keep keep = Keep::Fade;
+    float lifetime = 8.0f;  ///< s before loose debris fades (Fade)
+    float fadeTime = 1.0f;  ///< s it takes to shrink away
+    int maxPieces = 400;    ///< loose pieces at most: past this the oldest fade now (0: no limit)
+    [[nodiscard]] static DebrisSettings fromJson(const std::string& text);
+    [[nodiscard]] std::string toJson() const;
+};
+
+class DestructionSubsystem final : public SceneSubsystem {
+public:
+    explicit DestructionSubsystem(Scene& scene);
+    ~DestructionSubsystem() override;
+
+    /// Breaks `e` (a Destructible or a chunk of one) as if hit at `point` (world) with `energy` joules, pushing
+    /// the loose pieces away from it. False: not breakable, or not hard enough.
+    bool damage(entt::entity e, Vector3 point, float energy, Vector3 push = {});
+    [[nodiscard]] FractureLibrary& library() noexcept { return library_; }
+    [[nodiscard]] const DebrisSettings& debris() const noexcept { return debris_; }
+    void setDebris(const DebrisSettings& s) noexcept { debris_ = s; }
+    /// Loose debris chunks right now, and their pieces.
+    [[nodiscard]] size_t chunks() const;
+    [[nodiscard]] size_t loosePieces() const;
+    [[nodiscard]] uint64_t breaks() const noexcept { return breaks_; }
+
+    const char* settingsKey() const override { return "destruction"; }
+    void readSettings(const nlohmann::json&) override {}
+    void writeSettings(nlohmann::json&) const override {}
+    void resetSettings() override {}
+    void configure(const ProjectSettings& settings) override;
+    void beforePhysicsStep(float dt) override;
+    void afterPhysicsStep(float dt) override;
+    void stoppedSimulating() override;
+
+private:
+    struct Source; // what's breaking: a whole or a chunk
+    bool shatter(entt::entity e, Vector3 point, float energy, Vector3 push, entt::entity hitter, Vector3 into, float speed);
+    void spawnEffect(const std::string& name, Vector3 at);
+    void fade(float dt);
+
+    FractureLibrary library_;
+    DebrisSettings debris_;
+    float clock_ = 0.0f;
+    uint64_t breaks_ = 0;
+};
+
+namespace destruction {
+/// Registers Destructible with the game registry (saved, the inspector, scripts). Once.
+void registerTypes();
+} // namespace destruction
+
+} // namespace eng

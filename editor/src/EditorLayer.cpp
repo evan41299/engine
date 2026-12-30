@@ -1621,12 +1621,16 @@ void EditorLayer::buildSettingsPages() {
     add("Rendering", "Contact Shadows", "ambient occlusion ao gtao creases", [this, &s] { return renderSettings_.contactShadows(s.lighting.contactShadows); });
     add("Rendering", "Planar Reflections", "mirror water floor puddles quality", [this, &s] { return renderSettings_.reflections(s.lighting.reflections); });
     add("Rendering", "Post Processing", "bloom tonemapping exposure effects retro crt preset hdr", [this, &s] { return renderSettings_.post(s, *ctx_); });
+    for (const auto& page : editor::extensions::projectSettingsPages()) // plugins' own
+        add(page.group.c_str(), page.name.c_str(), page.keywords.c_str(), [draw = page.draw, &s] { return draw(s); });
+    settingsPagesGeneration_ = editor::extensions::projectSettingsGeneration();
 }
 
 // Project-wide settings, saved in project.json the moment an edit finishes.
 void EditorLayer::drawProjectSettings() {
     bool* open = workspace_->open(Workspace::ProjectSettings);
     if (!*open) return;
+    if (settingsPagesGeneration_ != editor::extensions::projectSettingsGeneration()) settingsPages_.clear(); // a plugin came or went
     if (settingsPages_.empty()) buildSettingsPages();
     ImGui::SetNextWindowSize({ImGui::GetFontSize() * 52, ImGui::GetFontSize() * 36}, ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(Workspace::kWindow[Workspace::ProjectSettings], open)) return ImGui::End();

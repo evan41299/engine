@@ -1,0 +1,328 @@
+// Headless: fracturing (closed pieces that add up to the whole, bonds, the patterns), breaking (strength, how far
+// it spreads, chunks, anchors) and Destructibles in a simulated Scene (hits break them, debris stays or fades).
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <map>
+#include <set>
+
+#include <engine/assets/AssetManager.hpp>
+#include <engine/physics/PhysicsWorld.hpp>
+#include <engine/project/Project.hpp>
+#include <engine/scene/Components.hpp>
+#include <engine/scene/Scene.hpp>
+
+#include <destruction/Destruction.hpp>
+
+#include <raymath.h>
+
+using namespace eng;
+
+namespace {
+
+int failures = 0;
+void check(bool ok, const char* what) {
+    if (!ok) ++failures;
+    std::printf("[%s] %s\n", ok ? "PASS" : "FAIL", what);
+}
+
+/// A box as modelling tools export it: 24 vertices (split normals), 12 triangles.
+fracture::MeshData box(Vector3 half, Vector3 at = {}) {
+    fracture::MeshData m;
+    const Vector3 n[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    for (const Vector3 f : n) {
+        const Vector3 u = std::fabs(f.y) > 0.5f ? Vector3{1, 0, 0} : Vector3{0, 1, 0};
+        const Vector3 v = Vector3CrossProduct(f, u);
+        const auto base = static_cast<uint32_t>(m.vertices.size());
+        for (const auto& [a, b] : {std::pair{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f}}) {
+            const Vector3 p = Vector3Add(f, Vector3Add(Vector3Scale(u, a), Vector3Scale(v, b)));
+            m.vertices.push_back({Vector3Add(at, Vector3Multiply(p, half)), f, {(a + 1) / 2, (b + 1) / 2}, false});
+        }
+        // u x v = f: counter-clockwise seen from outside when going a, b around (-1,-1) (1,-1) (1,1) (-1,1)
+        m.indices.insert(m.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    }
+    return m;
+}
+
+float volumeOf(const fracture::MeshData& m) {
+    float v = 0.0f;
+    for (size_t t = 0; t + 2 < m.indices.size(); t += 3)
+        v += Vector3DotProduct(m.vertices[m.indices[t]].p, Vector3CrossProduct(m.vertices[m.indices[t + 1]].p, m.vertices[m.indices[t + 2]].p)) / 6.0f;
+    return v;
+}
+
+/// Every edge (by position) used exactly twice, in opposite directions: closed and consistently wound.
+bool watertight(const fracture::MeshData& m) {
+    const auto key = [](Vector3 p) { return std::tuple{std::lround(p.x * 1e4), std::lround(p.y * 1e4), std::lround(p.z * 1e4)}; };
+    std::map<std::pair<decltype(key({})), decltype(key({}))>, int> edges;
+    for (size_t t = 0; t + 2 < m.indices.size(); t += 3)
+        for (int k = 0; k < 3; ++k) {
+            const auto a = key(m.vertices[m.indices[t + k]].p), b = key(m.vertices[m.indices[t + (k + 1) % 3]].p);
+            if (a == b) continue; // a sliver's collapsed edge
+            edges[{a, b}] += 1;
+        }
+    for (const auto& [e, n] : edges) {
+        const auto it = edges.find({e.second, e.first});
+        if (it == edges.end() || it->second != n) return false;
+    }
+    return true;
+}
+
+bool connected(const fracture::Result& r) {
+    if (r.pieces.empty()) return false;
+    std::vector<std::vector<int>> adj(r.pieces.size());
+    for (const auto& b : r.bonds) adj[b.a].push_back(b.b), adj[b.b].push_back(b.a);
+    std::vector<bool> seen(r.pieces.size());
+    std::vector<int> stack{0};
+    seen[0] = true;
+    size_t n = 1;
+    while (!stack.empty()) {
+        const int p = stack.back();
+        stack.pop_back();
+        for (const int q : adj[static_cast<size_t>(p)])
+            if (!seen[static_cast<size_t>(q)]) seen[static_cast<size_t>(q)] = true, ++n, stack.push_back(q);
+    }
+    return n == r.pieces.size();
+}
+
+void fracturing() {
+    const fracture::MeshData crate = box({0.5f, 0.5f, 0.5f});
+    fracture::Settings s;
+    s.pieces = 20, s.seed = 7;
+    const auto t0 = std::chrono::steady_clock::now();
+    const fracture::Result r = fracture::fracture(crate, s);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    float sum = 0.0f;
+    bool closed = true, positive = true;
+    for (const auto& p : r.pieces) sum += volumeOf(p.mesh), closed &= watertight(p.mesh), positive &= volumeOf(p.mesh) > 0.0f;
+    std::printf("     a 1 m crate in %zu pieces, %zu bonds (%.1f ms): volume %.4f\n", r.pieces.size(), r.bonds.size(), ms, sum);
+    check(r.pieces.size() >= 16 && r.pieces.size() <= 20, "about as many pieces as asked for");
+    check(closed && positive, "every piece is closed (its cut faces capped) and faces outward");
+    check(std::fabs(sum - 1.0f) < 0.002f, "the pieces add up to the whole");
+    check(connected(r) && r.bonds.size() >= r.pieces.size() - 1, "neighbours are bonded: the pieces hold together as one");
+    const fracture::Result again = fracture::fracture(crate, s);
+    bool same = again.pieces.size() == r.pieces.size();
+    for (size_t i = 0; same && i < r.pieces.size(); ++i) same = Vector3Equals(again.pieces[i].center, r.pieces[i].center);
+    check(same, "the same settings give the same pieces");
+    s.seed = 8;
+    check(!Vector3Equals(fracture::fracture(crate, s).pieces[0].center, r.pieces[0].center), "another seed, other pieces");
+    bool inside = false;
+    for (const auto& p : r.pieces)
+        for (const auto& v : p.mesh.vertices) inside |= v.inside;
+    check(inside, "cut faces are marked (the inside colour)");
+
+    // Concave: an L of two boxes sharing a face (cuts through the corner make two outlines on one plane).
+    fracture::MeshData ell = box({1.0f, 0.25f, 0.25f}, {0.0f, 0.0f, 0.0f});
+    const fracture::MeshData leg = box({0.25f, 0.5f, 0.25f}, {-0.75f, 0.75f, 0.0f});
+    const auto base = static_cast<uint32_t>(ell.vertices.size());
+    ell.vertices.insert(ell.vertices.end(), leg.vertices.begin(), leg.vertices.end());
+    for (const uint32_t i : leg.indices) ell.indices.push_back(base + i);
+    const float whole = volumeOf(ell);
+    s.pieces = 12, s.seed = 3;
+    float lsum = 0.0f;
+    for (const auto& p : fracture::fracture(ell, s).pieces) lsum += volumeOf(p.mesh);
+    std::printf("     an L-shape: %.4f of %.4f\n", lsum, whole);
+    check(std::fabs(lsum - whole) < whole * 0.01f, "a concave mesh's pieces add up to it too");
+
+    // Splinters: long along the grain. Bricks: rows of boxes. Radial: small near the impact.
+    const fracture::MeshData plank = box({1.0f, 0.1f, 0.25f});
+    s.pattern = fracture::Pattern::Splinters, s.pieces = 12, s.grain = 5.0f;
+    float ratio = 0.0f;
+    const auto sp = fracture::fracture(plank, s);
+    for (const auto& p : sp.pieces) ratio += (p.max.x - p.min.x) / std::max(p.max.z - p.min.z, 1e-3f);
+    ratio /= static_cast<float>(sp.pieces.size());
+    s.pattern = fracture::Pattern::Uniform;
+    float plain = 0.0f;
+    const auto un = fracture::fracture(plank, s);
+    for (const auto& p : un.pieces) plain += (p.max.x - p.min.x) / std::max(p.max.z - p.min.z, 1e-3f);
+    plain /= static_cast<float>(un.pieces.size());
+    std::printf("     splinters %.2f long:wide, uniform %.2f\n", ratio, plain);
+    check(ratio > plain * 1.4f, "Splinters run along the grain (the longest axis)");
+
+    const fracture::MeshData wall = box({2.0f, 1.0f, 0.1f}, {0, 1, 0});
+    s.pattern = fracture::Pattern::Bricks, s.pieces = 24, s.grain = 2.0f;
+    const auto br = fracture::fracture(wall, s);
+    float bsum = 0.0f;
+    bool boxy = true;
+    for (const auto& p : br.pieces) bsum += volumeOf(p.mesh), boxy &= std::fabs(volumeOf(p.mesh) - (p.max.x - p.min.x) * (p.max.y - p.min.y) * (p.max.z - p.min.z)) < 1e-4f;
+    int bottom = 0;
+    for (const auto& p : br.pieces) bottom += p.base;
+    std::printf("     bricks: %zu, %d on the bottom row\n", br.pieces.size(), bottom);
+    check(br.pieces.size() >= 18 && boxy && std::fabs(bsum - 1.6f) < 0.002f && connected(br), "Bricks are boxes in rows, bonded, the whole wall");
+    check(bottom >= 3 && bottom < static_cast<int>(br.pieces.size()) / 2, "the bottom row is marked as the base (anchors)");
+
+    const fracture::MeshData pane = box({1.0f, 1.0f, 0.02f});
+    s.pattern = fracture::Pattern::Radial, s.pieces = 30, s.origin = {0.3f, 0.2f, 0.0f};
+    const auto gl = fracture::fracture(pane, s);
+    float nearV = 0, farV = 0;
+    int nearN = 0, farN = 0;
+    for (const auto& p : gl.pieces) {
+        const bool close = Vector3Distance(p.center, s.origin) < 0.5f;
+        (close ? nearV : farV) += p.volume, ++(close ? nearN : farN);
+    }
+    std::printf("     glass: %zu shards, %.4f near vs %.4f far on average\n", gl.pieces.size(), nearV / std::max(nearN, 1), farV / std::max(farN, 1));
+    check(nearN > 0 && farN > 0 && nearV / static_cast<float>(nearN) < farV / static_cast<float>(farN), "Radial shards are smaller near the impact");
+}
+
+void breaking(FractureLibrary& lib) {
+    FractureAsset asset;
+    asset.settings.pieces = 24, asset.settings.seed = 5;
+    const auto f = lib.buildFrom("test-crate", asset, box({0.5f, 0.5f, 0.5f}));
+    check(f && f->count() > 16 && f->models.size() == f->count(), "the library makes the pieces and a model each");
+    std::vector<uint16_t> all(f->count());
+    for (size_t i = 0; i < all.size(); ++i) all[i] = static_cast<uint16_t>(i);
+    check(destruction::breakApart(*f, all, {0.5f, 0, 0}, 100.0f, 150.0f, 0.3f, false).empty(), "softer than its strength: nothing");
+    const auto light = destruction::breakApart(*f, all, {0.5f, 0, 0}, 160.0f, 150.0f, 0.3f, false);
+    const auto hard = destruction::breakApart(*f, all, {0.5f, 0, 0}, 5000.0f, 150.0f, 0.3f, false);
+    const auto looseOf = [](const auto& groups) {
+        size_t n = 0, pieces = 0;
+        for (const auto& g : groups) n += g.loose, pieces += g.pieces.size();
+        return std::pair{n, pieces};
+    };
+    const auto [l1, p1] = looseOf(light);
+    const auto [l2, p2] = looseOf(hard);
+    std::printf("     just past strength: %zu loose of %zu groups; much harder: %zu loose of %zu\n", l1, light.size(), l2, hard.size());
+    check(l1 >= 1 && l1 < f->count() / 2 && p1 == f->count(), "just past its strength, a few pieces near the hit come off; the rest holds");
+    check(l2 > l1 && p2 == f->count(), "harder, more of it comes apart");
+    bool local = true;
+    for (const auto& g : light)
+        if (g.loose) local &= f->geometry.pieces[g.pieces[0]].center.x > -0.1f;
+    check(local, "it breaks where it was hit (the far side stays)");
+    bool glued = true;
+    for (const auto& g : light)
+        if (!g.loose && g.pieces.size() > 1) {
+            std::set<uint16_t> in(g.pieces.begin(), g.pieces.end());
+            for (const uint16_t p : g.pieces) {
+                bool touches = false;
+                for (const uint16_t n : f->touching[p]) touches |= in.contains(n);
+                glued &= touches;
+            }
+        }
+    check(glued, "what stays together is glued (each chunk's pieces are bonded)");
+
+    FractureAsset brick;
+    brick.applyPreset("Brick");
+    const auto w = lib.buildFrom("test-wall", brick, box({2.0f, 1.0f, 0.1f}, {0, 1, 0}));
+    std::vector<uint16_t> wall(w->count());
+    for (size_t i = 0; i < wall.size(); ++i) wall[i] = static_cast<uint16_t>(i);
+    const auto hit = destruction::breakApart(*w, wall, {0.0f, 1.2f, 0.1f}, 2000.0f, 300.0f, 0.2f, true);
+    size_t anchored = 0;
+    for (const auto& g : hit) anchored += g.anchored;
+    check(anchored >= 1, "a wall hit in the middle keeps what still stands on the ground anchored");
+}
+
+struct World {
+    std::filesystem::path dir = std::filesystem::temp_directory_path() / "eng_destruction";
+    AssetManager assets{(std::filesystem::remove_all(dir), std::filesystem::create_directories(dir / "assets"), dir / "assets")};
+    Scene scene{assets};
+    DestructionSubsystem* sub = nullptr;
+    World() {
+        auto& reg = scene.registry();
+        const entt::entity floor = scene.create("Floor");
+        reg.get<TransformComponent>(floor).position = {0, -0.5f, 0};
+        reg.emplace<Collider>(floor).halfExtents = {30, 0.5f, 30};
+        reg.emplace<RigidBody>(floor).type = BodyType::Static;
+        scene.setSimulating(true);
+        sub = scene.subsystem<DestructionSubsystem>();
+    }
+    entt::entity body(const char* name, Vector3 at, ColliderShape shape, Vector3 half, BodyType type, float density) {
+        auto& reg = scene.registry();
+        const entt::entity e = scene.create(name);
+        reg.get<TransformComponent>(e).position = at;
+        auto& c = reg.emplace<Collider>(e);
+        c.shape = shape, c.halfExtents = half, c.radius = half.x;
+        auto& rb = reg.emplace<RigidBody>(e);
+        rb.type = type, rb.density = density;
+        return e;
+    }
+    void steps(int n) {
+        for (int i = 0; i < n; ++i) scene.fixedUpdate(1.0f / 60.0f);
+    }
+};
+
+void inScene() {
+    {
+        World w;
+        check(w.sub != nullptr, "every Scene gets the destruction subsystem");
+        FractureAsset asset;
+        asset.settings.pieces = 16;
+        (void)w.sub->library().buildFrom("crate", asset, box({0.5f, 0.5f, 0.5f}));
+        auto& reg = w.scene.registry();
+        const entt::entity crate = w.body("Crate", {0, 0.5f, 0}, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Dynamic, 100.0f);
+        reg.emplace<MeshRenderer>(crate);
+        reg.emplace<Destructible>(crate, Destructible{.asset = "crate", .strength = 200.0f, .spread = 0.35f, .anchor = Destructible::Anchor::None, .effect = ""});
+        w.steps(30);
+        check(reg.valid(crate) && w.sub->breaks() == 0, "resting on the floor, a Destructible is just itself");
+        const entt::entity soft = w.body("Pebble", {-2, 0.5f, 0}, ColliderShape::Sphere, {0.1f, 0.1f, 0.1f}, BodyType::Dynamic, 500.0f);
+        w.steps(1);
+        w.scene.physics().setVelocity(reg.get<PhysicsBody>(soft).id, {3, 0, 0});
+        w.steps(60);
+        check(reg.valid(crate) && w.sub->breaks() == 0, "a pebble bumping it doesn't break it");
+        const entt::entity ball = w.body("Ball", {-3, 0.5f, 0}, ColliderShape::Sphere, {0.15f, 0.15f, 0.15f}, BodyType::Dynamic, 2000.0f);
+        w.steps(1);
+        w.scene.physics().setVelocity(reg.get<PhysicsBody>(ball).id, {20, 0, 0});
+        w.steps(20);
+        size_t pieces = 0, moving = 0;
+        for (auto [e, c, b] : reg.view<const DebrisChunk, const PhysicsBody>().each()) {
+            pieces += c.pieces.size();
+            moving += Vector3Length(Vector3{w.scene.physics().velocity(b.id).x, w.scene.physics().velocity(b.id).y, w.scene.physics().velocity(b.id).z}) > 0.5f;
+        }
+        std::printf("     a 28 kg ball at 20 m/s: %zu chunks of %zu pieces, %zu moving\n", w.sub->chunks(), pieces, moving);
+        check(!reg.valid(crate) && w.sub->breaks() >= 1 && pieces == 16 && moving > 0, "a hard hit swaps it for its pieces, which fly");
+        std::printf("     the ball goes on at %.1f m/s\n", w.scene.physics().velocity(reg.get<PhysicsBody>(ball).id).x);
+        check(reg.valid(ball) && w.scene.physics().velocity(reg.get<PhysicsBody>(ball).id).x > 2.0f, "the ball carries on through");
+        size_t drawn = 0;
+        for (auto [e, mr] : reg.view<const MeshRenderer>().each()) drawn += w.assets.key(mr.model).starts_with("builtin:fracture/crate/");
+        check(drawn == 16, "each piece is drawn with its own model, the whole's look");
+        w.sub->setDebris({DebrisSettings::Keep::Fade, 0.5f, 0.25f, 400});
+        w.steps(70);
+        check(w.sub->chunks() == 0, "Fade: loose debris shrinks away after its lifetime");
+    }
+    {
+        World w;
+        w.sub->setDebris({DebrisSettings::Keep::Stay, 0.1f, 0.1f, 0});
+        FractureAsset brick;
+        brick.applyPreset("Brick");
+        (void)w.sub->library().buildFrom("wall", brick, box({2.0f, 1.0f, 0.1f}, {0, 1, 0}));
+        auto& reg = w.scene.registry();
+        // The mesh's centre is 1 m up: the entity sits there, its pivot too, its collider around it.
+        const entt::entity wall = w.body("Wall", {0, 1.0f, 0}, ColliderShape::Box, {2.0f, 1.0f, 0.1f}, BodyType::Static, 1000.0f);
+        reg.emplace<MeshRenderer>(wall).pivot = {0, 1.0f, 0};
+        reg.emplace<Destructible>(wall, Destructible{.asset = "wall", .strength = 300.0f, .spread = 0.15f, .anchor = Destructible::Anchor::Ground, .effect = ""});
+        const entt::entity rock = w.body("Rock", {0, 1.2f, -3}, ColliderShape::Sphere, {0.2f, 0.2f, 0.2f}, BodyType::Dynamic, 600.0f);
+        w.steps(1);
+        w.scene.physics().setVelocity(reg.get<PhysicsBody>(rock).id, {0, 0, 15});
+        w.steps(30);
+        size_t anchored = 0, loose = 0;
+        for (auto [e, c] : reg.view<const DebrisChunk>().each()) (c.anchored ? anchored : loose) += c.pieces.size();
+        std::printf("     a rock through a brick wall: %zu pieces still standing, %zu knocked down\n", anchored, loose);
+        check(!reg.valid(wall) && anchored > 0 && loose > 0, "a wall breaks where it's hit; what stands on the ground stays");
+        w.steps(60);
+        check(w.sub->loosePieces() == loose, "Stay: the debris stays");
+        // Hit what's left again: it breaks further.
+        entt::entity standing = entt::null;
+        for (auto [e, c] : reg.view<const DebrisChunk>().each())
+            if (c.anchored && c.pieces.size() > 2) standing = e;
+        if (standing != entt::null) {
+            const auto before = w.sub->breaks();
+            check(w.sub->damage(standing, {1.5f, 1.5f, 0}, 5000.0f) && w.sub->breaks() == before + 1, "what's left breaks again (damage(): explosions, scripts)");
+        }
+    }
+}
+
+} // namespace
+
+int main() {
+    destruction::registerTypes();
+    scene_subsystems::add("Destruction", [](Scene& s) { return std::make_unique<DestructionSubsystem>(s); });
+    fracturing();
+    {
+        AssetManager assets{std::filesystem::temp_directory_path()};
+        FractureLibrary lib(assets);
+        breaking(lib);
+    }
+    inScene();
+    std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
+    return failures ? 1 : 0;
+}

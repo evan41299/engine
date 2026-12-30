@@ -1,0 +1,23 @@
+{
+  "model": "builtin:cube",
+  "pattern": "radial",
+  "pieces": 30,
+  "seed": 2,
+  "grain": 4.0,
+  "origin": [
+    0,
+    0,
+    0
+  ],
+  "scale": [
+    2,
+    1.5,
+    0.05
+  ],
+  "effect": "Sparks",
+  "inside": [
+    210,
+    230,
+    235
+  ]
+}

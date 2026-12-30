@@ -1,0 +1,23 @@
+{
+  "model": "builtin:cube",
+  "pattern": "splinters",
+  "pieces": 14,
+  "seed": 3,
+  "grain": 5.0,
+  "origin": [
+    0,
+    0,
+    0
+  ],
+  "scale": [
+    0.7,
+    0.7,
+    0.7
+  ],
+  "effect": "Dust",
+  "inside": [
+    196,
+    160,
+    110
+  ]
+}

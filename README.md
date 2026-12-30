@@ -448,11 +448,14 @@ tools and keys do: **Shift+1 Selection** (the usual editor: pick, gizmo W/E/R mo
 Blender-style **M** move), **Shift+2
 Landscape** (from the Terrain plugin: brings the Terrain window forward), **Shift+4 Paint** (the Pixel
 Editor), **Shift+5 Modeling** (meshes in
-the level with Blender's keys, below). Each mode decides whether the editor's picking, gizmo and
+the level with Blender's keys, below), **Shift+6 Fracture** (from the Destruction plugin: break a mesh into
+pieces, below). Each mode decides whether the editor's picking, gizmo and
 viewport keys stay on, and adds its own keys, mouse tools, 3D drawing and a hint line along the
 viewport's bottom; Ctrl+Z goes to the mode first (a mode with its own undo). Play switches to Selection
 and Stop comes back. A plugin adds a mode with `editor::extensions::addMode({"Name", slot, tip, make})`,
-an `editor::EditorMode` (`editor/src/EditorMode.hpp`).
+an `editor::EditorMode` (`editor/src/EditorMode.hpp`); a Project Settings page with
+`editor::extensions::addProjectSettingsPage` (its settings live in `ProjectSettings::plugins["<Plugin>"]`, JSON text,
+handed to its scene subsystem's `configure()` at Play).
 
 **Modeling mode (Shift+5): Blender's keys.**
 
@@ -1259,6 +1262,34 @@ Snow settles from every side, so the shelter from walls is taken at no more than
 **Fog over the sky.** **World Settings > Fog > Height** sets how deep the fog layer is above the camera. The sky and the clouds are fogged by the length of the path out through that layer, using the same exp² falloff as geometry. The horizon gets the most fog and straight up the least. A height of 0 leaves the sky unfogged.
 
 **Light shafts and clouds.** Light shafts come only from clear sky. Clouds block them in proportion to their opacity, so shafts break through the gaps and sunlit cloud tops don't produce shafts of their own.
+
+## Destruction
+
+Breakable props and walls are a plugin (`plugins/Destruction`, on by default). Three pieces:
+
+- **A fracture asset** (`<name>.fracture.json`): which model, how it's cut (Uniform for stone, Splinters for wood,
+  Radial for glass, Bricks), how many pieces, the seed, the cut faces' colour and the effect played where it breaks
+  (a built-in one like Dust or Sparks, or a prefab). It's tiny and reusable: every crate in a level can point at one.
+  The pieces are cut the first time it's used (Voronoi cells clipped against the mesh, every piece closed with capped
+  faces, concave meshes too) and cached in `.engine/cache/fracture`, so nothing is cut while the game runs. Pieces
+  that share a face are **bonded**; pieces on the bottom are the base.
+- **Fracture mode** (**Shift+6**): select a mesh, pick a preset (**Wood, Stone, Glass, Brick**, keys **1-4**), drag
+  Pieces / Seed / Grain, click the mesh where it gets hit (red dot; Radial's shards start there), then **Smash** (**S**:
+  breaks there as the game will, with an Impact slider in times its Strength), **Shatter** (**X**: all of it apart) or
+  drag **Explode** to see the pieces; **Space** resets, **R** reseeds. The preview runs in its own physics world: the
+  level isn't touched. **Save** writes the asset beside the model and makes the entity Destructible (adding a body if it
+  has none). With a gamepad: D-pad up/down picks a row, left/right changes it, **A** presses, **X** smashes, **Y** shatters.
+- **Destructible** (a component): its asset, **Strength** (joules of impact to break: a 1 kg ball at 17 m/s is 150),
+  **Spread** (how much comes loose at once) and **Anchor** (Ground: the bottom row holds on, for walls with a static
+  body). Until it breaks it's the plain entity it was: one mesh, one collider, one draw; Box3D only reports its hard hits.
+  Hit harder than its Strength (the two bodies' closing speed and reduced mass), it's swapped for its pieces at once:
+  those near the impact fly loose, the rest stay glued in **chunks** (one compound body each, from the bonds) that can
+  break again, what's anchored stays put, and whatever hit it carries on through. Scripts and explosions can break
+  things too: `DestructionSubsystem::damage(entity, point, joules)`.
+
+**Project Settings > Physics > Destruction**: loose debris **Stays** or **Fades away** after a Lifetime (shrinking over
+Fade Time); **Max Pieces** caps the loose ones either way (the oldest fade first). The Snow Lab has a brick wall, a
+glass pane, breakable crates on the shelves and cannonballs to throw (hold E to wind up).
 
 ## Terrain and world partition
 

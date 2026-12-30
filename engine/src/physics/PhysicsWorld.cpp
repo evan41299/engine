@@ -51,6 +51,7 @@ struct PhysicsWorld::Impl {
     uint32_t threads = 1;
     std::vector<BodyMove> moves;
     std::vector<BodyPair> contacts, entered, exited;
+    std::vector<BodyHit> hits;
     uint32_t bodies = 0;
     std::unordered_map<BodyId, b3HeightFieldData*> fields; // a heightfield shape's data lives as long as its body
 };
@@ -133,14 +134,43 @@ PhysicsWorld::~PhysicsWorld() {
     for (auto& [id, hf] : impl_->fields) b3DestroyHeightField(hf);
 }
 
+namespace {
+/// Every solid (non-sensor) shape of a body: one, or a compound's several.
+template <class F> void forShapes(b3BodyId body, F&& f) {
+    std::array<b3ShapeId, 16> few{};
+    std::vector<b3ShapeId> many;
+    const int count = b3Body_GetShapeCount(body);
+    b3ShapeId* shapes = few.data();
+    if (count > static_cast<int>(few.size())) many.resize(static_cast<size_t>(count)), shapes = many.data();
+    const int n = b3Body_GetShapes(body, shapes, std::max(count, 0));
+    for (int i = 0; i < n; ++i)
+        if (!b3Shape_IsSensor(shapes[i])) f(shapes[i]);
+}
+} // namespace
+
 void PhysicsWorld::setContactEvents(BodyId id, bool on) noexcept {
     const b3BodyId body = b3LoadBodyId(id);
     if (!b3Body_IsValid(body)) return;
-    std::array<b3ShapeId, 8> shapes{}; // bodies here have one shape; a few more cost nothing
-    const int n = b3Body_GetShapes(body, shapes.data(), static_cast<int>(shapes.size()));
-    for (int i = 0; i < n; ++i)
-        if (!b3Shape_IsSensor(shapes[static_cast<size_t>(i)])) b3Shape_EnableContactEvents(shapes[static_cast<size_t>(i)], on);
+    forShapes(body, [on](b3ShapeId s) { b3Shape_EnableContactEvents(s, on); });
 }
+
+void PhysicsWorld::setHitEvents(BodyId id, bool on) noexcept {
+    withBody(id, [on](b3BodyId b) { forShapes(b, [on](b3ShapeId s) { b3Shape_EnableHitEvents(s, on); }); });
+}
+
+namespace {
+/// One convex hull shape from `pts` on `body` (false: too few or degenerate points).
+bool addHull(b3BodyId body, const b3ShapeDef& sd, const std::vector<Vec3f>& pts) {
+    if (pts.size() < 4) return false;
+    std::vector<b3Vec3> points(pts.size());
+    for (size_t i = 0; i < pts.size(); ++i) points[i] = {pts[i].x, pts[i].y, pts[i].z};
+    b3HullData* hull = b3CreateHull(points.data(), static_cast<int>(points.size()), 64);
+    if (!hull) return false;
+    b3CreateHullShape(body, &sd, hull); // Box3D keeps its own copy
+    b3DestroyHull(hull);
+    return true;
+}
+} // namespace
 
 BodyId PhysicsWorld::createBody(const BodyDesc& d) {
     b3BodyDef bd = b3DefaultBodyDef();
@@ -159,17 +189,20 @@ BodyId PhysicsWorld::createBody(const BodyDesc& d) {
     sd.enableContactEvents = d.contactEvents && !d.sensor;
     sd.enableSensorEvents = true; // so this shape can be seen by sensors (and report, if it is one)
 
-    if (d.shape == ColliderShape::Box || (d.shape == ColliderShape::Hull && d.hull.size() < 4)) {
+    sd.enableHitEvents = d.hitEvents && !d.sensor;
+
+    if (d.shape == ColliderShape::Hull && !d.hulls.empty()) {
+        bool any = false;
+        for (const auto& part : d.hulls) any |= addHull(body, sd, part);
+        if (!any) {
+            const b3BoxHull box = b3MakeBoxHull(extent(d.halfExtents.x), extent(d.halfExtents.y), extent(d.halfExtents.z));
+            b3CreateHullShape(body, &sd, &box.base);
+        }
+    } else if (d.shape == ColliderShape::Box || (d.shape == ColliderShape::Hull && d.hull.size() < 4)) {
         const b3BoxHull hull = b3MakeBoxHull(extent(d.halfExtents.x), extent(d.halfExtents.y), extent(d.halfExtents.z));
         b3CreateHullShape(body, &sd, &hull.base); // Box3D copies + dedups hull data
     } else if (d.shape == ColliderShape::Hull && d.hull.size() >= 4) {
-        std::vector<b3Vec3> points;
-        points.reserve(d.hull.size());
-        for (const Vec3f& p : d.hull) points.push_back({p.x, p.y, p.z});
-        if (b3HullData* hull = b3CreateHull(points.data(), static_cast<int>(points.size()), 64)) {
-            b3CreateHullShape(body, &sd, hull); // Box3D keeps its own copy
-            b3DestroyHull(hull);
-        } else { // flat or degenerate: its box
+        if (!addHull(body, sd, d.hull)) { // flat or degenerate: its box
             const b3BoxHull box = b3MakeBoxHull(extent(d.halfExtents.x), extent(d.halfExtents.y), extent(d.halfExtents.z));
             b3CreateHullShape(body, &sd, &box.base);
         }
@@ -263,6 +296,10 @@ void PhysicsWorld::setVelocity(BodyId id, Vec3f v) noexcept {
     withBody(id, [&](b3BodyId b) { b3Body_SetLinearVelocity(b, toB3v(v)); });
 }
 
+void PhysicsWorld::setAngularVelocity(BodyId id, Vec3f w) noexcept {
+    withBody(id, [&](b3BodyId b) { b3Body_SetAngularVelocity(b, toB3v(w)); });
+}
+
 std::optional<RayHit> PhysicsWorld::raycast(Vec3f origin, Vec3f translation) const noexcept { return raycast(origin, translation, 0); }
 
 namespace {
@@ -332,6 +369,12 @@ void PhysicsWorld::step(float dt, int subSteps) {
     const b3ContactEvents c = b3World_GetContactEvents(impl_->world);
     pairs(c.beginEvents, c.beginCount, [](const auto& e) { return e.shapeIdA; }, [](const auto& e) { return e.shapeIdB; },
           impl_->contacts);
+    impl_->hits.clear();
+    for (int i = 0; i < c.hitCount; ++i) {
+        const b3ContactHitEvent& h = c.hitEvents[i];
+        if (b3Shape_IsValid(h.shapeIdA) && b3Shape_IsValid(h.shapeIdB))
+            impl_->hits.push_back({shapeUser(h.shapeIdA), shapeUser(h.shapeIdB), fromB3(h.point), {h.normal.x, h.normal.y, h.normal.z}, h.approachSpeed});
+    }
     const b3SensorEvents s = b3World_GetSensorEvents(impl_->world);
     pairs(s.beginEvents, s.beginCount, [](const auto& e) { return e.sensorShapeId; },
           [](const auto& e) { return e.visitorShapeId; }, impl_->entered);
@@ -341,6 +384,7 @@ void PhysicsWorld::step(float dt, int subSteps) {
 
 std::span<const BodyMove> PhysicsWorld::moves() const noexcept { return impl_->moves; }
 std::span<const BodyPair> PhysicsWorld::contactsBegan() const noexcept { return impl_->contacts; }
+std::span<const BodyHit> PhysicsWorld::hits() const noexcept { return impl_->hits; }
 std::span<const BodyPair> PhysicsWorld::sensorsEntered() const noexcept { return impl_->entered; }
 std::span<const BodyPair> PhysicsWorld::sensorsExited() const noexcept { return impl_->exited; }
 uint32_t PhysicsWorld::bodyCount() const noexcept { return impl_->bodies; }

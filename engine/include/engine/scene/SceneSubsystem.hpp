@@ -17,6 +17,7 @@ class MaterialLibrary;
 struct MeshRenderer;
 struct StaticMesh;
 struct Instance;
+struct ProjectSettings;
 
 /// Something a subsystem draws that isn't an entity (terrain chunks): culled, shadowed and lit like
 /// any mesh. `revision` changes when the model's contents change in place (its address doesn't).
@@ -53,6 +54,11 @@ public:
     // ---- simulation (main thread) ----
     /// Every physics step while simulating, before Box3D steps (bodies of new entities already exist).
     virtual void beforePhysicsStep(float /*dt*/) {}
+    /// Every physics step while simulating, after Box3D stepped and moved bodies were written back (its
+    /// events, such as hits, are this step's).
+    virtual void afterPhysicsStep(float /*dt*/) {}
+    /// Play starts with these Project Settings (its plugins' own are in settings.plugins).
+    virtual void configure(const ProjectSettings& /*settings*/) {}
     /// Simulation stopped (or the scene was cleared): drop what it made in the physics world.
     virtual void stoppedSimulating() {}
 

@@ -294,6 +294,7 @@ private:
     MaterialPanel material_;
     RenderSettingsUI renderSettings_;
     std::vector<editor::SettingsPage> settingsPages_; // Project Settings' categories (built on first open)
+    uint64_t settingsPagesGeneration_ = 0;
     std::string settingsSearch_;
     ProfilerPanel profiler_;
     // Profiler > What's slow?: each rendering feature off in turn, timed (EditorBench.cpp).

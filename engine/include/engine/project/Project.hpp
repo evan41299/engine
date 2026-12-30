@@ -85,6 +85,9 @@ struct ProjectSettings {
     LightingSettings lighting;
     // Post processing: tonemapping, bloom and the effect chain
     PostSettings post;
+    /// Plugins' own project settings (project.json settings.plugins): plugin name -> its JSON object, as text.
+    /// Read and written by the plugin (its SceneSubsystem::configure gets them at Play); kept as they are otherwise.
+    std::map<std::string, std::string> plugins;
 };
 
 /// What rendering runs with in safe mode (--safe): the heavy and driver-sensitive parts off, so a

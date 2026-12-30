@@ -21,7 +21,24 @@ std::vector<Ticker>& tickerList() {
     static std::vector<Ticker> list;
     return list;
 }
+std::vector<ProjectSettingsPage>& pageList() {
+    static std::vector<ProjectSettingsPage> list;
+    return list;
+}
+uint64_t pageGeneration = 0;
 } // namespace
+
+void addProjectSettingsPage(ProjectSettingsPage page) {
+    removeProjectSettingsPage(page.name);
+    pageList().push_back(std::move(page));
+    ++pageGeneration;
+}
+void removeProjectSettingsPage(std::string_view name) {
+    std::erase_if(pageList(), [&](const ProjectSettingsPage& p) { return p.name == name; });
+    ++pageGeneration;
+}
+const std::vector<ProjectSettingsPage>& projectSettingsPages() { return pageList(); }
+uint64_t projectSettingsGeneration() { return pageGeneration; }
 
 void addTicker(Ticker ticker) {
     removeTicker(ticker.name);

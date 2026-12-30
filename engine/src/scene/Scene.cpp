@@ -283,6 +283,8 @@ void Scene::fixedUpdate(float dt) {
         }
     }
 
+    for (const auto& sub : subsystems()) sub->afterPhysicsStep(dt);
+
     {
         ENG_PROFILE("Camera Arms");
         updateCameraArms(dt);

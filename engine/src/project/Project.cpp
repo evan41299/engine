@@ -320,6 +320,8 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
                 s.snowCaps = b == "cpu" ? 1 : b == "gpu" ? 2 : 0;
             }
             s.farPlane = std::clamp(it->value("farPlane", s.farPlane), s.nearPlane * 2.0f, 1.0e6f);
+            if (const auto pl = it->find("plugins"); pl != it->end() && pl->is_object())
+                for (const auto& [name, value] : pl->items()) s.plugins[name] = value.dump();
             s.maxFps = std::max(0, it->value("maxFps", s.maxFps));
             s.vsync = it->value("vsync", s.vsync);
             s.windowWidth = std::max(320, it->value("windowWidth", s.windowWidth));
@@ -415,6 +417,8 @@ bool Project::save(std::string* error) const {
                      {"contactShadows", writeContactShadows(s.lighting.contactShadows)},
                      {"reflections", writeReflections(s.lighting.reflections)}}},
                    {"post", writePost(s.post)}}}};
+    for (const auto& [plugin, text] : s.plugins)
+        if (json v = json::parse(text, nullptr, false); !v.is_discarded()) j["settings"]["plugins"][plugin] = std::move(v);
     if (!(quickMenu == QuickMenu::defaults())) j["quickMenu"] = writeQuickMenu(quickMenu); // the defaults stay out (so they can improve)
     const std::string text = j.dump(2) + '\n';
     { // unchanged: leave the file (and its timestamp) alone

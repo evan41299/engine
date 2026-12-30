@@ -1,4 +1,6 @@
 #include "engine/game/GameSession.hpp"
+
+#include "engine/scene/SceneSubsystem.hpp"
 #include "engine/scene/Sequence.hpp"
 
 #include <algorithm>
@@ -56,6 +58,7 @@ void GameSession::start(const ProjectSettings& project, const StartOptions& how)
     pending_.clear();
     for (int p = 0; p < settings.localPlayers; ++p) pending_.push_back(static_cast<PlayerId>(p));
     partition_.start();
+    for (const auto& sub : scene_.subsystems()) sub->configure(settings);
     interactions_.reset();
     run(game::Phase::Start, 0.0f);
     scripts_.start(scene_);

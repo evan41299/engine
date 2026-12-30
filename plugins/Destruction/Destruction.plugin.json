@@ -1,0 +1,13 @@
+{
+  "name": "Destruction",
+  "version": "1.0",
+  "description": "Breakable props and walls: fracture assets (Fracture mode), Destructible swaps to pieces on hard hits, debris that stays or fades.",
+  "category": "Physics",
+  "author": "Engine",
+  "enabledByDefault": true,
+  "dependencies": [],
+  "modules": [
+    {"name": "Destruction", "type": "runtime"},
+    {"name": "DestructionEditor", "type": "editor"}
+  ]
+}

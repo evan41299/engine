@@ -1,0 +1,71 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "Id": "b0b0000000000001",
+      "Tag": "Bomb",
+      "Transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          0.35,
+          0.35,
+          0.35
+        ]
+      },
+      "MeshRenderer": {
+        "material": "",
+        "model": "builtin:sphere",
+        "tint": [
+          45,
+          45,
+          50,
+          255
+        ]
+      },
+      "RigidBody": {
+        "density": 250.0,
+        "friction": 0.6,
+        "restitution": 0.2,
+        "type": "dynamic"
+      },
+      "Collider": {
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "radius": 0.5,
+        "shape": "sphere",
+        "trigger": false
+      },
+      "Pickup": {
+        "holdOffset": [
+          0,
+          0,
+          0
+        ],
+        "holdRotation": [
+          0,
+          0,
+          0
+        ],
+        "name": "Bomb",
+        "twoHanded": false
+      },
+      "Script": {
+        "path": "bomb.swag",
+        "args": {}
+      }
+    }
+  ]
+}

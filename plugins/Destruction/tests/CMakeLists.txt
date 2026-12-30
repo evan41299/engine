@@ -2,6 +2,7 @@
 # breaking (strength, local spread, chunks, anchors) and Destructibles in a simulated Scene.
 add_executable(destruction_tests destruction_test.cpp)
 target_link_libraries(destruction_tests PRIVATE plugin_Destruction eng::warnings)
+target_compile_definitions(destruction_tests PRIVATE DESTRUCTION_DEMO_ASSETS="${PROJECT_SOURCE_DIR}/projects/Demo/assets")
 add_test(NAME destruction_tests COMMAND destruction_tests)
 
 if(ENGINE_RENDER_TESTS)

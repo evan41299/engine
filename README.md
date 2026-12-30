@@ -1284,8 +1284,17 @@ Breakable props and walls are a plugin (`plugins/Destruction`, on by default). T
   body). Until it breaks it's the plain entity it was: one mesh, one collider, one draw; Box3D only reports its hard hits.
   Hit harder than its Strength (the two bodies' closing speed and reduced mass), it's swapped for its pieces at once:
   those near the impact fly loose, the rest stay glued in **chunks** (one compound body each, from the bonds) that can
-  break again, what's anchored stays put, and whatever hit it carries on through. Scripts and explosions can break
-  things too: `DestructionSubsystem::damage(entity, point, joules)`.
+  break again, what's anchored stays put, and whatever hit it carries on through. C++ can break things too:
+  `DestructionSubsystem::damage(entity, point, joules)`.
+
+**Nothing broken is ever saved.** A Destructible that breaks is only switched off (Inactive) while its pieces are
+out, and the pieces are `Transient`: the scene file, a save during Play, copies and prefabs all skip them, and Stop
+removes them and switches the whole back on (`restoreAll()` does it on demand, for a level restart).
+
+**Explosions.** `world.explode(x, y, z, radius, joules)` in a script (`Scene::explode` in C++) breaks what's breakable
+within reach and throws every body near it away, each with its share of the energy (all of it at the middle, none at
+the edge). The Demo's **Bomb** prefab (`bomb.swag`): picking it up lights the fuse (it blinks faster as it burns),
+throw it and it goes off on impact or when the fuse runs out; args for fuse, radius, power, onImpact and armed.
 
 **Project Settings > Physics > Destruction**: loose debris **Stays** or **Fades away** after a Lifetime (shrinking over
 Fade Time); **Max Pieces** caps the loose ones either way (the oldest fade first). The Snow Lab has a brick wall, a

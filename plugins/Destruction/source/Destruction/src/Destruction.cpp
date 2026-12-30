@@ -72,7 +72,48 @@ void DestructionSubsystem::configure(const ProjectSettings& settings) {
     debris_ = it == settings.plugins.end() ? DebrisSettings{} : DebrisSettings::fromJson(it->second);
 }
 
-void DestructionSubsystem::stoppedSimulating() { clock_ = 0.0f; }
+void DestructionSubsystem::stoppedSimulating() {
+    restoreAll();
+    clock_ = 0.0f;
+}
+
+void DestructionSubsystem::restoreAll() {
+    auto& reg = scene_.registry();
+    std::vector<entt::entity> pieces;
+    for (auto [e, c] : reg.view<const DebrisChunk>().each()) pieces.push_back(e);
+    for (const entt::entity e : pieces)
+        if (reg.valid(e)) scene_.destroy(e);
+    std::vector<std::pair<entt::entity, bool>> broken;
+    for (auto [e, b] : reg.view<const Broken>().each()) broken.emplace_back(e, b.wasInactive);
+    for (const auto& [e, wasInactive] : broken) {
+        reg.remove<Broken>(e);
+        if (!wasInactive) reg.remove<Inactive>(e); // whole again (its body comes back at the next step if simulating)
+    }
+    reg.clear<HitsOn>(); // bodies are made again: their hits are switched on again
+}
+
+bool DestructionSubsystem::breakable(entt::entity e) const {
+    const auto& reg = scene_.registry();
+    if (!reg.valid(e) || reg.all_of<Inactive>(e)) return false;
+    if (reg.all_of<Destructible, HitsOn>(e)) return true;
+    const auto* c = reg.try_get<DebrisChunk>(e);
+    return c && c->pieces.size() > 1;
+}
+
+void DestructionSubsystem::explosion(Vector3 at, float radius, float energy) {
+    auto& reg = scene_.registry();
+    PhysicsWorld& physics = scene_.physics();
+    std::vector<entt::entity> hit;
+    for (const uint32_t user : physics.overlapSphere(toPhys(at), radius))
+        if (const auto e = static_cast<entt::entity>(user); breakable(e) && std::ranges::find(hit, e) == hit.end()) hit.push_back(e);
+    for (const entt::entity e : hit) {
+        if (!reg.valid(e)) continue;
+        const auto* body = reg.try_get<PhysicsBody>(e);
+        const Vector3 c = body ? fromPhys(physics.centerOfMass(body->id)) : hierarchy::worldPose(reg, e).position;
+        const float share = energy * std::clamp(1.0f - Vector3Distance(c, at) / radius, 0.1f, 1.0f); // its nearest side takes the blast
+        (void)shatter(e, at, share, {}, entt::null, Vector3Normalize(Vector3Subtract(c, at)), 0.0f);
+    }
+}
 
 size_t DestructionSubsystem::chunks() const { return scene_.registry().view<const DebrisChunk>().size(); }
 
@@ -86,7 +127,7 @@ void DestructionSubsystem::beforePhysicsStep(float) {
     // Destructibles report their hard hits (bodies made since the last step), and their pieces are ready.
     auto& reg = scene_.registry();
     std::vector<entt::entity> fresh;
-    for (auto [e, d, body] : reg.view<const Destructible, const PhysicsBody>(entt::exclude<HitsOn>).each()) fresh.push_back(e);
+    for (auto [e, d, body] : reg.view<const Destructible, const PhysicsBody>(entt::exclude<HitsOn, Broken>).each()) fresh.push_back(e);
     for (const entt::entity e : fresh) {
         scene_.physics().setHitEvents(reg.get<PhysicsBody>(e).id, true);
         reg.emplace<HitsOn>(e);
@@ -104,12 +145,6 @@ void DestructionSubsystem::afterPhysicsStep(float dt) {
         float energy, speed;
     };
     std::unordered_map<entt::entity, Pending> pending; // the hardest hit on each, this step
-    const auto breakable = [&](entt::entity e) {
-        if (!reg.valid(e)) return false;
-        if (reg.all_of<Destructible, HitsOn>(e)) return true;
-        const auto* c = reg.try_get<DebrisChunk>(e);
-        return c && c->pieces.size() > 1;
-    };
     const auto massOf = [&](entt::entity e) {
         const auto* b = reg.valid(e) ? reg.try_get<PhysicsBody>(e) : nullptr;
         const auto* rb = reg.valid(e) ? reg.try_get<RigidBody>(e) : nullptr;
@@ -192,6 +227,7 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
 
     for (const destruction::Group& g : groups) {
         const entt::entity chunk = scene_.create(std::string(kind));
+        reg.emplace<Transient>(chunk); // never saved; gone at Stop (its pieces with it)
         auto& t = reg.get<TransformComponent>(chunk);
         t.position = pose.position, t.rotation = pose.rotation, t.scale = scale;
         BodyDesc desc{.type = g.anchored ? BodyType::Static : BodyType::Dynamic,
@@ -242,7 +278,13 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
             const float want = speed * std::clamp(1.0f - src.strength / std::max(energy, 1e-3f), 0.0f, 0.8f), along = Vector3DotProduct(hv, dir);
             if (along < want) physics.setVelocity(hb->id, toPhys(Vector3Add(hv, Vector3Scale(dir, want - along))));
         }
-    scene_.destroy(e);
+    if (reg.all_of<DebrisChunk>(e)) {
+        scene_.destroy(e);
+    } else { // the whole: switched off, not removed (back as it was at Stop)
+        reg.emplace_or_replace<Broken>(e, Broken{reg.all_of<Inactive>(e)});
+        reg.emplace_or_replace<Inactive>(e);
+        reg.remove<PhysicsBody, HitsOn>(e);
+    }
     if (!src.effect.empty()) spawnEffect(src.effect, point);
     ++breaks_;
     return true;
@@ -263,6 +305,7 @@ void DestructionSubsystem::spawnEffect(const std::string& name, Vector3 at) {
         for (const entt::entity x : hierarchy::subtree(reg, fx))
             if (auto* p = reg.try_get<ParticleEmitter>(x)) *p = particles::oneShot(*p);
     }
+    reg.emplace_or_replace<Transient>(fx);
     reg.get<TransformComponent>(fx).position = at;
 }
 

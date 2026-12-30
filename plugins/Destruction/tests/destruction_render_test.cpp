@@ -76,7 +76,7 @@ void snowLab(MaterialLibrary& materials, AssetManager& assets) {
     size_t standing = 0, loose = 0;
     for (auto [e, c] : reg.view<const DebrisChunk>().each()) (c.anchored ? standing : loose) += c.pieces.size();
     std::printf("     wall and glass hit: %llu breaks, %zu pieces standing, %zu loose\n", static_cast<unsigned long long>(sub->breaks()), standing, loose);
-    check(!reg.valid(wall) && !reg.valid(glass) && sub->breaks() >= 2, "a cannonball breaks the wall and the pane");
+    check(reg.all_of<Broken>(wall) && reg.all_of<Broken>(glass) && sub->breaks() >= 2, "a cannonball breaks the wall and the pane");
     check(standing > 0 && loose > 0, "the wall breaks where it's hit, its base still stands");
     Image after = shoot("after");
     size_t changed = 0;

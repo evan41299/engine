@@ -73,6 +73,10 @@ public:
 
     /// Rebuild an entity's physics body after editing its RigidBody/Collider/TransformComponent.
     void invalidateBody(entt::entity e);
+    /// A blast at `at`: scene subsystems react first (Destruction breaks things), then every dynamic body within
+    /// `radius` is thrown away from it with its share of `energy` joules (all of it at the middle, none at the edge).
+    /// Returns how many bodies it pushed.
+    int explode(Vector3 at, float radius, float energy);
     /// The entity's physics body, made now if it has RigidBody + Collider but none yet (spawned this
     /// tick: bodies are otherwise made at the next physics step). Null: not a physics entity / not simulating.
     const PhysicsBody* ensureBody(entt::entity e);

@@ -125,7 +125,10 @@ ent('GlassFrame',(-6.0,0.1,12),(2.2,0.2,0.3),mat=WOOD,tint=(120,90,60,255))
 ent('GlassPane',(-6.0,0.95,12),(2.0,1.5,0.05),mat='materials/PolishedTiles.mat.json',tint=(190,225,235,255),static=False,
     extra={'Destructible':breakable('GlassPane',40,0.25)})['RigidBody']['density']=2500.0
 for j in range(3): prop('Cannonball',(-8.0+0.6*j,0.3,9.6),(0.5,0.5,0.5),'builtin:sphere','',(60,60,66,255),180,'sphere')
-sign('Breakables: hold E to wind up a throw (or shove a crate off a shelf)',(-12.6,0.65,9.6),4.0)
+for j in range(2): # Bomb.prefab.json's own: picked up, the fuse is lit (bomb.swag)
+    b=prop('Bomb',(-7.6+0.5*j,0.2,10.4),(0.35,0.35,0.35),'builtin:sphere','',(45,45,50,255),250,'sphere')
+    b['Script']={'path':'bomb.swag','args':{}}
+sign('Breakables: hold E to wind up a throw (or shove a crate off a shelf). Bombs: picking one up lights it',(-12.6,0.65,9.6),4.0)
 
 # ---- Gallery lamps ----
 for z in (-18,-10,-2,5):

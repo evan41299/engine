@@ -8,10 +8,15 @@
 #include <set>
 
 #include <engine/assets/AssetManager.hpp>
+#include <engine/audio/AudioEngine.hpp>
+#include <engine/game/GameSession.hpp>
+#include <engine/core/Input.hpp>
+#include <engine/script/ScriptSystem.hpp>
 #include <engine/physics/PhysicsWorld.hpp>
 #include <engine/project/Project.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Scene.hpp>
+#include <engine/scene/SceneSerializer.hpp>
 
 #include <destruction/Destruction.hpp>
 
@@ -269,15 +274,44 @@ void inScene() {
             moving += Vector3Length(Vector3{w.scene.physics().velocity(b.id).x, w.scene.physics().velocity(b.id).y, w.scene.physics().velocity(b.id).z}) > 0.5f;
         }
         std::printf("     a 28 kg ball at 20 m/s: %zu chunks of %zu pieces, %zu moving\n", w.sub->chunks(), pieces, moving);
-        check(!reg.valid(crate) && w.sub->breaks() >= 1 && pieces == 16 && moving > 0, "a hard hit swaps it for its pieces, which fly");
+        check(reg.all_of<Broken, Inactive>(crate) && !reg.all_of<PhysicsBody>(crate) && w.sub->breaks() >= 1 && pieces == 16 && moving > 0, "a hard hit swaps it for its pieces, which fly");
         std::printf("     the ball goes on at %.1f m/s\n", w.scene.physics().velocity(reg.get<PhysicsBody>(ball).id).x);
         check(reg.valid(ball) && w.scene.physics().velocity(reg.get<PhysicsBody>(ball).id).x > 2.0f, "the ball carries on through");
         size_t drawn = 0;
         for (auto [e, mr] : reg.view<const MeshRenderer>().each()) drawn += w.assets.key(mr.model).starts_with("builtin:fracture/crate/");
         check(drawn == 16, "each piece is drawn with its own model, the whole's look");
+        const std::string saved = scene_io::toJson(w.scene);
+        check(saved.find("builtin:fracture") == std::string::npos && saved.find("\"Debris\"") == std::string::npos && saved.find("\"Crate\"") != std::string::npos,
+              "saving mid-game writes the crate whole, none of its pieces");
         w.sub->setDebris({DebrisSettings::Keep::Fade, 0.5f, 0.25f, 400});
         w.steps(70);
         check(w.sub->chunks() == 0, "Fade: loose debris shrinks away after its lifetime");
+        w.steps(1);
+        w.scene.physics().setVelocity(reg.get<PhysicsBody>(ball).id, {0, 0, 0});
+        w.scene.setSimulating(false);
+        check(!reg.all_of<Inactive>(crate) && !reg.all_of<Broken>(crate) && reg.view<Transient>().empty(), "Stop: the crate is whole again");
+        w.scene.setSimulating(true);
+        w.steps(2);
+        check(reg.all_of<PhysicsBody>(crate), "...with its body back next time");
+    }
+    {
+        World w;
+        FractureAsset asset;
+        asset.settings.pieces = 12;
+        (void)w.sub->library().buildFrom("crate", asset, box({0.5f, 0.5f, 0.5f}));
+        auto& reg = w.scene.registry();
+        const entt::entity crate = w.body("Crate", {2, 0.5f, 0}, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Dynamic, 100.0f);
+        reg.emplace<MeshRenderer>(crate);
+        reg.emplace<Destructible>(crate, Destructible{.asset = "crate", .strength = 300.0f, .spread = 0.35f, .anchor = Destructible::Anchor::None, .effect = ""});
+        const entt::entity box2 = w.body("Box", {-2, 0.5f, 0}, ColliderShape::Box, {0.3f, 0.3f, 0.3f}, BodyType::Dynamic, 100.0f);
+        const entt::entity far = w.body("FarBox", {-12, 0.5f, 0}, ColliderShape::Box, {0.3f, 0.3f, 0.3f}, BodyType::Dynamic, 100.0f);
+        w.steps(10);
+        const int pushed = w.scene.explode({0, 0.4f, 0}, 4.0f, 6000.0f);
+        w.steps(10);
+        const Vec3f v = w.scene.physics().velocity(reg.get<PhysicsBody>(box2).id), vf = w.scene.physics().velocity(reg.get<PhysicsBody>(far).id);
+        std::printf("     a blast: %d pushed, the box flies at %.1f m/s (%.1f up)\n", pushed, -v.x, v.y);
+        check(reg.all_of<Broken>(crate) && w.sub->chunks() > 1, "a blast breaks what's breakable near it");
+        check(pushed > 2 && v.x < -1.0f && v.y > 0.0f && std::fabs(vf.x) < 0.01f, "...and throws what's near away from it (not what's out of reach)");
     }
     {
         World w;
@@ -297,7 +331,7 @@ void inScene() {
         size_t anchored = 0, loose = 0;
         for (auto [e, c] : reg.view<const DebrisChunk>().each()) (c.anchored ? anchored : loose) += c.pieces.size();
         std::printf("     a rock through a brick wall: %zu pieces still standing, %zu knocked down\n", anchored, loose);
-        check(!reg.valid(wall) && anchored > 0 && loose > 0, "a wall breaks where it's hit; what stands on the ground stays");
+        check(reg.all_of<Broken>(wall) && anchored > 0 && loose > 0, "a wall breaks where it's hit; what stands on the ground stays");
         w.steps(60);
         check(w.sub->loosePieces() == loose, "Stay: the debris stays");
         // Hit what's left again: it breaks further.
@@ -309,6 +343,37 @@ void inScene() {
             check(w.sub->damage(standing, {1.5f, 1.5f, 0}, 5000.0f) && w.sub->breaks() == before + 1, "what's left breaks again (damage(): explosions, scripts)");
         }
     }
+}
+
+/// The Demo's bomb.swag in a game session: lit from the start, it goes off, breaks the crate, throws the box.
+void bomb() {
+    World w;
+    FractureAsset asset;
+    asset.settings.pieces = 12;
+    (void)w.sub->library().buildFrom("crate", asset, box({0.5f, 0.5f, 0.5f}));
+    auto& reg = w.scene.registry();
+    const entt::entity crate = w.body("Crate", {1.5f, 0.5f, 0}, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Dynamic, 100.0f);
+    reg.emplace<MeshRenderer>(crate);
+    reg.emplace<Destructible>(crate, Destructible{.asset = "crate", .strength = 300.0f, .spread = 0.35f, .anchor = Destructible::Anchor::None, .effect = ""});
+    const entt::entity target = w.body("Box", {-1.5f, 0.3f, 0}, ColliderShape::Box, {0.3f, 0.3f, 0.3f}, BodyType::Dynamic, 100.0f);
+    const entt::entity b = w.body("Bomb", {0, 0.2f, 0}, ColliderShape::Sphere, {0.17f, 0.17f, 0.17f}, BodyType::Dynamic, 250.0f);
+    reg.emplace<MeshRenderer>(b);
+    reg.emplace<Script>(b, Script{"bomb.swag", {{"fuse", 0.5}, {"armed", true}}});
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(DESTRUCTION_DEMO_ASSETS, players, audio);
+    GameSession session(w.scene, scripts, players);
+    session.start(ProjectSettings{});
+    bool blinked = false;
+    for (int i = 0; i < 20; ++i) session.fixedUpdate(1.0f / 60.0f), blinked |= reg.valid(b) && reg.get<MeshRenderer>(b).tint.r == 255;
+    check(scripts.errorCount() == 0 && reg.valid(b) && blinked, "bomb.swag runs: lit, it blinks while the fuse burns");
+    for (int i = 0; i < 40; ++i) session.fixedUpdate(1.0f / 60.0f);
+    const float vx = reg.valid(target) && reg.all_of<PhysicsBody>(target) ? w.scene.physics().velocity(reg.get<PhysicsBody>(target).id).x : 0.0f;
+    std::printf("     the bomb went off: crate broken %d, the box flies at %.1f m/s; errors %u\n", reg.all_of<Broken>(crate), -vx, scripts.errorCount());
+    check(!reg.valid(b) && reg.all_of<Broken>(crate) && vx < -2.0f, "...then goes off: breaks the crate, throws the box, and it's gone");
+    session.stop();
+    w.scene.setSimulating(false);
+    check(!reg.all_of<Broken>(crate) && w.sub->chunks() == 0, "Stop puts the crate back");
 }
 
 } // namespace
@@ -323,6 +388,7 @@ int main() {
         breaking(lib);
     }
     inScene();
+    bomb();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

@@ -1797,6 +1797,10 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
               const auto i = static_cast<size_t>(std::max<int64_t>(0, c.args[0].I));
               return c.retDevice(i < c.sys.lastOverlap.size() && c.reg().valid(c.sys.lastOverlap[i]) ? c.sys.lastOverlap[i] : entt::null);
           });
+    W.add("explode", {Param("x", F), Param("y", F), Param("z", F), Param("radius", F), Param("energy", F)}, "int",
+          "A blast: throws everything within radius away from (x,y,z) with its share of energy joules (all at the middle, none "
+          "at the edge) and breaks what's breakable (Destructible). Returns how many things it pushed",
+          [](Call& c) { return c.retInt(c.sys.scene->explode(c.vec(0), c.num(3), c.num(4))); });
     W.add("take", {Param("prefab", S), Param("x", F), Param("y", F), Param("z", F)}, "device",
           "Like spawnAt, but reuses one given back with me.recycle (bullets, coins, effects: no spawning cost)",
           [](Call& c) {

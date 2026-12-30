@@ -154,14 +154,42 @@ void Scene::setPluginSettings(const std::string& key, const std::string& text) {
 void Scene::setSimulating(bool on) {
     if (on == simulating_) return;
     simulating_ = on;
-    if (!on)
+    if (!on) {
         for (const auto& s : subsystems()) s->stoppedSimulating();
+        std::vector<entt::entity> made; // what the game made while it ran goes with it
+        for (const entt::entity e : registry_.view<Transient>()) made.push_back(e);
+        for (const entt::entity e : made)
+            if (registry_.valid(e)) destroy(e);
+    }
     if (!on) registry_.clear<PhysicsBody, PreviousPose, ArmState, CameraShake, HeldForce, PhysicsOff>(); // destroys every body
     if (on) physics_.setJobs(PhysicsWorld::defaultJobs()); // match the current worker count (world is empty here)
     timeScale_ = 1.0f;
 }
 
 void Scene::invalidateBody(entt::entity e) { registry_.remove<PhysicsBody>(e); }
+
+int Scene::explode(Vector3 at, float radius, float energy) {
+    if (!simulating_ || radius <= 0.0f) return 0;
+    for (const auto& s : subsystems()) s->explosion(at, radius, energy);
+    int pushed = 0;
+    for (const uint32_t user : physics_.overlapSphere(toPhys(at), radius)) {
+        const auto e = static_cast<entt::entity>(user);
+        const auto* body = registry_.valid(e) ? registry_.try_get<PhysicsBody>(e) : nullptr;
+        const float mass = body ? physics_.mass(body->id) : 0.0f;
+        if (mass <= 0.0f) continue;
+        const Vec3f c = physics_.centerOfMass(body->id);
+        Vector3 away = Vector3Subtract({c.x, c.y, c.z}, at);
+        const float d = Vector3Length(away);
+        const float share = energy * std::clamp(1.0f - d / radius, 0.0f, 1.0f);
+        if (share <= 0.0f) continue;
+        away = d > 1e-3f ? Vector3Scale(away, 1.0f / d) : Vector3{0, 1, 0};
+        away = Vector3Normalize(Vector3Add(away, {0, 0.35f, 0})); // a little up: things leave the ground
+        const float dv = std::min(std::sqrt(2.0f * share / mass), 20.0f); // its share as speed (light things capped)
+        physics_.applyImpulse(body->id, toPhys(Vector3Scale(away, dv * mass)));
+        ++pushed;
+    }
+    return pushed;
+}
 
 void Scene::syncBodyToTransform(entt::entity e) {
     const auto* body = registry_.try_get<PhysicsBody>(e);

@@ -472,8 +472,14 @@ json parse(std::string_view text, const char* what) {
 /// list too (parents outside it, e.g. above a prefab's root, aren't written).
 json writeEntities(const entt::registry& reg, const Codec& codec, const std::vector<entt::entity>& list) {
     const std::unordered_set<entt::entity> inList(list.begin(), list.end());
+    const auto transient = [&](entt::entity e) { // made by the game while it ran (or under something that was)
+        for (entt::entity x = e; x != entt::null; x = hierarchy::parentOf(reg, x))
+            if (reg.all_of<Transient>(x)) return true;
+        return false;
+    };
     json out = json::array();
     for (const entt::entity e : list) {
+        if (transient(e)) continue;
         json j = writeEntity(reg, e, codec, SerializedComponents{});
         if (const auto* id = reg.try_get<EntityId>(e)) j[EntityId::kName] = id->str();
         if (const entt::entity p = hierarchy::parentOf(reg, e); inList.contains(p))

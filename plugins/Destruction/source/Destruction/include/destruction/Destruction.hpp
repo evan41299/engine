@@ -40,6 +40,12 @@ struct DebrisChunk {
     float density = 1.0f, friction = 0.6f, restitution = 0.0f;
 };
 
+/// A Destructible that broke (runtime only): switched off (Inactive) while its pieces are out, and back as it was
+/// when the simulation stops; the pieces are Transient (never saved, removed at Stop).
+struct Broken {
+    bool wasInactive = false;
+};
+
 /// Project Settings > Destruction (project.json settings.plugins.Destruction).
 struct DebrisSettings {
     enum class Keep : uint8_t { Stay, Fade };
@@ -75,9 +81,13 @@ public:
     void beforePhysicsStep(float dt) override;
     void afterPhysicsStep(float dt) override;
     void stoppedSimulating() override;
+    void explosion(Vector3 at, float radius, float energy) override;
+    /// Puts broken Destructibles back whole and removes every piece (Stop does this; a level restart can too).
+    void restoreAll();
 
 private:
     struct Source; // what's breaking: a whole or a chunk
+    [[nodiscard]] bool breakable(entt::entity e) const;
     bool shatter(entt::entity e, Vector3 point, float energy, Vector3 push, entt::entity hitter, Vector3 into, float speed);
     void spawnEffect(const std::string& name, Vector3 at);
     void fade(float dt);

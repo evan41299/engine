@@ -57,6 +57,8 @@ public:
     /// Every physics step while simulating, after Box3D stepped and moved bodies were written back (its
     /// events, such as hits, are this step's).
     virtual void afterPhysicsStep(float /*dt*/) {}
+    /// A blast (Scene::explode, world.explode), before it pushes the bodies around it.
+    virtual void explosion(Vector3 /*at*/, float /*radius*/, float /*energy*/) {}
     /// Play starts with these Project Settings (its plugins' own are in settings.plugins).
     virtual void configure(const ProjectSettings& /*settings*/) {}
     /// Simulation stopped (or the scene was cleared): drop what it made in the physics world.

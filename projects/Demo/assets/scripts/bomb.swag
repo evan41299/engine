@@ -1,0 +1,60 @@
+// A bomb: pick it up (E) and its fuse is lit; throw it (hold E to wind up, let go). It goes off when the fuse runs
+// out, or on the first thing it hits after a throw. world.explode throws everything near it away and breaks what's
+// breakable (Destructible: walls, crates, glass); world.effect does the flash and the smoke.
+arg fuse = 4.0          // @range(0.5,15) Seconds from picking it up to boom
+arg radius = 4.0        // @range(1,15) How far the blast reaches (m)
+arg power = 5000.0      // @range(100,50000) Joules at the middle (nothing at the edge)
+arg onImpact = true     // Goes off on the first thing it hits after a throw
+arg armed = false       // Lit from the start (one set in a level, or dropped from above)
+
+lit is false
+flying is false
+left is 0.0
+airborne is 0.0
+blink is 0.0
+glow is false
+
+on begin
+    if armed
+        light()
+
+when me.pickedUp(by, hand)
+    if not lit
+        light()
+
+when me.dropped(by, thrown)
+    flying = thrown
+    airborne = 0.0
+
+when me.hit(other)
+    if lit and flying and onImpact and airborne > 0.15   // a moment out of the hand: not the thrower
+        boom()
+
+when tick
+    if lit
+        left -= deltaTime
+        airborne += deltaTime
+        blink -= deltaTime
+        if blink <= 0                                     // blinks faster as the fuse burns down
+            blink = max(0.05, left * 0.12)
+            glow = not glow
+            if glow
+                me.color = rgb(255, 70, 30)
+                world.effect("Sparks", me.x, me.y + 0.2, me.z)
+            else
+                me.color = rgb(45, 45, 50)
+        if left <= 0
+            boom()
+
+void light()
+    lit = true
+    left = fuse
+
+void boom()
+    lit = false
+    world.effect("Explosion", me.x, me.y, me.z)
+    world.effect("Smoke", me.x, me.y + 0.3, me.z)
+    world.explode(me.x, me.y, me.z, radius, power)
+    foreach p in world.players
+        p.shake(0.7)
+    me.destroy()

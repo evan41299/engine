@@ -10,6 +10,7 @@
 
 #include "engine/debug/DebugDraw.hpp"
 #include "engine/physics/PhysicsWorld.hpp"
+#include "engine/scene/Cloud.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/WorldSettings.hpp"
 
@@ -78,21 +79,18 @@ public:
     /// Returns how many bodies it pushed.
     int explode(Vector3 at, float radius, float energy);
 
-    /// A cloud of dust (crumbling, a blast): billowing puffs drawn with the weather's spray (lit, carried by the wind
-    /// and eddies), `rate` a second for `duration` seconds within `radius` of `at`, drifting with `velocity`.
-    struct DustCloud {
-        Vector3 at{};
-        float radius = 0.5f;
-        float rate = 80.0f;     // puffs a second
-        float duration = 0.6f;  // s it keeps puffing
-        float size = 1.0f;      // times a puff's size (about 0.4 m born, 1.6 m at its end)
-        Color color{120, 112, 104, 210};
-        Vector3 velocity{};     // m/s: it moves (with what's crumbling)
+    /// A cloud effect (dust, smoke, steam: Cloud.hpp) puffing at `at` for its duration, moving with `velocity`; drawn
+    /// with the weather's spray (lit, carried by the wind and eddies).
+    struct Cloud {
+        CloudEffect effect;
+        Vector3 at{}, velocity{};
         float age = 0.0f;
     };
-    void dust(const DustCloud& cloud);
+    void puff(const CloudEffect& effect, Vector3 at, Vector3 velocity = {});
     /// The clouds still puffing (the renderer spawns from them).
-    [[nodiscard]] const std::vector<DustCloud>& dustClouds() const noexcept { return dust_; }
+    [[nodiscard]] const std::vector<Cloud>& clouds() const noexcept { return clouds_; }
+    /// Ages and moves the clouds (the physics step does it while simulating; the editor previews with it).
+    void tickClouds(float dt);
     /// The entity's physics body, made now if it has RigidBody + Collider but none yet (spawned this
     /// tick: bodies are otherwise made at the next physics step). Null: not a physics entity / not simulating.
     const PhysicsBody* ensureBody(entt::entity e);
@@ -128,7 +126,7 @@ public:
 
 private:
     mutable DebugDraw debug_; // drawing is allowed from const code (debug.* from anywhere)
-    std::vector<DustCloud> dust_;
+    std::vector<Cloud> clouds_;
     void createPendingBodies();
     void createBody(entt::entity e);
     /// A Hull collider's points: its mesh's vertices, scaled (body space).

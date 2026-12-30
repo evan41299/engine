@@ -1748,9 +1748,16 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           });
     W.add("effect", {Param("name", S), Param("x", F), Param("y", F), Param("z", F)}, "device",
           "Play a particle effect once at a position; it removes itself when done. A built-in one (Fire, Smoke, Sparks, Embers, Magic, Dust, "
-          "Confetti, Explosion, Poof) or a prefab with a ParticleEmitter",
+          "Confetti, Explosion, Poof), a prefab with a ParticleEmitter, or a cloud effect (\"effects/Smoke.cloud.json\", "
+          "\"engine:effects/Dust.cloud.json\": billowing puffs; returns null)",
           [](Call& c) {
               auto& reg = c.reg();
+              if (c.str(0).ends_with(CloudEffect::kExtension)) {
+                  const auto cloud = clouds::get(c.sys.scene->assets(), c.str(0));
+                  if (!cloud) return c.fail("There's no cloud effect '" + c.str(0) + "'");
+                  c.sys.scene->puff(*cloud, c.vec(1));
+                  return c.retDevice(entt::null);
+              }
               entt::entity e = entt::null;
               if (const auto fx = particles::preset(c.str(0))) {
                   e = c.sys.scene->create(c.str(0));

@@ -17,6 +17,8 @@
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
+#include <engine/scene/Cloud.hpp>
+#include <fstream>
 #include <engine/scene/Hierarchy.hpp>
 
 #include <destruction/Destruction.hpp>
@@ -28,6 +30,12 @@ using namespace eng;
 namespace {
 
 int failures = 0;
+
+DebrisSettings debris(DebrisSettings::Keep keep, float lifetime, float fadeTime, int maxPieces) {
+    DebrisSettings s;
+    s.keep = keep, s.lifetime = lifetime, s.fadeTime = fadeTime, s.maxPieces = maxPieces;
+    return s;
+}
 void check(bool ok, const char* what) {
     if (!ok) ++failures;
     std::printf("[%s] %s\n", ok ? "PASS" : "FAIL", what);
@@ -284,12 +292,12 @@ void inScene() {
         const std::string saved = scene_io::toJson(w.scene);
         check(saved.find("builtin:fracture") == std::string::npos && saved.find("\"Debris\"") == std::string::npos && saved.find("\"Crate\"") != std::string::npos,
               "saving mid-game writes the crate whole, none of its pieces");
-        w.sub->setDebris({DebrisSettings::Keep::Fade, 0.5f, 0.25f, 400});
+        w.sub->setDebris(debris(DebrisSettings::Keep::Fade, 0.5f, 0.25f, 400));
         w.steps(40);
         size_t chunked = 0, sinking = 0;
         for (auto [e, c] : reg.view<const DebrisChunk>().each()) chunked += !c.anchored && c.pieces.size() > 1, sinking += c.sink > 0.0f;
-        std::printf("     0.65 s on (lifetime 0.5 s): %zu chunks left whole, %zu pieces sinking, %zu dust clouds\n", chunked, sinking, w.scene.dustClouds().size());
-        check(chunked == 0 && !w.scene.dustClouds().empty(), "Fade: past its lifetime a chunk crumbles into its pieces, in dust (not shrinking)");
+        std::printf("     0.65 s on (lifetime 0.5 s): %zu chunks left whole, %zu pieces sinking, %zu dust clouds\n", chunked, sinking, w.scene.clouds().size());
+        check(chunked == 0 && !w.scene.clouds().empty(), "Fade: past its lifetime a chunk crumbles into its pieces, in dust (not shrinking)");
         w.steps(150);
         check(w.sub->chunks() == 0, "...then big pieces sink into the ground and small ones shrink away");
         w.steps(1);
@@ -321,7 +329,7 @@ void inScene() {
     }
     {
         World w;
-        w.sub->setDebris({DebrisSettings::Keep::Stay, 0.1f, 0.1f, 0});
+        w.sub->setDebris(debris(DebrisSettings::Keep::Stay, 0.1f, 0.1f, 0));
         FractureAsset brick;
         brick.applyPreset("Brick");
         (void)w.sub->library().buildFrom("wall", brick, box({2.0f, 1.0f, 0.1f}, {0, 1, 0}));
@@ -408,6 +416,67 @@ void turned() {
     std::printf("     turned plank's pieces span x %.2f..%.2f  y %.2f..%.2f  z %.2f..%.2f (was x -0.25..0.25, y 1.5..2.5, z -1..1)\n", lo.x, hi.x, lo.y, hi.y, lo.z, hi.z);
     check(std::fabs(lo.x + 0.25f) < 0.05f && std::fabs(hi.x - 0.25f) < 0.05f && std::fabs(lo.z + 1.0f) < 0.05f && std::fabs(hi.z - 1.0f) < 0.05f,
           "a turned, stretched Destructible's pieces sit exactly where it was");
+}
+
+/// Cloud effects: saved and read back, played from a script (world.effect), and Kick / Bounce / Settle tune the throw.
+void cloudsAndThrowing() {
+    const auto dir = std::filesystem::temp_directory_path() / "eng_clouds";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "effects"), std::filesystem::create_directories(dir / "scripts");
+    CloudEffect smoke;
+    smoke.rate = 33.0f, smoke.rise = 0.9f, smoke.color = {50, 50, 55, 180};
+    check(smoke.save(dir / "effects" / "Test.cloud.json"), "a cloud effect saves");
+    AssetManager assets(dir);
+    const auto back = clouds::get(assets, "effects/Test.cloud.json");
+    check(back && back->rate == 33.0f && back->rise == 0.9f && back->color.r == 50, "...and reads back as it was");
+    std::ofstream(dir / "scripts" / "puff.swag") << "on begin\n    world.effect(\"effects/Test.cloud.json\", 0, 1, 0)\n";
+    {
+        Scene scene(assets);
+        const entt::entity e = scene.create("Puffer");
+        scene.registry().emplace<Script>(e, Script{"puff.swag", {}});
+        AudioEngine audio;
+        Input players;
+        ScriptSystem scripts(dir, players, audio);
+        GameSession session(scene, scripts, players);
+        scene.setSimulating(true);
+        session.start(ProjectSettings{});
+        for (int i = 0; i < 3; ++i) session.fixedUpdate(1.0f / 60.0f);
+        check(scripts.errorCount() == 0 && scene.clouds().size() == 1 && scene.clouds()[0].effect.rate == 33.0f,
+              "world.effect(\"...cloud.json\", x, y, z) puffs it from a script");
+        session.stop();
+    }
+    const auto fastest = [](float kick, float settle) {
+        World w;
+        DebrisSettings d;
+        d.kick = kick, d.settle = settle, d.smallSize = d.tinySize = 0.0f;
+        w.sub->setDebris(d);
+        FractureAsset asset;
+        asset.settings.pieces = 12;
+        (void)w.sub->library().buildFrom("crate", asset, box({0.5f, 0.5f, 0.5f}));
+        auto& reg = w.scene.registry();
+        const entt::entity c = w.body("Crate", {0, 0.5f, 0}, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Static, 100.0f);
+        reg.emplace<MeshRenderer>(c);
+        reg.emplace<Destructible>(c, Destructible{.asset = "crate", .strength = 100.0f, .spread = 1.0f, .anchor = Destructible::Anchor::None, .effect = ""});
+        w.steps(2);
+        (void)w.sub->damage(c, {0.5f, 0.5f, 0}, 20000.0f);
+        float top = 0.0f, later = 0.0f;
+        for (auto [e, ch, b] : reg.view<const DebrisChunk, const PhysicsBody>().each()) {
+            const Vec3f v = w.scene.physics().velocity(b.id);
+            top = std::max(top, std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z));
+        }
+        w.steps(90);
+        for (auto [e, ch, b] : reg.view<const DebrisChunk, const PhysicsBody>().each()) {
+            const Vec3f v = w.scene.physics().velocity(b.id);
+            later += std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        }
+        return std::pair{top, later};
+    };
+    const auto [full, fullLater] = fastest(1.0f, 0.0f);
+    const auto [none, noneLater] = fastest(0.0f, 0.0f);
+    const auto [held, heldLater] = fastest(1.0f, 4.0f);
+    std::printf("     fastest piece: kick 1 %.1f m/s, kick 0 %.1f m/s; moving 1.5 s on: settle 0 %.1f, settle 4 %.1f\n", full, none, fullLater, heldLater);
+    check(full > 3.0f && none < 0.5f, "Kick: how hard a break throws the pieces (0: they just drop)");
+    check(heldLater < fullLater, "Settle: drag on the pieces brings them to rest sooner");
 }
 
 /// The Demo's bomb.swag in a game session: lit from the start, it goes off, breaks the crate, throws the box.
@@ -523,7 +592,7 @@ int main() {
     if (std::getenv("DESTRUCTION_BENCH")) {
         destruction::registerTypes();
         scene_subsystems::add("Destruction", [](Scene& s) { return std::make_unique<DestructionSubsystem>(s); });
-        const DebrisSettings stay{DebrisSettings::Keep::Stay, 8, 1, 0};
+        const DebrisSettings stay = debris(DebrisSettings::Keep::Stay, 8, 1, 0);
         bench("default sizes (bits < 20 cm, gone < 6 cm)", stay);
         DebrisSettings real = stay;
         real.smallSize = real.tinySize = 0.0f;
@@ -533,7 +602,7 @@ int main() {
         bench("bits < 30 cm, gone < 12 cm", a);
         a.smallSize = 0.4f, a.tinySize = 0.15f;
         bench("bits < 40 cm, gone < 15 cm", a);
-        bench("fade after 3 s", {DebrisSettings::Keep::Fade, 3, 1, 0});
+        bench("fade after 3 s", debris(DebrisSettings::Keep::Fade, 3, 1, 0));
         return 0;
     }
     destruction::registerTypes();
@@ -547,6 +616,7 @@ int main() {
     inScene();
     spawned();
     turned();
+    cloudsAndThrowing();
     bomb();
     sledgehammer();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

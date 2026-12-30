@@ -519,9 +519,9 @@ void WeatherRenderer::updateSpray(const Scene& scene, std::span<const Interactio
     const double now = GetTime();
     const float dt = sprayTime_ < 0.0 ? 0.0f : static_cast<float>(std::min(now - sprayTime_, 0.1));
     sprayTime_ = now;
-    const auto& dust = scene.dustClouds();
-    if (w.sprayAmount <= 0.0f && dust.empty() && spray_.count() == 0) return spray_.clear(); // (weather on or off: a pond splashes too)
-    spray_.update(w.sprayAmount > 0.0f ? contacts : std::span<const InteractionContact>{}, dust,
+    const auto& clouds = scene.clouds();
+    if (w.sprayAmount <= 0.0f && clouds.empty() && spray_.count() == 0) return spray_.clear(); // (weather on or off: a pond splashes too)
+    spray_.update(w.sprayAmount > 0.0f ? contacts : std::span<const InteractionContact>{}, clouds,
                   {w.sprayAmount, w.spraySize, w.snowSprayColor, w.waterSprayColor, w.slant, w.sprayWind, w.sprayTurbulence}, dt);
 }
 

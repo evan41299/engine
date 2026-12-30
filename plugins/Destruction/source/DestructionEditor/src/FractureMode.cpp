@@ -14,6 +14,7 @@
 #include <engine/physics/PhysicsWorld.hpp>
 #include <engine/plugin/Plugins.hpp>
 #include <engine/project/Project.hpp>
+#include <engine/scene/Cloud.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Particles.hpp>
@@ -25,6 +26,7 @@
 #include "panels/Panels.hpp"
 #include "EditorExtensions.hpp"
 #include "EditorMode.hpp"
+#include "AssetPicker.hpp"
 #include "Hiding.hpp"
 
 #include <raymath.h>
@@ -334,7 +336,14 @@ private:
                 if (ImGui::Selectable(std::string(n).c_str(), asset_.effect == n)) asset_.effect = n;
             ImGui::EndCombo();
         }
-        ImGui::SetItemTooltip("The puff where it breaks (a built-in effect; a prefab path works too: type it in the .fracture.json)");
+        ImGui::SetItemTooltip("The puff where it breaks: Dust (Project Settings > Destruction's dust), another built-in effect, or a cloud effect below");
+        {
+            static constexpr AssetKind kOther[] = {AssetKind::Other};
+            std::string cloud = asset_.effect.ends_with(CloudEffect::kExtension) ? asset_.effect : std::string();
+            if (editor::assetField("Cloud", cloud, {.kinds = kOther, .none = "(the effect above)", .suffix = CloudEffect::kExtension}, ctx.scene.assets()))
+                asset_.effect = cloud.empty() ? "Dust" : cloud;
+            ImGui::SetItemTooltip("Its own cloud effect (.cloud.json) instead: its colour as it is");
+        }
 
         ImGui::SeparatorText("Try it");
         if (ImGui::SliderFloat("Explode", &explode_, 0.0f, 1.0f)) stopSim();
@@ -439,7 +448,7 @@ private:
     bool matReady_ = false;
 };
 
-bool settingsPage(ProjectSettings& project) {
+bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     const auto it = project.plugins.find("Destruction");
     DebrisSettings s = it == project.plugins.end() ? DebrisSettings{} : DebrisSettings::fromJson(it->second);
     bool edit = false, done = false;
@@ -465,6 +474,35 @@ bool settingsPage(ProjectSettings& project) {
     edit |= ImGui::SliderFloat("Tiny Pieces", &s.tinySize, 0.0f, 0.5f, "under %.2f m");
     finished();
     ImGui::SetItemTooltip("Loose pieces smaller than this are gone on the break (the dust covers them)");
+
+    ImGui::SeparatorText("Throwing");
+    edit |= ImGui::SliderFloat("Kick", &s.kick, 0.0f, 2.0f, "x%.2f");
+    finished();
+    ImGui::SetItemTooltip("Times how hard an impact throws the loose pieces (0: they just drop where they were)");
+    edit |= ImGui::SliderFloat("Bounce", &s.bounce, 0.0f, 1.0f, "%.2f");
+    finished();
+    ImGui::SetItemTooltip("How much pieces bounce off the ground and each other (0: they land dead; the whole's own Restitution caps it)");
+    edit |= ImGui::SliderFloat("Settle", &s.settle, 0.0f, 5.0f, "%.2f");
+    finished();
+    ImGui::SetItemTooltip("Air drag on pieces' motion and spin: higher, they tumble and roll less and come to rest sooner");
+
+    ImGui::SeparatorText("Dust");
+    static constexpr AssetKind kOther[] = {AssetKind::Other};
+    if (editor::assetField("Cloud Effect", s.dust, {.kinds = kOther, .none = "Engine dust", .suffix = CloudEffect::kExtension}, ctx.scene.assets()))
+        edit = done = true;
+    ImGui::SetItemTooltip("What a break puffs (a .cloud.json: double-click one in the Content Browser to edit and preview it). "
+                          "A fracture asset whose Effect is a .cloud.json uses that instead");
+    edit |= ImGui::SliderFloat("Amount", &s.dustAmount, 0.0f, 4.0f, "x%.2f");
+    finished();
+    ImGui::SetItemTooltip("Times as many puffs");
+    edit |= ImGui::SliderFloat("Size", &s.dustSize, 0.2f, 4.0f, "x%.2f");
+    finished();
+    ImGui::SetItemTooltip("Times as big");
+    edit |= ImGui::SliderFloat("Crumbling", &s.crumbleTime, 0.0f, 8.0f, "%.1f s");
+    finished();
+    ImGui::SetItemTooltip("Seconds a break keeps crumbling dust after its first burst");
+    if (ImGui::Checkbox("Cut Faces' Colour", &s.dustTint)) edit = done = true;
+    ImGui::SetItemTooltip("The dust takes the broken thing's inside colour, greyed (brick: reddish, concrete: grey); off: the cloud effect's own colour");
     if (edit || done) project.plugins["Destruction"] = s.toJson();
     return done;
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <span>
 #include <string_view>
@@ -10,6 +11,7 @@
 namespace eng {
 
 class Scene;
+class Fields;
 
 /// JSON scene files: {"version":2,"world":{...},"entities":[{"Id":"00f3...","Tag":...,"Transform":{...},"Parent":"9a1c..."}]}.
 /// Every entity has its EntityId; "Parent" is the parent's id. Older files are upgraded on load
@@ -60,6 +62,11 @@ bool savePrefab(const Scene& scene, entt::entity e, const std::filesystem::path&
 /// changes): the root, or entt::null (logged) when there's no such prefab or it doesn't parse.
 entt::entity spawn(Scene& scene, std::string_view prefab);
 bool load(Scene& scene, const std::filesystem::path& file);
+
+/// Anything with a fields() list as a JSON object (enums by name), and back (missing keys keep their values): the
+/// same rules as game components in scenes, for small assets (cloud effects...).
+[[nodiscard]] std::string fieldsToJson(const std::function<void(Fields&)>& fields);
+bool fieldsFromJson(std::string_view text, const std::function<void(Fields&)>& fields);
 
 } // namespace scene_io
 } // namespace eng

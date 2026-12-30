@@ -4,6 +4,7 @@
 #include "sequencer/Sequencer.hpp"
 #include "EditorLayer.hpp"
 #include "Keymap.hpp"
+#include "CloudPanel.hpp"
 #include "ModelMaterial.hpp"
 #include "engine/scene/CameraLens.hpp"
 #include "EditorExtensions.hpp"
@@ -154,6 +155,7 @@ void EditorLayer::onAttach(Application& app) {
         return what;
     };
     ctx_->remote.counts = [this](int member) { return std::pair{coopHistory_.undoCount(member), coopHistory_.redoCount(member)}; };
+    ctx_->editCloud = [this](const std::string& key) { cloud_.open(key); };
     ctx_->openSequence = [this](const std::string& key) {
         sequencer_.open(*ctx_, key);
         ctx_->openPanel("Sequencer");
@@ -1622,7 +1624,7 @@ void EditorLayer::buildSettingsPages() {
     add("Rendering", "Planar Reflections", "mirror water floor puddles quality", [this, &s] { return renderSettings_.reflections(s.lighting.reflections); });
     add("Rendering", "Post Processing", "bloom tonemapping exposure effects retro crt preset hdr", [this, &s] { return renderSettings_.post(s, *ctx_); });
     for (const auto& page : editor::extensions::projectSettingsPages()) // plugins' own
-        add(page.group.c_str(), page.name.c_str(), page.keywords.c_str(), [draw = page.draw, &s] { return draw(s); });
+        add(page.group.c_str(), page.name.c_str(), page.keywords.c_str(), [this, draw = page.draw, &s] { return draw(s, *ctx_); });
     settingsPagesGeneration_ = editor::extensions::projectSettingsGeneration();
 }
 
@@ -1717,6 +1719,8 @@ void EditorLayer::onImGui() {
                {prefs.codeFontSize, static_cast<int>(prefs.codeTabSize), prefs.codeWhitespace, prefs.codeMiniMap, prefs.codeLight});
     settings_.draw(*workspace_, workspace_->open(Workspace::Settings));
     material_.draw(*ctx_, workspace_->open(Workspace::Material));
+    cloud_.draw(*ctx_, camera_.camera());
+    if (!playing()) scene_->tickClouds(GetFrameTime()); // previews (Cloud Effect > Puff) puff and end outside Play too
     prefab_->draw(*ctx_, workspace_->open(Workspace::Prefab));
     drawStats();
     profiler_.draw(workspace_->open(Workspace::Profiler));

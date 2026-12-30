@@ -1,5 +1,6 @@
 add_executable(editor
     src/main.cpp
+    src/CloudPanel.cpp
     src/EditorLayer.cpp
     src/EditActions.cpp
     src/EditorExtensions.cpp

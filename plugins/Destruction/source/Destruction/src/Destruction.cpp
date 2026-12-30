@@ -11,6 +11,7 @@
 #include <engine/game/Registry.hpp>
 #include <engine/physics/PhysicsWorld.hpp>
 #include <engine/project/Project.hpp>
+#include <engine/scene/Cloud.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Particles.hpp>
@@ -52,13 +53,22 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
     s.maxPieces = std::clamp(j.value("maxPieces", s.maxPieces), 0, 100000);
     s.smallSize = std::clamp(j.value("smallSize", s.smallSize), 0.0f, 10.0f);
     s.tinySize = std::clamp(j.value("tinySize", s.tinySize), 0.0f, 10.0f);
+    s.kick = std::clamp(j.value("kick", s.kick), 0.0f, 4.0f);
+    s.bounce = std::clamp(j.value("bounce", s.bounce), 0.0f, 1.0f);
+    s.settle = std::clamp(j.value("settle", s.settle), 0.0f, 10.0f);
+    s.dust = j.value("dust", s.dust);
+    s.dustAmount = std::clamp(j.value("dustAmount", s.dustAmount), 0.0f, 10.0f);
+    s.dustSize = std::clamp(j.value("dustSize", s.dustSize), 0.1f, 10.0f);
+    s.crumbleTime = std::clamp(j.value("crumbleTime", s.crumbleTime), 0.0f, 20.0f);
+    s.dustTint = j.value("dustTint", s.dustTint);
 
     return s;
 }
 
 std::string DebrisSettings::toJson() const {
     return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces},
-                {"smallSize", smallSize}, {"tinySize", tinySize}}.dump();
+                {"smallSize", smallSize}, {"tinySize", tinySize}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
+                {"dust", dust}, {"dustAmount", dustAmount}, {"dustSize", dustSize}, {"crumbleTime", crumbleTime}, {"dustTint", dustTint}}.dump();
 }
 
 namespace destruction {
@@ -243,7 +253,8 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
         v0 = fromPhys(physics.velocity(body->id)), w0 = fromPhys(physics.angularVelocity(body->id)), com0 = fromPhys(physics.centerOfMass(body->id));
     }
     float massTotal = f.volume * scale.x * scale.y * scale.z * std::max(src.density, 1e-3f);
-    const float kick = crumbling_ ? 0.6f : std::min(std::sqrt(2.0f * std::max(energy - src.strength, 0.0f) / std::max(massTotal, 1e-3f)) * 0.35f, kMaxKick);
+    const float kick = crumbling_ ? 0.6f * debris_.kick
+                                  : std::min(std::sqrt(2.0f * std::max(energy - src.strength, 0.0f) / std::max(massTotal, 1e-3f)) * 0.35f, kMaxKick) * debris_.kick;
     const float born = crumbling_ ? clock_ - debris_.lifetime * 0.5f : clock_; // crumbled pieces go sooner
     const std::string_view kind = reg.all_of<DebrisChunk>(e) ? "Chunk" : "Debris";
 
@@ -270,8 +281,10 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
                       .shape = ColliderShape::Hull,
                       .density = src.density,
                       .friction = src.friction,
-                      .restitution = src.restitution,
+                      .restitution = std::min(src.restitution, debris_.bounce),
                       .hitEvents = g.pieces.size() > 1,
+                      .linearDamping = g.anchored ? 0.0f : debris_.settle * 0.5f,
+                      .angularDamping = g.anchored ? 0.0f : debris_.settle,
                       .userData = entt::to_integral(chunk)};
         Vector3 center{};
         float volume = 0.0f;
@@ -299,7 +312,7 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
         if (g.loose) {
             const Vector3 away = Vector3Subtract(at, point);
             const float len = Vector3Length(away);
-            v = Vector3Add(Vector3Add(v, Vector3Scale(len > 1e-4f ? Vector3Scale(away, 1.0f / len) : into, kick)), push);
+            v = Vector3Add(Vector3Add(v, Vector3Scale(len > 1e-4f ? Vector3Scale(away, 1.0f / len) : into, kick)), Vector3Scale(push, debris_.kick));
         }
         physics.setVelocity(id, toPhys(v));
         physics.setAngularVelocity(id, toPhys(w0));
@@ -319,16 +332,16 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
         reg.emplace_or_replace<Inactive>(e);
         reg.remove<PhysicsBody, HitsOn>(e);
     }
-    if (src.effect == "Dust") { // billowing dust (the spray's), more the more came loose, then a while of crumbling
+    if (src.effect == "Dust" || src.effect.ends_with(CloudEffect::kExtension)) { // billowing dust: a burst, then crumbling a while
         size_t loose = 0;
         for (const auto& g : groups) loose += g.loose ? g.pieces.size() : 0;
         const float across = std::clamp(f.size * std::max({scale.x, scale.y, scale.z}) * 0.15f, 0.25f, 1.5f);
-        const Color c = dustColor(f);
         const float n = static_cast<float>(std::min<size_t>(loose, 40));
-        scene_.dust({.at = point, .radius = across, .rate = crumbling_ ? 20.0f + 3.0f * n : 40.0f + 6.0f * n, .duration = 0.3f,
-                     .size = std::clamp(across, 0.5f, 1.4f), .color = c});
-        if (!crumbling_) // then it keeps crumbling a while
-            scene_.dust({.at = point, .radius = across * 1.5f, .rate = 6.0f + 1.5f * n, .duration = 2.0f, .size = std::clamp(across * 1.2f, 0.6f, 1.6f), .color = c});
+        if (crumbling_) puffDust(f, src.effect, point, across, 0.25f + 0.04f * n, 0.3f);
+        else {
+            puffDust(f, src.effect, point, across, 0.5f + 0.08f * n, 0.3f);
+            if (debris_.crumbleTime > 0.0f) puffDust(f, src.effect, point, across * 1.5f, 0.08f + 0.02f * n, debris_.crumbleTime);
+        }
     } else if (!src.effect.empty() && !crumbling_) {
         spawnEffect(src.effect, point);
     }
@@ -379,11 +392,24 @@ void DestructionSubsystem::moveBits(float dt) {
             t.rotation = QuaternionNormalize(QuaternionMultiply(QuaternionFromAxisAngle(Vector3Scale(b.spin, 1.0f / w), w * dt), t.rotation));
         if (t.position.y - b.radius < b.ground) { // a bounce: most of it gone
             t.position.y = b.ground + b.radius;
-            if (b.velocity.y < 0.0f) b.velocity.y *= -0.3f;
+            if (b.velocity.y < 0.0f) b.velocity.y *= -std::min(debris_.bounce * 2.0f + 0.05f, 0.9f);
             b.velocity.x *= 0.55f, b.velocity.z *= 0.55f, b.spin = Vector3Scale(b.spin, 0.5f);
             if (Vector3Length(b.velocity) < 0.4f) b.resting = true, b.velocity = {}, b.spin = {};
         }
     }
+}
+
+void DestructionSubsystem::puffDust(const BuiltFracture& f, const std::string& effect, Vector3 at, float across, float share, float duration, Vector3 velocity) {
+    // The asset's own cloud effect, else the project's dust (Project Settings), else the engine's.
+    const bool own = effect.ends_with(CloudEffect::kExtension);
+    std::optional<CloudEffect> e = own ? clouds::get(scene_.assets(), effect) : std::nullopt;
+    if (!e && !debris_.dust.empty()) e = clouds::get(scene_.assets(), debris_.dust);
+    CloudEffect c = e.value_or(clouds::dust(scene_.assets()));
+    if (debris_.dustTint && !own) c.color = dustColor(f);
+    const float big = std::clamp(across / 0.5f, 0.7f, 2.0f) * debris_.dustSize; // bigger things, bigger puffs
+    c.rate *= share * debris_.dustAmount, c.radius = std::max(c.radius, across), c.size *= big, c.growTo *= big;
+    if (duration > 0.0f) c.duration = duration;
+    scene_.puff(c, at, velocity);
 }
 
 Color DestructionSubsystem::dustColor(const BuiltFracture& f) {
@@ -451,7 +477,7 @@ void DestructionSubsystem::fade(float dt) {
             const fracture::Piece& pc = c.fracture->geometry.pieces[c.pieces[0]];
             const Vector3 d = Vector3Multiply(Vector3Subtract(pc.max, pc.min), c.scale);
             c.sink = std::max({d.x, d.y, d.z});
-            scene_.dust({.at = mid, .radius = c.sink * 0.5f, .rate = 30.0f, .duration = 0.5f, .size = std::clamp(c.sink, 0.5f, 2.0f), .color = dustColor(*c.fracture)});
+            puffDust(*c.fracture, c.effect, mid, c.sink * 0.5f, 0.35f, 0.5f);
         }
         const float time = bit ? debris_.fadeTime : std::max(debris_.fadeTime, 1.5f);
         c.fading += dt;

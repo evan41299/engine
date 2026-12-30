@@ -67,6 +67,16 @@ struct DebrisSettings {
     int maxPieces = 400;    ///< loose pieces at most: past this the oldest fade now (0: no limit)
     float smallSize = 0.2f;  ///< m: loose pieces smaller than this fly without collision (no body: cheap, they land on the ground below)
     float tinySize = 0.06f;  ///< m: loose pieces smaller than this are gone with the dust (never spawned)
+    // How breaking throws pieces about.
+    float kick = 1.0f;       ///< times how hard an impact throws the loose pieces (0: they just drop)
+    float bounce = 0.05f;    ///< 0..1: how much pieces bounce off the ground and each other
+    float settle = 0.4f;     ///< 1/s: air drag on pieces' motion and spin (higher: they roll less and come to rest sooner)
+    // Dust (Cloud effects): what a break puffs.
+    std::string dust;        ///< a cloud effect (.cloud.json); empty: the engine's (engine:effects/Dust.cloud.json)
+    float dustAmount = 1.0f; ///< times as many puffs
+    float dustSize = 1.0f;   ///< times as big
+    float crumbleTime = 2.0f; ///< s a break keeps crumbling dust after its burst
+    bool dustTint = true;    ///< the dust takes the cut faces' colour (greyed); off: the cloud effect's own
     [[nodiscard]] static DebrisSettings fromJson(const std::string& text);
     [[nodiscard]] std::string toJson() const;
 };
@@ -108,6 +118,9 @@ private:
                   Vector3 from, Vector3 into, float kick, Vector3 push);
     void moveBits(float dt);
     [[nodiscard]] static Color dustColor(const BuiltFracture& f);
+    /// Puffs dust for something of `f` breaking at `at`, `across` m big: `share` of the effect's rate, for `duration`
+    /// s (0: the effect's own).
+    void puffDust(const BuiltFracture& f, const std::string& effect, Vector3 at, float across, float share, float duration, Vector3 velocity = {});
     void fade(float dt);
 
     FractureLibrary library_;

@@ -3,6 +3,8 @@
 #include "../ModelMaterial.hpp"
 #include "../NameCheck.hpp"
 #include <engine/assets/Gltf.hpp>
+#include <engine/scene/Cloud.hpp>
+#include <engine/scene/Scene.hpp>
 #include <engine/core/Platform.hpp>
 
 #include <algorithm>
@@ -204,6 +206,10 @@ void ContentBrowser::open(EditorContext& ctx, const Item& item) {
         if (ctx.openSequence) ctx.openSequence(relative(item.path));
         break;
     default:
+        if (item.name.ends_with(eng::CloudEffect::kExtension) && ctx.editCloud) {
+            ctx.editCloud(relative(item.path));
+            break;
+        }
         // Scripts, shaders and other text: the code editor (or your external one, per Settings).
         if (code::isCodeFile(item.path)) ctx.openCode(item.path, 0);
         else openExternally(item.path); // images in a viewer, sounds in a player...
@@ -308,6 +314,7 @@ void ContentBrowser::drawTiles(EditorContext& ctx) {
         if (ImGui::MenuItem("New Material Instance...")) ask(Ask::NewInstance);
         if (ImGui::MenuItem("New Post Effect...")) ask(Ask::NewPostEffect);
         if (ImGui::MenuItem("New Sequence...")) ask(Ask::NewSequence);
+        if (ImGui::MenuItem("New Cloud Effect...")) ask(Ask::NewCloud);
         ImGui::SetItemTooltip("Parameters of MasterLit (the procedural master material) to tweak");
         ImGui::Separator();
         if (ImGui::MenuItem("Show in File Manager")) openExternally(current_);
@@ -349,6 +356,13 @@ void ContentBrowser::apply(EditorContext& ctx, const std::string& name) {
         const fs::path path = freeName(current_, file);
         std::ofstream(path) << eng::material::materialTemplate();
         ctx.openCode(path, 0);
+        break;
+    }
+    case Ask::NewCloud: { // starts as the engine's dust
+        const std::string file = name.ends_with(eng::CloudEffect::kExtension) ? name : name + eng::CloudEffect::kExtension;
+        const fs::path path = freeName(current_, file);
+        if (!eng::clouds::dust(ctx.scene.assets()).save(path)) ec = std::make_error_code(std::errc::io_error);
+        else if (ctx.editCloud) ctx.editCloud(relative(path));
         break;
     }
     case Ask::NewSequence: {

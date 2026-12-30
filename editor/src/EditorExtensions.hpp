@@ -57,7 +57,7 @@ struct ProjectSettingsPage {
     std::string group;    // heading on the left ("Physics", "Rendering", or the plugin's own)
     std::string name;     // the page
     std::string keywords; // more words the search finds it by
-    std::function<bool(eng::ProjectSettings&)> draw; // true when an edit finished (the project is saved)
+    std::function<bool(eng::ProjectSettings&, EditorContext&)> draw; // true when an edit finished (the project is saved)
 };
 void addProjectSettingsPage(ProjectSettingsPage page);
 void removeProjectSettingsPage(std::string_view name);

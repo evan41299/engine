@@ -140,7 +140,7 @@ void house(MaterialLibrary& materials, AssetManager& assets) {
         scene.fixedUpdate(1.0f / 60.0f);
         if (std::getenv("RENDER_TEST_PNG")) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
     }
-    std::printf("     dust clouds %zu, spray puffs %zu\n", scene.dustClouds().size(), pipeline.weather().sprayCount());
+    std::printf("     dust clouds %zu, spray puffs %zu\n", scene.clouds().size(), pipeline.weather().sprayCount());
     shoot("falling");
     for (int i = 0; i < 240; ++i) scene.fixedUpdate(1.0f / 60.0f);
     shoot("down");

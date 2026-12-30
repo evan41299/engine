@@ -834,6 +834,20 @@ bool save(const Scene& scene, const std::filesystem::path& file) {
     return static_cast<bool>(out);
 }
 
+std::string fieldsToJson(const std::function<void(Fields&)>& fields) {
+    FieldWriter w;
+    fields(w);
+    return w.out.dump(2);
+}
+
+bool fieldsFromJson(std::string_view text, const std::function<void(Fields&)>& fields) {
+    const json j = json::parse(text, nullptr, false);
+    if (!j.is_object()) return false;
+    FieldReader r(j);
+    fields(r);
+    return true;
+}
+
 bool load(Scene& scene, const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) return false;

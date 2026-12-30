@@ -180,6 +180,7 @@ BodyId PhysicsWorld::createBody(const BodyDesc& d) {
     bd.userData = packUser(d.userData);
     bd.motionLocks.angularX = bd.motionLocks.angularY = bd.motionLocks.angularZ = d.lockRotation;
     if (d.sleepSpeed > 0.0f) bd.sleepThreshold = d.sleepSpeed;
+    bd.linearDamping = d.linearDamping, bd.angularDamping = d.angularDamping;
     const b3BodyId body = b3CreateBody(impl_->world, &bd);
 
     b3ShapeDef sd = b3DefaultShapeDef();

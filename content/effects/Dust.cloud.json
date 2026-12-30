@@ -1,0 +1,22 @@
+{
+  "rate": 80.0,
+  "duration": 0.6,
+  "radius": 0.5,
+  "size": 0.35,
+  "growTo": 1.7,
+  "life": 3.5,
+  "lifeSpread": 0.4,
+  "outSpeed": 1.6,
+  "upSpeed": 0.8,
+  "rise": 0.15,
+  "drag": 1.6,
+  "wind": 1.0,
+  "carry": 0.6,
+  "color": [
+    120,
+    112,
+    104,
+    210
+  ],
+  "colorSpread": 0.2
+}

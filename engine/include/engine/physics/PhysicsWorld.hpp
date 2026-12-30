@@ -35,6 +35,7 @@ struct BodyDesc {
     bool hitEvents = false;     // report hard impacts (hits): their point, normal and speed
     bool debris = false;        // small loose stuff: touches everything but other debris (cheap piles)
     float sleepSpeed = 0.0f;    // m/s under which it may fall asleep (0: Box3D's 0.05; debris settles sooner higher)
+    float linearDamping = 0.0f, angularDamping = 0.0f; // 1/s: air drag on its motion and its spin (settles debris)
     bool lockRotation = false; // collisions never turn it
     uint32_t userData = 0; // typically the owning entity
     std::vector<Vec3f> hull = {}; // Hull: points in body space (scale applied); its convex hull is the shape

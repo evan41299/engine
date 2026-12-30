@@ -2389,10 +2389,10 @@ void snowIncremental(AssetManager& assets, MaterialLibrary& materials) {
             std::printf("     spray in a 6 m/s wind, after 0.4 s: snow carried %.2f m, water %.2f m\n", snowWindy - snowCalm, waterWindy - waterCalm);
             check(snowWindy - snowCalm > 0.3f && waterWindy - waterCalm < (snowWindy - snowCalm) * 0.5f, "spray drifts with the wind: snow far more than water");
         }
-        { // Dust (Scene::dust): a cloud puffs for its duration, the puffs billow out and up, grow big, last seconds
+        { // A cloud effect (Scene::puff): a cloud puffs for its duration, the puffs billow out and up, grow big, last seconds
             SprayPool pool;
-            Scene::DustCloud cloud;
-            cloud.at = {0, 1, 0}, cloud.radius = 0.5f, cloud.rate = 120.0f, cloud.duration = 1.0f, cloud.color = {110, 100, 90, 220};
+            Scene::Cloud cloud;
+            cloud.at = {0, 1, 0}, cloud.effect.radius = 0.5f, cloud.effect.rate = 120.0f, cloud.effect.duration = 1.0f, cloud.effect.color = {110, 100, 90, 220};
             SpraySettings st;
             for (int f = 0; f < 30; ++f) pool.update({}, std::span(&cloud, 1), st, 1.0f / 30.0f);
             const size_t made = pool.count();

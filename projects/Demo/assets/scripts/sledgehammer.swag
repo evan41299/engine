@@ -1,0 +1,12 @@
+// A sledgehammer: two hands, swing it (LMB / RT). What it lands on within reach takes the blow: Destructibles
+// (brick walls, crates, glass) break where it hits, loose things get knocked away.
+arg reach = 2.6        // @range(1,4) How far it reaches from the hands (m)
+arg power = 3000.0     // @range(50,20000) Joules a swing lands with
+
+void swing(Entity by)
+    if world.raycast(me.x, me.y, me.z, me.forwardX * reach, me.forwardY * reach, me.forwardZ * reach) != null
+        world.effect("Dust", world.hitX, world.hitY, world.hitZ)
+        world.explode(world.hitX, world.hitY, world.hitZ, 0.6, power)
+        by.shake(0.3)
+    else
+        by.shake(0.08)

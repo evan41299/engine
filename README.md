@@ -1294,11 +1294,20 @@ removes them and switches the whole back on (`restoreAll()` does it on demand, f
 **Explosions.** `world.explode(x, y, z, radius, joules)` in a script (`Scene::explode` in C++) breaks what's breakable
 within reach and throws every body near it away, each with its share of the energy (all of it at the middle, none at
 the edge). The Demo's **Bomb** prefab (`bomb.swag`): picking it up lights the fuse (it blinks faster as it burns),
-throw it and it goes off on impact or when the fuse runs out; args for fuse, radius, power, onImpact and armed.
+throw it and it goes off on impact or when the fuse runs out; args for fuse, radius, power, onImpact and armed. The
+**Sledgehammer** prefab (`sledgehammer.swag`, two hands): LMB / RT swings, and what it lands on within reach takes
+the blow (a small `world.explode` where it hits: walls lose a few bricks a swing).
+
+**The Destruction Lab** (`scenes/Destruction.scene.json`, `tools/gen_destruction_lab.py`): a two-storey brick house
+whose ground-floor walls are anchored to the ground and everything above simply rests on them, so knocking them out
+brings the floors down, and the falling slabs shatter where they land. Sledgehammers and bombs on a table, a crate
+tower, a row of glass and a brick wall to practise on.
 
 **Project Settings > Physics > Destruction**: loose debris **Stays** or **Fades away** after a Lifetime (shrinking over
-Fade Time); **Max Pieces** caps the loose ones either way (the oldest fade first); **Drop Smallest** never gives
-that share of each break's smallest loose pieces a body (the dust covers them; physics cost follows the bodies). Debris
+Fade Time); **Max Pieces** caps the loose ones either way (the oldest fade first). Loose pieces go by size (the
+side of a cube of their volume): chunks and big pieces get their real shape; **Small Pieces** (under 20 cm) fly with
+no collision at all, no body, landing and bouncing on the ground found under them (blowing up 12 walls with bits
+under 40 cm took the first second from 15 to 1.4 ms a step); **Tiny Pieces** (under 6 cm) are gone with the dust. Debris
 200 m below where it broke has fallen off the world and is removed. Destructibles spawned during Play are removed
 when they break (only the level's own are kept to come back at Stop). `DESTRUCTION_BENCH=1 destruction_tests` blows up
 12 walls and 12 crates and prints the break cost, step cost over 10 s and how many bodies are still awake. The Snow Lab has a brick wall, a

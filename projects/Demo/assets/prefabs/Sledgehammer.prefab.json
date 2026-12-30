@@ -1,0 +1,148 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "Id": "5a1e000000000001",
+      "Tag": "Sledgehammer",
+      "Transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "RigidBody": {
+        "density": 400.0,
+        "friction": 0.7,
+        "lockRotation": false,
+        "restitution": 0.0,
+        "type": "dynamic"
+      },
+      "Collider": {
+        "halfExtents": [
+          0.09,
+          0.09,
+          0.5
+        ],
+        "radius": 0.09,
+        "shape": "box",
+        "trigger": false
+      },
+      "Pickup": {
+        "holdOffset": [
+          0,
+          0.05,
+          0.1
+        ],
+        "holdRotation": [
+          0,
+          0,
+          0
+        ],
+        "name": "Sledgehammer",
+        "twoHanded": true
+      },
+      "Interactable": {
+        "enabled": true,
+        "name": "Sledgehammer",
+        "range": 2.5,
+        "who": "anyone",
+        "options": [
+          {
+            "button": "held",
+            "call": "swing",
+            "condition": "",
+            "cooldown": 0.7,
+            "holdTime": 0.6,
+            "label": "Swing",
+            "mode": "press",
+            "needs": "",
+            "once": false,
+            "target": null
+          }
+        ]
+      },
+      "Script": {
+        "path": "sledgehammer.swag",
+        "args": {}
+      }
+    },
+    {
+      "Id": "5a1e000000000002",
+      "Tag": "Handle",
+      "Parent": "5a1e000000000001",
+      "Transform": {
+        "position": [
+          0,
+          0,
+          0.05
+        ],
+        "rotation": [
+          0.7071068,
+          0,
+          0,
+          0.7071068
+        ],
+        "scale": [
+          0.06,
+          0.9,
+          0.06
+        ]
+      },
+      "MeshRenderer": {
+        "material": "materials/Wood.mat.json",
+        "model": "builtin:cylinder",
+        "tint": [
+          160,
+          120,
+          80,
+          255
+        ]
+      }
+    },
+    {
+      "Id": "5a1e000000000003",
+      "Tag": "Head",
+      "Parent": "5a1e000000000001",
+      "Transform": {
+        "position": [
+          0,
+          0,
+          -0.42
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          0.36,
+          0.16,
+          0.16
+        ]
+      },
+      "MeshRenderer": {
+        "material": "",
+        "model": "builtin:cube",
+        "tint": [
+          70,
+          72,
+          78,
+          255
+        ]
+      }
+    }
+  ]
+}

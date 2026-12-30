@@ -1,0 +1,23 @@
+{
+  "model": "builtin:cube",
+  "pattern": "bricks",
+  "pieces": 12,
+  "seed": 3,
+  "grain": 2.0,
+  "origin": [
+    0,
+    0,
+    0
+  ],
+  "scale": [
+    2.3,
+    2.6,
+    0.3
+  ],
+  "effect": "Dust",
+  "inside": [
+    170,
+    90,
+    70
+  ]
+}

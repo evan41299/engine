@@ -1,49 +1,10 @@
 # Generates projects/Demo/assets/scenes/main.scene.json: the Snow Lab, a blocked-out science museum (building kit and
 # prop shelves in sheltered galleries, an open-sky build template, exhibits, a sunken pool), snowing. Run: python3 tools/gen_main_lab.py
-import json, math, copy
-import os
-ROOT=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'projects', 'Demo', 'assets', 'scenes') + os.sep
-fp=json.load(open(ROOT+'FirstPerson.scene.json'))
-ents=[]; n=[0]
-def nid():
-    n[0]+=1; return '5c1e%012x' % n[0]
-def quat_y(deg):
-    a=math.radians(deg)/2; return [0.0, round(math.sin(a),6), 0.0, round(math.cos(a),6)]
-def ent(tag, pos, scale=(1,1,1), model='builtin:cube', mat='', tint=(255,255,255,255), yaw=0, static=True,
-        body='static', shape='box', trigger=False, shadow=True, parent=None, extra=None):
-    e={'Id':nid(),'Tag':tag,'Transform':{'position':[round(v,4) for v in pos],'rotation':quat_y(yaw),'scale':[round(v,4) for v in scale]}}
-    if model:
-        mr={'material':mat,'model':model,'tint':list(tint)}
-        if static: mr['static']=True
-        if not shadow: mr['castShadow']=False
-        e['MeshRenderer']=mr
-    if body:
-        e['RigidBody']={'density':1.0,'friction':0.6,'lockRotation':False,'restitution':0.0,'type':body}
-        e['Collider']={'halfExtents':[0.5,0.5,0.5],'radius':0.5,'shape':shape,'trigger':trigger}
-    if parent: e['Parent']=parent
-    if extra: e.update(extra)
-    ents.append(e); return e
-def box(tag, x0,y0,z0,x1,y1,z1, **k):  # an axis-aligned block by its corners
-    return ent(tag, ((x0+x1)/2,(y0+y1)/2,(z0+z1)/2), (x1-x0,y1-y0,z1-z0), **k)
-def prop(tag, pos, scale, model='builtin:cube', mat='', tint=(255,255,255,255), density=100.0, shape='box', yaw=0):
-    e=ent(tag,pos,scale,model,mat,tint,yaw=yaw,static=False,body='dynamic',shape=shape)
-    e['RigidBody']['density']=density
-    e['Pickup']={'holdOffset':[0,0,0],'holdRotation':[0,0,0],'name':tag,'twoHanded':max(scale)>0.9}
-    return e
-# Breakables (the Destruction plugin): each points at a fracture asset in fracture/ (made in Fracture mode, Shift+6).
-def breakable(asset, strength, spread=0.35, anchor='none'):
-    return {'asset':'fracture/%s.fracture.json' % asset,'strength':strength,'spread':spread,'anchor':anchor,'effect':''}
-def light(tag,pos,color,intensity=6.0,rng=9.0,bulb=True):
-    e=ent(tag,pos,(0.25,0.25,0.25),'builtin:sphere' if bulb else None,'',tuple(color[:3])+(255,),static=False,body=None,shadow=False)
-    e['Light']={'color':list(color[:3])+[255],'flicker':0,'intensity':intensity,'radius':0.1,'range':rng}
-    return e
-def sign(text,pos,radius=4.0):
-    ent('Sign',pos,(0.12,1.3,0.12),'builtin:cube','materials/Wood.mat.json',(170,140,100,255),body=None)
-    ent('SignBoard',(pos[0],pos[1]+0.75,pos[2]),(1.0,0.5,0.08),'builtin:cube','',(235,225,190,255),body=None,
-        extra={'Script':{'path':'sign.swag','args':{'text':text,'radius':radius}}})
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from levelkit import *
+begin('5c1e')
 
-STONE='materials/Stone.mat.json'; WOOD='materials/Wood.mat.json'; BLOCK='engine:materials/Blockout.mat.json'
-TILE='materials/PolishedTiles.mat.json'; PAVE='materials/WetPavers.mat.json'; POND='materials/Pond.material.glsl'
 
 # ---- Ground, 2 m thick, around a sunken pool (x -5..5, z 16..22) south of the entrance ----
 box('Ground',-45,-2,-45, 45,0,16, mat=PAVE, tint=(200,200,205,255))
@@ -143,12 +104,7 @@ for x in (-7.5,7.5): ent('Bench',(x,0.25,19),(0.5,0.4,2.2),mat=WOOD,tint=(150,11
 sign('The pool: throw things in, crates and balls float',(-6.5,0.65,14.5),4.0)
 
 # ---- The player: the first-person one (walk, look, E / X use and pick up), from FirstPerson.scene ----
-src={e['Id']:e for e in fp['entities']}
-player=next(e for e in fp['entities'] if e.get('Tag')=='FirstPersonPlayer')
-kids=[e for e in fp['entities'] if e.get('Parent')==player['Id']]
-p=copy.deepcopy(player); p['Id']=nid(); p['Transform']['position']=[0,1.0,6.0]; ents.append(p)
-for k in kids:
-    c=copy.deepcopy(k); c['Id']=nid(); c['Parent']=p['Id']; ents.append(c)
+player((0,1.0,6.0))
 
 world={
  'sky':{'cloudCover':0.7,'cloudSpeed':1.0,'date':[2026,12,21],'drivesLight':True,'enabled':True,'latitude':47.6,'longitude':-122.3,
@@ -157,5 +113,4 @@ world={
  'weather':{'enabled':True,'rain':0.0,'underClouds':False,'wetness':0.0,'slant':[0.8,0.3],'snow':0.35,'snowCover':0.7,
             'snowDepth':0.2,'flakeDensity':2.0,'windStreaks':0.4,'snowSides':0.5,'snowDrifts':1.0,'sprayAmount':1.0,'meltWater':0.8},
 }
-json.dump({'version':2,'world':world,'entities':ents}, open(ROOT+'main.scene.json','w'), indent=1)
-print(len(ents),'entities')
+save('main.scene.json', world)

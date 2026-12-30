@@ -404,6 +404,37 @@ void bomb() {
     check(!reg.all_of<Broken>(crate) && w.sub->chunks() == 0, "Stop puts the crate back");
 }
 
+/// The Demo's sledgehammer.swag: a swing breaks the crate in front of it (forward: -z), not the one behind.
+void sledgehammer() {
+    World w;
+    FractureAsset asset;
+    asset.settings.pieces = 12;
+    (void)w.sub->library().buildFrom("crate", asset, box({0.5f, 0.5f, 0.5f}));
+    auto& reg = w.scene.registry();
+    const auto crate = [&](float z) {
+        const entt::entity e = w.body("Crate", {0, 0.5f, z}, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Dynamic, 100.0f);
+        reg.emplace<MeshRenderer>(e);
+        reg.emplace<Destructible>(e, Destructible{.asset = "crate", .strength = 1500.0f, .spread = 0.3f, .anchor = Destructible::Anchor::None, .effect = ""});
+        return e;
+    };
+    const entt::entity front = crate(-1.8f), back = crate(1.8f);
+    const entt::entity hammer = w.scene.create("Sledgehammer");
+    reg.get<TransformComponent>(hammer).position = {0, 0.5f, 0};
+    reg.emplace<Script>(hammer, Script{"sledgehammer.swag", {}});
+    AudioEngine audio;
+    Input players;
+    ScriptSystem scripts(DESTRUCTION_DEMO_ASSETS, players, audio);
+    GameSession session(w.scene, scripts, players);
+    session.start(ProjectSettings{});
+    for (int i = 0; i < 3; ++i) session.fixedUpdate(1.0f / 60.0f);
+    const ScriptValue by[] = {EntityRef{w.scene.idOf(hammer)}};
+    const ScriptCallResult r = scripts.call(hammer, "swing", by);
+    for (int i = 0; i < 3; ++i) session.fixedUpdate(1.0f / 60.0f);
+    std::printf("     swing: found %d ok %d %s\n", r.found, r.ok, r.error.c_str());
+    check(r.ok && reg.all_of<Broken>(front) && !reg.all_of<Broken>(back), "a sledgehammer swing breaks what's in front of it (and only that)");
+    session.stop();
+}
+
 // DESTRUCTION_BENCH=1: 12 brick walls + 12 crates blown up at once; step cost and awake bodies over 10 s.
 void bench(const char* name, DebrisSettings debris, float energy = 8000.0f) {
     World w;
@@ -456,10 +487,15 @@ int main() {
         destruction::registerTypes();
         scene_subsystems::add("Destruction", [](Scene& s) { return std::make_unique<DestructionSubsystem>(s); });
         const DebrisSettings stay{DebrisSettings::Keep::Stay, 8, 1, 0};
-        bench("every piece", stay);
+        bench("default sizes (bits < 20 cm, gone < 6 cm)", stay);
+        DebrisSettings real = stay;
+        real.smallSize = real.tinySize = 0.0f;
+        bench("every piece a body", real);
         DebrisSettings a = stay;
-        a.dropSmallest = 0.5f;
-        bench("drop the smallest 50%", a);
+        a.smallSize = 0.3f, a.tinySize = 0.12f;
+        bench("bits < 30 cm, gone < 12 cm", a);
+        a.smallSize = 0.4f, a.tinySize = 0.15f;
+        bench("bits < 40 cm, gone < 15 cm", a);
         bench("fade after 3 s", {DebrisSettings::Keep::Fade, 3, 1, 0});
         return 0;
     }
@@ -474,6 +510,7 @@ int main() {
     inScene();
     spawned();
     bomb();
+    sledgehammer();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

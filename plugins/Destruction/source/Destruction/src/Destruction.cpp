@@ -50,14 +50,15 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
     s.lifetime = std::clamp(j.value("lifetime", s.lifetime), 0.0f, 3600.0f);
     s.fadeTime = std::clamp(j.value("fadeTime", s.fadeTime), 0.0f, 30.0f);
     s.maxPieces = std::clamp(j.value("maxPieces", s.maxPieces), 0, 100000);
-    s.dropSmallest = std::clamp(j.value("dropSmallest", s.dropSmallest), 0.0f, 0.95f);
+    s.smallSize = std::clamp(j.value("smallSize", s.smallSize), 0.0f, 10.0f);
+    s.tinySize = std::clamp(j.value("tinySize", s.tinySize), 0.0f, 10.0f);
 
     return s;
 }
 
 std::string DebrisSettings::toJson() const {
     return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces},
-                {"dropSmallest", dropSmallest}}.dump();
+                {"smallSize", smallSize}, {"tinySize", tinySize}}.dump();
 }
 
 namespace destruction {
@@ -115,7 +116,14 @@ void DestructionSubsystem::explosion(Vector3 at, float radius, float energy) {
         if (!reg.valid(e)) continue;
         const auto* body = reg.try_get<PhysicsBody>(e);
         const Vector3 c = body ? fromPhys(physics.centerOfMass(body->id)) : hierarchy::worldPose(reg, e).position;
-        const float share = energy * std::clamp(1.0f - Vector3Distance(c, at) / radius, 0.1f, 1.0f); // its nearest side takes the blast
+        // How far the blast is from its nearest side (about: its middle less its half size), and so its share.
+        std::shared_ptr<const BuiltFracture> f;
+        if (const auto* d = reg.try_get<Destructible>(e)) f = library_.get(d->asset);
+        else if (const auto* ch = reg.try_get<DebrisChunk>(e)) f = ch->fracture;
+        const Vector3 sc = hierarchy::worldPose(reg, e).scale;
+        const float half = f ? 0.5f * Vector3Length(Vector3Multiply(Vector3Subtract(f->geometry.max, f->geometry.min), sc)) : 0.0f;
+        const float gap = std::max(Vector3Distance(c, at) - half, 0.0f);
+        const float share = energy * std::clamp(1.0f - gap / radius, 0.1f, 1.0f);
         (void)shatter(e, at, share, {}, entt::null, Vector3Normalize(Vector3Subtract(c, at)), 0.0f);
     }
 }
@@ -177,6 +185,7 @@ void DestructionSubsystem::afterPhysicsStep(float dt) {
     }
     for (const auto& [e, p] : pending)
         if (reg.valid(e)) (void)shatter(e, p.point, p.energy, Vector3Scale(p.into, std::min(p.speed * 0.25f, kMaxKick)), p.hitter, p.into, p.speed);
+    moveBits(dt);
     fade(dt);
 }
 
@@ -234,19 +243,19 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
     const float kick = std::min(std::sqrt(2.0f * std::max(energy - src.strength, 0.0f) / std::max(massTotal, 1e-3f)) * 0.35f, kMaxKick);
     const std::string_view kind = reg.all_of<DebrisChunk>(e) ? "Chunk" : "Debris";
 
-    // The smallest loose pieces of a big break never get a body (the dust covers them).
-    std::vector<bool> dropped(groups.size(), false);
-    if (debris_.dropSmallest > 0.0f) {
-        std::vector<std::pair<float, size_t>> loose;
-        for (size_t i = 0; i < groups.size(); ++i)
-            if (groups[i].loose && groups[i].pieces.size() == 1) loose.emplace_back(f.geometry.pieces[groups[i].pieces[0]].volume, i);
-        std::ranges::sort(loose);
-        const auto n = static_cast<size_t>(static_cast<float>(loose.size()) * debris_.dropSmallest);
-        for (size_t k = 0; k < n; ++k) dropped[loose[k].second] = true;
-    }
-    for (size_t gi = 0; gi < groups.size(); ++gi) {
-        const destruction::Group& g = groups[gi];
-        if (dropped[gi]) continue;
+    // Loose pieces by size (the side of a cube of its volume, at its scale): tiny ones are gone with the dust, small ones fly
+    // without collision (no body: they fall to the ground under them and bounce there), the rest get their shape.
+    const auto sizeOf = [&](uint16_t i) {
+        return std::cbrt(f.geometry.pieces[i].volume * scale.x * scale.y * scale.z);
+    };
+    for (const destruction::Group& g : groups) {
+        const bool single = g.loose && !g.anchored && g.pieces.size() == 1;
+        const float size = single ? sizeOf(g.pieces[0]) : INFINITY;
+        if (size < debris_.tinySize) continue;
+        if (size < debris_.smallSize) {
+            spawnBit(src, g.pieces[0], toWorld(f.geometry.pieces[g.pieces[0]].center), pose.rotation, scale, v0, w0, com0, point, into, kick, push);
+            continue;
+        }
         const entt::entity chunk = scene_.create(std::string(kind));
         reg.emplace<Transient>(chunk); // never saved; gone at Stop (its pieces with it)
         auto& t = reg.get<TransformComponent>(chunk);
@@ -309,6 +318,56 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
     if (!src.effect.empty()) spawnEffect(src.effect, point);
     ++breaks_;
     return true;
+}
+
+void DestructionSubsystem::spawnBit(const DebrisChunk& src, uint16_t piece, Vector3 at, Quaternion rot, Vector3 scale, Vector3 v0, Vector3 w0,
+                                    Vector3 com0, Vector3 from, Vector3 into, float kick, Vector3 push) {
+    auto& reg = scene_.registry();
+    const fracture::Piece& pc = src.fracture->geometry.pieces[piece];
+    // The bit turns about its own middle: the entity sits there, its mesh offset back by it.
+    const entt::entity bit = scene_.create("Bit");
+    reg.emplace<Transient>(bit);
+    auto& t = reg.get<TransformComponent>(bit);
+    t.position = at, t.rotation = rot;
+    const entt::entity child = scene_.create("Piece");
+    MeshRenderer mr = src.look;
+    mr.model = src.fracture->models[piece], mr.isStatic = false, mr.castShadow = false;
+    reg.emplace<MeshRenderer>(child, mr);
+    hierarchy::attach(reg, child, bit);
+    auto& ct = reg.get<TransformComponent>(child);
+    ct = {};
+    ct.position = Vector3Negate(Vector3Multiply(Vector3Subtract(pc.center, src.look.pivot), scale)), ct.scale = scale;
+    const Vector3 away = Vector3Subtract(at, from);
+    const float len = Vector3Length(away);
+    DebrisBit b;
+    b.velocity = Vector3Add(Vector3Add(Vector3Add(v0, Vector3CrossProduct(w0, Vector3Subtract(at, com0))), Vector3Scale(len > 1e-4f ? Vector3Scale(away, 1.0f / len) : into, kick)), push);
+    b.spin = Vector3Add(w0, {static_cast<float>(GetRandomValue(-60, 60)) / 10.0f, static_cast<float>(GetRandomValue(-60, 60)) / 10.0f,
+                             static_cast<float>(GetRandomValue(-60, 60)) / 10.0f});
+    const Vector3 half = Vector3Scale(Vector3Multiply(Vector3Subtract(pc.max, pc.min), scale), 0.5f);
+    b.radius = std::min({half.x, half.y, half.z}) + 0.25f * std::max({half.x, half.y, half.z});
+    // The ground under it, once (bits go through everything else).
+    const auto hit = scene_.physics().raycast(toPhys(at), {0, -60.0f, 0});
+    b.ground = hit ? hit->point.y : at.y - 60.0f;
+    reg.emplace<DebrisBit>(bit, b);
+    reg.emplace<DebrisChunk>(bit, DebrisChunk{src.fracture, {piece}, src.strength, src.spread, false, clock_, -1.0f, {1, 1, 1}, src.effect, src.look,
+                                              src.density, src.friction, src.restitution, at.y});
+}
+
+void DestructionSubsystem::moveBits(float dt) {
+    auto& reg = scene_.registry();
+    for (auto [e, b, t] : reg.view<DebrisBit, TransformComponent>().each()) {
+        if (b.resting) continue;
+        b.velocity.y -= 9.81f * dt;
+        t.position = Vector3Add(t.position, Vector3Scale(b.velocity, dt));
+        if (const float w = Vector3Length(b.spin); w > 1e-3f)
+            t.rotation = QuaternionNormalize(QuaternionMultiply(QuaternionFromAxisAngle(Vector3Scale(b.spin, 1.0f / w), w * dt), t.rotation));
+        if (t.position.y - b.radius < b.ground) { // a bounce: most of it gone
+            t.position.y = b.ground + b.radius;
+            if (b.velocity.y < 0.0f) b.velocity.y *= -0.3f;
+            b.velocity.x *= 0.55f, b.velocity.z *= 0.55f, b.spin = Vector3Scale(b.spin, 0.5f);
+            if (Vector3Length(b.velocity) < 0.4f) b.resting = true, b.velocity = {}, b.spin = {};
+        }
+    }
 }
 
 void DestructionSubsystem::spawnEffect(const std::string& name, Vector3 at) {

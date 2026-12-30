@@ -1,6 +1,7 @@
 // The Destruction plugin with a window, in the Demo's Snow Lab: a cannonball thrown through the brick wall and the
 // glass pane breaks them where it hits, the pieces are drawn (lit, shadowed) and the wall's base still stands.
 // RENDER_TEST_PNG=<folder> saves before / after pictures.
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -87,6 +88,56 @@ void snowLab(MaterialLibrary& materials, AssetManager& assets) {
     UnloadImage(before), UnloadImage(after);
 }
 
+/// The Destruction Lab's house: it stands while nobody touches it; knock out the ground-floor walls and it comes down.
+void house(MaterialLibrary& materials, AssetManager& assets) {
+    Scene scene(assets);
+    if (!scene_io::load(scene, assets.path("scenes/Destruction.scene.json"))) return check(false, "the Destruction Lab loads");
+    auto* sub = scene.subsystem<DestructionSubsystem>();
+    auto& reg = scene.registry();
+    const auto heightOf = [&](const char* name) { // the highest one of that name, whole or in pieces
+        float y = -INFINITY;
+        for (auto [e, tag, t] : reg.view<const Tag, const TransformComponent>().each())
+            if (tag.name == name && !reg.all_of<Inactive>(e)) y = std::max(y, t.position.y);
+        return y;
+    };
+    const entt::entity roof = named(scene, "Roof");
+    check(sub && roof != entt::null, "the lab has a house with a roof");
+    if (!sub || roof == entt::null) return;
+    scene.setSimulating(true);
+    for (int i = 0; i < 300; ++i) scene.fixedUpdate(1.0f / 60.0f);
+    const float roofY = reg.get<TransformComponent>(roof).position.y;
+    std::printf("     left alone 5 s: %llu breaks, roof at %.3f m (built at 6.45)\n", static_cast<unsigned long long>(sub->breaks()), roofY);
+    check(sub->breaks() == 0 && std::fabs(roofY - 6.45f) < 0.05f, "the house stands on its own (nothing breaks, nothing sinks)");
+
+    RenderPipeline pipeline(materials);
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    pipeline.configure(settings);
+    const int kW = std::getenv("RENDER_TEST_PNG") ? 960 : 320, kH = kW * 9 / 16;
+    const Camera3D cam{{9.0f, 4.0f, 0.0f}, {0.0f, 2.5f, -12.0f}, {0, 1, 0}, 65, CAMERA_PERSPECTIVE};
+    const auto shoot = [&](const char* name) {
+        for (int i = 0; i < 2; ++i) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        if (const char* dir = std::getenv("RENDER_TEST_PNG")) {
+            Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+            ImageFlipVertical(&img);
+            ExportImage(img, TextFormat("%s/house_%s.png", dir, name));
+            UnloadImage(img);
+        }
+    };
+    shoot("standing");
+    // Bombs at the ground floor's walls, inside.
+    for (const Vector3 at : {Vector3{-2.2f, 1.0f, -12.0f}, Vector3{2.2f, 1.0f, -12.0f}, Vector3{0.0f, 1.0f, -14.2f}, Vector3{0.0f, 1.0f, -9.8f}})
+        (void)scene.explode(at, 3.0f, 30000.0f);
+    for (int i = 0; i < 60; ++i) scene.fixedUpdate(1.0f / 60.0f);
+    shoot("falling");
+    for (int i = 0; i < 240; ++i) scene.fixedUpdate(1.0f / 60.0f);
+    shoot("down");
+    const float top = std::max(heightOf("Roof"), heightOf("Chunk"));
+    std::printf("     4 bombs in the ground floor: %llu breaks, the roof (whole or in chunks) now tops out at %.2f m, %zu chunks\n",
+                static_cast<unsigned long long>(sub->breaks()), top, sub->chunks());
+    check(sub->breaks() >= 5 && (reg.all_of<Broken>(roof) || heightOf("Roof") < 4.0f), "knock out the ground floor and the floors above come down (and break)");
+}
+
 } // namespace
 
 int main() {
@@ -98,6 +149,7 @@ int main() {
         AssetManager assets(DESTRUCTION_DEMO_ASSETS);
         MaterialLibrary materials(assets);
         snowLab(materials, assets);
+        house(materials, assets);
     }
     plugins::manager().shutdown();
     CloseWindow();

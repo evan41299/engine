@@ -50,6 +50,13 @@ struct Broken {
 /// Destructibles spawned during Play are removed outright when they break (nothing to come back to).
 struct LevelOriginal {};
 
+/// A small loose piece (runtime only): no body, it flies, spins and bounces on the ground found under it, then rests.
+struct DebrisBit {
+    Vector3 velocity{}, spin{};
+    float ground = 0.0f, radius = 0.05f;
+    bool resting = false;
+};
+
 /// Project Settings > Destruction (project.json settings.plugins.Destruction).
 struct DebrisSettings {
     enum class Keep : uint8_t { Stay, Fade };
@@ -57,7 +64,8 @@ struct DebrisSettings {
     float lifetime = 8.0f;  ///< s before loose debris fades (Fade)
     float fadeTime = 1.0f;  ///< s it takes to shrink away
     int maxPieces = 400;    ///< loose pieces at most: past this the oldest fade now (0: no limit)
-    float dropSmallest = 0.0f;  ///< this share of a break's loose pieces, the smallest, never get a body (the dust covers them)
+    float smallSize = 0.2f;  ///< m: loose pieces smaller than this fly without collision (no body: cheap, they land on the ground below)
+    float tinySize = 0.06f;  ///< m: loose pieces smaller than this are gone with the dust (never spawned)
     [[nodiscard]] static DebrisSettings fromJson(const std::string& text);
     [[nodiscard]] std::string toJson() const;
 };
@@ -95,6 +103,9 @@ private:
     [[nodiscard]] bool breakable(entt::entity e) const;
     bool shatter(entt::entity e, Vector3 point, float energy, Vector3 push, entt::entity hitter, Vector3 into, float speed);
     void spawnEffect(const std::string& name, Vector3 at);
+    void spawnBit(const DebrisChunk& src, uint16_t piece, Vector3 at, Quaternion rot, Vector3 scale, Vector3 v0, Vector3 w0, Vector3 com0,
+                  Vector3 from, Vector3 into, float kick, Vector3 push);
+    void moveBits(float dt);
     void fade(float dt);
 
     FractureLibrary library_;

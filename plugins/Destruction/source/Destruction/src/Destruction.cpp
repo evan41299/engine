@@ -34,7 +34,7 @@ constexpr float kMaxKick = 8.0f; // m/s: the most an impact throws a loose piece
 
 void Destructible::fields(Fields& f) {
     static constexpr const char* anchors[] = {"none", "ground"};
-    f("asset", asset, {.tip = "Its fracture asset (.fracture.json): make one in Fracture mode (Shift+6)"});
+    f("asset", asset, {.tip = "Its fracture asset (.fracture.json): make one in Fracture mode (Shift+6)", .hint = "asset:.fracture.json"});
     f("strength", strength, {.min = 1, .max = 5000, .tip = "Joules of impact it takes to break (a 1 kg ball at 17 m/s is 150)"});
     f("spread", spread, {.min = 0, .max = 1, .tip = "How much comes loose at once, of its size, at just enough impact (more past that)"});
     f("anchor", anchor, {.tip = "Ground: its bottom row holds on to the ground while the rest breaks off (walls; its body must be static)",

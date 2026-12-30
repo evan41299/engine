@@ -27,7 +27,7 @@ struct AssetEntry {
 [[nodiscard]] bool searchMatches(std::string_view key, std::string_view search);
 
 /// Is `e` one of `kinds`, under `under` (if set), and allowed by the engine-content switch?
-[[nodiscard]] bool fitsSlot(const AssetEntry& e, std::span<const AssetKind> kinds, std::string_view under, bool includeEngine);
+[[nodiscard]] bool fitsSlot(const AssetEntry& e, std::span<const AssetKind> kinds, std::string_view under, bool includeEngine, std::string_view suffix = {});
 
 [[nodiscard]] std::string lowerCase(std::string_view s);
 

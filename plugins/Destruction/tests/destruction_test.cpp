@@ -17,6 +17,7 @@
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
+#include <engine/scene/Hierarchy.hpp>
 
 #include <destruction/Destruction.hpp>
 
@@ -378,6 +379,37 @@ void spawned() {
     check(reg.valid(level) && !reg.all_of<Inactive>(level), "...and Stop brings the level's crate back");
 }
 
+/// A turned, stretched Destructible breaks into pieces right where it was (not turned again, not stretched another way).
+void turned() {
+    World w;
+    FractureAsset asset;
+    asset.settings.pieces = 10;
+    asset.scale = {2.0f, 1.0f, 0.5f};
+    (void)w.sub->library().buildFrom("plank", asset, box({0.5f, 0.5f, 0.5f}));
+    auto& reg = w.scene.registry();
+    const entt::entity e = w.body("Plank", {0, 2.0f, 0}, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Static, 500.0f);
+    auto& t = reg.get<TransformComponent>(e);
+    t.scale = {2.0f, 1.0f, 0.5f};
+    t.rotation = QuaternionFromAxisAngle({0, 1, 0}, 90.0f * DEG2RAD); // its 2 m side along z
+    reg.emplace<MeshRenderer>(e);
+    reg.emplace<Destructible>(e, Destructible{.asset = "plank", .strength = 100.0f, .spread = 0.01f, .anchor = Destructible::Anchor::None, .effect = ""});
+    w.steps(2);
+    (void)w.sub->damage(e, {0, 2.0f, 0.9f}, 101.0f); // just enough: one piece off, the rest one chunk
+    // Where the pieces' corners are now, in the world (before anything moves).
+    Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+    for (auto [c, chunk] : reg.view<const DebrisChunk>().each()) {
+        const Matrix m = hierarchy::worldMatrix(reg, c);
+        for (const uint16_t i : chunk.pieces)
+            for (const Vector3 p : chunk.fracture->geometry.pieces[i].hull) {
+                const Vector3 wp = reg.all_of<DebrisBit>(c) ? Vector3Transform(Vector3Subtract(p, chunk.fracture->geometry.pieces[i].center), m) : Vector3Transform(p, m);
+                lo = Vector3Min(lo, wp), hi = Vector3Max(hi, wp);
+            }
+    }
+    std::printf("     turned plank's pieces span x %.2f..%.2f  y %.2f..%.2f  z %.2f..%.2f (was x -0.25..0.25, y 1.5..2.5, z -1..1)\n", lo.x, hi.x, lo.y, hi.y, lo.z, hi.z);
+    check(std::fabs(lo.x + 0.25f) < 0.05f && std::fabs(hi.x - 0.25f) < 0.05f && std::fabs(lo.z + 1.0f) < 0.05f && std::fabs(hi.z - 1.0f) < 0.05f,
+          "a turned, stretched Destructible's pieces sit exactly where it was");
+}
+
 /// The Demo's bomb.swag in a game session: lit from the start, it goes off, breaks the crate, throws the box.
 void bomb() {
     World w;
@@ -514,6 +546,7 @@ int main() {
     }
     inScene();
     spawned();
+    turned();
     bomb();
     sledgehammer();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

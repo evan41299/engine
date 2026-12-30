@@ -19,7 +19,8 @@ struct FieldInfo {
     float speed = 0;                        ///< drag speed (0 = a sensible default)
     const char* tip = nullptr;              ///< tooltip
     std::span<const char* const> names {};  ///< for enums: the value names, in order ("walk", "run")
-    const char* hint = nullptr;             ///< a string's special editor: "call:<ref field>" picks a function of that entity
+    const char* hint = nullptr;             ///< a string's special editor: "call:<ref field>" picks a function of that entity;
+                                            ///< "asset:<.ending>" picks a project file whose name ends so (browse to, drag in)
 };
 
 class Fields;

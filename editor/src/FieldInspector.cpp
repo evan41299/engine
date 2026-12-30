@@ -12,6 +12,7 @@
 
 #include <engine/scene/Scene.hpp>
 
+#include "AssetPicker.hpp"
 #include "Assets.hpp"
 #include "PropertyEdit.hpp"
 
@@ -89,6 +90,14 @@ struct Drawer final : Fields {
                     ImGui::EndCombo();
                 }
                 return edited;
+            });
+        } else if (hint.starts_with("asset:")) { // a project file by its name's ending: the asset picker (browse to, drop)
+            static constexpr AssetKind kOther[] = {AssetKind::Other};
+            const std::string suffix(hint.substr(6));
+            changed |= wrap(n, [&]() -> bool {
+                // (the picker lists the project's files; the manager is only read)
+                return assetField(label(n).c_str(), v, {.kinds = kOther, .engineContent = false, .none = "None", .suffix = suffix},
+                                  const_cast<eng::AssetManager&>(scene.assets()));
             });
         } else {
             changed |= wrap(n, [&] { return ImGui::InputText(label(n).c_str(), &v); });

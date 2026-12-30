@@ -1,5 +1,7 @@
 #include "engine/scene/Hierarchy.hpp"
 
+#include <cmath>
+
 #include <algorithm>
 
 #include <raymath.h>
@@ -72,12 +74,26 @@ Matrix worldMatrix(const entt::registry& reg, entt::entity e, float alpha) {
     return m;
 }
 
-Pose worldPose(const entt::registry& reg, entt::entity e, float alpha) {
+namespace {
+/// A TRS matrix back into position, rotation and scale, by its columns (its axes): raymath's MatrixDecompose takes
+/// the scale from its rows, which swaps a non-uniform scale around under a rotation (a plank turned 90 degrees came
+/// back turned 90 degrees more).
+Pose decompose(const Matrix& m) {
+    Vector3 x{m.m0, m.m1, m.m2}, y{m.m4, m.m5, m.m6}, z{m.m8, m.m9, m.m10};
     Pose pose;
-    MatrixDecompose(worldMatrix(reg, e, alpha), &pose.position, &pose.rotation, &pose.scale);
-    pose.rotation = QuaternionNormalize(pose.rotation);
+    pose.position = {m.m12, m.m13, m.m14};
+    pose.scale = {Vector3Length(x), Vector3Length(y), Vector3Length(z)};
+    if (Vector3DotProduct(Vector3CrossProduct(x, y), z) < 0.0f) pose.scale.x = -pose.scale.x; // mirrored
+    const auto unit = [](Vector3 v, float s) { return std::fabs(s) > 1e-8f ? Vector3Scale(v, 1.0f / s) : v; };
+    x = unit(x, pose.scale.x), y = unit(y, pose.scale.y), z = unit(z, pose.scale.z);
+    Matrix r = MatrixIdentity();
+    r.m0 = x.x, r.m1 = x.y, r.m2 = x.z, r.m4 = y.x, r.m5 = y.y, r.m6 = y.z, r.m8 = z.x, r.m9 = z.y, r.m10 = z.z;
+    pose.rotation = QuaternionNormalize(QuaternionFromMatrix(r));
     return pose;
 }
+} // namespace
+
+Pose worldPose(const entt::registry& reg, entt::entity e, float alpha) { return decompose(worldMatrix(reg, e, alpha)); }
 
 void setWorldPosition(entt::registry& reg, entt::entity e, Vector3 position) {
     auto* t = reg.try_get<TransformComponent>(e);
@@ -105,8 +121,8 @@ void setWorldMatrix(entt::registry& reg, entt::entity e, const Matrix& world) {
     if (!t) return;
     const entt::entity p = parentOf(reg, e);
     const Matrix local = p == entt::null ? world : MatrixMultiply(world, MatrixInvert(worldMatrix(reg, p)));
-    MatrixDecompose(local, &t->position, &t->rotation, &t->scale);
-    t->rotation = QuaternionNormalize(t->rotation);
+    const Pose pose = decompose(local);
+    t->position = pose.position, t->rotation = pose.rotation, t->scale = pose.scale;
 }
 
 bool attach(entt::registry& reg, entt::entity child, entt::entity parent) {

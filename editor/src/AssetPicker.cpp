@@ -71,7 +71,8 @@ std::string acceptAssetDrop(const AssetQuery& q) {
     if (const ImGuiPayload* p = ImGui::GetDragDropPayload(); p && p->IsDataType(kAssetPayload)) {
         const std::string key = static_cast<const char*>(p->Data);
         const bool kindOk = std::ranges::find(q.kinds, kindOf(key, false)) != q.kinds.end();
-        const bool placeOk = (q.under.empty() || key.starts_with(q.under)) && (q.engineContent || !key.starts_with("engine:"));
+        const bool placeOk = (q.under.empty() || key.starts_with(q.under)) && (q.engineContent || !key.starts_with("engine:")) &&
+                             (q.suffix.empty() || key.ends_with(q.suffix));
         if (kindOk && placeOk && ImGui::AcceptDragDropPayload(kAssetPayload)) result = key;
     }
     ImGui::EndDragDropTarget();
@@ -102,7 +103,7 @@ bool assetPickerPopup(const char* popupId, std::string& key, const AssetQuery& q
         if (searchMatches(extra, s.search)) choices.push_back({std::string(extra), std::string(extra), "", kindOf(extra, false)});
     const bool engine = q.engineContent && (*gShowEngine || q.engineAlways);
     for (const AssetEntry& e : s.catalog) {
-        if (!fitsSlot(e, q.kinds, q.under, engine) || !searchMatches(e.key, s.search)) continue;
+        if (!fitsSlot(e, q.kinds, q.under, engine, q.suffix) || !searchMatches(e.key, s.search)) continue;
         const size_t slash = e.key.find_last_of('/');
         choices.push_back({e.key, e.name, slash == std::string::npos ? std::string() : e.key.substr(0, slash), e.kind});
     }

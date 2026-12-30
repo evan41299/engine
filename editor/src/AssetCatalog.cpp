@@ -61,9 +61,10 @@ bool searchMatches(std::string_view key, std::string_view search) {
     return true;
 }
 
-bool fitsSlot(const AssetEntry& e, std::span<const AssetKind> kinds, std::string_view under, bool includeEngine) {
+bool fitsSlot(const AssetEntry& e, std::span<const AssetKind> kinds, std::string_view under, bool includeEngine, std::string_view suffix) {
     if (e.engine && !includeEngine) return false;
     if (!under.empty() && !e.key.starts_with(under)) return false;
+    if (!suffix.empty() && !e.key.ends_with(suffix)) return false;
     return std::ranges::find(kinds, e.kind) != kinds.end();
 }
 

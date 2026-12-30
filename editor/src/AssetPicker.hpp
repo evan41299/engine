@@ -23,6 +23,7 @@ struct AssetQuery {
     std::span<const std::string_view> extras{};  // non-file choices listed first, e.g. "builtin:cube"
     const char* none = nullptr;                  // offer a choice that clears the slot, labelled this
     std::string_view under{};                    // only keys under this folder (e.g. "scripts/")
+    std::string_view suffix{};                   // only names ending so (e.g. ".fracture.json": a kind of Other file)
 };
 
 /// A read-only field showing `shown` (or `key`, or `query.none` when empty) that opens the picker when

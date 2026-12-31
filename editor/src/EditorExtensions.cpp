@@ -28,6 +28,26 @@ std::vector<ProjectSettingsPage>& pageList() {
 uint64_t pageGeneration = 0;
 } // namespace
 
+namespace {
+std::vector<AssetOpener>& openerList() {
+    static std::vector<AssetOpener> list;
+    return list;
+}
+} // namespace
+
+void addAssetOpener(AssetOpener opener) {
+    removeAssetOpener(opener.suffix);
+    openerList().push_back(std::move(opener));
+}
+void removeAssetOpener(std::string_view suffix) {
+    std::erase_if(openerList(), [&](const AssetOpener& o) { return o.suffix == suffix; });
+}
+const AssetOpener* assetOpener(std::string_view key) {
+    for (const AssetOpener& o : openerList())
+        if (key.ends_with(o.suffix)) return &o;
+    return nullptr;
+}
+
 void addProjectSettingsPage(ProjectSettingsPage page) {
     removeProjectSettingsPage(page.name);
     pageList().push_back(std::move(page));

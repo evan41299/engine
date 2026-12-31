@@ -9,7 +9,9 @@
 #include <vector>
 
 #include <engine/game/Fields.hpp>
+#include <engine/scene/Cloud.hpp>
 #include <engine/scene/SceneSubsystem.hpp>
+#include <optional>
 
 #include "destruction/FractureAsset.hpp"
 
@@ -92,6 +94,9 @@ public:
     [[nodiscard]] FractureLibrary& library() noexcept { return library_; }
     [[nodiscard]] const DebrisSettings& debris() const noexcept { return debris_; }
     void setDebris(const DebrisSettings& s) noexcept { debris_ = s; }
+    /// Breaks puff this cloud effect instead of the asset's or the project's (the Fracture Editor previews unsaved
+    /// edits with it); nullopt: back to normal.
+    void setDustOverride(std::optional<CloudEffect> effect) { dustOverride_ = std::move(effect); }
     /// Loose debris chunks right now, and their pieces.
     [[nodiscard]] size_t chunks() const;
     [[nodiscard]] size_t loosePieces() const;
@@ -127,7 +132,8 @@ private:
     DebrisSettings debris_;
     float clock_ = 0.0f;
     bool started_ = false;
-    bool crumbling_ = false; // shatter() is crumbling a settled chunk: all its pieces, gently, a little dust // the level's own Destructibles are marked LevelOriginal
+    bool crumbling_ = false;
+    std::optional<CloudEffect> dustOverride_; // shatter() is crumbling a settled chunk: all its pieces, gently, a little dust // the level's own Destructibles are marked LevelOriginal
     uint64_t breaks_ = 0;
 };
 

@@ -156,6 +156,7 @@ void EditorLayer::onAttach(Application& app) {
     };
     ctx_->remote.counts = [this](int member) { return std::pair{coopHistory_.undoCount(member), coopHistory_.redoCount(member)}; };
     ctx_->editCloud = [this](const std::string& key) { cloud_.open(key); };
+    ctx_->projectSettings = &project_.settings;
     ctx_->openSequence = [this](const std::string& key) {
         sequencer_.open(*ctx_, key);
         ctx_->openPanel("Sequencer");
@@ -229,6 +230,10 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     setMode(modeName_); // the starting mode for real (mode_ was a blank placeholder: Selection's M did nothing until you switched modes)
     if (std::filesystem::exists(project_.startupScenePath(), ec)) loadScene(project_.startupScenePath());
     else newScene();
+    // ENGINE_OPEN_ASSET=<key>: open that asset in its editor (a plugin's too) as the project opens (handy with --frames
+    // --screenshot to look at a window from a script).
+    if (const char* key = std::getenv("ENGINE_OPEN_ASSET"))
+        if (const auto* opener = editor::extensions::assetOpener(key)) opener->open(*ctx_, key);
     return true;
 }
 

@@ -1279,6 +1279,14 @@ Breakable props and walls are a plugin (`plugins/Destruction`, on by default). T
   drag **Explode** to see the pieces; **Space** resets, **R** reseeds. The preview runs in its own physics world: the
   level isn't touched. **Save** writes the asset beside the model and makes the entity Destructible (adding a body if it
   has none). With a gamepad: D-pad up/down picks a row, left/right changes it, **A** presses, **X** smashes, **Y** shatters.
+- **The Fracture Editor** (a window: double-click a `.fracture.json` in the Content Browser, or Fracture mode's **Edit**):
+  everything about how a thing breaks in one place. Left, a live preview: the mesh standing on a floor in a little
+  world of its own, drawn by the real renderer and broken by the real runtime (chunks, bits, dust, settling, the
+  project's debris settings); drag to orbit, wheel to zoom, click the mesh to set where it's hit, **Smash**, **Shatter**,
+  **Explode**, **Reset**. Right: source model and the size it's cut at, pattern presets, cells, pieces, seed, grain,
+  inside colour; its **Dust**, a cloud effect whose values you tune right there (live in the preview; Save writes the
+  cloud, or gives the asset its own copy when it was the engine's); and Strength / Spread / Impact / Anchored to try it
+  with. `ENGINE_OPEN_ASSET=<key>` opens an asset in its editor as the editor starts.
 - **Destructible** (a component): its asset, **Strength** (joules of impact to break: a 1 kg ball at 17 m/s is 150),
   **Spread** (how much comes loose at once) and **Anchor** (Ground: the bottom row holds on, for walls with a static
   body). Until it breaks it's the plain entity it was: one mesh, one collider, one draw; Box3D only reports its hard hits.

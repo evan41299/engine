@@ -402,7 +402,7 @@ void DestructionSubsystem::moveBits(float dt) {
 void DestructionSubsystem::puffDust(const BuiltFracture& f, const std::string& effect, Vector3 at, float across, float share, float duration, Vector3 velocity) {
     // The asset's own cloud effect, else the project's dust (Project Settings), else the engine's.
     const bool own = effect.ends_with(CloudEffect::kExtension);
-    std::optional<CloudEffect> e = own ? clouds::get(scene_.assets(), effect) : std::nullopt;
+    std::optional<CloudEffect> e = dustOverride_ ? dustOverride_ : own ? clouds::get(scene_.assets(), effect) : std::nullopt;
     if (!e && !debris_.dust.empty()) e = clouds::get(scene_.assets(), debris_.dust);
     CloudEffect c = e.value_or(clouds::dust(scene_.assets()));
     if (debris_.dustTint && !own) c.color = dustColor(f);

@@ -27,6 +27,7 @@
 #include "EditorExtensions.hpp"
 #include "EditorMode.hpp"
 #include "AssetPicker.hpp"
+#include "FractureEditor.hpp"
 #include "Hiding.hpp"
 
 #include <raymath.h>
@@ -362,6 +363,12 @@ private:
         ImGui::SameLine();
         if (ImGui::Button("Save")) save(ctx);
         row(RSave);
+        ImGui::SameLine();
+        if (ImGui::Button("Edit")) {
+            save(ctx);
+            destruction_editor::open(ctx, path_);
+        }
+        ImGui::SetItemTooltip("Save, then open it in the Fracture Editor: a preview of its own, its dust, every setting");
         if (built_)
             ImGui::TextDisabled("%zu pieces, %zu bonds, cut in %.0f ms%s", built_->count(), built_->geometry.bonds.size(), cutMs_,
                                 hasImpact_ ? "" : " | click the mesh: where it's hit");
@@ -512,8 +519,13 @@ struct DestructionEditorModule final : eng::plugins::Module {
         editor::extensions::addMode({"Fracture", 6, "Break meshes into pieces: presets, smash and shatter previews, then Save makes them Destructible",
                                      [] { return std::make_unique<FractureMode>(); }});
         editor::extensions::addProjectSettingsPage({"Physics", "Destruction", "debris fracture break pieces fade stay destructible", settingsPage});
+        editor::extensions::addPanel({destruction_editor::kPanel, destruction_editor::draw});
+        editor::extensions::addAssetOpener({FractureAsset::kExtension, destruction_editor::open});
     }
     void shutdown() override {
+        editor::extensions::removeAssetOpener(FractureAsset::kExtension);
+        editor::extensions::removePanel(destruction_editor::kPanel);
+        destruction_editor::close();
         editor::extensions::removeMode("Fracture");
         editor::extensions::removeProjectSettingsPage("Destruction");
     }

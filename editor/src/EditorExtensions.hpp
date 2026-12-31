@@ -52,6 +52,16 @@ void addTicker(Ticker ticker);
 void removeTicker(std::string_view name);
 [[nodiscard]] const std::vector<Ticker>& tickers();
 
+/// Opens an asset type the editor doesn't know (by its name's ending) when it's double-clicked in the Content Browser.
+struct AssetOpener {
+    std::string suffix; // ".fracture.json"
+    std::function<void(EditorContext&, const std::string& key)> open;
+};
+void addAssetOpener(AssetOpener opener);
+void removeAssetOpener(std::string_view suffix);
+/// The opener for `key`, if a plugin registered one.
+[[nodiscard]] const AssetOpener* assetOpener(std::string_view key);
+
 /// A page in Project Settings (a plugin's own project-wide settings: keep them in settings.plugins[<plugin>]).
 struct ProjectSettingsPage {
     std::string group;    // heading on the left ("Physics", "Rendering", or the plugin's own)

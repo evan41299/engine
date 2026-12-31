@@ -17,6 +17,7 @@ namespace eng {
 class Scene;
 class ScriptSystem;
 class MaterialLibrary;
+struct ProjectSettings;
 } // namespace eng
 
 class EditActions;
@@ -59,6 +60,8 @@ struct EditorContext {
     std::function<void(const std::string& key)> openSequence;
     /// Opens a cloud effect (.cloud.json, asset key) in the Cloud Effect editor.
     std::function<void(const std::string& key)> editCloud;
+    /// The open project's settings (as saved; null with no project).
+    const eng::ProjectSettings* projectSettings = nullptr;
     /// Someone editing the level from outside the editor's window (the Web Edit plugin), as a co-op
     /// player would: their own undo and redo (members from 100 up; pads are 0-3), and hands off what
     /// a controller is holding.

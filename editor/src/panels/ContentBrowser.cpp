@@ -1,6 +1,7 @@
 #include "../ui/NumberFields.hpp"
 #include "panels/ContentBrowser.hpp"
 #include "../ModelMaterial.hpp"
+#include "../EditorExtensions.hpp"
 #include "../NameCheck.hpp"
 #include <engine/assets/Gltf.hpp>
 #include <engine/scene/Cloud.hpp>
@@ -206,6 +207,10 @@ void ContentBrowser::open(EditorContext& ctx, const Item& item) {
         if (ctx.openSequence) ctx.openSequence(relative(item.path));
         break;
     default:
+        if (const auto* opener = editor::extensions::assetOpener(item.name)) { // a plugin's asset type
+            opener->open(ctx, relative(item.path));
+            break;
+        }
         if (item.name.ends_with(eng::CloudEffect::kExtension) && ctx.editCloud) {
             ctx.editCloud(relative(item.path));
             break;

@@ -153,6 +153,9 @@ public:
     [[nodiscard]] float mass(BodyId id) const noexcept;
     void setVelocity(BodyId id, Vec3f v) noexcept;
     void setAngularVelocity(BodyId id, Vec3f w) noexcept; // rad/s, world
+    [[nodiscard]] bool awake(BodyId id) const noexcept;
+    /// Static, kinematic or dynamic from now on (a settled pile made static costs nothing; woken: dynamic again).
+    void setType(BodyId id, BodyType type) noexcept;
     /// Report (or stop reporting) this body's hard impacts: hits().
     void setHitEvents(BodyId id, bool on) noexcept;
     /// Report (or stop reporting) when this body starts touching something: contactsBegan. Off by default,

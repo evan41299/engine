@@ -45,6 +45,8 @@ struct DebrisChunk {
     float sink = 0.0f;     // fading, a big piece: how far it sinks into the ground
     uint32_t wreck = 0;    // the broken thing it's part of, drawn in one go (DestructionSubsystem::collectDraws); 0: its own Piece entities
     Matrix offset{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; // its pieces' place from the entity (a bit turns about its middle)
+    float asleep = 0.0f;   // s its body has been asleep (or the bit at rest)
+    bool still = false;    // settled: a static body (or a bit at rest), drawn with the wreck's still pieces (cached shadows)
 };
 
 /// A Destructible that broke (runtime only): switched off (Inactive) while its pieces are out, and back as it was
@@ -73,6 +75,7 @@ struct DebrisSettings {
     float smallSize = 0.2f;  ///< m: loose pieces smaller than this fly without collision (no body: cheap, they land on the ground below)
     float tinySize = 0.06f;  ///< m: loose pieces smaller than this are gone with the dust (never spawned)
     float hideUnder = 2.0f;  ///< pixels: pieces that would draw smaller than this on screen are left out (0: always drawn)
+    float stillAfter = 2.0f; ///< s asleep before a loose piece is set still: a static body, cached in the shadows (0: never); a blast or a break under it wakes it
     // How breaking throws pieces about.
     float kick = 1.0f;       ///< times how hard an impact throws the loose pieces (0: they just drop)
     float bounce = 0.05f;    ///< 0..1: how much pieces bounce off the ground and each other
@@ -153,12 +156,18 @@ private:
     struct Wreck {
         std::shared_ptr<const BuiltFracture> fracture;
         MeshRenderer look;           // the whole's, drawing the pieces model
+        MeshRenderer stillLook;      // the same, static: the settled pieces (in the cached shadow map)
+        uint64_t stillRevision = 0;  // changes whenever its still pieces do (re-caches their shadows)
+        std::vector<Matrix> still;   // this frame's still pieces (the others zero)
         Matrix rest{};               // the pieces model where the whole stood when it broke: the draw's transform (patterns stay put on the pieces)
         std::vector<Matrix> pieces;  // this frame's, from there (zero: not out, or gone)
     };
     std::unordered_map<uint32_t, Wreck> wrecks_;
     uint32_t nextWreck_ = 0;
     void dropUnusedWrecks();
+    /// Loose pieces asleep long enough go still (static); still ones near a blast or a break wake (what held them may be gone).
+    void settle(float dt);
+    void wake(Vector3 at, float radius);
 };
 
 namespace destruction {

@@ -484,6 +484,10 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     edit |= ImGui::SliderFloat("Hide Under", &s.hideUnder, 0.0f, 16.0f, "%.1f px");
     finished();
     ImGui::SetItemTooltip("Pieces that would draw smaller than this many pixels across are left out, far away (0: always drawn)");
+    edit |= ImGui::SliderFloat("Still After", &s.stillAfter, 0.0f, 10.0f, "%.1f s");
+    finished();
+    ImGui::SetItemTooltip("Loose pieces at rest this long go still: a static body and cached shadows, nearly free (0: never). "
+                          "A blast near them, or a break under them, sets them moving again");
 
     ImGui::SeparatorText("Throwing");
     edit |= ImGui::SliderFloat("Kick", &s.kick, 0.0f, 2.0f, "x%.2f");

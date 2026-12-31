@@ -55,6 +55,7 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
     s.smallSize = std::clamp(j.value("smallSize", s.smallSize), 0.0f, 10.0f);
     s.tinySize = std::clamp(j.value("tinySize", s.tinySize), 0.0f, 10.0f);
     s.hideUnder = std::clamp(j.value("hideUnder", s.hideUnder), 0.0f, 64.0f);
+    s.stillAfter = std::clamp(j.value("stillAfter", s.stillAfter), 0.0f, 600.0f);
     s.kick = std::clamp(j.value("kick", s.kick), 0.0f, 4.0f);
     s.bounce = std::clamp(j.value("bounce", s.bounce), 0.0f, 1.0f);
     s.settle = std::clamp(j.value("settle", s.settle), 0.0f, 10.0f);
@@ -69,7 +70,7 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
 
 std::string DebrisSettings::toJson() const {
     return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces},
-                {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
+                {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"stillAfter", stillAfter}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
                 {"dust", dust}, {"dustAmount", dustAmount}, {"dustSize", dustSize}, {"crumbleTime", crumbleTime}, {"dustTint", dustTint}}.dump();
 }
 
@@ -159,6 +160,7 @@ bool DestructionSubsystem::breakable(entt::entity e) const {
 void DestructionSubsystem::explosion(Vector3 at, float radius, float energy) {
     auto& reg = scene_.registry();
     PhysicsWorld& physics = scene_.physics();
+    wake(at, radius); // settled rubble in the blast flies again
     std::vector<entt::entity> hit;
     for (const uint32_t user : physics.overlapSphere(toPhys(at), radius))
         if (const auto e = static_cast<entt::entity>(user); breakable(e) && std::ranges::find(hit, e) == hit.end()) hit.push_back(e);
@@ -238,6 +240,46 @@ void DestructionSubsystem::afterPhysicsStep(float dt) {
         if (reg.valid(e)) (void)shatter(e, p.point, p.energy, Vector3Scale(p.into, std::min(p.speed * 0.25f, kMaxKick)), p.hitter, p.into, p.speed);
     moveBits(dt);
     fade(dt);
+    settle(dt);
+}
+
+void DestructionSubsystem::settle(float dt) {
+    if (debris_.stillAfter <= 0.0f) return;
+    auto& reg = scene_.registry();
+    PhysicsWorld& physics = scene_.physics();
+    // Which have rested long enough, all decided before any changes: making a body static wakes the rest of its sleeping
+    // island (Box3D), and a pile sleeps as one island, so the whole pile goes still in the same step.
+    std::vector<entt::entity> ready;
+    for (auto [e, c] : reg.view<DebrisChunk>().each()) {
+        if (c.still || c.anchored || c.fading >= 0.0f) continue;
+        const auto* body = reg.try_get<PhysicsBody>(e);
+        const auto* bit = reg.try_get<DebrisBit>(e);
+        const bool resting = body ? !physics.awake(body->id) : bit && bit->resting;
+        c.asleep = resting ? c.asleep + dt : 0.0f;
+        if (c.asleep >= debris_.stillAfter) ready.push_back(e);
+    }
+    for (const entt::entity e : ready) {
+        auto& c = reg.get<DebrisChunk>(e);
+        if (const auto* body = reg.try_get<PhysicsBody>(e)) physics.setType(body->id, BodyType::Static); // no solver, nothing wakes it
+        c.still = true;
+        if (const auto it = wrecks_.find(c.wreck); it != wrecks_.end()) ++it->second.stillRevision;
+    }
+}
+
+void DestructionSubsystem::wake(Vector3 at, float radius) {
+    auto& reg = scene_.registry();
+    PhysicsWorld& physics = scene_.physics();
+    for (auto [e, c, t] : reg.view<DebrisChunk, const TransformComponent>().each()) {
+        if (!c.still || Vector3Distance(t.position, at) > radius) continue;
+        c.still = false, c.asleep = 0.0f;
+        if (const auto* body = reg.try_get<PhysicsBody>(e)) physics.setType(body->id, BodyType::Dynamic);
+        if (auto* b = reg.try_get<DebrisBit>(e)) { // finds its ground again (what it lay on may be gone)
+            const auto hit = physics.raycast(toPhys(Vector3Add(t.position, {0, 0.05f, 0})), {0, -60.0f, 0});
+            b->ground = hit ? hit->point.y : t.position.y - 60.0f;
+            b->resting = false;
+        }
+        if (const auto it = wrecks_.find(c.wreck); it != wrecks_.end()) ++it->second.stillRevision;
+    }
 }
 
 bool DestructionSubsystem::damage(entt::entity e, Vector3 point, float energy, Vector3 push) {
@@ -269,7 +311,9 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
             MeshRenderer look = src.look;
             look.model = src.fracture->pieces, look.isStatic = false;
             const Matrix rest = MatrixMultiply(MatrixTranslate(-look.pivot.x, -look.pivot.y, -look.pivot.z), hierarchy::worldMatrix(reg, e));
-            wrecks_[src.wreck] = {src.fracture, look, rest, std::vector<Matrix>(src.fracture->count())};
+            MeshRenderer still = look;
+            still.isStatic = true;
+            wrecks_[src.wreck] = {src.fracture, look, still, 0, std::vector<Matrix>(src.fracture->count()), rest, std::vector<Matrix>(src.fracture->count())};
         }
     } else if (const auto* c = reg.try_get<DebrisChunk>(e)) {
         src = *c;
@@ -280,6 +324,8 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
     const BuiltFracture& f = *src.fracture;
     const hierarchy::Pose pose = hierarchy::worldPose(reg, e);
     const Vector3 scale = reg.all_of<DebrisChunk>(e) ? src.scale : pose.scale;
+    if (!crumbling_) // settled pieces on it or around it move again (what held them up may be going)
+        wake(pose.position, 0.5f * Vector3Length(Vector3Multiply(Vector3Subtract(f.geometry.max, f.geometry.min), scale)) + 1.0f);
     const Quaternion back = QuaternionInvert(pose.rotation);
     const auto toLocal = [&](Vector3 w) {
         const Vector3 v = Vector3RotateByQuaternion(Vector3Subtract(w, pose.position), back);
@@ -331,6 +377,7 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
                       .friction = src.friction,
                       .restitution = std::min(src.restitution, debris_.bounce),
                       .hitEvents = g.pieces.size() > 1,
+                      .sleepSpeed = g.anchored ? 0.0f : 0.15f, // debris settles (and so goes still) sooner than Box3D's 5 cm/s
                       .linearDamping = g.anchored ? 0.0f : debris_.settle * 0.5f,
                       .angularDamping = g.anchored ? 0.0f : debris_.settle,
                       .userData = entt::to_integral(chunk)};
@@ -568,10 +615,10 @@ void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<Sub
     struct Box {
         Vector3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
     };
-    std::unordered_map<uint32_t, Box> boxes;
+    std::unordered_map<uint32_t, Box> boxes, stillBoxes; // per wreck: its moving pieces', its still ones'
     const float tooSmall = debris_.hideUnder * view.pixelAngle; // radians across
     std::unordered_map<uint32_t, Matrix> fromRest; // per wreck: world back to where it broke
-    for (auto& [id, w] : wrecks_) std::ranges::fill(w.pieces, Matrix{}), fromRest[id] = MatrixInvert(w.rest);
+    for (auto& [id, w] : wrecks_) std::ranges::fill(w.pieces, Matrix{}), std::ranges::fill(w.still, Matrix{}), fromRest[id] = MatrixInvert(w.rest);
     for (auto [e, c] : reg.view<const DebrisChunk>(entt::exclude<Inactive, Hidden>).each()) {
         const auto it = wrecks_.find(c.wreck);
         if (it == wrecks_.end()) continue;
@@ -586,20 +633,29 @@ void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<Sub
             const Vector3 mid = Vector3Transform(pc.center, at);
             const Vector3 half = Vector3Scale(Vector3Subtract(pc.max, pc.min), 0.5f * s);
             const float r = std::max({half.x, half.y, half.z}) * 1.8f; // any turn of it
+            if (c.still) { // settled: the still draw (always all of it: its shadows stay cached however the camera moves)
+                w.still[i] = MatrixMultiply(at, fromRest[c.wreck]);
+                Box& sb = stillBoxes[c.wreck];
+                sb.lo = Vector3Min(sb.lo, Vector3SubtractValue(mid, r)), sb.hi = Vector3Max(sb.hi, Vector3AddValue(mid, r));
+                continue;
+            }
             // Too small to see from here (under hideUnder pixels across): left out, a zero matrix (and no shadow either).
             if (tooSmall > 0.0f && 2.0f * r < tooSmall * Vector3Distance(mid, view.viewer)) continue;
             w.pieces[i] = MatrixMultiply(at, fromRest[c.wreck]); // the draw puts it back at `at` (rest, then this)
             b.lo = Vector3Min(b.lo, Vector3SubtractValue(mid, r)), b.hi = Vector3Max(b.hi, Vector3AddValue(mid, r));
         }
     }
-    for (const auto& [id, b] : boxes) {
-        if (b.lo.x > b.hi.x) continue; // every piece too small to see
-        const Wreck& w = wrecks_.at(id);
-        const Model* model = scene_.assets().get(w.look.model);
-        if (!model) continue;
-        out.push_back({&w.look, model, w.rest, Vector3Scale(Vector3Add(b.lo, b.hi), 0.5f), Vector3Scale(Vector3Subtract(b.hi, b.lo), 0.5f), 0,
-                       nullptr, w.pieces});
-    }
+    const auto emit = [&](const std::unordered_map<uint32_t, Box>& from, bool still) {
+        for (const auto& [id, b] : from) {
+            if (b.lo.x > b.hi.x) continue; // every piece too small to see
+            const Wreck& w = wrecks_.at(id);
+            const Model* model = scene_.assets().get(w.look.model);
+            if (!model) continue;
+            out.push_back({still ? &w.stillLook : &w.look, model, w.rest, Vector3Scale(Vector3Add(b.lo, b.hi), 0.5f), Vector3Scale(Vector3Subtract(b.hi, b.lo), 0.5f),
+                           still ? w.stillRevision : 0, nullptr, still ? std::span<const Matrix>(w.still) : std::span<const Matrix>(w.pieces)});
+        }
+    };
+    emit(boxes, false), emit(stillBoxes, true);
 }
 
 } // namespace eng

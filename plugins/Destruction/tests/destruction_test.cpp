@@ -530,6 +530,33 @@ void stacked() {
     check(std::fabs(rested - 3.0f) < 0.05f && now < 2.0f, "...and comes down when the bottom one breaks");
 }
 
+/// Settled debris goes still: a static body and its own static draw (shadows cached); a blast sets it moving again.
+void settled() {
+    World w;
+    FractureAsset asset;
+    asset.settings.pieces = 12;
+    (void)w.sub->library().buildFrom("crate", asset, box({0.5f, 0.5f, 0.5f}));
+    auto& reg = w.scene.registry();
+    const entt::entity crate = w.body("Crate", {0, 0.5f, 0}, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Dynamic, 400.0f);
+    reg.emplace<MeshRenderer>(crate);
+    reg.emplace<Destructible>(crate, Destructible{.asset = "crate", .strength = 10.0f, .spread = 1.0f, .anchor = Destructible::Anchor::None, .effect = ""});
+    w.steps(2);
+    (void)w.sub->damage(crate, {0, 0.9f, 0}, 2000.0f);
+    const auto still = [&] {
+        size_t n = 0;
+        for (auto [e, c] : reg.view<const DebrisChunk>().each()) n += c.still ? 1 : 0;
+        return n;
+    };
+    w.steps(60 * 6);
+    std::vector<SubsystemDraw> draws;
+    w.sub->collectDraws({}, draws);
+    const bool staticDraw = std::ranges::any_of(draws, [](const SubsystemDraw& d) { return d.renderer->isStatic && !d.pieces.empty(); });
+    std::printf("     %zu of %zu pieces still after 6 s, %d bodies awake\n", still(), reg.view<const DebrisChunk>().size(), w.scene.physics().awakeBodies());
+    check(still() > 0 && staticDraw && w.scene.physics().awakeBodies() == 0, "pieces at rest go still: static bodies, drawn in a static draw (cached shadows)");
+    w.scene.explode({0, 0.2f, 0}, 3.0f, 4000.0f);
+    check(still() == 0, "...and a blast among them sets them moving again");
+}
+
 void bomb() {
     World w;
     FractureAsset asset;
@@ -647,6 +674,9 @@ int main() {
         scene_subsystems::add("Destruction", [](Scene& s) { return std::make_unique<DestructionSubsystem>(s); });
         const DebrisSettings stay = debris(DebrisSettings::Keep::Stay, 8, 1, 0);
         bench("default sizes (bits < 20 cm, gone < 6 cm)", stay);
+        DebrisSettings moving = stay;
+        moving.stillAfter = 0.0f;
+        bench("...never still (settled stays dynamic)", moving);
         DebrisSettings real = stay;
         real.smallSize = real.tinySize = 0.0f;
         bench("every piece a body", real);
@@ -671,6 +701,7 @@ int main() {
     turned();
     cloudsAndThrowing();
     stacked();
+    settled();
     bomb();
     sledgehammer();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

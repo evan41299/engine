@@ -329,6 +329,15 @@ void PhysicsWorld::setAngularVelocity(BodyId id, Vec3f w) noexcept {
     withBody(id, [&](b3BodyId b) { b3Body_SetAngularVelocity(b, toB3v(w)); });
 }
 
+bool PhysicsWorld::awake(BodyId id) const noexcept {
+    const b3BodyId b = b3LoadBodyId(id);
+    return b3Body_IsValid(b) && b3Body_IsAwake(b);
+}
+
+void PhysicsWorld::setType(BodyId id, BodyType type) noexcept {
+    withBody(id, [type](b3BodyId b) { b3Body_SetType(b, static_cast<b3BodyType>(type)); });
+}
+
 std::optional<RayHit> PhysicsWorld::raycast(Vec3f origin, Vec3f translation) const noexcept { return raycast(origin, translation, 0); }
 
 namespace {

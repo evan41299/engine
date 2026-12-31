@@ -12,6 +12,7 @@
 #include "engine/render/GameView.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
+#include "engine/scene/Effect.hpp"
 #include "engine/scene/Particles.hpp"
 #include "engine/scene/Scene.hpp"
 #include "engine/scene/SceneSerializer.hpp"
@@ -114,6 +115,7 @@ void GameSession::frame(float dt) {
         seq::update(scene_, dt, [&](entt::entity e) { scripts_.entityEvent(e, "sequenceEnd"); }); // when me.sequenceEnd
     }
     particles::update(scene_.registry(), dt); // visual only: per frame, after systems moved things
+    effects::update(scene_, dt);              // particle systems start their emitters at their delays
 }
 
 int GameSession::addPlayer(PlayerDevices devices, std::optional<std::pair<Vector3, Quaternion>> at) {

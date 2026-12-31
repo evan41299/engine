@@ -1,8 +1,8 @@
 #pragma once
 // Cloud effects (<name>.cloud.json): billowing puffs of dust, smoke or steam, drawn by the weather's spray pool (one
-// instanced draw for all of them, lit, carried by the wind and eddies). An asset made and edited in the editor
-// (Content Browser > New Cloud Effect, double-click to edit and preview), played by world.effect("...cloud.json", x, y, z)
-// from scripts, Scene::puff from C++, and by the Destruction plugin where things break.
+// instanced draw for all of them, lit, carried by the wind and eddies). Usually an emitter of a particle system
+// (Effect.hpp, the Particle System editor); a .cloud.json on its own opens there too. Played by
+// world.effect("...cloud.json", x, y, z) from scripts, Scene::puff from C++, and by the Destruction plugin where things break.
 #include <filesystem>
 #include <optional>
 #include <string>

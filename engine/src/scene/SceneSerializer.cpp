@@ -89,6 +89,50 @@ template <class... C>
 struct ComponentList {};
 using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection, Streaming, ParticleEmitter, Light, PostProcess, SequencePlayer>;
 
+json writeEmitter(const ParticleEmitter& c) {
+    using P = ParticleEmitter;
+    return {{"playing", c.playing}, {"mode", c.mode == P::Mode::Burst ? "burst" : "continuous"}, {"rate", c.rate},
+            {"burstCount", c.burstCount}, {"burstInterval", c.burstInterval}, {"maxParticles", c.maxParticles},
+            {"shape", c.shape == P::Shape::Sphere ? "sphere" : c.shape == P::Shape::Box ? "box" : "point"}, {"radius", c.radius},
+            {"spread", c.spread}, {"speed", c.speed}, {"speedRandom", c.speedRandom}, {"lifetime", c.lifetime},
+            {"lifetimeRandom", c.lifetimeRandom}, {"gravity", c.gravity}, {"drag", c.drag}, {"sizeStart", c.sizeStart},
+            {"sizeEnd", c.sizeEnd}, {"sizeRandom", c.sizeRandom}, {"colorStart", c.colorStart}, {"colorEnd", c.colorEnd},
+            {"fadeIn", c.fadeIn}, {"fadeOut", c.fadeOut}, {"spin", c.spin}, {"worldSpace", c.worldSpace}, {"material", c.material},
+            {"duration", c.duration}, {"destroyWhenDone", c.destroyWhenDone}};
+}
+void readEmitter(const json& j, ParticleEmitter& c) {
+    using P = ParticleEmitter;
+    const auto num = [&](const char* k, auto& v, auto lo, auto hi) { v = std::clamp(j.value(k, v), decltype(v)(lo), decltype(v)(hi)); };
+    c.playing = j.value("playing", c.playing);
+    c.mode = j.value("mode", std::string{}) == "burst" ? P::Mode::Burst : P::Mode::Continuous;
+    const std::string shape = j.value("shape", std::string{});
+    c.shape = shape == "sphere" ? P::Shape::Sphere : shape == "box" ? P::Shape::Box : P::Shape::Point;
+    num("rate", c.rate, 0.0f, 100000.0f);
+    num("burstCount", c.burstCount, 0, 100000);
+    num("burstInterval", c.burstInterval, 0.0f, 3600.0f);
+    num("maxParticles", c.maxParticles, 1, 100000);
+    num("radius", c.radius, 0.0f, 1000.0f);
+    num("spread", c.spread, 0.0f, 180.0f);
+    num("speed", c.speed, 0.0f, 1000.0f);
+    num("speedRandom", c.speedRandom, 0.0f, 1.0f);
+    num("lifetime", c.lifetime, 0.01f, 600.0f);
+    num("lifetimeRandom", c.lifetimeRandom, 0.0f, 1.0f);
+    num("gravity", c.gravity, -10.0f, 10.0f);
+    num("drag", c.drag, 0.0f, 50.0f);
+    num("sizeStart", c.sizeStart, 0.0f, 10000.0f);
+    num("sizeEnd", c.sizeEnd, 0.0f, 10000.0f);
+    num("sizeRandom", c.sizeRandom, 0.0f, 1.0f);
+    num("fadeIn", c.fadeIn, 0.0f, 600.0f);
+    num("fadeOut", c.fadeOut, 0.0f, 600.0f);
+    num("spin", c.spin, -50.0f, 50.0f);
+    c.colorStart = j.value("colorStart", c.colorStart);
+    c.colorEnd = j.value("colorEnd", c.colorEnd);
+    c.worldSpace = j.value("worldSpace", c.worldSpace);
+    c.material = j.value("material", c.material);
+    num("duration", c.duration, 0.0f, 3600.0f);
+    c.destroyWhenDone = j.value("destroyWhenDone", c.destroyWhenDone);
+}
+
 /// Per-component encode/decode. Reads use value() defaults so older files stay loadable.
 struct Codec {
     AssetManager& assets;
@@ -263,49 +307,8 @@ struct Codec {
         c.functionIntensity = std::clamp(j.value("functionIntensity", c.functionIntensity), 0.0f, 1.0f);
     }
 
-    json write(const ParticleEmitter& c) const {
-        using P = ParticleEmitter;
-        return {{"playing", c.playing}, {"mode", c.mode == P::Mode::Burst ? "burst" : "continuous"}, {"rate", c.rate},
-                {"burstCount", c.burstCount}, {"burstInterval", c.burstInterval}, {"maxParticles", c.maxParticles},
-                {"shape", c.shape == P::Shape::Sphere ? "sphere" : c.shape == P::Shape::Box ? "box" : "point"}, {"radius", c.radius},
-                {"spread", c.spread}, {"speed", c.speed}, {"speedRandom", c.speedRandom}, {"lifetime", c.lifetime},
-                {"lifetimeRandom", c.lifetimeRandom}, {"gravity", c.gravity}, {"drag", c.drag}, {"sizeStart", c.sizeStart},
-                {"sizeEnd", c.sizeEnd}, {"sizeRandom", c.sizeRandom}, {"colorStart", c.colorStart}, {"colorEnd", c.colorEnd},
-                {"fadeIn", c.fadeIn}, {"fadeOut", c.fadeOut}, {"spin", c.spin}, {"worldSpace", c.worldSpace}, {"material", c.material},
-                {"duration", c.duration}, {"destroyWhenDone", c.destroyWhenDone}};
-    }
-    void read(const json& j, ParticleEmitter& c) const {
-        using P = ParticleEmitter;
-        const auto num = [&](const char* k, auto& v, auto lo, auto hi) { v = std::clamp(j.value(k, v), decltype(v)(lo), decltype(v)(hi)); };
-        c.playing = j.value("playing", c.playing);
-        c.mode = j.value("mode", std::string{}) == "burst" ? P::Mode::Burst : P::Mode::Continuous;
-        const std::string shape = j.value("shape", std::string{});
-        c.shape = shape == "sphere" ? P::Shape::Sphere : shape == "box" ? P::Shape::Box : P::Shape::Point;
-        num("rate", c.rate, 0.0f, 100000.0f);
-        num("burstCount", c.burstCount, 0, 100000);
-        num("burstInterval", c.burstInterval, 0.0f, 3600.0f);
-        num("maxParticles", c.maxParticles, 1, 100000);
-        num("radius", c.radius, 0.0f, 1000.0f);
-        num("spread", c.spread, 0.0f, 180.0f);
-        num("speed", c.speed, 0.0f, 1000.0f);
-        num("speedRandom", c.speedRandom, 0.0f, 1.0f);
-        num("lifetime", c.lifetime, 0.01f, 600.0f);
-        num("lifetimeRandom", c.lifetimeRandom, 0.0f, 1.0f);
-        num("gravity", c.gravity, -10.0f, 10.0f);
-        num("drag", c.drag, 0.0f, 50.0f);
-        num("sizeStart", c.sizeStart, 0.0f, 10000.0f);
-        num("sizeEnd", c.sizeEnd, 0.0f, 10000.0f);
-        num("sizeRandom", c.sizeRandom, 0.0f, 1.0f);
-        num("fadeIn", c.fadeIn, 0.0f, 600.0f);
-        num("fadeOut", c.fadeOut, 0.0f, 600.0f);
-        num("spin", c.spin, -50.0f, 50.0f);
-        c.colorStart = j.value("colorStart", c.colorStart);
-        c.colorEnd = j.value("colorEnd", c.colorEnd);
-        c.worldSpace = j.value("worldSpace", c.worldSpace);
-        c.material = j.value("material", c.material);
-        num("duration", c.duration, 0.0f, 3600.0f);
-        c.destroyWhenDone = j.value("destroyWhenDone", c.destroyWhenDone);
-    }
+    json write(const ParticleEmitter& c) const { return writeEmitter(c); }
+    void read(const json& j, ParticleEmitter& c) const { readEmitter(j, c); }
 
     json write(const Streaming& c) const { return {{"alwaysLoaded", c.alwaysLoaded}}; }
     void read(const json& j, Streaming& c) const { c.alwaysLoaded = j.value("alwaysLoaded", c.alwaysLoaded); }
@@ -838,6 +841,15 @@ std::string fieldsToJson(const std::function<void(Fields&)>& fields) {
     FieldWriter w;
     fields(w);
     return w.out.dump(2);
+}
+
+std::string emitterToJson(const ParticleEmitter& emitter) { return writeEmitter(emitter).dump(2); }
+
+bool emitterFromJson(std::string_view text, ParticleEmitter& emitter) {
+    const json j = json::parse(text, nullptr, false);
+    if (!j.is_object()) return false;
+    readEmitter(j, emitter);
+    return true;
 }
 
 bool fieldsFromJson(std::string_view text, const std::function<void(Fields&)>& fields) {

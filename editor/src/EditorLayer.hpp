@@ -39,7 +39,7 @@
 #include "PlayChanges.hpp"
 #include "Packager.hpp"
 #include "panels/MaterialPanel.hpp"
-#include "CloudPanel.hpp"
+#include "ParticleSystemEditor.hpp"
 #include "panels/ProfilerPanel.hpp"
 #include "panels/ContentBrowser.hpp"
 #include "panels/SettingsPanel.hpp"
@@ -293,7 +293,7 @@ private:
     CodeEditor code_;
     SettingsPanel settings_;
     MaterialPanel material_;
-    CloudPanel cloud_;
+    editor::ParticleSystemEditor effects_;
     RenderSettingsUI renderSettings_;
     std::vector<editor::SettingsPage> settingsPages_; // Project Settings' categories (built on first open)
     uint64_t settingsPagesGeneration_ = 0;

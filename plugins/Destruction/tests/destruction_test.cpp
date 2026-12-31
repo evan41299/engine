@@ -19,6 +19,7 @@
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/scene/Cloud.hpp>
+#include <engine/scene/Effect.hpp>
 #include <fstream>
 #include <engine/scene/Hierarchy.hpp>
 
@@ -497,6 +498,8 @@ void bomb() {
     const entt::entity b = w.body("Bomb", {0, 0.2f, 0}, ColliderShape::Sphere, {0.17f, 0.17f, 0.17f}, BodyType::Dynamic, 250.0f);
     reg.emplace<MeshRenderer>(b);
     reg.emplace<Script>(b, Script{"bomb.swag", {{"fuse", 0.5}, {"armed", true}}});
+    std::filesystem::create_directories(w.dir / "assets" / "effects"); // what it plays (world.effect reads the level's assets)
+    std::filesystem::copy_file(std::filesystem::path(DESTRUCTION_DEMO_ASSETS) / "effects" / "Boom.fx.json", w.dir / "assets" / "effects" / "Boom.fx.json");
     AudioEngine audio;
     Input players;
     ScriptSystem scripts(DESTRUCTION_DEMO_ASSETS, players, audio);
@@ -509,6 +512,7 @@ void bomb() {
     const float vx = reg.valid(target) && reg.all_of<PhysicsBody>(target) ? w.scene.physics().velocity(reg.get<PhysicsBody>(target).id).x : 0.0f;
     std::printf("     the bomb went off: crate broken %d, the box flies at %.1f m/s; errors %u\n", reg.all_of<Broken>(crate), -vx, scripts.errorCount());
     check(!reg.valid(b) && reg.all_of<Broken>(crate) && vx < -2.0f, "...then goes off: breaks the crate, throws the box, and it's gone");
+    check(!reg.view<const EffectPlayer>().empty(), "...in its Boom particle system (effects/Boom.fx.json)");
     session.stop();
     w.scene.setSimulating(false);
     check(!reg.all_of<Broken>(crate) && w.sub->chunks() == 0, "Stop puts the crate back");

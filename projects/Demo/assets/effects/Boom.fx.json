@@ -1,0 +1,168 @@
+{
+  "emitters": [
+    {
+      "name": "Flash",
+      "kind": "particles",
+      "enabled": true,
+      "offset": [
+        0,
+        0,
+        0
+      ],
+      "delay": 0.0,
+      "settings": {
+        "playing": true,
+        "mode": "burst",
+        "burstInterval": 0.0,
+        "destroyWhenDone": true,
+        "worldSpace": true,
+        "burstCount": 220,
+        "shape": "sphere",
+        "radius": 0.3,
+        "spread": 180,
+        "speed": 9,
+        "speedRandom": 0.5,
+        "drag": 3.0,
+        "gravity": -0.1,
+        "spin": 2.0,
+        "lifetime": 1.1,
+        "fadeIn": 0.0,
+        "fadeOut": 0.6,
+        "sizeStart": 0.9,
+        "sizeEnd": 0.2,
+        "colorStart": [
+          255,
+          240,
+          160,
+          255
+        ],
+        "colorEnd": [
+          255,
+          60,
+          10,
+          255
+        ],
+        "material": "engine:materials/ParticleFire.mat.json"
+      }
+    },
+    {
+      "name": "Sparks",
+      "kind": "particles",
+      "enabled": true,
+      "offset": [
+        0,
+        0.1,
+        0
+      ],
+      "delay": 0.0,
+      "settings": {
+        "playing": true,
+        "mode": "burst",
+        "burstInterval": 0.0,
+        "destroyWhenDone": true,
+        "worldSpace": true,
+        "burstCount": 160,
+        "spread": 70,
+        "speed": 9,
+        "speedRandom": 0.4,
+        "gravity": 1.0,
+        "drag": 0.2,
+        "lifetime": 1.7,
+        "fadeIn": 0.0,
+        "fadeOut": 0.4,
+        "sizeStart": 0.14,
+        "sizeEnd": 0.03,
+        "colorStart": [
+          255,
+          250,
+          200,
+          255
+        ],
+        "colorEnd": [
+          255,
+          120,
+          30,
+          255
+        ],
+        "material": "engine:materials/ParticleSpark.mat.json"
+      }
+    },
+    {
+      "name": "Smoke",
+      "kind": "cloud",
+      "enabled": true,
+      "offset": [
+        0,
+        0.3,
+        0
+      ],
+      "delay": 0.1,
+      "settings": {
+        "rate": 55,
+        "duration": 1.2,
+        "radius": 0.6,
+        "size": 0.5,
+        "growTo": 3.2,
+        "life": 5.0,
+        "lifeSpread": 0.3,
+        "outSpeed": 1.4,
+        "upSpeed": 1.2,
+        "rise": 0.6,
+        "drag": 1.2,
+        "wind": 1.4,
+        "carry": 0.3,
+        "color": [
+          60,
+          60,
+          64,
+          180
+        ],
+        "colorSpread": 0.25
+      }
+    },
+    {
+      "name": "Embers",
+      "kind": "particles",
+      "enabled": true,
+      "offset": [
+        0,
+        0.2,
+        0
+      ],
+      "delay": 0.25,
+      "settings": {
+        "playing": true,
+        "mode": "continuous",
+        "burstInterval": 0.0,
+        "destroyWhenDone": true,
+        "worldSpace": true,
+        "rate": 40,
+        "duration": 0.8,
+        "shape": "sphere",
+        "radius": 0.5,
+        "spread": 60,
+        "speed": 2.2,
+        "gravity": -0.15,
+        "drag": 0.6,
+        "lifetime": 2.5,
+        "fadeIn": 0.05,
+        "fadeOut": 0.8,
+        "sizeStart": 0.07,
+        "sizeEnd": 0.03,
+        "colorStart": [
+          255,
+          210,
+          120,
+          255
+        ],
+        "colorEnd": [
+          255,
+          70,
+          20,
+          255
+        ],
+        "material": "engine:materials/ParticleSpark.mat.json"
+      }
+    }
+  ]
+}

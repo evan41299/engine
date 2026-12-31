@@ -28,6 +28,8 @@
 #include <engine/project/Project.hpp>
 #include <engine/project/QuickMenu.hpp>
 #include <engine/render/Clouds.hpp>
+#include <engine/scene/Effect.hpp>
+#include <engine/scene/Particles.hpp>
 #include <engine/render/GameView.hpp>
 #include <engine/scene/Spline.hpp>
 #include <engine/render/MaterialLibrary.hpp>
@@ -2011,6 +2013,41 @@ void particlesDemo() {
 }
 #endif
 
+/// Particle systems (.fx.json): emitters start at their delays, the system goes once it has played out (or starts over).
+void particleSystems() {
+    Effect fx;
+    fx.emitters.push_back(EffectEmitter::sprites("Sparks", particles::oneShot(*particles::preset("Sparks"))));
+    fx.emitters.push_back(EffectEmitter::puffs("Smoke", CloudEffect{}));
+    fx.emitters.back().delay = 0.5f, fx.emitters.back().offset = {0, 1, 0};
+    fx.emitters.push_back(EffectEmitter::sprites("Off", ParticleEmitter{}));
+    fx.emitters.back().enabled = false; // a forever emitter, but off: doesn't count
+    const auto back = Effect::fromJson(fx.toJson());
+    check(back && back->emitters.size() == 3 && back->emitters[1].kind == EffectEmitter::Kind::Cloud && back->emitters[1].delay == 0.5f &&
+              back->emitters[1].offset.y == 1.0f && !back->emitters[2].enabled && back->emitters[0].particles.burstCount == fx.emitters[0].particles.burstCount,
+          "a particle system saves and loads (emitters, kinds, delays, offsets, settings)");
+    const float length = fx.length();
+    check(length > 2.0f && std::isfinite(length) && !std::isfinite(Effect{{EffectEmitter::sprites("Fire", *particles::preset("Fire"))}}.length()),
+          "its length: until the last particle and puff are gone (a forever emitter: forever)");
+
+    AssetManager assets{{}};
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const entt::entity player = effects::play(scene, std::make_shared<const Effect>(fx), {3, 0, 0});
+    const auto children = [&] { return hierarchy::childrenOf(reg, player).size(); };
+    check(reg.valid(player) && reg.all_of<Transient>(player) && children() == 1 && scene.clouds().empty(), "playing it starts what's due now (the sparks)");
+    const auto run = [&](float seconds) {
+        for (float t = 0; t < seconds; t += 0.05f) particles::update(reg, 0.05f), effects::update(scene, 0.05f), scene.tickClouds(0.05f);
+    };
+    run(0.6f);
+    check(scene.clouds().size() == 1 && scene.clouds()[0].at.y == 1.0f && scene.clouds()[0].at.x == 3.0f && particles::alive(reg) > 0,
+          "...the smoke puffs at its delay, at its offset");
+    run(length);
+    check(!reg.valid(player), "...and once it has played out, it's gone");
+    const entt::entity looping = effects::play(scene, std::make_shared<const Effect>(fx), {}, true);
+    run(length + 0.2f);
+    check(reg.valid(looping) && reg.get<EffectPlayer>(looping).age < 1.0f && hierarchy::childrenOf(reg, looping).size() == 1, "Loop: it starts over");
+}
+
 void particleEmitters() {
     using P = ParticleEmitter;
     AssetManager assets{{}};
@@ -2272,6 +2309,7 @@ int main() {
     assetCatalog();
     roundTrip();
     particleEmitters();
+    particleSystems();
     upgrades();
     inputs();
     players();

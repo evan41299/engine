@@ -58,8 +58,8 @@ struct EditorContext {
     std::unordered_set<uint64_t> hidden;
     /// Opens a sequence (asset key) in the Sequencer panel.
     std::function<void(const std::string& key)> openSequence;
-    /// Opens a cloud effect (.cloud.json, asset key) in the Cloud Effect editor.
-    std::function<void(const std::string& key)> editCloud;
+    /// Opens a particle system (.fx.json) or a cloud effect (.cloud.json), by asset key, in the Particle System editor.
+    std::function<void(const std::string& key)> editEffect;
     /// The open project's settings (as saved; null with no project).
     const eng::ProjectSettings* projectSettings = nullptr;
     /// Someone editing the level from outside the editor's window (the Web Edit plugin), as a co-op

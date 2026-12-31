@@ -4,7 +4,6 @@
 #include "sequencer/Sequencer.hpp"
 #include "EditorLayer.hpp"
 #include "Keymap.hpp"
-#include "CloudPanel.hpp"
 #include "ModelMaterial.hpp"
 #include "engine/scene/CameraLens.hpp"
 #include "EditorExtensions.hpp"
@@ -41,6 +40,7 @@
 #include <engine/core/Application.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
+#include <engine/scene/Effect.hpp>
 #include <engine/scene/Particles.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 
@@ -155,7 +155,7 @@ void EditorLayer::onAttach(Application& app) {
         return what;
     };
     ctx_->remote.counts = [this](int member) { return std::pair{coopHistory_.undoCount(member), coopHistory_.redoCount(member)}; };
-    ctx_->editCloud = [this](const std::string& key) { cloud_.open(key); };
+    ctx_->editEffect = [this](const std::string& key) { effects_.open(key); };
     ctx_->projectSettings = &project_.settings;
     ctx_->openSequence = [this](const std::string& key) {
         sequencer_.open(*ctx_, key);
@@ -232,8 +232,11 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     else newScene();
     // ENGINE_OPEN_ASSET=<key>: open that asset in its editor (a plugin's too) as the project opens (handy with --frames
     // --screenshot to look at a window from a script).
-    if (const char* key = std::getenv("ENGINE_OPEN_ASSET"))
-        if (const auto* opener = editor::extensions::assetOpener(key)) opener->open(*ctx_, key);
+    if (const char* key = std::getenv("ENGINE_OPEN_ASSET")) {
+        const std::string k = key;
+        if (const auto* opener = editor::extensions::assetOpener(k)) opener->open(*ctx_, k);
+        else if (k.ends_with(eng::Effect::kExtension) || k.ends_with(eng::CloudEffect::kExtension)) effects_.open(k);
+    }
     return true;
 }
 
@@ -622,7 +625,7 @@ void EditorLayer::onUpdate(float dt) {
     editor::syncHidden(*ctx_, playing()); // after undo/redo (entities remade), and off during Play
     // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
     if (scene_->skyPreview() && !playing()) scene_->advanceSky(dt);
-    if (!playing()) eng::particles::update(scene_->registry(), dt); // the editor previews emitters (Play: GameSession)
+    if (!playing()) eng::particles::update(scene_->registry(), dt), eng::effects::update(*scene_, dt); // the editor previews emitters (Play: GameSession)
     shortcuts();
 
     if (const std::string title = windowTitle(); title != osTitle_) {
@@ -1724,7 +1727,7 @@ void EditorLayer::onImGui() {
                {prefs.codeFontSize, static_cast<int>(prefs.codeTabSize), prefs.codeWhitespace, prefs.codeMiniMap, prefs.codeLight});
     settings_.draw(*workspace_, workspace_->open(Workspace::Settings));
     material_.draw(*ctx_, workspace_->open(Workspace::Material));
-    cloud_.draw(*ctx_, camera_.camera());
+    effects_.draw(*ctx_);
     if (!playing()) scene_->tickClouds(GetFrameTime()); // previews (Cloud Effect > Puff) puff and end outside Play too
     prefab_->draw(*ctx_, workspace_->open(Workspace::Prefab));
     drawStats();

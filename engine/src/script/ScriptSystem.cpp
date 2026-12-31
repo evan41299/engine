@@ -30,6 +30,7 @@
 #include "engine/game/Registry.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/Hierarchy.hpp"
+#include "engine/scene/Effect.hpp"
 #include "engine/scene/Particles.hpp"
 #include "engine/scene/Scene.hpp"
 #include "engine/scene/SceneSerializer.hpp"
@@ -1748,10 +1749,15 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           });
     W.add("effect", {Param("name", S), Param("x", F), Param("y", F), Param("z", F)}, "device",
           "Play a particle effect once at a position; it removes itself when done. A built-in one (Fire, Smoke, Sparks, Embers, Magic, Dust, "
-          "Confetti, Explosion, Poof), a prefab with a ParticleEmitter, or a cloud effect (\"effects/Smoke.cloud.json\", "
-          "\"engine:effects/Dust.cloud.json\": billowing puffs; returns null)",
+          "Confetti, Explosion, Poof), a prefab with a ParticleEmitter, a particle system (\"effects/Boom.fx.json\": its emitters "
+          "together, made in the Particle System editor) or a cloud effect (\"engine:effects/Dust.cloud.json\": billowing puffs; returns null)",
           [](Call& c) {
               auto& reg = c.reg();
+              if (c.str(0).ends_with(Effect::kExtension)) {
+                  auto fx = effects::get(c.sys.scene->assets(), c.str(0));
+                  if (!fx) return c.fail("There's no particle system '" + c.str(0) + "'");
+                  return c.retDevice(effects::play(*c.sys.scene, std::move(fx), c.vec(1)));
+              }
               if (c.str(0).ends_with(CloudEffect::kExtension)) {
                   const auto cloud = clouds::get(c.sys.scene->assets(), c.str(0));
                   if (!cloud) return c.fail("There's no cloud effect '" + c.str(0) + "'");

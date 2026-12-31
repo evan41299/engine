@@ -12,6 +12,7 @@ namespace eng {
 
 class Scene;
 class Fields;
+struct ParticleEmitter;
 
 /// JSON scene files: {"version":2,"world":{...},"entities":[{"Id":"00f3...","Tag":...,"Transform":{...},"Parent":"9a1c..."}]}.
 /// Every entity has its EntityId; "Parent" is the parent's id. Older files are upgraded on load
@@ -67,6 +68,9 @@ bool load(Scene& scene, const std::filesystem::path& file);
 /// same rules as game components in scenes, for small assets (cloud effects...).
 [[nodiscard]] std::string fieldsToJson(const std::function<void(Fields&)>& fields);
 bool fieldsFromJson(std::string_view text, const std::function<void(Fields&)>& fields);
+/// A ParticleEmitter's settings as in scenes, and back (missing keys keep their values; false: not a JSON object).
+[[nodiscard]] std::string emitterToJson(const ParticleEmitter& emitter);
+bool emitterFromJson(std::string_view text, ParticleEmitter& emitter);
 
 } // namespace scene_io
 } // namespace eng

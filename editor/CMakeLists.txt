@@ -1,6 +1,6 @@
 add_executable(editor
     src/main.cpp
-    src/CloudPanel.cpp
+    src/ParticleSystemEditor.cpp
     src/EditorLayer.cpp
     src/EditActions.cpp
     src/EditorExtensions.cpp
@@ -42,6 +42,8 @@ add_executable(editor
     src/RenderSettingsUI.cpp
     src/InputBindingsUI.cpp
     src/FieldInspector.cpp
+    src/EmitterFields.cpp
+    src/PreviewWorld.cpp
     src/code/Languages.cpp
     src/code/SwagAssist.cpp
     src/panels/HierarchyPanel.cpp

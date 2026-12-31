@@ -59,6 +59,7 @@ add_library(engine STATIC
     src/scene/Hierarchy.cpp
     src/scene/Particles.cpp
     src/scene/Cloud.cpp
+    src/scene/Effect.cpp
     src/scene/Scene.cpp
     src/scene/SceneSerializer.cpp
     src/scene/Sequence.cpp

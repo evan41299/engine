@@ -13,13 +13,14 @@
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <optional>
+#include <tuple>
 
 #include <imgui.h>
 
 #include <engine/assets/AssetManager.hpp>
 #include <engine/project/Project.hpp>
 #include <engine/render/MaterialLibrary.hpp>
-#include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/Cloud.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
@@ -30,7 +31,7 @@
 
 #include "AssetPicker.hpp"
 #include "FieldInspector.hpp"
-#include "RenderImage.hpp"
+#include "PreviewWorld.hpp"
 #include "panels/Panels.hpp"
 
 #include <raymath.h>
@@ -53,15 +54,13 @@ struct Editor {
     CloudEffect cloud;
     bool cloudDirty = false;
     // The preview: a little world of its own.
-    std::unique_ptr<Scene> world;
-    std::unique_ptr<RenderPipeline> pipeline;
+    std::unique_ptr<editor::PreviewWorld> view;
+    Scene* world = nullptr; // view's
     entt::entity whole = entt::null;
     std::vector<entt::entity> spread; // Explode's pieces
     std::shared_ptr<const BuiltFracture> built;
     bool rebuild = true;
     double cutMs = 0.0;
-    float yaw = 0.7f, pitch = 0.35f, distance = 3.0f;
-    Vector3 focus{};
     Vector3 impact{};
     bool hasImpact = false;
     float explode = 0.0f, impactScale = 4.0f, strength = 150.0f, spreadSetting = 0.35f;
@@ -96,16 +95,12 @@ DestructionSubsystem* runtime(Editor& ed) { return ed.world ? ed.world->subsyste
 
 /// The preview world: a floor, and the whole standing on it as a Destructible of the draft.
 void stage(Editor& ed, EditorContext& ctx) {
-    ed.world = std::make_unique<Scene>(ctx.scene.assets());
+    const auto keep = ed.view ? std::optional(std::tuple(ed.view->yaw, ed.view->pitch)) : std::nullopt;
+    ed.view = std::make_unique<editor::PreviewWorld>(ctx);
+    if (keep) std::tie(ed.view->yaw, ed.view->pitch) = *keep;
+    ed.world = &ed.view->scene();
     Scene& w = *ed.world;
     auto& reg = w.registry();
-    const entt::entity floor = w.create("Floor");
-    reg.get<TransformComponent>(floor).position = {0, -0.5f, 0};
-    reg.get<TransformComponent>(floor).scale = {40, 1, 40};
-    reg.emplace<MeshRenderer>(floor).model = ctx.scene.assets().model("builtin:cube");
-    reg.get<MeshRenderer>(floor).tint = {150, 150, 146, 255};
-    reg.emplace<Collider>(floor);
-    reg.emplace<RigidBody>(floor).type = BodyType::Static;
     ed.whole = w.create("Whole");
     reg.emplace<MeshRenderer>(ed.whole).model = ctx.scene.assets().model(ed.asset.model);
     reg.emplace<Collider>(ed.whole).shape = ColliderShape::Hull;
@@ -114,7 +109,6 @@ void stage(Editor& ed, EditorContext& ctx) {
     reg.emplace<Destructible>(ed.whole);
     ProjectSettings settings = ctx.projectSettings ? *ctx.projectSettings : ProjectSettings{};
     if (DestructionSubsystem* sub = runtime(ed)) sub->configure(settings);
-    if (!ed.pipeline && ctx.materials) ed.pipeline = std::make_unique<RenderPipeline>(*ctx.materials), ed.pipeline->configure(settings);
     w.setSimulating(true);
     ed.broken = false;
 }
@@ -152,8 +146,7 @@ void recut(Editor& ed, EditorContext& ctx) {
     if (ed.built) {
         const Vector3 lo = Vector3Multiply(ed.built->geometry.min, ed.asset.scale), hi = Vector3Multiply(ed.built->geometry.max, ed.asset.scale);
         t.position = {0, -lo.y, 0};
-        ed.focus = {0, (hi.y - lo.y) * 0.5f, 0};
-        ed.distance = std::clamp(Vector3Distance(lo, hi) * 1.6f, 1.0f, 60.0f);
+        ed.view->frame({0, (hi.y - lo.y) * 0.5f, 0}, Vector3Distance(lo, hi) * 0.5f);
     }
     auto& d = reg.get<Destructible>(ed.whole);
     d.asset = kDraft, d.strength = ed.strength, d.spread = ed.spreadSetting, d.anchor = ed.anchored ? Destructible::Anchor::Ground : Destructible::Anchor::None;
@@ -237,27 +230,14 @@ bool save(Editor& ed, EditorContext& ctx) {
 // ---- the window's halves ----
 
 void preview(Editor& ed, EditorContext& ctx, ImVec2 size) {
-    if (!ed.world || !ed.pipeline || size.x < 16 || size.y < 16) return ImGui::Dummy(size);
+    if (!ed.view) return ImGui::Dummy(size);
     ed.world->fixedUpdate(std::min(ImGui::GetIO().DeltaTime, 1.0f / 30.0f));
-    const Vector3 eye = Vector3Add(ed.focus, Vector3Scale({std::cos(ed.pitch) * std::sin(ed.yaw), std::sin(ed.pitch), std::cos(ed.pitch) * std::cos(ed.yaw)}, ed.distance));
-    const Camera3D cam{eye, ed.focus, {0, 1, 0}, 50.0f, CAMERA_PERSPECTIVE};
-    const int w = static_cast<int>(size.x), h = static_cast<int>(size.y);
-    const Texture2D& tex = ed.pipeline->render(*ed.world, 1.0f, cam, w, h);
-    const ImVec2 at = ImGui::GetCursorScreenPos();
-    renderImage(tex, size);
-    // Orbit (drag), zoom (wheel), click: where it's hit.
-    const bool hovered = ImGui::IsItemHovered();
-    const ImGuiIO& io = ImGui::GetIO();
-    if (hovered && (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f) || ImGui::IsMouseDragging(ImGuiMouseButton_Right, 1.0f))) {
-        ed.yaw -= io.MouseDelta.x * 0.01f;
-        ed.pitch = std::clamp(ed.pitch + io.MouseDelta.y * 0.01f, -0.2f, 1.45f);
-    }
-    if (hovered && io.MouseWheel != 0.0f) ed.distance = std::clamp(ed.distance * std::pow(0.88f, io.MouseWheel), 0.3f, 80.0f);
-    if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < 9.0f && !ed.broken) {
-        const Ray ray = GetScreenToWorldRayEx({io.MousePos.x - at.x, io.MousePos.y - at.y}, cam, w, h);
+    const editor::PreviewWorld::View v = ed.view->draw(size);
+    const ImVec2 at = v.at;
+    if (v.clicked && !ed.broken) { // where it's hit
         const auto& reg = ed.world->registry();
-        if (const auto hitAt = ed.world->physics().raycast({ray.position.x, ray.position.y, ray.position.z},
-                                                           {ray.direction.x * 200, ray.direction.y * 200, ray.direction.z * 200});
+        if (const auto hitAt = ed.world->physics().raycast({v.ray.position.x, v.ray.position.y, v.ray.position.z},
+                                                           {v.ray.direction.x * 200, v.ray.direction.y * 200, v.ray.direction.z * 200});
             hitAt && static_cast<entt::entity>(hitAt->userData) == ed.whole) {
             const auto& t = reg.get<TransformComponent>(ed.whole);
             ed.impact = Vector3Divide(Vector3Subtract({hitAt->point.x, hitAt->point.y, hitAt->point.z}, t.position), t.scale), ed.hasImpact = true;
@@ -266,8 +246,7 @@ void preview(Editor& ed, EditorContext& ctx, ImVec2 size) {
     }
     if (ed.hasImpact && !ed.broken) { // the red dot, drawn over the picture
         const auto& t = ed.world->registry().get<TransformComponent>(ed.whole);
-        const Vector2 s = GetWorldToScreenEx(Vector3Add(t.position, Vector3Multiply(ed.impact, t.scale)), cam, w, h);
-        ImGui::GetWindowDrawList()->AddCircleFilled({at.x + s.x, at.y + s.y}, 5.0f, IM_COL32(255, 70, 50, 255));
+        ImGui::GetWindowDrawList()->AddCircleFilled(v.onScreen(Vector3Add(t.position, Vector3Multiply(ed.impact, t.scale))), 5.0f, IM_COL32(255, 70, 50, 255));
     }
     // The toolbar over its top.
     ImGui::SetCursorScreenPos({at.x + 8, at.y + 8});
@@ -345,7 +324,7 @@ void properties(Editor& ed, EditorContext& ctx) {
     if (editor::drawFields(type, &ed.cloud, ctx.scene)) ed.cloudDirty = ed.dirty = true;
     if (ImGui::Button("Puff")) {
         Scene& w = *ed.world;
-        w.puff(ed.cloud, ed.focus);
+        w.puff(ed.cloud, ed.view->focus);
     }
     ImGui::SetItemTooltip("Just the dust, in the middle of the preview");
 
@@ -409,7 +388,7 @@ void draw(EditorContext& ctx, bool* visible) {
 
 void close() {
     Editor& ed = state();
-    ed.pipeline.reset(), ed.world.reset(), ed.built.reset(), ed.spread.clear();
+    ed.view.reset(), ed.world = nullptr, ed.built.reset(), ed.spread.clear();
 }
 
 } // namespace destruction_editor

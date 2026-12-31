@@ -52,8 +52,7 @@ void light()
 
 void boom()
     lit = false
-    world.effect("Explosion", me.x, me.y, me.z)
-    world.effect("Smoke", me.x, me.y + 0.3, me.z)
+    world.effect("effects/Boom.fx.json", me.x, me.y, me.z)   // flash, sparks, smoke, embers (Particle System editor)
     world.explode(me.x, me.y, me.z, radius, power)
     foreach p in world.players
         p.shake(0.7)

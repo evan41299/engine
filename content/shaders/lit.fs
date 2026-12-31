@@ -12,6 +12,8 @@ in vec3 vNormal;
 in vec3 vLocalNormal;
 in vec3 vObjectPos;
 flat in vec3 vObjectUp;
+in vec3 vPatternPos;
+in vec3 vPatternNormal;
 in vec2 vUV;
 in vec4 vColor;
 noperspective in vec2 vUVAffine;
@@ -33,6 +35,8 @@ void main() {
     i.localPos = vLocalPos;
     i.normal = normalize(gl_FrontFacing ? vNormal : -vNormal);
     i.localNormal = normalize(vLocalNormal);
+    i.patternPos = vPatternPos;
+    i.patternNormal = normalize(gl_FrontFacing ? vPatternNormal : -vPatternNormal);
     i.objectPos = vObjectPos;
     i.objectUp = vObjectUp;
     i.viewDir = normalize(viewPos - vWorldPos);

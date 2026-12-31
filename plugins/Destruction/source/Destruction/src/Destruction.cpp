@@ -38,7 +38,8 @@ void Destructible::fields(Fields& f) {
     f("asset", asset, {.tip = "Its fracture asset (.fracture.json): make one in Fracture mode (Shift+6)", .hint = "asset:.fracture.json"});
     f("strength", strength, {.min = 1, .max = 5000, .tip = "Joules of impact it takes to break (a 1 kg ball at 17 m/s is 150)"});
     f("spread", spread, {.min = 0, .max = 1, .tip = "How much comes loose at once, of its size, at just enough impact (more past that)"});
-    f("anchor", anchor, {.tip = "Ground: its bottom row holds on to the ground while the rest breaks off (walls; its body must be static)",
+    f("anchor", anchor, {.tip = "Ground: its bottom row holds on to the ground while the rest breaks off (walls; its body must be static). One that isn't on the ground "
+                                "(stacked on another breakable) rests on what's under it and comes down with it",
                          .names = anchors});
     f("effect", effect, {.tip = "Played where it breaks (a built-in effect or a prefab); empty: the fracture asset's"});
 }
@@ -109,6 +110,43 @@ void DestructionSubsystem::restoreAll() {
     started_ = false;
 }
 
+bool DestructionSubsystem::onTheGround(entt::entity e) {
+    auto& reg = scene_.registry();
+    const auto* d = reg.try_get<Destructible>(e);
+    const auto* mr = reg.try_get<MeshRenderer>(e);
+    const auto f = d && !d->asset.empty() ? library_.get(d->asset) : nullptr;
+    if (!f || !mr) return true; // can't tell: as it was made
+    // Down from its bottom face, a little: a middle and four points in from the corners.
+    const hierarchy::Pose pose = hierarchy::worldPose(reg, e);
+    const Vector3 lo = f->geometry.min, hi = f->geometry.max;
+    const auto toWorld = [&](float x, float z) {
+        const Vector3 l = Vector3Subtract({x, lo.y, z}, mr->pivot);
+        return Vector3Add(Vector3RotateByQuaternion(Vector3Multiply(l, pose.scale), pose.rotation), pose.position);
+    };
+    const Vector3 down = Vector3RotateByQuaternion({0, -1, 0}, pose.rotation);
+    for (const auto& [u, v] : {std::pair{0.5f, 0.5f}, {0.15f, 0.15f}, {0.85f, 0.15f}, {0.15f, 0.85f}, {0.85f, 0.85f}}) {
+        const Vector3 at = Vector3Subtract(toWorld(lo.x + (hi.x - lo.x) * u, lo.z + (hi.z - lo.z) * v), Vector3Scale(down, 0.05f));
+        const auto hit = scene_.physics().raycast(toPhys(at), toPhys(Vector3Scale(down, 0.2f)), entt::to_integral(e));
+        if (!hit) continue;
+        const auto under = static_cast<entt::entity>(hit->userData);
+        if (!reg.valid(under) || !reg.all_of<Destructible>(under)) return true; // the ground, or anything that isn't going to break
+    }
+    return false;
+}
+
+void DestructionSubsystem::holdOnlyOnTheGround() {
+    auto& reg = scene_.registry();
+    std::vector<entt::entity> loose;
+    for (auto [e, d, rb] : reg.view<const Destructible, const RigidBody>().each())
+        if (d.anchor == Destructible::Anchor::Ground && rb.type == BodyType::Static && !onTheGround(e)) loose.push_back(e);
+    for (const entt::entity e : loose) { // resting on another breakable (a floor duplicated on top of one), or in the air
+        reg.get<RigidBody>(e).type = BodyType::Dynamic; // Play only: the level comes back as it was saved at Stop
+        scene_.invalidateBody(e);
+        const auto* tag = reg.try_get<Tag>(e);
+        TraceLog(LOG_INFO, "DESTRUCTION: '%s' is anchored to the ground but isn't on it: it rests on what's under it", tag ? tag->name.c_str() : "?");
+    }
+}
+
 bool DestructionSubsystem::breakable(entt::entity e) const {
     const auto& reg = scene_.registry();
     if (!reg.valid(e) || reg.all_of<Inactive>(e)) return false;
@@ -153,6 +191,7 @@ void DestructionSubsystem::beforePhysicsStep(float) {
     if (!started_) { // the first step of Play: what's here now is the level's
         started_ = true;
         for (const entt::entity e : reg.view<const Destructible>()) reg.emplace_or_replace<LevelOriginal>(e);
+        holdOnlyOnTheGround();
     }
     std::vector<entt::entity> fresh;
     for (auto [e, d, body] : reg.view<const Destructible, const PhysicsBody>(entt::exclude<HitsOn, Broken>).each()) fresh.push_back(e);
@@ -228,7 +267,8 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
             src.wreck = ++nextWreck_;
             MeshRenderer look = src.look;
             look.model = src.fracture->pieces, look.isStatic = false;
-            wrecks_[src.wreck] = {src.fracture, look, std::vector<Matrix>(src.fracture->count())};
+            const Matrix rest = MatrixMultiply(MatrixTranslate(-look.pivot.x, -look.pivot.y, -look.pivot.z), hierarchy::worldMatrix(reg, e));
+            wrecks_[src.wreck] = {src.fracture, look, rest, std::vector<Matrix>(src.fracture->count())};
         }
     } else if (const auto* c = reg.try_get<DebrisChunk>(e)) {
         src = *c;
@@ -529,7 +569,8 @@ void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<Sub
         Vector3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
     };
     std::unordered_map<uint32_t, Box> boxes;
-    for (auto& [id, w] : wrecks_) std::ranges::fill(w.pieces, Matrix{});
+    std::unordered_map<uint32_t, Matrix> fromRest; // per wreck: world back to where it broke
+    for (auto& [id, w] : wrecks_) std::ranges::fill(w.pieces, Matrix{}), fromRest[id] = MatrixInvert(w.rest);
     for (auto [e, c] : reg.view<const DebrisChunk>(entt::exclude<Inactive, Hidden>).each()) {
         const auto it = wrecks_.find(c.wreck);
         if (it == wrecks_.end()) continue;
@@ -541,7 +582,7 @@ void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<Sub
         Box& b = boxes[c.wreck];
         for (const uint16_t i : c.pieces) {
             const fracture::Piece& pc = w.fracture->geometry.pieces[i];
-            w.pieces[i] = at;
+            w.pieces[i] = MatrixMultiply(at, fromRest[c.wreck]); // the draw puts it back at `at` (rest, then this)
             const Vector3 mid = Vector3Transform(pc.center, at);
             const Vector3 half = Vector3Scale(Vector3Subtract(pc.max, pc.min), 0.5f * s);
             const float r = std::max({half.x, half.y, half.z}) * 1.8f; // any turn of it
@@ -552,7 +593,7 @@ void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<Sub
         const Wreck& w = wrecks_.at(id);
         const Model* model = scene_.assets().get(w.look.model);
         if (!model) continue;
-        out.push_back({&w.look, model, MatrixIdentity(), Vector3Scale(Vector3Add(b.lo, b.hi), 0.5f), Vector3Scale(Vector3Subtract(b.hi, b.lo), 0.5f), 0,
+        out.push_back({&w.look, model, w.rest, Vector3Scale(Vector3Add(b.lo, b.hi), 0.5f), Vector3Scale(Vector3Subtract(b.hi, b.lo), 0.5f), 0,
                        nullptr, w.pieces});
     }
 }

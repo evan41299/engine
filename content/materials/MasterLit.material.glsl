@@ -56,8 +56,8 @@ float patternAt(vec3 p) {
 }
 
 void surface(SurfaceInput i, inout Surface s) {
-    vec3 p = (objectSpace ? i.localPos : i.worldPos) * patternScale + scroll * i.time;
-    vec3 n = objectSpace ? i.localNormal : i.normal;
+    vec3 p = (objectSpace ? i.localPos : i.patternPos) * patternScale + scroll * i.time; // (pieces of it broken: their own bit of it)
+    vec3 n = objectSpace ? i.localNormal : i.patternNormal;
     float h = clamp((patternAt(p) - 0.5) * contrast + 0.5, 0.0, 1.0);
     if (invertPattern) h = 1.0 - h;
 

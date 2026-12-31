@@ -24,7 +24,7 @@ struct Destructible {
     std::string asset;       ///< its fracture asset (.fracture.json)
     float strength = 150.0f; ///< joules of impact it takes to break (a 1 kg ball at 17 m/s; a 5 kg crate dropped 3 m)
     float spread = 0.35f;    ///< how much comes loose at once: of its size, at just enough impact (more past that)
-    Anchor anchor = Anchor::None; ///< Ground: the bottom row holds on to the ground (walls); None: it all falls (props)
+    Anchor anchor = Anchor::None; ///< Ground: the bottom row holds on to the ground (walls; static and not on the ground, e.g. on another one: it rests there); None: it all falls (props)
     std::string effect;      ///< played where it breaks; empty: the asset's
     void fields(Fields& f);
 };
@@ -126,6 +126,10 @@ public:
 private:
     struct Source; // what's breaking: a whole or a chunk
     [[nodiscard]] bool breakable(entt::entity e) const;
+    /// Anchor: Ground holds only what stands on the ground (anything that isn't Destructible): at Play start, a static
+    /// one that stands on another breakable (or on nothing) turns dynamic and rests there, so it comes down with it.
+    void holdOnlyOnTheGround();
+    [[nodiscard]] bool onTheGround(entt::entity e);
     bool shatter(entt::entity e, Vector3 point, float energy, Vector3 push, entt::entity hitter, Vector3 into, float speed);
     void spawnEffect(const std::string& name, Vector3 at);
     void spawnBit(const DebrisChunk& src, uint16_t piece, Vector3 at, Quaternion rot, Vector3 scale, Vector3 v0, Vector3 w0, Vector3 com0,
@@ -148,7 +152,8 @@ private:
     struct Wreck {
         std::shared_ptr<const BuiltFracture> fracture;
         MeshRenderer look;           // the whole's, drawing the pieces model
-        std::vector<Matrix> pieces;  // this frame's (zero: not out, or gone)
+        Matrix rest{};               // the pieces model where the whole stood when it broke: the draw's transform (patterns stay put on the pieces)
+        std::vector<Matrix> pieces;  // this frame's, from there (zero: not out, or gone)
     };
     std::unordered_map<uint32_t, Wreck> wrecks_;
     uint32_t nextWreck_ = 0;

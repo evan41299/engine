@@ -34,6 +34,8 @@ out vec3 vNormal;
 out vec3 vLocalNormal;
 out vec3 vObjectPos;     // object space in metres (the model's scale applied, not its rotation or position)
 flat out vec3 vObjectUp; // world up, in object space
+out vec3 vPatternPos;    // where world-space patterns are read: vWorldPos, except a broken thing's pieces keep their place in the whole
+out vec3 vPatternNormal;
 out vec2 vUV;
 out vec4 vColor;
 noperspective out vec2 vUVAffine; // vUV straight across the screen (Retro Precision: affine textures)
@@ -70,4 +72,10 @@ void main() {
     gl_Position = retroPosition(vertexPosition);
 #endif
     vUVAffine = vUV;
+#ifdef PIECES // the piece as it was in the whole (matModel: the whole when it broke): its pattern goes along with it
+    vPatternPos = (matModel * vec4(vertexPosition, 1.0)).xyz;
+    vPatternNormal = normalize(transpose(inverse(mat3(matModel))) * vertexNormal);
+#else
+    vPatternPos = vWorldPos, vPatternNormal = vNormal;
+#endif
 }

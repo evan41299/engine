@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <ranges>
 #include <set>
 
 #include <engine/assets/AssetManager.hpp>
@@ -485,6 +486,45 @@ void cloudsAndThrowing() {
 }
 
 /// The Demo's bomb.swag in a game session: lit from the start, it goes off, breaks the crate, throws the box.
+/// A storey duplicated on top of another: its walls, "anchored to the ground" but standing on the walls below, rest on
+/// them (dynamic) and come down when those break; the ground floor's hold.
+void stacked() {
+    World w;
+    FractureAsset asset;
+    asset.settings.pieces = 10;
+    (void)w.sub->library().buildFrom("wall", asset, box({0.5f, 0.5f, 0.5f}));
+    auto& reg = w.scene.registry();
+    const auto wall = [&](const char* name, float y) {
+        const entt::entity e = w.body(name, {0, y, 0}, ColliderShape::Box, {1.5f, 1.0f, 0.15f}, BodyType::Static, 1800.0f);
+        reg.get<TransformComponent>(e).scale = {3.0f, 2.0f, 0.3f};
+        reg.get<Collider>(e).halfExtents = {0.5f, 0.5f, 0.5f};
+        reg.emplace<MeshRenderer>(e);
+        reg.emplace<Destructible>(e, Destructible{.asset = "wall", .strength = 2000.0f, .spread = 0.3f, .anchor = Destructible::Anchor::Ground, .effect = ""});
+        return e;
+    };
+    const entt::entity low = wall("Low", 1.0f), high = wall("High", 3.0f);
+    w.steps(2);
+    check(reg.get<RigidBody>(low).type == BodyType::Static && reg.get<RigidBody>(high).type == BodyType::Dynamic,
+          "anchored to the ground: the bottom wall holds on, the one stacked on it rests on it instead");
+    w.steps(30);
+    const float rested = reg.get<TransformComponent>(high).position.y;
+    const Matrix whole = hierarchy::worldMatrix(reg, low);
+    (void)w.sub->damage(low, {0, 1.0f, 0.2f}, 2.0e6f); // all of it apart
+    std::vector<SubsystemDraw> draws;
+    w.sub->collectDraws({}, draws);
+    const auto same = [](const Matrix& a, const Matrix& b) {
+        const float *x = &a.m0, *y = &b.m0;
+        return std::ranges::all_of(std::views::iota(0, 16), [&](int k) { return std::fabs(x[k] - y[k]) < 1e-3f; });
+    };
+    const bool atRest = draws.size() == 1 && same(draws[0].transform, whole) &&
+                        std::ranges::all_of(draws[0].pieces, [&](const Matrix& m) { return m.m15 == 0.0f || same(m, MatrixIdentity()); });
+    check(atRest, "its pieces draw from where the whole stood (patterns stay on them as they fly): where they broke, they haven't moved yet");
+    w.steps(90);
+    const float now = reg.all_of<Broken>(high) ? 0.0f : reg.get<TransformComponent>(high).position.y;
+    std::printf("     the top wall rested at %.2f m; after the bottom one broke: %s %.2f m\n", rested, reg.all_of<Broken>(high) ? "broken," : "at", now);
+    check(std::fabs(rested - 3.0f) < 0.05f && now < 2.0f, "...and comes down when the bottom one breaks");
+}
+
 void bomb() {
     World w;
     FractureAsset asset;
@@ -625,6 +665,7 @@ int main() {
     spawned();
     turned();
     cloudsAndThrowing();
+    stacked();
     bomb();
     sledgehammer();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

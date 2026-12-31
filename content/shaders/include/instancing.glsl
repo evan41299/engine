@@ -27,6 +27,7 @@ vec2 instanceExtra() { return instanceData.zw; } // free per-instance values (pa
 in vec4 vertexBoneIds;
 uniform mat4 boneMatrices[128];
 mat4 pieceMatrix() { return boneMatrices[int(vertexBoneIds.x + 0.5)]; }
+// matModel: where the whole stood when it broke; patterns stay where they were on it (lit.vs: vPatternPos).
 mat4 modelMatrix() { return matModel * pieceMatrix(); }
 mat3 normalMatrix() {
     mat3 m = mat3(modelMatrix());

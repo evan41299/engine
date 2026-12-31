@@ -466,9 +466,14 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
             if (d.renderer->castShadow && !d.fadingOut && d.renderer->visibleTo != Visibility::Debug) {
                 ShadowRenderer::Caster& c = casters_.emplace_back(ShadowRenderer::Caster{d.coarse(), d.transform, d.renderer->isStatic, d.coarse(true)});
                 c.pieces = d.pieces;
-                if (d.ownBounds) // its sphere in model space (terrain transforms are translations)
-                    c.sphere = {d.center.x - d.transform.m12, d.center.y - d.transform.m13, d.center.z - d.transform.m14, Vector3Length(d.extent)},
+                if (d.ownBounds) { // its sphere in model space (Shadows places it with the transform, radius times its largest scale)
+                    const Matrix& t = d.transform;
+                    const float smallest = std::sqrt(std::min({t.m0 * t.m0 + t.m1 * t.m1 + t.m2 * t.m2, t.m4 * t.m4 + t.m5 * t.m5 + t.m6 * t.m6,
+                                                               t.m8 * t.m8 + t.m9 * t.m9 + t.m10 * t.m10}));
+                    const Vector3 mid = Vector3Transform(d.center, MatrixInvert(t));
+                    c.sphere = {mid.x, mid.y, mid.z, Vector3Length(d.extent) / std::max(smallest, 1e-4f)};
                     c.revision = d.revision;
+                }
                 if (materials_.movesVertices(d.renderer->material)) c.material = d.renderer->material;
             }
         if (weather_.active()) materials_.setWeather(weather_); // this frame's maps (the snow's tracks) for vertex sections in the shadow pass

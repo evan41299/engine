@@ -40,6 +40,7 @@
 #include "Packager.hpp"
 #include "panels/MaterialPanel.hpp"
 #include "ParticleSystemEditor.hpp"
+#include <engine/render/ShaderWarmup.hpp>
 #include "panels/ProfilerPanel.hpp"
 #include "panels/ContentBrowser.hpp"
 #include "panels/SettingsPanel.hpp"
@@ -294,6 +295,8 @@ private:
     SettingsPanel settings_;
     MaterialPanel material_;
     editor::ParticleSystemEditor effects_;
+    eng::ShaderWarmup warm_; // the open level's shaders, compiled behind an overlay as it opens
+    void shaderOverlay();
     RenderSettingsUI renderSettings_;
     std::vector<editor::SettingsPage> settingsPages_; // Project Settings' categories (built on first open)
     uint64_t settingsPagesGeneration_ = 0;

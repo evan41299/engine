@@ -282,6 +282,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     p.shader.locs[SHADER_LOC_MAP_DIFFUSE + kShadowSlot] = p.globals[ShadowMap]; // raylib binds it with the maps
     p.boundInstance = nullptr;
     p.boundFrame = 0;
+    p.warmed = false;
     ++p.revision;
     TraceLog(LOG_INFO, "MATERIAL: compiled '%s'%s (%zu parameters)", p.key.c_str(), p.instancedVariant ? " (instanced)" : p.depthVariant ? " (shadow depth)" : "", p.params.size());
     return p;
@@ -726,21 +727,42 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
     return bindProgram(p, inst, tint);
 }
 
+MaterialProgram* MaterialLibrary::piecesVariant(MaterialProgram& p) {
+    if (!p.valid) return nullptr;
+    if (!p.pieces || p.piecesFrom != p.revision) { // first use, or recompiled
+        if (!p.pieces) p.pieces = std::make_unique<MaterialProgram>();
+        MaterialProgram& v = *p.pieces;
+        v.key = p.key;
+        v.piecesVariant = true;
+        if (v.valid) gfx::unloadProgram(v.shader), v.valid = false;
+        compileInto(v, {});
+        p.piecesFrom = p.revision;
+    }
+    return p.pieces->valid ? p.pieces.get() : nullptr;
+}
+
 const Material& MaterialLibrary::bindPieces(std::string_view instanceKey, Color tint) {
     if (!scratch_.maps) scratch_ = LoadMaterialDefault();
     MaterialInstance* inst = nullptr;
     MaterialProgram* p = &resolve(instanceKey, inst);
-    if (p->valid && (!p->pieces || p->piecesFrom != p->revision)) { // first use, or recompiled
-        if (!p->pieces) p->pieces = std::make_unique<MaterialProgram>();
-        MaterialProgram& v = *p->pieces;
-        v.key = p->key;
-        v.piecesVariant = true;
-        if (v.valid) gfx::unloadProgram(v.shader), v.valid = false;
-        compileInto(v, {});
-        p->piecesFrom = p->revision;
-    }
-    if (p->pieces && p->pieces->valid) p = p->pieces.get();
+    if (MaterialProgram* v = piecesVariant(*p)) p = v;
     return bindProgram(p, inst, tint);
+}
+
+bool MaterialLibrary::warm(std::string_view instanceKey, MaterialVariant variant) {
+    MaterialInstance* inst = nullptr;
+    MaterialProgram& p = resolve(instanceKey, inst);
+    MaterialProgram* v = &p;
+    switch (variant) {
+    case MaterialVariant::Plain: break;
+    case MaterialVariant::Instanced: v = this->variant(p); break;
+    case MaterialVariant::Pieces: v = piecesVariant(p); break;
+    case MaterialVariant::Depth: v = depthVariant(p); break;
+    }
+    bool work = false;
+    if (v && v->valid && !v->warmed) warmUp(v->shader), v->warmed = work = true;
+    if (variant == MaterialVariant::Plain && p.movesVertices) work |= warm(instanceKey, MaterialVariant::Depth);
+    return work;
 }
 
 const Material& MaterialLibrary::bindProgram(MaterialProgram* p, MaterialInstance* inst, Color tint) {

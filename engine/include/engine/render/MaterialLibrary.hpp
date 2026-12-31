@@ -21,6 +21,7 @@
 #include "engine/render/MaterialParams.hpp"
 #include "engine/render/ShaderBuild.hpp"
 #include "engine/render/Shadows.hpp"
+#include "engine/scene/SceneSubsystem.hpp"
 
 namespace eng {
 
@@ -44,7 +45,8 @@ struct MaterialProgram {
     std::vector<std::string> files;              // every file it's built from (hot reload)
     uint64_t revision = 0;                       // bumps on every successful compile
     bool instancedVariant = false;               // compiled with INSTANCED (per-instance model, tint, LOD fade)
-    bool piecesVariant = false;                  // compiled with PIECES (a broken thing's pieces: a matrix each, one draw)
+    bool piecesVariant = false;
+    bool warmed = false;                         // the driver finished it (warm(): its first draw done)                  // compiled with PIECES (a broken thing's pieces: a matrix each, one draw)
     bool depthVariant = false;                   // its vertex section in the shadow depth template (shadow.vs/.fs)
     bool movesVertices = false;                  // has a vertex section (`#pragma vertex`)
     unsigned interaction = 0;                    // interaction map channels its own code reads (InteractionChannel bits)
@@ -196,6 +198,10 @@ public:
     /// The same for a draw of pieces (PIECES: the mesh's vertices name their piece, mesh.boneMatrices move them).
     /// Falls back to the plain program when the variant doesn't compile.
     const Material& bindPieces(std::string_view instanceKey, Color tint);
+    /// Compiles that variant of the instance's material now and has the driver finish it (one empty draw), so its
+    /// first real draw doesn't hitch. Plain also compiles its shadow depth variant when it moves vertices. Done
+    /// already: nothing. Returns whether it did any work.
+    bool warm(std::string_view instanceKey, MaterialVariant variant);
     /// Whether draws with this material instance can be instanced: its INSTANCED variant compiles
     /// (it does unless the material's code relies on per-draw uniforms). Compiles it on first ask.
     bool instanceable(std::string_view instanceKey);
@@ -220,6 +226,7 @@ private:
     MaterialProgram& compileInto(MaterialProgram& p, const std::unordered_map<std::string, std::string>& overlay);
     MaterialProgram* variant(MaterialProgram& p); // its INSTANCED variant if that works, else null
     MaterialProgram* depthVariant(MaterialProgram& p); // its depth variant if it has a vertex section and that works
+    MaterialProgram* piecesVariant(MaterialProgram& p); // its PIECES variant if that works, else null
     const Material& bindProgram(MaterialProgram* p, MaterialInstance* inst, Color tint);
     MaterialProgram& resolve(std::string_view instanceKey, MaterialInstance*& inst);
     void upload(MaterialProgram& p, MaterialInstance& inst);

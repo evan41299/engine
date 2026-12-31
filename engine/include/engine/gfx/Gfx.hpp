@@ -15,6 +15,7 @@
 // state behind our back.
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <span>
 #include <string>
 
@@ -153,6 +154,13 @@ enum class Uniform { Float, Vec2, Vec3, Vec4, Int, IVec2, IVec3, IVec4, Sampler2
 /// A raylib Shader (the default program on failure). `bindings`: the uniform blocks and samplers the GL dialects
 /// took out of the source (shader::Build::bindings), bound after linking.
 [[nodiscard]] Shader loadProgram(const char* vs, const char* fs, std::span<const shader::Binding> bindings = {});
+/// Where loadProgram keeps linked programs (the driver's binaries, by their sources and the GPU / driver): a program
+/// compiled once loads from there in a fraction of the time the next run. Empty: off.
+void setProgramCache(const std::filesystem::path& dir);
+struct ProgramCacheStats {
+    uint32_t hits = 0, misses = 0;
+};
+[[nodiscard]] ProgramCacheStats programCacheStats();
 [[nodiscard]] unsigned compileProgram(const char* vs, const char* fs); // bare program id, 0 on failure
 void unloadProgram(const Shader& shader);    // no-op for the default program
 void unloadProgram(unsigned program);

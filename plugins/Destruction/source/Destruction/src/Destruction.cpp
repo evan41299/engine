@@ -518,6 +518,10 @@ void DestructionSubsystem::dropUnusedWrecks() {
     std::erase_if(wrecks_, [&](const auto& w) { return !used.contains(w.first); });
 }
 
+void DestructionSubsystem::materialsUsed(std::vector<MaterialUse>& out) const {
+    for (auto [e, d, mr] : scene_.registry().view<const Destructible, const MeshRenderer>().each()) out.push_back({mr.material, MaterialVariant::Pieces});
+}
+
 void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<SubsystemDraw>& out) {
     if (wrecks_.empty() || !view.movableMeshes) return;
     const auto& reg = scene_.registry();

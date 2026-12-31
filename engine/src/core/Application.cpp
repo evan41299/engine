@@ -64,6 +64,11 @@ Application::Application(AppConfig cfg)
         Profiler::get().setGpuSync(gfx::finish);
         TraceLog(LOG_WARNING, "GPU SYNC: waiting for the GPU after every pass (slow): a GPU hang shows in the pass that caused it (--gpu-sync)");
     }
+    // Programs compiled once load from disk the next run (ENGINE_NO_SHADER_CACHE=1: compile everything every time).
+    if (!std::getenv("ENGINE_NO_SHADER_CACHE"))
+        gfx::setProgramCache(!cfg_.shaderCache.empty() ? cfg_.shaderCache
+                             : cfg_.assetRoot.empty() ? std::filesystem::path{}
+                                                      : cfg_.assetRoot.parent_path() / ".engine" / "cache" / "shaders");
     setWorkerThreads(cfg_.workerThreads);
     PhysicsWorld::setDefaultJobs(&jobs_);
     GlobalIllumination::setDefaultJobs(&jobs_); // GI probe updates run on the same workers

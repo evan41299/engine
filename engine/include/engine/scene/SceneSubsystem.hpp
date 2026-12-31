@@ -36,6 +36,14 @@ struct SubsystemDraw {
 };
 inline constexpr int kPiecesPerMesh = 128; // a pieces mesh's matrices (boneMatrices[128] in include/instancing.glsl)
 
+/// A material's shader variant something will draw with (shaders compiled up front, behind the loading screen:
+/// ShaderWarmup).
+enum class MaterialVariant : uint8_t { Plain, Instanced, Pieces, Depth };
+struct MaterialUse {
+    std::string material; // a material instance key ("": the default)
+    MaterialVariant variant = MaterialVariant::Plain;
+};
+
 /// What a view asks subsystems to draw (SceneSubsystem::collectDraws).
 struct DrawRequest {
     Vector3 viewer{};
@@ -81,6 +89,8 @@ public:
     // ---- rendering (render thread, GL current) ----
     /// What this view should draw.
     virtual void collectDraws(const DrawRequest& /*view*/, std::vector<SubsystemDraw>& /*out*/) {}
+    /// Shader variants it will draw with that the level's entities don't show (compiled at load: no hitch later).
+    virtual void materialsUsed(std::vector<MaterialUse>& /*out*/) const {}
     /// Triangles global illumination bounces light off, and a hash that changes when they do.
     virtual void appendStaticGeometry(MaterialLibrary& /*materials*/, std::vector<StaticMesh>& /*out*/) const {}
     [[nodiscard]] virtual uint64_t staticGeometryHash(MaterialLibrary& /*materials*/) const { return 0; }

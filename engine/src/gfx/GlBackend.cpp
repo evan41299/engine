@@ -7,6 +7,11 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
+#include <iterator>
+#include <fstream>
+#include <filesystem>
+#include <cstdio>
 #include <string>
 
 #include <raymath.h>
@@ -335,8 +340,109 @@ constexpr int kUniformType[] = {RL_SHADER_UNIFORM_FLOAT, RL_SHADER_UNIFORM_VEC2,
 int rlType(Uniform t) { return kUniformType[static_cast<int>(t)]; }
 } // namespace
 
+namespace {
+
+std::filesystem::path programCache;
+ProgramCacheStats cacheStats;
+constexpr uint32_t kProgramCacheFormat = 1;
+
+/// raylib's default locations (its default names: LoadShaderFromMemory's) for a program it didn't link itself (a cached binary).
+Shader withLocations(unsigned id) {
+    Shader s{id, static_cast<int*>(MemAlloc(RL_MAX_SHADER_LOCATIONS * sizeof(int)))};
+    std::fill_n(s.locs, RL_MAX_SHADER_LOCATIONS, -1);
+    const auto attrib = [&](int loc, const char* name) { s.locs[loc] = rlGetLocationAttrib(id, name); };
+    const auto uniform = [&](int loc, const char* name) { s.locs[loc] = rlGetLocationUniform(id, name); };
+    attrib(SHADER_LOC_VERTEX_POSITION, "vertexPosition"), attrib(SHADER_LOC_VERTEX_TEXCOORD01, "vertexTexCoord");
+    attrib(SHADER_LOC_VERTEX_TEXCOORD02, "vertexTexCoord2"), attrib(SHADER_LOC_VERTEX_NORMAL, "vertexNormal");
+    attrib(SHADER_LOC_VERTEX_TANGENT, "vertexTangent"), attrib(SHADER_LOC_VERTEX_COLOR, "vertexColor");
+    attrib(SHADER_LOC_VERTEX_BONEIDS, "vertexBoneIds"), attrib(SHADER_LOC_VERTEX_BONEWEIGHTS, "vertexBoneWeights");
+    uniform(SHADER_LOC_MATRIX_MVP, "mvp"), uniform(SHADER_LOC_MATRIX_VIEW, "matView");
+    uniform(SHADER_LOC_MATRIX_PROJECTION, "matProjection"), uniform(SHADER_LOC_MATRIX_MODEL, "matModel");
+    uniform(SHADER_LOC_MATRIX_NORMAL, "matNormal"), uniform(SHADER_LOC_BONE_MATRICES, "boneMatrices");
+    uniform(SHADER_LOC_COLOR_DIFFUSE, "colDiffuse"), uniform(SHADER_LOC_MAP_DIFFUSE, "texture0");
+    uniform(SHADER_LOC_MAP_SPECULAR, "texture1"), uniform(SHADER_LOC_MAP_NORMAL, "texture2");
+    return s;
+}
+
+/// The cache file for these sources on this GPU and driver (empty: no cache, or the driver can't hand out binaries).
+std::filesystem::path cacheFile(const char* vs, const char* fs) {
+    static const bool supported = glProc("glGetProgramBinary") && glProc("glProgramBinary") && [] {
+        int formats = 0;
+        if (const auto getInteger = fn<void (*)(unsigned, int*)>("glGetIntegerv")) getInteger(0x87FE /* GL_NUM_PROGRAM_BINARY_FORMATS */, &formats);
+        return formats > 0;
+    }();
+    if (programCache.empty() || !supported) return {};
+    static const std::string driver = [] {
+        const auto getString = fn<const unsigned char* (*)(unsigned)>("glGetString");
+        std::string d;
+        for (const unsigned name : {0x1F00u /* VENDOR */, 0x1F01u /* RENDERER */, 0x1F02u /* VERSION */})
+            if (const unsigned char* t = getString ? getString(name) : nullptr) d += reinterpret_cast<const char*>(t), d += '|';
+        return d;
+    }();
+    uint64_t h = 1469598103934665603ULL ^ kProgramCacheFormat;
+    const auto mix = [&](std::string_view s) {
+        for (const char c : s) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
+        h = (h ^ 0xFF) * 1099511628211ULL;
+    };
+    mix(driver), mix(vs), mix(fs);
+    char name[32];
+    std::snprintf(name, sizeof name, "%016llx.bin", static_cast<unsigned long long>(h));
+    return programCache / name;
+}
+
+unsigned loadCached(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    uint32_t format = 0;
+    if (!in || !in.read(reinterpret_cast<char*>(&format), sizeof format)) return 0;
+    const std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    static const auto create = fn<unsigned (*)()>("glCreateProgram");
+    static const auto binary = fn<void (*)(unsigned, unsigned, const void*, int)>("glProgramBinary");
+    static const auto getProgram = fn<void (*)(unsigned, unsigned, int*)>("glGetProgramiv");
+    if (bytes.empty() || !create || !binary || !getProgram) return 0;
+    const unsigned id = create();
+    binary(id, format, bytes.data(), static_cast<int>(bytes.size()));
+    int linked = 0;
+    getProgram(id, 0x8B82 /* GL_LINK_STATUS */, &linked);
+    if (linked) return id;
+    rlUnloadShaderProgram(id); // a new driver: compiled again, and cached again
+    return 0;
+}
+
+void storeCached(const std::filesystem::path& file, unsigned id) {
+    static const auto getProgram = fn<void (*)(unsigned, unsigned, int*)>("glGetProgramiv");
+    static const auto getBinary = fn<void (*)(unsigned, int, int*, unsigned*, void*)>("glGetProgramBinary");
+    int length = 0;
+    if (getProgram) getProgram(id, 0x8741 /* GL_PROGRAM_BINARY_LENGTH */, &length);
+    if (length <= 0 || !getBinary) return;
+    std::vector<char> bytes(static_cast<size_t>(length));
+    unsigned format = 0;
+    getBinary(id, length, &length, &format, bytes.data());
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    const std::filesystem::path part = file.string() + ".part"; // written whole, then named: never half a file
+    {
+        std::ofstream out(part, std::ios::binary);
+        const uint32_t f = format;
+        out.write(reinterpret_cast<const char*>(&f), sizeof f).write(bytes.data(), length);
+        if (!out) return;
+    }
+    std::filesystem::rename(part, file, ec);
+}
+
+} // namespace
+
+void setProgramCache(const std::filesystem::path& dir) { programCache = dir; }
+ProgramCacheStats programCacheStats() { return cacheStats; }
+
 Shader loadProgram(const char* vs, const char* fs, std::span<const shader::Binding> bindings) {
-    const Shader s = LoadShaderFromMemory(vs, fs);
+    const std::filesystem::path file = cacheFile(vs, fs);
+    Shader s{};
+    if (const unsigned id = file.empty() ? 0 : loadCached(file)) {
+        s = withLocations(id), ++cacheStats.hits;
+    } else {
+        s = LoadShaderFromMemory(vs, fs);
+        if (!file.empty() && !isDefault(s)) storeCached(file, s.id), ++cacheStats.misses;
+    }
     if (isDefault(s) || bindings.empty()) return s;
     static const auto blockIndex = fn<unsigned (*)(unsigned, const char*)>("glGetUniformBlockIndex");
     static const auto blockBinding = fn<void (*)(unsigned, unsigned, unsigned)>("glUniformBlockBinding");

@@ -116,6 +116,8 @@ public:
     void explosion(Vector3 at, float radius, float energy) override;
     /// Every broken thing's pieces, one draw each (the PIECES shader variants; a matrix per piece).
     void collectDraws(const DrawRequest& view, std::vector<SubsystemDraw>& out) override;
+    /// Each Destructible's material in the PIECES variant (what its broken pieces draw with).
+    void materialsUsed(std::vector<MaterialUse>& out) const override;
     /// Broken things being drawn (one draw each).
     [[nodiscard]] size_t wrecks() const noexcept { return wrecks_.size(); }
     /// Puts broken Destructibles back whole and removes every piece (Stop does this; a level restart can too).

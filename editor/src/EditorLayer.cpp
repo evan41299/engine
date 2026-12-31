@@ -40,6 +40,7 @@
 #include <engine/core/Application.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
+#include <engine/gfx/Gfx.hpp>
 #include <engine/scene/Effect.hpp>
 #include <engine/scene/Particles.hpp>
 #include <engine/scene/SceneSerializer.hpp>
@@ -214,6 +215,7 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     scene_->clear(); // every asset handle is about to become invalid
     ctx_->selection.clear();
     app_->assets().setRoot(project->assets());
+    if (!std::getenv("ENGINE_NO_SHADER_CACHE")) eng::gfx::setProgramCache(project->root / ".engine" / "cache" / "shaders"); // per project
     scripts_->setAssetRoot(project->assets());
     browser_.setRoot(project->assets(), project->scratch() / "trash");
     ctx_->prefabDir = project->assets() / "prefabs";
@@ -288,6 +290,7 @@ void EditorLayer::loadScene(const std::filesystem::path& file) {
     actions_->reset(true);
     scripts_->validate(*scene_);
     mode_->enter(*ctx_);
+    warm_.gather(*scene_); // its shaders compile behind the loading overlay (onUpdate): no hitches when it plays
 }
 
 void EditorLayer::newScene() {
@@ -299,6 +302,21 @@ void EditorLayer::newScene() {
     actions_->reset(false);
     scripts_->validate(*scene_);
     mode_->enter(*ctx_);
+}
+
+/// Over the whole editor while a level's shaders compile: what's left, so the frames that take a while explain themselves.
+void EditorLayer::shaderOverlay() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImDrawList* draw = ImGui::GetForegroundDrawList();
+    draw->AddRectFilled(vp->Pos, {vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y}, IM_COL32(10, 11, 14, 215));
+    const float barW = std::min(vp->Size.x * 0.5f, 520.0f), x = vp->Pos.x + (vp->Size.x - barW) * 0.5f, y = vp->Pos.y + vp->Size.y * 0.5f;
+    const char* title = "Preparing shaders";
+    draw->AddText({x, y - ImGui::GetTextLineHeight() - 10}, IM_COL32(220, 222, 228, 255), title);
+    draw->AddRectFilled({x, y}, {x + barW, y + 5}, IM_COL32(44, 47, 54, 255));
+    draw->AddRectFilled({x, y}, {x + barW * warm_.progress(), y + 5}, IM_COL32(120, 170, 255, 255));
+    const std::string detail = TextFormat("%zu / %zu  %s", static_cast<size_t>(warm_.progress() * static_cast<float>(warm_.total())), warm_.total(),
+                                          std::string(warm_.current()).c_str());
+    draw->AddText({x, y + 14}, IM_COL32(120, 124, 134, 255), detail.c_str());
 }
 
 void EditorLayer::materialPicker() {
@@ -420,6 +438,7 @@ void EditorLayer::setMouseCaptured(bool on) {
 }
 
 void EditorLayer::play(const eng::PlayStart& how) {
+    while (!warm_.step(app_->materials(), 1.0)) {} // Play while the overlay is still up: the rest now
     runMode_ = how.players == 0 ? RunMode::Simulate : coop_ && how.players > 0 ? RunMode::CoopPlay : RunMode::Play; // what Restart repeats
     if (modeName_ != "Selection") modeBeforePlay_ = modeName_, setMode("Selection"); // back after Stop
     placement_.cancel(*scene_); // nothing half-placed goes into Play
@@ -602,6 +621,7 @@ void EditorLayer::onFixedUpdate(float dt) {
 bool EditorLayer::uiMayIdle() const { return !playing() && !coop_ && !sequencer_.isPlaying(); }
 
 void EditorLayer::onUpdate(float dt) {
+    if (!warm_.done()) (void)warm_.step(app_->materials(), 0.03); // the loading overlay (drawImGui): ~30 ms of compiling a frame
     app_->setUiIdleRate(workspace_->prefs().uiIdleRate);
     if (static int cap = -1; static_cast<int>(workspace_->prefs().maxFps) != cap) SetTargetFPS(cap = static_cast<int>(workspace_->prefs().maxFps));
     benchTick();
@@ -1690,6 +1710,7 @@ void EditorLayer::drawStats() {
 void EditorLayer::onBeforeImGui() { workspace_->beforeFrame(); }
 
 void EditorLayer::onImGui() {
+    if (!warm_.done()) shaderOverlay();
     chrome_.setCustom(workspace_->prefs().customTitleBar);
     ImGuizmo::BeginFrame();
     editor::dockTabKeys(); // Ctrl+Tab: the focused dock area's next tab

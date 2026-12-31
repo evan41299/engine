@@ -45,6 +45,7 @@
 #include <engine/render/SkyCapture.hpp>
 #include <engine/render/StaticGeometry.hpp>
 #include <engine/scene/Components.hpp>
+#include <engine/render/ShaderWarmup.hpp>
 #include <engine/scene/Particles.hpp>
 #include <engine/scene/Scene.hpp>
 
@@ -2574,6 +2575,42 @@ void snowCapsCompute(AssetManager& assets, MaterialLibrary& materials) {
                 bc.meshes, bc.ms, bg.ms, bc.prepareMs);
 }
 
+
+/// Shaders up front: after ShaderWarmup, spawning effects compiles nothing; and compiled programs come back from the disk
+/// cache, the same program (its locations) without compiling.
+void shaderWarmup(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    reg.emplace<MeshRenderer>(scene.create("Cube"), assets.model("builtin:cube"), Color{40, 80, 255, 255});
+    ShaderWarmup warm;
+    warm.gather(scene);
+    size_t steps = 0;
+    while (!warm.step(materials, 0.0)) ++steps;
+    std::printf("     %zu shader variants, %zu compiled, in %zu steps\n", warm.total(), warm.compiled(), steps + 1);
+    bool ready = true;
+    for (const std::string_view name : particles::presetNames()) ready &= !materials.warm(particles::preset(name)->material, MaterialVariant::Instanced);
+    check(warm.total() > 4 && steps + 1 == warm.total() && ready && !materials.warm("", MaterialVariant::Plain),
+          "the warmup lists the level's and the built-in effects' shaders and compiles them one a step: spawning one later compiles nothing");
+
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "eng_program_cache";
+    std::filesystem::remove_all(dir);
+    gfx::setProgramCache(dir);
+    const shader::Reader read = [&](const std::string& key) { return materials.read(key); };
+    const auto vs = shader::preprocess("engine:shaders/shadow.vs", read, shader::native()), fs = shader::preprocess("engine:shaders/shadow.fs", read, shader::native());
+    const auto before = gfx::programCacheStats();
+    const Shader a = gfx::loadProgram(vs.code.c_str(), fs.code.c_str(), shader::bindings(vs, fs));
+    const Shader b = gfx::loadProgram(vs.code.c_str(), fs.code.c_str(), shader::bindings(vs, fs));
+    const auto after = gfx::programCacheStats();
+    gfx::setProgramCache({});
+    const bool same = a.id && b.id && a.id != b.id && a.locs[SHADER_LOC_MATRIX_MVP] == b.locs[SHADER_LOC_MATRIX_MVP] &&
+                      a.locs[SHADER_LOC_VERTEX_POSITION] == b.locs[SHADER_LOC_VERTEX_POSITION] && b.locs[SHADER_LOC_MATRIX_MVP] >= 0;
+    std::printf("     program cache: %u miss, %u hit\n", after.misses - before.misses, after.hits - before.hits);
+    const bool cached = after.misses - before.misses == 1 && after.hits - before.hits == 1;
+    check(same && (cached || after.misses == before.misses /* a driver without program binaries: no cache, still works */),
+          "a compiled program is kept on disk and the next load takes it from there (the same locations)");
+    gfx::unloadProgram(a), gfx::unloadProgram(b);
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -2598,6 +2635,7 @@ int main() {
         viewModes(assets, materials);
         sprites(assets, materials);
         particleDraws(assets, materials);
+        shaderWarmup(assets, materials);
         particlesDemo(assets, materials);
         lightsAndDither(assets, materials);
         spotsAndDepthOfField(assets, materials);

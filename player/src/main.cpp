@@ -18,6 +18,8 @@
 #include <engine/project/Project.hpp>
 #include <engine/render/GameView.hpp>
 #include <engine/render/RenderPipeline.hpp>
+#include <engine/render/ShaderWarmup.hpp>
+#include <engine/gfx/Gfx.hpp>
 #include <engine/scene/Scene.hpp>
 #include <engine/scene/SceneSerializer.hpp>
 #include <engine/script/ScriptSystem.hpp>
@@ -48,9 +50,18 @@ public:
         loaded_ = scene_io::load(*scene_, scenePath_);
         if (!loaded_) return;
         view_->configure(playSettings(app.safeMode() ? safeSettings(settings_) : settings_, *scene_)); // the level's own player setup
+        warmStart_ = GetTime();
+        warm_.gather(*scene_); // the loading screen compiles what it will draw with; then it starts (onUpdate)
+        registerConsole();
+    }
+
+    /// The level runs once its shaders are ready.
+    void begin() {
+        started_ = true;
         scene_->setSimulating(true);
         session_->start(settings_);
-        registerConsole();
+        TraceLog(LOG_INFO, "PLAYER: %zu shader variants ready in %.2f s (%zu compiled; %u programs from the cache, %u new)", warm_.total(),
+                 GetTime() - warmStart_, warm_.compiled(), gfx::programCacheStats().hits, gfx::programCacheStats().misses);
     }
 
     void registerConsole() {
@@ -78,10 +89,17 @@ public:
     }
 
     void onFixedUpdate(float dt) override {
-        if (loaded_) session_->fixedUpdate(dt);
+        if (loaded_ && !starting()) session_->fixedUpdate(dt);
     }
+    /// Behind the loading screen: shaders compiling, then the level's first frame drawn unseen.
+    [[nodiscard]] bool starting() const noexcept { return !started_; }
 
     void onUpdate(float dt) override {
+        if (loaded_ && starting()) { // the loading screen: a frame drawn every ~30 ms of compiling
+            if (warm_.done() && warmFramed_) begin();
+            else (void)warm_.step(app_->materials(), 0.03);
+            return;
+        }
         if (std::exchange(restartAsked_, false) && loaded_) { // the console's restart: the level as it was saved
             session_->stop();
             scene_->setSimulating(false);
@@ -109,6 +127,13 @@ public:
             DrawText(TextFormat("No scene at %s", eng::utf8(scenePath_).c_str()), 20, 20, 20, RAYWHITE);
             DrawText("Open the project in the editor, save a scene and use File > Set as Startup Scene.", 20, 50, 20, GRAY);
             return;
+        }
+        if (starting()) {
+            if (warm_.done()) { // one frame of the level drawn unseen: the renderer's own shaders (shadows, post, weather) compile now too
+                (void)view_->render(*scene_, alpha, GetScreenWidth(), GetScreenHeight(), GameView::PlayingMask{app_->input().playingMask()}, {});
+                warmFramed_ = true;
+            }
+            return drawLoadingScreen(warm_.progress(), "Loading", TextFormat("Preparing shaders  %zu / %zu", static_cast<size_t>(warm_.progress() * static_cast<float>(warm_.total())), warm_.total()));
         }
         // Every player's view (one, or a split screen), each rendered at the project's resolution and
         // post-processed, with the HUDs drawn on top at window resolution so they stay sharp.
@@ -155,6 +180,9 @@ private:
     std::unique_ptr<GameView> view_;
     Application* app_ = nullptr;
     bool loaded_ = false;
+    ShaderWarmup warm_;
+    double warmStart_ = 0.0;
+    bool warmFramed_ = false, started_ = false;
 };
 
 } // namespace
@@ -188,7 +216,7 @@ int main(int argc, char** argv) {
     eng::Application app({.title = project->name, .width = s.windowWidth, .height = s.windowHeight, .vsync = s.vsync,
                           .targetFps = s.maxFps, .msaa4x = s.antiAliasing == eng::AntiAliasing::Msaa4x, .fixedDt = 1.0f / static_cast<float>(s.physicsRate), .workerThreads = s.workerThreads,
                           .assetRoot = project->assets(), .exitAfterFrames = capture.exitAfterFrames, .screenshot = capture.screenshot,
-                          .safeMode = capture.safeMode});
+                          .safeMode = capture.safeMode, .shaderCache = eng::platform::dataDir() / ENGINE_GAME_ID / "shaders"});
     app.input().setMap(project->input);
     app.input().setPlayers(s.localPlayers);
     eng::plugins::manager().load(project->root, project->plugins); // before the level loads: its plugins' settings go to them

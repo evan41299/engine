@@ -83,7 +83,7 @@ public:
 
     /// Collects what to draw and runs the illumination method's passes (shadow maps...). Binds
     /// its own framebuffers, so call it before BeginTextureMode. `aspect` = target width / height.
-    void prepare(const Scene& scene, float alpha, const Camera3D& view, float aspect);
+    void prepare(const Scene& scene, float alpha, const Camera3D& view, float aspect, int height = 0); // height: the view's, in pixels (what's too small to see)
     /// Planar reflections (LightingSettings::reflections) for what prepare collected: the nearest
     /// PlanarReflection planes are re-rendered from mirrored cameras. After prepare, outside any render
     /// target; `w` x `h` is the view's render size.

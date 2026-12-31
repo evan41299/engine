@@ -94,7 +94,7 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     {
         ENG_PROFILE_GPU("Lighting Passes");
         renderer_.setViewHeight(h);
-        renderer_.prepare(scene, alpha, camera, static_cast<float>(w) / static_cast<float>(h));
+        renderer_.prepare(scene, alpha, camera, static_cast<float>(w) / static_cast<float>(h), h);
         renderer_.renderReflections(scene, camera, w, h);
     }
 

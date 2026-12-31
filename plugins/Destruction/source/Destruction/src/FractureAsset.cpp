@@ -193,6 +193,13 @@ std::shared_ptr<BuiltFracture> FractureLibrary::make(const std::string& name, co
     out->effect = asset.effect, out->inside = asset.inside;
     out->scale = asset.scale;
     out->size = std::max(Vector3Length(Vector3Multiply(Vector3Subtract(g.max, g.min), asset.scale)), 1e-3f);
+    out->hulls.reserve(g.pieces.size());
+    for (const fracture::Piece& pc : g.pieces) { // built now, placed (scaled) on bodies as it breaks
+        std::vector<Vec3f> points;
+        points.reserve(pc.hull.size());
+        for (const Vector3 p : pc.hull) points.push_back({p.x, p.y, p.z});
+        out->hulls.push_back(ConvexHull::make(points));
+    }
     out->touching.resize(g.pieces.size());
     for (const fracture::Bond& b : g.bonds) out->touching[b.a].push_back(b.b), out->touching[b.b].push_back(b.a);
     for (size_t i = 0; i < g.pieces.size(); ++i) {

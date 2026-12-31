@@ -519,6 +519,11 @@ void stacked() {
     const bool atRest = draws.size() == 1 && same(draws[0].transform, whole) &&
                         std::ranges::all_of(draws[0].pieces, [&](const Matrix& m) { return m.m15 == 0.0f || same(m, MatrixIdentity()); });
     check(atRest, "its pieces draw from where the whole stood (patterns stay on them as they fly): where they broke, they haven't moved yet");
+    std::vector<SubsystemDraw> near, far;
+    const float pixel = 60.0f * DEG2RAD / 1080.0f; // a 1080p view's
+    w.sub->collectDraws({.viewer = {0, 1, 10}, .pixelAngle = pixel}, near);
+    w.sub->collectDraws({.viewer = {0, 1, 3000}, .pixelAngle = pixel}, far);
+    check(near.size() == 1 && far.empty(), "pieces too small to see from the camera (under 2 pixels) aren't drawn");
     w.steps(90);
     const float now = reg.all_of<Broken>(high) ? 0.0f : reg.get<TransformComponent>(high).position.y;
     std::printf("     the top wall rested at %.2f m; after the bottom one broke: %s %.2f m\n", rested, reg.all_of<Broken>(high) ? "broken," : "at", now);

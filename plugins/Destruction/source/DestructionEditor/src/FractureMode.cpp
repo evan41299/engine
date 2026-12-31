@@ -481,6 +481,9 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     edit |= ImGui::SliderFloat("Tiny Pieces", &s.tinySize, 0.0f, 0.5f, "under %.2f m");
     finished();
     ImGui::SetItemTooltip("Loose pieces smaller than this are gone on the break (the dust covers them)");
+    edit |= ImGui::SliderFloat("Hide Under", &s.hideUnder, 0.0f, 16.0f, "%.1f px");
+    finished();
+    ImGui::SetItemTooltip("Pieces that would draw smaller than this many pixels across are left out, far away (0: always drawn)");
 
     ImGui::SeparatorText("Throwing");
     edit |= ImGui::SliderFloat("Kick", &s.kick, 0.0f, 2.0f, "x%.2f");

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <engine/assets/AssetManager.hpp>
+#include <engine/physics/PhysicsWorld.hpp>
 
 #include "destruction/Fracture.hpp"
 
@@ -42,6 +43,7 @@ struct BuiltFracture {
     std::vector<ModelHandle> models;             // one per piece
     ModelHandle pieces{}; // all of them in one model (kPiecesPerMesh a mesh) for one draw per broken thing; invalid: too big
     std::vector<std::vector<uint16_t>> touching; // per piece: its bonded neighbours
+    std::vector<std::shared_ptr<const ConvexHull>> hulls; // per piece: its collision shape, built once (null: flat)
     std::string effect;
     Color inside{150, 135, 120, 255}; // the cut faces' colour (and the dust's, greyed)
     float volume = 0.0f; // of all the pieces

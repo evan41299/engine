@@ -54,6 +54,7 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
     s.maxPieces = std::clamp(j.value("maxPieces", s.maxPieces), 0, 100000);
     s.smallSize = std::clamp(j.value("smallSize", s.smallSize), 0.0f, 10.0f);
     s.tinySize = std::clamp(j.value("tinySize", s.tinySize), 0.0f, 10.0f);
+    s.hideUnder = std::clamp(j.value("hideUnder", s.hideUnder), 0.0f, 64.0f);
     s.kick = std::clamp(j.value("kick", s.kick), 0.0f, 4.0f);
     s.bounce = std::clamp(j.value("bounce", s.bounce), 0.0f, 1.0f);
     s.settle = std::clamp(j.value("settle", s.settle), 0.0f, 10.0f);
@@ -68,7 +69,7 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
 
 std::string DebrisSettings::toJson() const {
     return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces},
-                {"smallSize", smallSize}, {"tinySize", tinySize}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
+                {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
                 {"dust", dust}, {"dustAmount", dustAmount}, {"dustSize", dustSize}, {"crumbleTime", crumbleTime}, {"dustTint", dustTint}}.dump();
 }
 
@@ -337,9 +338,8 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
         float volume = 0.0f;
         for (const uint16_t i : g.pieces) {
             const fracture::Piece& pc = f.geometry.pieces[i];
-            auto& hull = desc.hulls.emplace_back();
-            hull.reserve(pc.hull.size());
-            for (const Vector3 p : pc.hull) hull.push_back(toPhys(Vector3Multiply(Vector3Subtract(p, src.look.pivot), scale)));
+            if (const ConvexHull* hull = i < f.hulls.size() ? f.hulls[i].get() : nullptr) // built with the asset: placed, not built again
+                desc.placedHulls.push_back({hull, toPhys(Vector3Negate(Vector3Multiply(src.look.pivot, scale))), toPhys(scale)});
             center = Vector3Add(center, Vector3Scale(pc.center, pc.volume)), volume += pc.volume;
             if (src.wreck) continue; // drawn with the rest of the wreck
             const entt::entity piece = scene_.create("Piece");
@@ -569,6 +569,7 @@ void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<Sub
         Vector3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
     };
     std::unordered_map<uint32_t, Box> boxes;
+    const float tooSmall = debris_.hideUnder * view.pixelAngle; // radians across
     std::unordered_map<uint32_t, Matrix> fromRest; // per wreck: world back to where it broke
     for (auto& [id, w] : wrecks_) std::ranges::fill(w.pieces, Matrix{}), fromRest[id] = MatrixInvert(w.rest);
     for (auto [e, c] : reg.view<const DebrisChunk>(entt::exclude<Inactive, Hidden>).each()) {
@@ -582,14 +583,17 @@ void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<Sub
         Box& b = boxes[c.wreck];
         for (const uint16_t i : c.pieces) {
             const fracture::Piece& pc = w.fracture->geometry.pieces[i];
-            w.pieces[i] = MatrixMultiply(at, fromRest[c.wreck]); // the draw puts it back at `at` (rest, then this)
             const Vector3 mid = Vector3Transform(pc.center, at);
             const Vector3 half = Vector3Scale(Vector3Subtract(pc.max, pc.min), 0.5f * s);
             const float r = std::max({half.x, half.y, half.z}) * 1.8f; // any turn of it
+            // Too small to see from here (under hideUnder pixels across): left out, a zero matrix (and no shadow either).
+            if (tooSmall > 0.0f && 2.0f * r < tooSmall * Vector3Distance(mid, view.viewer)) continue;
+            w.pieces[i] = MatrixMultiply(at, fromRest[c.wreck]); // the draw puts it back at `at` (rest, then this)
             b.lo = Vector3Min(b.lo, Vector3SubtractValue(mid, r)), b.hi = Vector3Max(b.hi, Vector3AddValue(mid, r));
         }
     }
     for (const auto& [id, b] : boxes) {
+        if (b.lo.x > b.hi.x) continue; // every piece too small to see
         const Wreck& w = wrecks_.at(id);
         const Model* model = scene_.assets().get(w.look.model);
         if (!model) continue;

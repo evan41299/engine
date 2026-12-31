@@ -340,7 +340,7 @@ void SceneRenderer::setLighting(const LightingSettings& lighting) {
     gi_.configure(lighting_.gi);
 }
 
-void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& view, float aspect) {
+void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& view, float aspect, int height) {
     const auto& reg = scene.registry();
     const auto& assets = scene.assets();
     // Lighting first: when the sky drives the light, materials (and shadows) follow its sun/moon.
@@ -373,7 +373,8 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         }
     // Plugins' draws that aren't entities (terrain tiles): as this view needs them.
     extraDraws_.clear();
-    const DrawRequest request{view.position, view_.staticMeshes, view_.movableMeshes, alpha};
+    DrawRequest request{view.position, view_.staticMeshes, view_.movableMeshes, alpha};
+    if (height > 0 && view.projection == CAMERA_PERSPECTIVE) request.pixelAngle = view.fovy * DEG2RAD / static_cast<float>(height);
     for (const auto& sub : scene.subsystems()) sub->collectDraws(request, extraDraws_);
     if (engineDraws_) extraDraws_.insert(extraDraws_.end(), engineDraws_->begin(), engineDraws_->end());
     const Model* quadModel = assets.get(quad_);

@@ -72,6 +72,7 @@ struct DebrisSettings {
     int maxPieces = 400;    ///< loose pieces at most: past this the oldest fade now (0: no limit)
     float smallSize = 0.2f;  ///< m: loose pieces smaller than this fly without collision (no body: cheap, they land on the ground below)
     float tinySize = 0.06f;  ///< m: loose pieces smaller than this are gone with the dust (never spawned)
+    float hideUnder = 2.0f;  ///< pixels: pieces that would draw smaller than this on screen are left out (0: always drawn)
     // How breaking throws pieces about.
     float kick = 1.0f;       ///< times how hard an impact throws the loose pieces (0: they just drop)
     float bounce = 0.05f;    ///< 0..1: how much pieces bounce off the ground and each other

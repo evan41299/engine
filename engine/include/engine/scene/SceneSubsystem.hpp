@@ -50,6 +50,7 @@ struct DrawRequest {
     bool staticMeshes = true;  // the view shows static meshes (Show flags)
     bool movableMeshes = true; // ...and movable ones
     float alpha = 1.0f;        // between the last two physics steps (moving things are drawn interpolated)
+    float pixelAngle = 0.0f;   // radians a pixel of this view covers (0: unknown): what's smaller can be left out
 };
 
 /// A per-level system a plugin adds to every Scene (Unreal's world subsystems): the terrain is one.

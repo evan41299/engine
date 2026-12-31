@@ -20,6 +20,30 @@ enum class ColliderShape : uint8_t { Box, Sphere, Capsule, Hull };
 
 using BodyId = uint64_t; // 0 = invalid
 
+/// A convex hull built once from points (the slow part: tens of microseconds to a millisecond each) and put on any
+/// number of bodies, scaled and offset, for next to nothing (BodyDesc::placedHulls). Destruction's pieces: built with the
+/// fracture asset, placed when it breaks.
+class ConvexHull {
+public:
+    /// Null if the points don't make a solid (fewer than 4, flat).
+    [[nodiscard]] static std::shared_ptr<const ConvexHull> make(std::span<const Vec3f> points);
+    ~ConvexHull();
+    ConvexHull(const ConvexHull&) = delete;
+    ConvexHull& operator=(const ConvexHull&) = delete;
+    [[nodiscard]] const void* data() const noexcept { return data_; } // Box3D's b3HullData
+
+private:
+    explicit ConvexHull(void* data) : data_(data) {}
+    void* data_;
+};
+
+/// A hull on a body: its points times `scale`, then plus `offset` (body space).
+struct PlacedHull {
+    const ConvexHull* hull = nullptr; // kept alive by whoever made it until the body is made
+    Vec3f offset{};
+    Vec3f scale{1, 1, 1};
+};
+
 struct BodyDesc {
     BodyType type = BodyType::Dynamic;
     Vec3f position{};
@@ -42,6 +66,8 @@ struct BodyDesc {
     /// Hull: more than one convex piece (a compound, all moving as one body): each one's points in body space.
     /// Set, it replaces `hull`.
     std::vector<std::vector<Vec3f>> hulls = {};
+    /// Hull: ready-made hulls (a compound): set, it replaces `hulls` and `hull`.
+    std::vector<PlacedHull> placedHulls = {};
 };
 
 struct BodyMove {

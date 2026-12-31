@@ -172,6 +172,16 @@ bool addHull(b3BodyId body, const b3ShapeDef& sd, const std::vector<Vec3f>& pts)
 }
 } // namespace
 
+std::shared_ptr<const ConvexHull> ConvexHull::make(std::span<const Vec3f> pts) {
+    if (pts.size() < 4) return nullptr;
+    std::vector<b3Vec3> points(pts.size());
+    for (size_t i = 0; i < pts.size(); ++i) points[i] = {pts[i].x, pts[i].y, pts[i].z};
+    b3HullData* hull = b3CreateHull(points.data(), static_cast<int>(points.size()), 64);
+    return hull ? std::shared_ptr<const ConvexHull>(new ConvexHull(hull)) : nullptr;
+}
+
+ConvexHull::~ConvexHull() { b3DestroyHull(static_cast<b3HullData*>(data_)); }
+
 BodyId PhysicsWorld::createBody(const BodyDesc& d) {
     b3BodyDef bd = b3DefaultBodyDef();
     bd.type = static_cast<b3BodyType>(d.type);
@@ -198,7 +208,19 @@ BodyId PhysicsWorld::createBody(const BodyDesc& d) {
         sd.filter.maskBits = ~kDebris;
     }
 
-    if (d.shape == ColliderShape::Hull && !d.hulls.empty()) {
+    if (d.shape == ColliderShape::Hull && !d.placedHulls.empty()) {
+        bool any = false;
+        for (const PlacedHull& p : d.placedHulls) {
+            if (!p.hull) continue;
+            // Box3D scales a copy, then offsets it (shared through its hull database: the same piece at the same size once).
+            b3CreateTransformedHullShape(body, &sd, static_cast<const b3HullData*>(p.hull->data()), {toB3(p.offset), b3Quat_identity}, toB3(p.scale));
+            any = true;
+        }
+        if (!any) {
+            const b3BoxHull box = b3MakeBoxHull(extent(d.halfExtents.x), extent(d.halfExtents.y), extent(d.halfExtents.z));
+            b3CreateHullShape(body, &sd, &box.base);
+        }
+    } else if (d.shape == ColliderShape::Hull && !d.hulls.empty()) {
         bool any = false;
         for (const auto& part : d.hulls) any |= addHull(body, sd, part);
         if (!any) {

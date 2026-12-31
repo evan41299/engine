@@ -22,11 +22,18 @@ void passInstance() { vTint = instanceTint; vLodFade = instanceData.x; vLodLevel
 vec2 instanceExtra() { return instanceData.zw; } // free per-instance values (particles: rotation, age)
 #elif defined(PIECES)
 // A broken thing's pieces in one mesh (Destruction's fracture assets): each vertex names its piece (boneIds.x) and
-// each piece has its own move this frame (raylib uploads mesh.boneMatrices: pieces in the draw's object space). The
-// same in lit.vs, depth.vs and shadow.vs: one draw for all of a broken thing's pieces, in every pass.
+// each piece has its own move this frame, in the frame's piece-matrix texture (engine/render/Pieces.hpp: four texels a
+// matrix, a column each) from this draw's pieceBase. The same in lit.vs, depth.vs and shadow.vs: one draw for all of a
+// broken thing's pieces, in every pass.
 in vec4 vertexBoneIds;
-uniform mat4 boneMatrices[128];
-mat4 pieceMatrix() { return boneMatrices[int(vertexBoneIds.x + 0.5)]; }
+layout(binding = 19) uniform sampler2D pieceMatrices;
+uniform int pieceBase;
+mat4 pieceMatrix() {
+    int i = pieceBase + int(vertexBoneIds.x + 0.5);
+    ivec2 p = ivec2((i & 255) * 4, i >> 8);
+    return mat4(texelFetch(pieceMatrices, p, 0), texelFetch(pieceMatrices, p + ivec2(1, 0), 0), texelFetch(pieceMatrices, p + ivec2(2, 0), 0),
+                texelFetch(pieceMatrices, p + ivec2(3, 0), 0));
+}
 // matModel: where the whole stood when it broke; patterns stay where they were on it (lit.vs: vPatternPos).
 mat4 modelMatrix() { return matModel * pieceMatrix(); }
 mat3 normalMatrix() {

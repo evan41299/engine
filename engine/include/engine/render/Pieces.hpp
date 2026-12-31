@@ -1,25 +1,36 @@
 #pragma once
-// Drawing a pieces model (SubsystemDraw::pieces): each mesh with its slice of the piece matrices, which raylib uploads
-// to the PIECES variants' boneMatrices with the draw.
-#include <algorithm>
+// Pieces models (SubsystemDraw::pieces: a broken thing's pieces in one mesh, each vertex naming its piece): every
+// pieces draw of a frame has its matrices in one float texture, uploaded once (PieceMatrices::upload) and read by the
+// PIECES shader variants (include/instancing.glsl) in every pass: a draw just says where its matrices start.
+#include <cstddef>
 #include <span>
+#include <vector>
 
 #include <raylib.h>
 
-#include "engine/gfx/Gfx.hpp"
 #include "engine/scene/SceneSubsystem.hpp"
 
 namespace eng {
 
-inline void drawPieces(const Model& m, const Material& material, const Matrix& transform, std::span<const Matrix> pieces) {
-    for (int i = 0; i < m.meshCount; ++i) {
-        const size_t first = static_cast<size_t>(i) * kPiecesPerMesh;
-        if (first >= pieces.size()) break;
-        Mesh mesh = m.meshes[i]; // a shallow copy: only its matrices differ
-        mesh.boneMatrices = const_cast<Matrix*>(pieces.data() + first); // raylib only reads them
-        mesh.boneCount = static_cast<int>(std::min<size_t>(kPiecesPerMesh, pieces.size() - first));
-        gfx::drawMesh(mesh, material, transform);
-    }
-}
+class PieceMatrices {
+public:
+    static constexpr int kUnit = 19;   // the texture unit (layout(binding = 19) in include/instancing.glsl)
+    static constexpr int kPerRow = 256; // matrices a texture row (4 texels each)
+    ~PieceMatrices();
+    void clear() noexcept { data_.clear(); }
+    /// Its matrices for this frame: where they start (pass it to drawPieces).
+    int add(std::span<const Matrix> pieces);
+    /// After the frame's add()s, before its draws: into the texture (one upload).
+    void upload();
+    void bind() const;
+    void release();
+
+private:
+    std::vector<float> data_; // 16 floats a matrix, column by column
+    Texture2D texture_{};
+};
+
+/// A pieces model's draw: each mesh with its matrices from `base` (kPiecesPerMesh a mesh). PieceMatrices bound.
+void drawPieces(const Model& m, const Material& material, const Matrix& transform, int base);
 
 } // namespace eng

@@ -86,6 +86,7 @@ add_library(engine STATIC
     src/render/Cascades.cpp
     src/render/Shadows.cpp
     src/render/Occlusion.cpp
+    src/render/Pieces.cpp
     src/render/ShaderWarmup.cpp
     src/gfx/GpuTimers.cpp
     src/render/PostChain.cpp

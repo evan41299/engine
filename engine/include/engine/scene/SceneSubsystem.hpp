@@ -36,7 +36,7 @@ struct SubsystemDraw {
     bool shadowOnly = false; // only cast its shadow (views draw it in parts instead: noShadow draws)
     bool noShadow = false;   // drawn in views, no shadow (a shadowOnly draw casts it)
 };
-inline constexpr int kPiecesPerMesh = 128; // a pieces mesh's matrices (boneMatrices[128] in include/instancing.glsl)
+inline constexpr int kPiecesPerMesh = 128; // pieces a mesh of a pieces model (each vertex names its piece in a byte)
 
 /// A material's shader variant something will draw with (shaders compiled up front, behind the loading screen:
 /// ShaderWarmup).

@@ -484,6 +484,10 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     edit |= ImGui::SliderFloat("Hide Under", &s.hideUnder, 0.0f, 16.0f, "%.1f px");
     finished();
     ImGui::SetItemTooltip("Pieces that would draw smaller than this many pixels across are left out, far away (0: always drawn)");
+    edit |= ImGui::SliderFloat("Break Budget", &s.breakBudget, 0.5f, 16.0f, "%.1f ms");
+    finished();
+    ImGui::SetItemTooltip("Breaking a physics step may take this long: more breaks than fit wait for the next steps, so a big collapse\n"
+                          "spreads over a few frames instead of stalling one (the first break of a step always goes at once)");
     edit |= ImGui::Checkbox("Draw Huge Wrecks In Parts", &s.drawInAreas);
     finished();
     ImGui::SetItemTooltip("A broken thing over 16 m draws in 16 m parts, each culled on its own (off screen, hidden behind walls).\n"

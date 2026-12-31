@@ -195,7 +195,7 @@ public:
     /// Ready to pass to DrawMesh: the instance's shader, uniforms and textures, tinted.
     /// The returned material is shared scratch: valid until the next bind.
     const Material& bind(std::string_view instanceKey, Color tint, bool instanced = false);
-    /// The same for a draw of pieces (PIECES: the mesh's vertices name their piece, mesh.boneMatrices move them).
+    /// The same for a draw of pieces (PIECES: the mesh's vertices name their piece, PieceMatrices move them).
     /// Falls back to the plain program when the variant doesn't compile.
     const Material& bindPieces(std::string_view instanceKey, Color tint);
     /// Compiles that variant of the instance's material now and has the driver finish it (one empty draw), so its

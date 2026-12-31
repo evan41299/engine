@@ -264,7 +264,7 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
             endRun();
             setSides(d.renderer->material);
             if (!d.pieces.empty()) {
-                if (depthPiecesShader_.id) drawPieces(m, depthPiecesMaterial_, d.transform, d.pieces);
+                if (depthPiecesShader_.id) drawPieces(m, depthPiecesMaterial_, d.transform, d.pieceBase);
                 continue;
             }
             const auto one = [&](const Matrix& transform, float f) {
@@ -301,7 +301,7 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
             materials_.setReflection(mirror);
             materials_.setLodFade(d.lodFade);
             if (view_.mode == ViewMode::LodColoration) materials_.setLodLevel(static_cast<float>(d.lod));
-            if (!d.pieces.empty()) drawPieces(m, materials_.bindPieces(d.renderer->material, d.renderer->tint), d.transform, d.pieces);
+            if (!d.pieces.empty()) drawPieces(m, materials_.bindPieces(d.renderer->material, d.renderer->tint), d.transform, d.pieceBase);
             else {
                 const Material& material = materials_.bind(d.renderer->material, d.renderer->tint, false);
                 for (int i = 0; i < m.meshCount; ++i) gfx::drawMesh(m.meshes[i], material, d.transform);
@@ -319,6 +319,7 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
 void SceneRenderer::depthOnlyPrepass() { // depth only, into the target draw() is drawing to
     ENG_PROFILE_GPU("Depth Prepass");
     materials_.uploadFrame(); // depth.vs reads it (Retro Precision's snapping, as lit.vs)
+    pieces_.bind();
     gfx::setColorWrite(false, false, false, false);
     drawDepth();
     gfx::setColorWrite(true, true, true, true);
@@ -459,6 +460,13 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         gi_.update(scene, env_, skyState_ ? &*skyState_ : nullptr, world.sky, giFocus_.value_or(view.position), glow, lighting_.emitters.range);
     pickPointLights(glow, view.position, pointLights_);
 
+    // Every pieces draw's matrices, in one texture for every pass (shadows, prepass, the view, reflections).
+    pieces_.clear();
+    for (Draw& d : draws_)
+        if (!d.pieces.empty()) d.pieceBase = pieces_.add(d.pieces);
+    pieces_.upload();
+    pieces_.bind();
+
     shadowed_ = false;
     blobs_.count = 0;
     switch (lighting_.method) {
@@ -473,7 +481,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         for (const Draw& d : draws_) // a level coarser than the view's (shadows are softer than surfaces); the far map: the coarsest
             if (d.renderer->castShadow && !d.noShadow && !d.fadingOut && d.renderer->visibleTo != Visibility::Debug) {
                 ShadowRenderer::Caster& c = casters_.emplace_back(ShadowRenderer::Caster{d.coarse(), d.transform, d.renderer->isStatic, d.coarse(true)});
-                c.pieces = d.pieces;
+                c.pieceBase = d.pieceBase;
                 if (d.ownBounds) { // its sphere in model space (Shadows places it with the transform, radius times its largest scale)
                     const Matrix& t = d.transform;
                     const float smallest = std::sqrt(std::min({t.m0 * t.m0 + t.m1 * t.m1 + t.m2 * t.m2, t.m4 * t.m4 + t.m5 * t.m5 + t.m6 * t.m6,
@@ -612,6 +620,7 @@ void SceneRenderer::collectReflectors(const Scene& scene, const Camera3D& view) 
 
 void SceneRenderer::renderReflections(const Scene& scene, const Camera3D& view, int w, int h) {
     reflectionDraws_ = reflectionCount_ = 0;
+    pieces_.bind();
     const ReflectionSettings& rs = lighting_.reflections;
     if (!rs.enabled || reflections_.empty()) {
         if (!rs.enabled)
@@ -693,7 +702,7 @@ void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, siz
         if (d.particles || d.shadowOnly || d.reflector == static_cast<int>(index) || d.fadingOut || !d.inMirrors || d.renderer->visibleTo == Visibility::Debug || !inside(planes, d.center, d.extent)) continue;
         if (r.plane.distance(d.center) + std::max({d.extent.x, d.extent.y, d.extent.z}) * 1.8f < 0.0f) continue; // wholly under it
         const Model& m = *d.coarse(); // reflections are blurred and smaller: a level coarser
-        if (!d.pieces.empty()) drawPieces(m, materials_.bindPieces(d.renderer->material, d.renderer->tint), d.transform, d.pieces);
+        if (!d.pieces.empty()) drawPieces(m, materials_.bindPieces(d.renderer->material, d.renderer->tint), d.transform, d.pieceBase);
         else {
             const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
             for (int i = 0; i < m.meshCount; ++i) gfx::drawMesh(m.meshes[i], material, d.transform);
@@ -720,6 +729,7 @@ std::vector<ReflectionInfo> SceneRenderer::reflections() const {
 RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     ENG_PROFILE("Draw Scene");
     RenderStats stats;
+    pieces_.bind();
     const bool wire = view_.mode == ViewMode::Wireframe;
     if (skyState_ && view_.sky && !wire) { // behind everything; volumetric clouds replace the sky's painted ones
         SkySettings sky = scene.world().sky;

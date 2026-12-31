@@ -1,6 +1,7 @@
 #include "destruction/Destruction.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <unordered_map>
@@ -13,6 +14,7 @@
 #include <engine/project/Project.hpp>
 #include <engine/scene/Cloud.hpp>
 #include <engine/scene/Components.hpp>
+#include <engine/core/Profiler.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Particles.hpp>
 #include <engine/scene/Scene.hpp>
@@ -57,6 +59,7 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
     s.hideUnder = std::clamp(j.value("hideUnder", s.hideUnder), 0.0f, 64.0f);
     s.stillAfter = std::clamp(j.value("stillAfter", s.stillAfter), 0.0f, 600.0f);
     s.drawInAreas = j.value("drawInAreas", s.drawInAreas);
+    s.breakBudget = std::clamp(j.value("breakBudget", s.breakBudget), 0.0f, 100.0f);
     s.kick = std::clamp(j.value("kick", s.kick), 0.0f, 4.0f);
     s.bounce = std::clamp(j.value("bounce", s.bounce), 0.0f, 1.0f);
     s.settle = std::clamp(j.value("settle", s.settle), 0.0f, 10.0f);
@@ -71,7 +74,7 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
 
 std::string DebrisSettings::toJson() const {
     return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces},
-                {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"stillAfter", stillAfter}, {"drawInAreas", drawInAreas}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
+                {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"stillAfter", stillAfter}, {"drawInAreas", drawInAreas}, {"breakBudget", breakBudget}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
                 {"dust", dust}, {"dustAmount", dustAmount}, {"dustSize", dustSize}, {"crumbleTime", crumbleTime}, {"dustTint", dustTint}}.dump();
 }
 
@@ -111,7 +114,7 @@ void DestructionSubsystem::restoreAll() {
     }
     reg.clear<HitsOn>(); // bodies are made again: their hits are switched on again
     reg.clear<LevelOriginal>();
-    wrecks_.clear();
+    wrecks_.clear(), waiting_.clear();
     started_ = false;
     structures_.clear();
 }
@@ -180,8 +183,30 @@ void DestructionSubsystem::explosion(Vector3 at, float radius, float energy) {
         const float half = f ? 0.5f * Vector3Length(Vector3Multiply(Vector3Subtract(f->geometry.max, f->geometry.min), sc)) : 0.0f;
         const float gap = std::max(Vector3Distance(c, at) - half, 0.0f);
         const float share = energy * std::clamp(1.0f - gap / radius, 0.1f, 1.0f);
-        (void)shatter(e, at, share, {}, entt::null, Vector3Normalize(Vector3Subtract(c, at)), 0.0f);
+        (void)requestBreak({e, at, share, {}, entt::null, Vector3Normalize(Vector3Subtract(c, at)), 0.0f});
     }
+}
+
+bool DestructionSubsystem::requestBreak(const Waiting& w) {
+    const bool spent = timing_.breaks > 0 && timing_.breakMs >= debris_.breakBudget; // this step's breaking (the first always goes)
+    if (waiting_.empty() && !spent) return shatter(w.e, w.point, w.energy, w.push, w.hitter, w.into, w.speed);
+    // After the ones already waiting: one per thing, the hardest.
+    if (const auto it = std::ranges::find(waiting_, w.e, &Waiting::e); it == waiting_.end()) waiting_.push_back(w);
+    else if (w.energy > it->energy) *it = w;
+    if (!spent) breakWaiting();
+    return true;
+}
+
+void DestructionSubsystem::breakWaiting() {
+    ENG_PROFILE("Destruction: Waiting Breaks");
+    auto& reg = scene_.registry();
+    size_t done = 0;
+    for (; done < waiting_.size(); ++done) {
+        if (timing_.breaks > 0 && timing_.breakMs >= debris_.breakBudget) break;
+        const Waiting& w = waiting_[done];
+        if (reg.valid(w.e) && !reg.all_of<Broken>(w.e)) (void)shatter(w.e, w.point, w.energy, w.push, w.hitter, w.into, w.speed);
+    }
+    waiting_.erase(waiting_.begin(), waiting_.begin() + static_cast<std::ptrdiff_t>(done));
 }
 
 size_t DestructionSubsystem::chunks() const { return scene_.registry().view<const DebrisChunk>().size(); }
@@ -192,7 +217,18 @@ size_t DestructionSubsystem::loosePieces() const {
     return n;
 }
 
+namespace {
+/// Adds the time of its scope to a total (ms).
+struct Stopwatch {
+    double& total;
+    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    ~Stopwatch() { total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(); }
+};
+} // namespace
+
 void DestructionSubsystem::beforePhysicsStep(float) {
+    timing_.breakMs = timing_.structureMs = 0.0, timing_.breaks = timing_.bodies = timing_.bits = 0;
+    if (!waiting_.empty()) breakWaiting(); // what didn't fit in the last steps' budget, first
     // Destructibles report their hard hits (bodies made since the last step), and their pieces are ready.
     auto& reg = scene_.registry();
     if (!started_) { // the first step of Play: what's here now is the level's
@@ -242,9 +278,13 @@ void DestructionSubsystem::afterPhysicsStep(float dt) {
         }
     }
     for (const auto& [e, p] : pending)
-        if (reg.valid(e)) (void)shatter(e, p.point, p.energy, Vector3Scale(p.into, std::min(p.speed * 0.25f, kMaxKick)), p.hitter, p.into, p.speed);
+        if (reg.valid(e)) (void)requestBreak({e, p.point, p.energy, Vector3Scale(p.into, std::min(p.speed * 0.25f, kMaxKick)), p.hitter, p.into, p.speed});
     moveBits(dt);
-    structures_.update(dt);
+    {
+        ENG_PROFILE("Destruction: Structures");
+        const Stopwatch time{timing_.structureMs};
+        structures_.update(dt);
+    }
     fade(dt);
     settle(dt);
 }
@@ -289,10 +329,13 @@ void DestructionSubsystem::wake(Vector3 at, float radius) {
 }
 
 bool DestructionSubsystem::damage(entt::entity e, Vector3 point, float energy, Vector3 push) {
-    return scene_.registry().valid(e) && shatter(e, point, energy, push, entt::null, {}, 0.0f);
+    return scene_.registry().valid(e) && requestBreak({e, point, energy, push, entt::null, {}, 0.0f});
 }
 
 bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, Vector3 push, entt::entity hitter, Vector3 into, float speed) {
+    ENG_PROFILE("Destruction: Break");
+    const Stopwatch time{timing_.breakMs};
+    ++timing_.breaks;
     auto& reg = scene_.registry();
     PhysicsWorld& physics = scene_.physics();
 
@@ -403,6 +446,7 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
             reg.get<TransformComponent>(piece) = {}; // exactly on the chunk: the pieces are in the whole's space
         }
         const BodyId id = physics.createBody(desc);
+        ++timing_.bodies;
         reg.emplace<PhysicsBody>(chunk, id);
         reg.emplace<PreviousPose>(chunk, t.position, t.rotation);
         reg.emplace<DebrisChunk>(chunk, DebrisChunk{src.fracture, g.pieces, src.strength, src.spread, g.anchored, born, -1.0f, scale, src.effect,
@@ -457,6 +501,7 @@ void DestructionSubsystem::spawnBit(const DebrisChunk& src, uint16_t piece, Vect
     const fracture::Piece& pc = src.fracture->geometry.pieces[piece];
     // The bit turns about its own middle: the entity sits there, its mesh offset back by it.
     const entt::entity bit = scene_.create("Bit");
+    ++timing_.bits;
     reg.emplace<Transient>(bit);
     auto& t = reg.get<TransformComponent>(bit);
     t.position = at, t.rotation = rot;
@@ -617,6 +662,9 @@ void DestructionSubsystem::materialsUsed(std::vector<MaterialUse>& out) const {
 
 void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<SubsystemDraw>& out) {
     if (wrecks_.empty() || !view.movableMeshes) return;
+    ENG_PROFILE("Destruction: Draws");
+    timing_.drawsMs = 0.0;
+    const Stopwatch time{timing_.drawsMs};
     const auto& reg = scene_.registry();
     struct Box {
         Vector3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};

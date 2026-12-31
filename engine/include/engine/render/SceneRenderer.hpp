@@ -23,6 +23,7 @@
 #include "engine/render/Lods.hpp"
 #include "engine/render/Reflections.hpp"
 #include "engine/render/ShaderBuild.hpp"
+#include "engine/render/Pieces.hpp"
 #include "engine/render/Shadows.hpp"
 #include "engine/render/Sky.hpp"
 
@@ -176,6 +177,7 @@ private:
         uint64_t revision = 0;      // ...and changes when they do
         const std::vector<Instance>* particles = nullptr; // a particle emitter's cards: one instanced draw of them (Particles.hpp)
         std::span<const Matrix> pieces{}; // a broken thing's pieces: one draw of them all (SubsystemDraw::pieces)
+        int pieceBase = -1;               // ...their matrices' place in this frame's PieceMatrices
         bool shadowOnly = false, noShadow = false; // SubsystemDraw's
         /// The level shadows and reflections use: one coarser (`farthest`: the coarsest).
         [[nodiscard]] const Model* coarse(bool farthest = false) const noexcept {
@@ -226,6 +228,7 @@ private:
     std::optional<SkyState> skyState_;
     bool shadowed_ = false, hdr_ = false, prepass_ = true;
     const OcclusionCuller* occlusion_ = nullptr;
+    PieceMatrices pieces_; // this frame's pieces draws' matrices: one upload, every pass reads them
     uint32_t occluded_ = 0;
     ViewOptions view_; // debug view mode + show flags
     Shader depthShader_{}, depthInstancedShader_{}, depthPiecesShader_{};

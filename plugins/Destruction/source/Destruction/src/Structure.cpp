@@ -19,6 +19,7 @@ namespace {
 constexpr float kGravity = 9.81f;
 constexpr float kTouch = 0.05f; // m: boxes this close count as touching
 constexpr uint32_t kNoDepth = std::numeric_limits<uint32_t>::max();
+constexpr uint32_t kFallsPerStep = 4; // parts letting go in one physics step (the rest follow, a step a group)
 
 /// 0..1, the same for the same part of the same structure (who crumbles and who falls whole).
 float chance(uint32_t seed, uint32_t part) {
@@ -170,13 +171,16 @@ void Structures::solve(Built& s) {
     }
     // Nothing holds it up: it lets go (some crumble as they go, the rest fall whole). One still joined to a part that stays
     // tears off it: it breaks (whole, it would hang caught between what stays).
+    // A few let go a step (kFallsPerStep), the rest the steps after: a whole storey dropping doesn't wake all its bodies in one step.
+    uint32_t letGo = 0;
     for (uint32_t i = 0; i < n; ++i) {
         if (parts[i].gone || depth[i] != kNoDepth) continue;
         const bool caught = std::ranges::any_of(parts[i].links, [&](uint32_t j) { return !parts[j].gone && depth[j] != kNoDepth; });
         parts[i].gone = true;
-        s.queue.push_back({clock_, i, Act::Fall});
-        if (caught) s.queue.push_back({clock_ + 0.05f, i, Act::Crumble});
-        else if (chance(s.seed, i) < s.settings.crumble) s.queue.push_back({clock_ + chance(s.seed + 7, i) * 0.5f * s.settings.delay + 0.05f, i, Act::Crumble});
+        const float at = clock_ + static_cast<float>(letGo++ / kFallsPerStep) / 60.0f;
+        s.queue.push_back({at, i, Act::Fall});
+        if (caught) s.queue.push_back({at + 0.05f, i, Act::Crumble});
+        else if (chance(s.seed, i) < s.settings.crumble) s.queue.push_back({at + chance(s.seed + 7, i) * 0.5f * s.settings.delay + 0.05f, i, Act::Crumble});
     }
     // The weight: each part's own plus what it holds, handed towards the ground (farthest first), to the parts one step
     // nearer it: three shares to what's below, one to what's beside.

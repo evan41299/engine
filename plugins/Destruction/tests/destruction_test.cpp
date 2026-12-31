@@ -622,6 +622,31 @@ void structure() {
           "the opposite one gone too: the two left give way under the weight, and the slab and balcony come down");
 }
 
+/// Break Budget: a blast that breaks many things at once breaks the first now and the rest over the next steps.
+void breakBudget() {
+    World w;
+    FractureAsset asset;
+    asset.settings.pieces = 10;
+    (void)w.sub->library().buildFrom("crate", asset, box({0.5f, 0.5f, 0.5f}));
+    DebrisSettings tight = w.sub->debris();
+    tight.breakBudget = 0.0f; // one break a step
+    w.sub->setDebris(tight);
+    auto& reg = w.scene.registry();
+    for (int i = 0; i < 6; ++i) {
+        const float a = static_cast<float>(i) * 1.047f;
+        const entt::entity c = w.body("Crate", {2.0f * std::cos(a), 0.5f, 2.0f * std::sin(a)}, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Dynamic, 400.0f);
+        reg.emplace<MeshRenderer>(c);
+        reg.emplace<Destructible>(c, Destructible{.asset = "crate", .strength = 10.0f, .spread = 1.0f, .anchor = Destructible::Anchor::None, .effect = ""});
+    }
+    w.steps(2);
+    const auto whole = [&] { return static_cast<size_t>(std::ranges::distance(reg.view<const Destructible>(entt::exclude<Broken>))); };
+    w.scene.explode({0, 0.5f, 0}, 4.0f, 50000.0f);
+    const size_t now = whole(), waiting = w.sub->breaksWaiting();
+    w.steps(8);
+    std::printf("     a blast among 6 crates: %zu left whole at once (%zu waiting), %zu after 8 steps\n", now, waiting, whole());
+    check(now == 5 && waiting == 5 && whole() == 0, "Break Budget: a blast breaks the first thing at once and the rest over the next steps");
+}
+
 void bomb() {
     World w;
     FractureAsset asset;
@@ -768,6 +793,7 @@ int main() {
     stacked();
     settled();
     structure();
+    breakBudget();
     bomb();
     sledgehammer();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

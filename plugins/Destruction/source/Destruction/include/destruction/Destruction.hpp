@@ -76,6 +76,7 @@ struct DebrisSettings {
     float smallSize = 0.2f;  ///< m: loose pieces smaller than this fly without collision (no body: cheap, they land on the ground below)
     float tinySize = 0.06f;  ///< m: loose pieces smaller than this are gone with the dust (never spawned)
     float hideUnder = 2.0f;  ///< pixels: pieces that would draw smaller than this on screen are left out (0: always drawn)
+    float breakBudget = 3.0f; ///< ms of breaking a physics step: more breaks than fit wait for the next steps (a collapse spreads over frames; the first always goes)
     bool drawInAreas = false; ///< a broken thing over kArea (16 m) draws in 16 m parts, each culled on its own: only pays for huge ones (more draw calls)
     float stillAfter = 2.0f; ///< s asleep before a loose piece is set still: a static body, cached in the shadows (0: never); a blast or a break under it wakes it
     // How breaking throws pieces about.
@@ -129,6 +130,14 @@ public:
     [[nodiscard]] size_t wrecks() const noexcept { return wrecks_.size(); }
     /// Puts broken Destructibles back whole and removes every piece (Stop does this; a level restart can too).
     void restoreAll();
+    /// What the last physics step's breaking cost (CPU), and the last view's draws (tests, the profiler).
+    struct Timing {
+        double breakMs = 0.0, structureMs = 0.0, drawsMs = 0.0;
+        uint32_t breaks = 0, bodies = 0, bits = 0;
+    };
+    [[nodiscard]] const Timing& timing() const noexcept { return timing_; }
+    /// Breaks waiting for a later step (Break Budget).
+    [[nodiscard]] size_t breaksWaiting() const noexcept { return waiting_.size(); }
     /// The scene's Structures (built at Play start).
     [[nodiscard]] const Structures& structures() const noexcept { return structures_; }
 
@@ -154,6 +163,21 @@ private:
     FractureLibrary library_;
     DebrisSettings debris_;
     Structures structures_;
+    Timing timing_;
+    /// Breaks waiting for the next steps (this one's Break Budget spent), oldest first; one per thing (the hardest).
+    struct Waiting {
+        entt::entity e;
+        Vector3 point;
+        float energy;
+        Vector3 push;
+        entt::entity hitter;
+        Vector3 into;
+        float speed;
+    };
+    std::vector<Waiting> waiting_;
+    /// Breaks it now if this step's budget allows (or it's the first), else after the breaks already waiting.
+    bool requestBreak(const Waiting& w);
+    void breakWaiting();
     float clock_ = 0.0f;
     bool started_ = false;
     bool crumbling_ = false;

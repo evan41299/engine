@@ -18,6 +18,7 @@
 #include <engine/plugin/Plugins.hpp>
 #include <engine/project/Project.hpp>
 #include <engine/render/MaterialLibrary.hpp>
+#include <engine/core/Profiler.hpp>
 #include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Scene.hpp>
@@ -244,18 +245,81 @@ void office(MaterialLibrary& materials, AssetManager& assets) {
     shoot("standing");
     // The front two rows of ground-floor columns, one after another.
     const auto front = parts("OfficeColumn", [](Vector3 p) { return p.y < 3.0f && p.z > -28.5f; });
+    // How the frames go: the worst physics step (and what it spent breaking), the worst draw.
+    double worstStep = 0, worstBreak = 0, worstStructure = 0, worstRender = 0, worstSubmit = 0, worstDraws = 0, stepTotal = 0, mostBreaking = 0;
+    uint32_t mostBroken = 0, mostCalls = 0;
+    uint32_t worstBreaks = 0, worstBodies = 0, steps = 0;
+    const auto step = [&] {
+        const double t0 = GetTime();
+        scene.fixedUpdate(1.0f / 60.0f);
+        const double ms = (GetTime() - t0) * 1000.0;
+        const auto& tm = sub->timing();
+        stepTotal += ms, ++steps;
+        if (ms > worstStep) worstStep = ms, worstBreak = tm.breakMs, worstStructure = tm.structureMs, worstBreaks = tm.breaks, worstBodies = tm.bodies;
+        if (tm.breakMs > mostBreaking) mostBreaking = tm.breakMs, mostBroken = tm.breaks;
+    };
+    Profiler& prof = Profiler::get();
+    prof.setGpuBackend(gfx::gpuTimers()); // where each frame's time goes, CPU and GPU
+    const size_t firstFrame = prof.frames();
+    const auto frame = [&] {
+        prof.beginFrame();
+        step();
+        const double t0 = GetTime();
+        (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        const double t1 = GetTime();
+        gfx::finish();
+        worstSubmit = std::max(worstSubmit, (t1 - t0) * 1000.0);
+        mostCalls = std::max(mostCalls, pipeline.stats().scene.drawCalls + pipeline.stats().scene.shadowDrawCalls);
+        worstRender = std::max(worstRender, (GetTime() - t0) * 1000.0), worstDraws = std::max(worstDraws, sub->timing().drawsMs);
+        prof.endFrame();
+    };
+    std::vector<double> standing;
+    for (int i = 0; i < 60; ++i) { // the building standing, for comparison
+        const double t0 = GetTime();
+        frame();
+        standing.push_back((GetTime() - t0) * 1000.0);
+    }
+    worstStep = worstRender = worstSubmit = stepTotal = 0, steps = 0;
+    const auto standingCpu = prof.stats(prof.frames() - 60, 60, false), standingGpu = prof.stats(prof.frames() - 60, 60, true);
+    std::ranges::sort(standing);
+    std::printf("     standing: frames %.1f ms (median), %.1f ms worst\n", standing[standing.size() / 2], standing.back());
+    std::vector<double> collapsing;
+    const auto timed = [&] {
+        const double t0 = GetTime();
+        frame();
+        collapsing.push_back((GetTime() - t0) * 1000.0);
+    };
     for (const entt::entity c : front) {
         const Vector3 at = hierarchy::worldPose(reg, c).position;
+        const double t0 = GetTime();
         (void)sub->damage(c, at, 20000.0f);
-        for (int i = 0; i < 20; ++i) scene.fixedUpdate(1.0f / 60.0f);
+        const double ms = (GetTime() - t0) * 1000.0;
+        if (ms > mostBreaking) mostBreaking = ms, mostBroken = 1;
+        for (int i = 0; i < 20; ++i) timed();
         std::printf("     a column out: the most loaded part carries %.0f%%\n", worst());
     }
-    for (int i = 0; i < 90; ++i) {
-        scene.fixedUpdate(1.0f / 60.0f);
-        if (std::getenv("RENDER_TEST_PNG")) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
-    }
+    for (int i = 0; i < 90; ++i) timed();
     shoot("falling");
-    for (int i = 0; i < 300; ++i) scene.fixedUpdate(1.0f / 60.0f);
+    for (int i = 0; i < 300; ++i) timed();
+    std::ranges::sort(collapsing);
+    std::printf("     collapsing: frames %.1f ms (median), %.1f ms (95th), %.1f ms worst; at most %u draw calls with shadows\n", collapsing[collapsing.size() / 2],
+                collapsing[collapsing.size() * 95 / 100], collapsing.back(), mostCalls);
+    std::printf("     the collapse: worst physics step %.1f ms (%.1f ms breaking %u things into %u bodies, %.1f ms structure), average %.1f ms;"
+                " most breaking in one step %.1f ms (%u things); worst frame drawn %.1f ms (%.1f ms submitting, %.2f ms collecting pieces)\n",
+                worstStep, worstBreak, worstBreaks, worstBodies, worstStructure, stepTotal / std::max(steps, 1u), mostBreaking, mostBroken, worstRender, worstSubmit, worstDraws);
+    if (std::getenv("DESTRUCTION_PROFILE")) { // the zones that cost most, a frame on average over the collapse
+        const size_t n = std::min(prof.frames() - firstFrame, Profiler::kHistory);
+        for (const bool gpu : {false, true}) {
+            std::printf("     %s (avg / worst ms a frame) collapsing:\n", gpu ? "GPU" : "CPU");
+            const auto stats = prof.stats(prof.frames() - std::min<size_t>(n, 200), std::min<size_t>(n, 200), gpu);
+            for (size_t i = 0; i < std::min<size_t>(stats.size(), 10); ++i)
+                std::printf("       %-34s self %6.2f  total %6.2f  worst %6.2f\n", std::string(prof.name(stats[i].name)).c_str(), stats[i].selfMs, stats[i].totalMs, stats[i].maxMs);
+            std::printf("     %s standing:\n", gpu ? "GPU" : "CPU");
+            const auto& before = gpu ? standingGpu : standingCpu;
+            for (size_t i = 0; i < std::min<size_t>(before.size(), 6); ++i)
+                std::printf("       %-34s self %6.2f  total %6.2f\n", std::string(prof.name(before[i].name)).c_str(), before[i].selfMs, before[i].totalMs);
+        }
+    }
     shoot("down");
     const size_t left = roofs();
     std::printf("     front columns out (%zu): %llu breaks, %zu of 6 roof slabs still up\n", front.size(), static_cast<unsigned long long>(sub->breaks()), left);

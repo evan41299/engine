@@ -119,20 +119,20 @@ void ShadowRenderer::gather(int tile, const Cascade& cs, bool staticOnly, Vector
         const Vector3 d = Vector3Subtract(p.center, cs.center);
         const float reach = cs.radius + p.radius;
         if (std::fabs(Vector3DotProduct(d, right)) > reach || std::fabs(Vector3DotProduct(d, up)) > reach) continue;
-        picked_.push_back({staticOnly && p.caster->farModel ? p.caster->farModel : p.caster->model, &p.caster->transform, p.caster->material, p.caster->pieces});
+        picked_.push_back({staticOnly && p.caster->farModel ? p.caster->farModel : p.caster->model, &p.caster->transform, p.caster->material, p.caster->pieceBase});
     }
     // Identical models (and depth materials) side by side
     std::ranges::sort(picked_, [](const Picked& a, const Picked& b) { return std::tie(a.model, a.material) < std::tie(b.model, b.material); });
     for (size_t k = 0; k < picked_.size();) {
         const Picked& head = picked_[k];
         const uint32_t first = instances_.size();
-        if (!head.pieces.empty()) { // its own draw
+        if (head.pieceBase >= 0) { // its own draw
             instances_.add(Instance::make(*head.transform));
-            runs_.push_back({tile, head.model, first, 1, {}, head.pieces});
+            runs_.push_back({tile, head.model, first, 1, {}, head.pieceBase});
             ++k;
             continue;
         }
-        for (; k < picked_.size() && picked_[k].model == head.model && picked_[k].material == head.material && picked_[k].pieces.empty(); ++k)
+        for (; k < picked_.size() && picked_[k].model == head.model && picked_[k].material == head.material && picked_[k].pieceBase < 0; ++k)
             instances_.add(Instance::make(*picked_[k].transform));
         runs_.push_back({tile, head.model, first, instances_.size() - first, head.material});
     }
@@ -152,8 +152,8 @@ void ShadowRenderer::drawRuns(std::span<const Cascade* const> tiles, int tileCou
             gfx::setViewMatrix(cs.view);
         }
         const Model& m = *r.model;
-        if (!r.pieces.empty()) {
-            if (piecesShader_.id) drawPieces(m, piecesMaterial_, instances_.items()[r.first].matrix(), r.pieces), drawCalls_ += static_cast<uint32_t>(m.meshCount);
+        if (r.pieceBase >= 0) {
+            if (piecesShader_.id) drawPieces(m, piecesMaterial_, instances_.items()[r.first].matrix(), r.pieceBase), drawCalls_ += static_cast<uint32_t>(m.meshCount);
             continue;
         }
         if (!r.material.empty() && depthMaterials) { // its vertices move: one by one with its own depth variant

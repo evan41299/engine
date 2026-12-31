@@ -158,10 +158,12 @@ private:
         MeshRenderer look;           // the whole's, drawing the pieces model
         MeshRenderer stillLook;      // the same, static: the settled pieces (in the cached shadow map)
         uint64_t stillRevision = 0;  // changes whenever its still pieces do (re-caches their shadows)
-        std::vector<Matrix> still;   // this frame's still pieces (the others zero)
         Matrix rest{};               // the pieces model where the whole stood when it broke: the draw's transform (patterns stay put on the pieces)
-        std::vector<Matrix> pieces;  // this frame's, from there (zero: not out, or gone)
+        /// This frame's draws of it: per area (a big wreck splits into kArea cells, so culling can leave out the parts not
+        /// seen), moving and still apart; each a matrix per piece from `rest` (zero: not in this draw).
+        std::vector<std::vector<Matrix>> areas;
     };
+    static constexpr float kArea = 16.0f; // m: a wreck bigger than this draws in cells this big (big buildings: culled a part at a time)
     std::unordered_map<uint32_t, Wreck> wrecks_;
     uint32_t nextWreck_ = 0;
     void dropUnusedWrecks();

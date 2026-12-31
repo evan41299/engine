@@ -28,6 +28,8 @@
 
 namespace eng {
 
+class OcclusionCuller;
+
 class Scene;
 class MaterialLibrary;
 struct MeshRenderer;
@@ -36,6 +38,7 @@ struct RenderStats {
     uint32_t drawCalls = 0;
     uint32_t shadowDrawCalls = 0;
     uint32_t culled = 0; // meshes outside the view (still cast shadows)
+    uint32_t occluded = 0; // meshes hidden behind others (occlusion culling; still cast shadows)
     uint32_t reflections = 0; // planar reflections rendered
     uint32_t blobs = 0;       // blob shadows cast
     uint32_t lodFading = 0;   // meshes cross-fading between LOD levels this frame
@@ -95,6 +98,8 @@ public:
 
     /// Draw depth first so the lit shader runs once per pixel (see depth.vs).
     void setDepthPrepass(bool on) noexcept { prepass_ = on; }
+    /// What's hidden behind what for this view (null: no occlusion culling); its meshes stay out of the prepass and the main pass.
+    void setOcclusion(const OcclusionCuller* culler) noexcept { occlusion_ = culler; }
     [[nodiscard]] bool depthPrepass() const noexcept { return prepass_; }
     /// The prepass into a G-buffer (normals; its depth shared with the target draw() goes to), inside
     /// BeginMode3D(view). draw() then skips its own. Without this call draw() does a depth-only
@@ -171,6 +176,7 @@ private:
         uint64_t revision = 0;      // ...and changes when they do
         const std::vector<Instance>* particles = nullptr; // a particle emitter's cards: one instanced draw of them (Particles.hpp)
         std::span<const Matrix> pieces{}; // a broken thing's pieces: one draw of them all (SubsystemDraw::pieces)
+        bool shadowOnly = false, noShadow = false; // SubsystemDraw's
         /// The level shadows and reflections use: one coarser (`farthest`: the coarsest).
         [[nodiscard]] const Model* coarse(bool farthest = false) const noexcept {
             return chain && chain->count() > 1 ? &chain->level(farthest ? chain->count() - 1 : lod + 1) : model;
@@ -219,6 +225,8 @@ private:
     Environment env_;
     std::optional<SkyState> skyState_;
     bool shadowed_ = false, hdr_ = false, prepass_ = true;
+    const OcclusionCuller* occlusion_ = nullptr;
+    uint32_t occluded_ = 0;
     ViewOptions view_; // debug view mode + show flags
     Shader depthShader_{}, depthInstancedShader_{}, depthPiecesShader_{};
     Material depthMaterial_{}, depthInstancedMaterial_{}, depthPiecesMaterial_{};

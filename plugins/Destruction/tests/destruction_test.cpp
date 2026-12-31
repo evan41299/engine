@@ -524,6 +524,19 @@ void stacked() {
     w.sub->collectDraws({.viewer = {0, 1, 10}, .pixelAngle = pixel}, near);
     w.sub->collectDraws({.viewer = {0, 1, 3000}, .pixelAngle = pixel}, far);
     check(near.size() == 1 && far.empty(), "pieces too small to see from the camera (under 2 pixels) aren't drawn");
+    // A long wall breaks into areas: each drawn (and culled) on its own, one shadow draw for all of it.
+    const entt::entity longWall = wall("Long", 6.0f);
+    reg.get<TransformComponent>(longWall).position = {0, 6, 10};
+    reg.get<TransformComponent>(longWall).scale = {40.0f, 2.0f, 0.3f};
+    w.scene.invalidateBody(longWall);
+    w.steps(1);
+    (void)w.sub->damage(longWall, {0, 6, 10}, 1.0e8f);
+    std::vector<SubsystemDraw> parts;
+    w.sub->collectDraws({}, parts);
+    const auto shadows = std::ranges::count_if(parts, [](const SubsystemDraw& d) { return d.shadowOnly; });
+    const auto areas = std::ranges::count_if(parts, [](const SubsystemDraw& d) { return d.noShadow; });
+    std::printf("     a 40 m wall broken: %td areas, %td shadow draw\n", areas, shadows);
+    check(areas >= 2 && shadows == 1, "a big broken thing draws in areas (culled one by one), its shadow in one draw");
     w.steps(90);
     const float now = reg.all_of<Broken>(high) ? 0.0f : reg.get<TransformComponent>(high).position.y;
     std::printf("     the top wall rested at %.2f m; after the bottom one broke: %s %.2f m\n", rested, reg.all_of<Broken>(high) ? "broken," : "at", now);

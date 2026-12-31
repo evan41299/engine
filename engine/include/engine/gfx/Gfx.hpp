@@ -210,6 +210,17 @@ void destroyFramebuffer(unsigned fbo);
 void attach(unsigned fbo, unsigned texture, int index);
 [[nodiscard]] bool framebufferComplete(unsigned fbo);
 void bindFramebuffer(unsigned fbo); // 0: back to the window
+/// A framebuffer's first colour attachment (one float a texel, R32F) copied to memory without waiting for the GPU:
+/// start it after drawing, collect it a frame or two later (occlusion culling's depth).
+struct Readback {
+    unsigned buffer = 0; // the pixel-pack buffer
+    void* fence = nullptr;
+    int width = 0, height = 0;
+};
+bool startReadback(Readback& r, unsigned fbo, int width, int height); // false: busy (the last one not collected) or unsupported
+/// When it's done: into `out` (width x height floats, bottom row first) and true. Never waits.
+bool finishReadback(Readback& r, std::span<float> out);
+void freeReadback(Readback& r);
 void drawBuffers(int count);        // colour attachments 0..count-1 written by the bound framebuffer
 
 // ---- sync and info ----

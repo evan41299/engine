@@ -84,6 +84,9 @@ bool RenderSettingsUI::resolution(ProjectSettings& s) {
     done |= ImGui::Checkbox("Depth Prepass", &s.depthPrepass);
     ImGui::SetItemTooltip("Draw every opaque mesh's depth first, so the lit shader (shadows, GI) runs only for the surface\n"
                           "you see in each pixel instead of everything behind it too. Costs a second, cheap draw per mesh.");
+    done |= ImGui::Checkbox("Occlusion Culling", &s.occlusionCulling);
+    ImGui::SetItemTooltip("Meshes hidden behind others aren't drawn: the last frame's depth, shrunk and read back without waiting.\n"
+                          "Big savings inside buildings and behind walls; something uncovered fast can appear a frame or two late.");
     ImGui::SeparatorText("Retro Precision");
     {
         RetroPrecision& rp = s.retro;

@@ -1,6 +1,7 @@
 #include <chrono>
 #include "engine/gfx/Gfx.hpp"
 #include "engine/render/SceneRenderer.hpp"
+#include "engine/render/Occlusion.hpp"
 #include "engine/render/Pieces.hpp"
 #include "engine/render/Clouds.hpp"
 #include "engine/scene/SceneSubsystem.hpp"
@@ -384,6 +385,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         Draw& d = draws_.emplace_back(Draw{x.renderer, x.particles ? quadModel : x.model, x.particles ? MatrixIdentity() : x.transform});
         d.particles = x.particles;
         d.pieces = x.pieces;
+        d.shadowOnly = x.shadowOnly, d.noShadow = x.noShadow;
         d.base = d.model;
         d.center = x.center, d.extent = x.extent;
         d.ownBounds = true;
@@ -408,8 +410,8 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         culled_ = 0;
         for (Draw& d : draws_) {
             if (d.ownBounds) {
-                d.visible = inside(planes, d.center, d.extent);
-                culled_ += d.visible ? 0 : 1;
+                d.visible = !d.shadowOnly && inside(planes, d.center, d.extent);
+                culled_ += d.visible || d.shadowOnly ? 0 : 1;
                 continue;
             }
             auto [it, fresh] = bounds_.try_emplace(d.base);
@@ -425,6 +427,11 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
             culled_ += d.visible ? 0 : 1;
         }
     }
+    // Occlusion culling: in the view but behind what was drawn a frame or two ago (Occlusion.hpp). Still a caster.
+    occluded_ = 0;
+    if (occlusion_ && occlusion_->ready())
+        for (Draw& d : draws_)
+            if (d.visible && occlusion_->hidden(d.center, d.extent)) d.visible = false, ++occluded_;
     // Per-player visibility (split screen): hidden like culled meshes, so they still cast shadows.
     // Mirrors show the viewer's world: their own "others only" body too, nobody else's "owner only" things.
     if (viewer_ != kAnyPlayer)
@@ -464,7 +471,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         ENG_PROFILE_GPU("Shadow Maps");
         casters_.clear();
         for (const Draw& d : draws_) // a level coarser than the view's (shadows are softer than surfaces); the far map: the coarsest
-            if (d.renderer->castShadow && !d.fadingOut && d.renderer->visibleTo != Visibility::Debug) {
+            if (d.renderer->castShadow && !d.noShadow && !d.fadingOut && d.renderer->visibleTo != Visibility::Debug) {
                 ShadowRenderer::Caster& c = casters_.emplace_back(ShadowRenderer::Caster{d.coarse(), d.transform, d.renderer->isStatic, d.coarse(true)});
                 c.pieces = d.pieces;
                 if (d.ownBounds) { // its sphere in model space (Shadows places it with the transform, radius times its largest scale)
@@ -555,7 +562,7 @@ void SceneRenderer::gatherBlobs(const Camera3D& view) {
     // stack in the shader (the darkest wins), so an object made of several meshes isn't extra dark.
     std::vector<std::pair<float, BoundingBox>> near;
     for (const Draw& d : draws_) {
-        if (!d.renderer->castShadow || d.fadingOut || d.renderer->visibleTo == Visibility::Debug || std::max(d.extent.x, d.extent.z) * 2.0f > bs.maxSize || d.extent.y <= 0.0f) continue;
+        if (!d.renderer->castShadow || d.noShadow || d.shadowOnly || d.fadingOut || d.renderer->visibleTo == Visibility::Debug || std::max(d.extent.x, d.extent.z) * 2.0f > bs.maxSize || d.extent.y <= 0.0f) continue;
         const BoundingBox box{Vector3Subtract(d.center, d.extent), Vector3Add(d.center, d.extent)};
         const float dist = Vector3Distance(view.position, Vector3Clamp(view.position, box.min, box.max));
         if (dist <= bs.distance) near.emplace_back(dist, box);
@@ -683,7 +690,7 @@ void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, siz
     if (gi().frame().active()) materials_.setGI(gi().frame()); // per pixel: there's no prepass here
     materials_.setPointLights(pointLights_);
     for (const Draw& d : draws_) {
-        if (d.particles || d.reflector == static_cast<int>(index) || d.fadingOut || !d.inMirrors || d.renderer->visibleTo == Visibility::Debug || !inside(planes, d.center, d.extent)) continue;
+        if (d.particles || d.shadowOnly || d.reflector == static_cast<int>(index) || d.fadingOut || !d.inMirrors || d.renderer->visibleTo == Visibility::Debug || !inside(planes, d.center, d.extent)) continue;
         if (r.plane.distance(d.center) + std::max({d.extent.x, d.extent.y, d.extent.z}) * 1.8f < 0.0f) continue; // wholly under it
         const Model& m = *d.coarse(); // reflections are blurred and smaller: a level coarser
         if (!d.pieces.empty()) drawPieces(m, materials_.bindPieces(d.renderer->material, d.renderer->tint), d.transform, d.pieces);
@@ -749,6 +756,7 @@ RenderStats SceneRenderer::draw(const Scene& scene, const Camera3D& view) {
     stats.shadowDrawCalls = shadowed_ ? shadows_.drawCalls() : 0;
     stats.shadowInstancedDrawCalls = shadowed_ ? shadows_.instancedDrawCalls() : 0;
     stats.culled = culled_;
+    stats.occluded = occluded_;
     stats.reflections = reflectionCount_;
     stats.blobs = static_cast<uint32_t>(blobs_.count);
     stats.lodFading = lodFading_;

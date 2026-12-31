@@ -227,6 +227,7 @@ ProjectSettings safeSettings(ProjectSettings s) {
     s.lighting.contactShadows.enabled = false;
     s.lighting.reflections.enabled = false;
     s.depthPrepass = false;
+    s.occlusionCulling = false;
     s.post.enabled = false; // no HDR target, bloom or tonemap pass: the plain 8-bit path
     s.lighting.shadows.resolution = std::min(s.lighting.shadows.resolution, 1024);
     s.lighting.shadows.cascades = std::min(s.lighting.shadows.cascades, 2);
@@ -331,6 +332,7 @@ std::optional<Project> Project::load(const fs::path& path, std::string* error) {
             for (size_t i = 0; i < kAntiAliasingNames.size(); ++i)
                 if (kAntiAliasingNames[i] == aa) s.antiAliasing = static_cast<AntiAliasing>(i);
             s.depthPrepass = it->value("depthPrepass", s.depthPrepass);
+            s.occlusionCulling = it->value("occlusionCulling", s.occlusionCulling);
             if (const auto r = it->find("retroPrecision"); r != it->end() && r->is_object()) {
                 const std::string preset = r->value("preset", std::string("off"));
                 for (size_t i = 0; i < kRetroPresetNames.size(); ++i)
@@ -400,7 +402,7 @@ bool Project::save(std::string* error) const {
                    {"renderScale", s.resolution.scale}, {"renderHeight", s.resolution.height}, {"pixelated", s.resolution.pixelated}, {"nearPlane", s.nearPlane}, {"farPlane", s.farPlane}, {"snowCaps", s.snowCaps == 1 ? "cpu" : s.snowCaps == 2 ? "gpu" : "auto"}, {"snowDetail", s.snowDetail}, {"snowLodDistance", s.snowLodDistance}, {"snowBudget", s.snowBudget}, {"snowMinSize", s.snowMinSize}, {"interactionResolution", s.interactionResolution}, {"interactionCoverage", s.interactionCoverage},
                    {"maxFps", s.maxFps}, {"vsync", s.vsync}, {"windowWidth", s.windowWidth},
                    {"windowHeight", s.windowHeight}, {"fullscreen", s.fullscreen},
-                   {"antiAliasing", kAntiAliasingNames[static_cast<size_t>(s.antiAliasing)]}, {"depthPrepass", s.depthPrepass},
+                   {"antiAliasing", kAntiAliasingNames[static_cast<size_t>(s.antiAliasing)]}, {"depthPrepass", s.depthPrepass}, {"occlusionCulling", s.occlusionCulling},
                    {"retroPrecision", {{"preset", kRetroPresetNames[static_cast<size_t>(s.retro.preset)]}, {"vertexSnap", s.retro.vertexSnap}, {"worldSnap", s.retro.worldSnap}, {"affine", s.retro.affine}}},
                    {"lod", {{"enabled", s.lod.enabled}, {"pixelError", s.lod.pixelError}, {"fade", s.lod.fade}}},
                    {"instancing", {{"enabled", s.instancing.enabled}, {"minBatch", s.instancing.minBatch}}},

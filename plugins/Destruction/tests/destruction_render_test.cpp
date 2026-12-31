@@ -144,7 +144,7 @@ void house(MaterialLibrary& materials, AssetManager& assets) {
     shoot("falling");
     const auto calls = [&](const char* when) {
         const RenderStats& r = pipeline.stats().scene;
-        std::printf("     %s: %u draw calls, %u shadow draw calls, %zu loose pieces\n", when, r.drawCalls, r.shadowDrawCalls, sub->loosePieces());
+        std::printf("     %s: %u draw calls, %u shadow draw calls, %u hidden behind others, %zu loose pieces\n", when, r.drawCalls, r.shadowDrawCalls, r.occluded, sub->loosePieces());
         return r.drawCalls + r.shadowDrawCalls;
     };
     const uint32_t falling = calls("falling");

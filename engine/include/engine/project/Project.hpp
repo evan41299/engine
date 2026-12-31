@@ -73,6 +73,7 @@ struct ProjectSettings {
     Resolution resolution;                    // what the 3D view (and post effects) render at, and the upscale filter
     AntiAliasing antiAliasing = AntiAliasing::Off;
     bool depthPrepass = true; // draw depth first so the lit shader runs once per pixel (no overdraw)
+    bool occlusionCulling = true; // meshes hidden behind others aren't drawn (last frame's depth, read back: Occlusion.hpp)
     RetroPrecision retro;     // old consoles' wobble, faked (include/retro.glsl)
     LodSettings lod;          // simplified mesh levels, by size on screen
     InstancingSettings instancing; // identical meshes drawn together

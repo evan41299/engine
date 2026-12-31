@@ -33,6 +33,8 @@ struct SubsystemDraw {
     /// space), meshes in turn taking kPiecesPerMesh each. One draw for all of a broken thing's pieces (PIECES variant).
     /// A zero matrix hides a piece. Must stay valid until the frame is drawn.
     std::span<const Matrix> pieces{};
+    bool shadowOnly = false; // only cast its shadow (views draw it in parts instead: noShadow draws)
+    bool noShadow = false;   // drawn in views, no shadow (a shadowOnly draw casts it)
 };
 inline constexpr int kPiecesPerMesh = 128; // a pieces mesh's matrices (boneMatrices[128] in include/instancing.glsl)
 

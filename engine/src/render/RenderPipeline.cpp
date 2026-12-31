@@ -22,6 +22,7 @@ RenderPipeline::RenderPipeline(MaterialLibrary& materials) : renderer_(materials
 }
 
 RenderPipeline::~RenderPipeline() {
+    occlusion_.release();
     buffers_.release(); // before the targets whose depth it shares
     freeTarget(plain_);
 }
@@ -30,6 +31,7 @@ void RenderPipeline::configure(const ProjectSettings& s) {
     lighting_ = s.lighting;
     applyLighting();
     renderer_.setDepthPrepass(s.depthPrepass);
+    setOcclusionCulling(s.occlusionCulling);
     retro_ = {static_cast<float>(s.retro.vertexSnap), s.retro.worldSnap, s.retro.affine};
     renderer_.setLod(s.lod);
     renderer_.setInstancing(s.instancing);
@@ -94,6 +96,10 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     {
         ENG_PROFILE_GPU("Lighting Passes");
         renderer_.setViewHeight(h);
+        // Occlusion culling with the depth of a frame or two ago (not in wireframe: everything shows through there).
+        const bool occlude = occlusionOn_ && renderer_.view().mode != ViewMode::Wireframe && camera.projection == CAMERA_PERSPECTIVE;
+        if (occlude) occlusion_.update(camera.position);
+        renderer_.setOcclusion(occlude ? &occlusion_ : nullptr);
         renderer_.prepare(scene, alpha, camera, static_cast<float>(w) / static_cast<float>(h), h);
         renderer_.renderReflections(scene, camera, w, h);
     }
@@ -163,6 +169,12 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
         stats_.scene = renderer_.draw(scene, camera);
         EndMode3D();
         EndTextureMode();
+        if (occlusionOn_ && renderer_.view().mode != ViewMode::Wireframe && camera.projection == CAMERA_PERSPECTIVE && target->depth.id) {
+            ENG_PROFILE_GPU("Occlusion Depth");
+            const Matrix viewProj = MatrixMultiply(MatrixLookAt(camera.position, camera.target, camera.up),
+                                                   MatrixPerspective(camera.fovy * DEG2RAD, static_cast<float>(w) / static_cast<float>(h), gfx::clipNear(), gfx::clipFar()));
+            occlusion_.capture(target->depth.id, w, h, viewProj, camera.position); // what hides what, for the next frames' culling
+        }
     }
     if (cloudsOn) {
         ENG_PROFILE_GPU("Clouds");
@@ -215,6 +227,7 @@ const Texture2D& RenderPipeline::render(const Scene& scene, float alpha, const C
     stats_.postPasses = post ? post_.passes() : 0;
     ENG_PROFILE_COUNT("Draw calls", stats_.scene.drawCalls);
     ENG_PROFILE_COUNT("Culled meshes", stats_.scene.culled);
+    ENG_PROFILE_COUNT("Occluded meshes", stats_.scene.occluded);
     ENG_PROFILE_COUNT("Shadow draw calls", stats_.scene.shadowDrawCalls);
     ENG_PROFILE_COUNT("Instanced draw calls", stats_.scene.instancedDrawCalls + stats_.scene.shadowInstancedDrawCalls);
     ENG_PROFILE_COUNT("Post passes", stats_.postPasses);

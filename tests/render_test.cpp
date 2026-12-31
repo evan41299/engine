@@ -2611,6 +2611,41 @@ void shaderWarmup(AssetManager& assets, MaterialLibrary& materials) {
     gfx::unloadProgram(a), gfx::unloadProgram(b);
 }
 
+/// Occlusion culling: a cube behind a wall isn't drawn once the wall's depth is back; one beside it is; a camera jump
+/// culls nothing until it has seen again.
+void occlusionCulling(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    const auto box = [&](const char* name, Vector3 at, Vector3 size) {
+        const entt::entity e = scene.create(name);
+        auto& t = reg.get<TransformComponent>(e);
+        t.position = at, t.scale = size;
+        reg.emplace<MeshRenderer>(e, assets.model("builtin:cube"), Color{200, 200, 200, 255});
+        return e;
+    };
+    (void)box("Wall", {0, 2, 0}, {12, 6, 0.5f});
+    (void)box("Hidden", {0, 1, -6}, {1, 1, 1});
+    (void)box("Hidden2", {1.5f, 1, -8}, {1, 1, 1});
+    (void)box("Beside", {7.5f, 1, -1}, {1, 1, 1}); // past the wall's end, seen from the camera
+    RenderPipeline pipeline(materials);
+    pipeline.configure(ProjectSettings{});
+    Camera3D cam{{0, 2, 8}, {0, 1.5f, -6}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE};
+    uint32_t occluded = 0, calls = 0, first = 0;
+    for (int i = 0; i < 8; ++i) {
+        (void)pipeline.render(scene, 1.0f, cam, 640, 360);
+        gfx::finish();
+        const RenderStats& r = pipeline.stats().scene;
+        const uint32_t meshes = r.drawCalls - r.instancedDrawCalls + r.instances; // what was drawn, instanced or not
+        if (i == 0) first = meshes;
+        occluded = r.occluded, calls = meshes;
+    }
+    std::printf("     occluded %u, meshes drawn %u (first frame %u)\n", occluded, calls, first);
+    check(occluded == 2 && calls < first, "occlusion culling: the two cubes behind the wall aren't drawn (the one beside it is)");
+    cam.position = {0, 2, 2}; // 6 m nearer in one go
+    (void)pipeline.render(scene, 1.0f, cam, 640, 360);
+    check(pipeline.stats().scene.occluded == 0, "...and nothing is culled right after the camera jumps (until it has seen from there)");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -2636,6 +2671,7 @@ int main() {
         sprites(assets, materials);
         particleDraws(assets, materials);
         shaderWarmup(assets, materials);
+        occlusionCulling(assets, materials);
         particlesDemo(assets, materials);
         lightsAndDither(assets, materials);
         spotsAndDepthOfField(assets, materials);

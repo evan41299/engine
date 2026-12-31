@@ -6,6 +6,7 @@
 
 #include "engine/render/Clouds.hpp"
 #include "engine/render/Lighting.hpp"
+#include "engine/render/Occlusion.hpp"
 #include "engine/render/PostChain.hpp"
 #include "engine/render/PostSettings.hpp"
 #include "engine/render/SceneRenderer.hpp"
@@ -65,6 +66,8 @@ public:
     /// What moving bodies did around the camera (tracks, ripples): written for what's asked of it this frame.
     [[nodiscard]] const InteractionMap& interaction() const noexcept { return interaction_; }
     [[nodiscard]] const Resolution& resolution() const noexcept { return resolution_; }
+    /// Occlusion culling for this view (Project Settings' Occlusion Culling sets it; off for one-off views of other cameras).
+    void setOcclusionCulling(bool on) noexcept { occlusionOn_ = on; if (!on) occlusion_.reset(); }
 
 private:
     SceneRenderer renderer_;
@@ -74,6 +77,8 @@ private:
     WeatherRenderer weather_;
     InteractionMap interaction_; // after weather_: it asks what to write
     MaterialLibrary& materials_;
+    OcclusionCuller occlusion_{materials_}; // this view's: what was hidden behind what a frame or two ago
+    bool occlusionOn_ = true;
     Vector3 retro_{}; // Retro Precision: vertex snap, world snap, affine (MaterialLibrary::setRetro, with the view's aspect)
     Resolution resolution_;
     RenderTexture2D plain_{}; // when post processing is off

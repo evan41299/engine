@@ -1687,6 +1687,8 @@ void EditorLayer::drawStats() {
         ImGui::Text("Bodies: %u", scene_->physics().bodyCount());
         const FrameStats& fs = pipeline_->stats();
         ImGui::Text("Draw calls: %u (+%u shadow)", fs.scene.drawCalls, fs.scene.shadowDrawCalls);
+        ImGui::Text("Culled: %u off screen, %u hidden behind others", fs.scene.culled, fs.scene.occluded);
+        ImGui::SetItemTooltip("Meshes not drawn this frame: outside the view, or behind what was drawn (Occlusion Culling). Both still cast shadows");
         if (fs.scene.instancedDrawCalls + fs.scene.shadowInstancedDrawCalls > 0) {
             ImGui::Text("  instanced: %u drawing %u meshes (+%u shadow)", fs.scene.instancedDrawCalls, fs.scene.instances, fs.scene.shadowInstancedDrawCalls);
             ImGui::SetItemTooltip("Identical meshes with the same material, drawn with one call each (Project Settings > Rendering > Meshes)");

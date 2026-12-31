@@ -567,6 +567,71 @@ bool framebufferComplete(unsigned fbo) { return rlFramebufferComplete(fbo); }
 void bindFramebuffer(unsigned fbo) { fbo ? rlEnableFramebuffer(fbo) : rlDisableFramebuffer(); }
 void drawBuffers(int count) { rlActiveDrawBuffers(count); }
 
+namespace {
+struct ReadbackGl {
+    void (*genBuffers)(int, unsigned*) = fn<void (*)(int, unsigned*)>("glGenBuffers");
+    void (*deleteBuffers)(int, const unsigned*) = fn<void (*)(int, const unsigned*)>("glDeleteBuffers");
+    void (*bindBuffer)(unsigned, unsigned) = fn<void (*)(unsigned, unsigned)>("glBindBuffer");
+    void (*bufferData)(unsigned, std::ptrdiff_t, const void*, unsigned) = fn<void (*)(unsigned, std::ptrdiff_t, const void*, unsigned)>("glBufferData");
+    void (*bindFramebuffer)(unsigned, unsigned) = fn<void (*)(unsigned, unsigned)>("glBindFramebuffer");
+    void (*readBuffer)(unsigned) = fn<void (*)(unsigned)>("glReadBuffer");
+    void (*readPixels)(int, int, int, int, unsigned, unsigned, void*) = fn<void (*)(int, int, int, int, unsigned, unsigned, void*)>("glReadPixels");
+    void* (*fenceSync)(unsigned, unsigned) = fn<void* (*)(unsigned, unsigned)>("glFenceSync");
+    unsigned (*clientWaitSync)(void*, unsigned, uint64_t) = fn<unsigned (*)(void*, unsigned, uint64_t)>("glClientWaitSync");
+    void (*deleteSync)(void*) = fn<void (*)(void*)>("glDeleteSync");
+    void* (*mapBufferRange)(unsigned, std::ptrdiff_t, std::ptrdiff_t, unsigned) = fn<void* (*)(unsigned, std::ptrdiff_t, std::ptrdiff_t, unsigned)>("glMapBufferRange");
+    unsigned char (*unmapBuffer)(unsigned) = fn<unsigned char (*)(unsigned)>("glUnmapBuffer");
+    [[nodiscard]] bool ok() const {
+        return genBuffers && deleteBuffers && bindBuffer && bufferData && bindFramebuffer && readBuffer && readPixels && fenceSync && clientWaitSync && deleteSync &&
+               mapBufferRange && unmapBuffer;
+    }
+};
+const ReadbackGl& readbackGl() {
+    static const ReadbackGl gl;
+    return gl;
+}
+constexpr unsigned kPixelPack = 0x88EB, kReadFramebuffer = 0x8CA8;
+} // namespace
+
+bool startReadback(Readback& r, unsigned fbo, int width, int height) {
+    const ReadbackGl& gl = readbackGl();
+    if (!gl.ok() || r.fence) return false;
+    rlDrawRenderBatchActive();
+    const auto bytes = static_cast<std::ptrdiff_t>(width) * height * static_cast<std::ptrdiff_t>(sizeof(float));
+    if (!r.buffer) gl.genBuffers(1, &r.buffer);
+    gl.bindBuffer(kPixelPack, r.buffer);
+    if (r.width != width || r.height != height) gl.bufferData(kPixelPack, bytes, nullptr, 0x88E1 /* STREAM_READ */), r.width = width, r.height = height;
+    gl.bindFramebuffer(kReadFramebuffer, fbo);
+    gl.readBuffer(0x8CE0 /* COLOR_ATTACHMENT0 */);
+    gl.readPixels(0, 0, width, height, 0x1903 /* RED */, 0x1406 /* FLOAT */, nullptr); // into the buffer: returns at once
+    gl.bindFramebuffer(kReadFramebuffer, 0);
+    gl.bindBuffer(kPixelPack, 0);
+    r.fence = gl.fenceSync(0x9117 /* SYNC_GPU_COMMANDS_COMPLETE */, 0);
+    return r.fence != nullptr;
+}
+
+bool finishReadback(Readback& r, std::span<float> out) {
+    const ReadbackGl& gl = readbackGl();
+    if (!r.fence || !gl.ok()) return false;
+    const unsigned state = gl.clientWaitSync(r.fence, 0, 0); // just asking
+    if (state != 0x911A /* ALREADY_SIGNALED */ && state != 0x911C /* CONDITION_SATISFIED */) return false;
+    gl.deleteSync(r.fence), r.fence = nullptr;
+    const size_t n = static_cast<size_t>(r.width) * static_cast<size_t>(r.height);
+    if (out.size() < n) return false;
+    gl.bindBuffer(kPixelPack, r.buffer);
+    const void* p = gl.mapBufferRange(kPixelPack, 0, static_cast<std::ptrdiff_t>(n * sizeof(float)), 0x0001 /* MAP_READ */);
+    if (p) std::memcpy(out.data(), p, n * sizeof(float)), gl.unmapBuffer(kPixelPack);
+    gl.bindBuffer(kPixelPack, 0);
+    return p != nullptr;
+}
+
+void freeReadback(Readback& r) {
+    const ReadbackGl& gl = readbackGl();
+    if (r.fence && gl.ok()) gl.deleteSync(r.fence);
+    if (r.buffer && gl.ok()) gl.deleteBuffers(1, &r.buffer);
+    r = {};
+}
+
 // ---- sync and info ----
 void finish() {
     rlDrawRenderBatchActive();

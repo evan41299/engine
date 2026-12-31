@@ -313,7 +313,7 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
             const Matrix rest = MatrixMultiply(MatrixTranslate(-look.pivot.x, -look.pivot.y, -look.pivot.z), hierarchy::worldMatrix(reg, e));
             MeshRenderer still = look;
             still.isStatic = true;
-            wrecks_[src.wreck] = {src.fracture, look, still, 0, std::vector<Matrix>(src.fracture->count()), rest, std::vector<Matrix>(src.fracture->count())};
+            wrecks_[src.wreck] = {src.fracture, look, still, 0, rest, {}};
         }
     } else if (const auto* c = reg.try_get<DebrisChunk>(e)) {
         src = *c;
@@ -614,48 +614,107 @@ void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<Sub
     const auto& reg = scene_.registry();
     struct Box {
         Vector3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+        void add(Vector3 mid, float r) { lo = Vector3Min(lo, Vector3SubtractValue(mid, r)), hi = Vector3Max(hi, Vector3AddValue(mid, r)); }
     };
-    std::unordered_map<uint32_t, Box> boxes, stillBoxes; // per wreck: its moving pieces', its still ones'
+    struct Shown {
+        uint32_t wreck;
+        uint16_t index;
+        bool still;
+        Vector3 mid;
+        float r;
+        Matrix m; // from the wreck's rest
+    };
+    std::vector<Shown> shown;
+    std::unordered_map<uint32_t, Box> whole; // per wreck: everything of it shown (big ones draw in areas)
     const float tooSmall = debris_.hideUnder * view.pixelAngle; // radians across
     std::unordered_map<uint32_t, Matrix> fromRest; // per wreck: world back to where it broke
-    for (auto& [id, w] : wrecks_) std::ranges::fill(w.pieces, Matrix{}), std::ranges::fill(w.still, Matrix{}), fromRest[id] = MatrixInvert(w.rest);
+    for (auto& [id, w] : wrecks_) fromRest[id] = MatrixInvert(w.rest);
     for (auto [e, c] : reg.view<const DebrisChunk>(entt::exclude<Inactive, Hidden>).each()) {
         const auto it = wrecks_.find(c.wreck);
         if (it == wrecks_.end()) continue;
-        Wreck& w = it->second;
+        const Wreck& w = it->second;
         // Where the pieces' model goes: as a MeshRenderer of the whole would draw it on this chunk (or bit).
         const Matrix at = MatrixMultiply(MatrixTranslate(-w.look.pivot.x, -w.look.pivot.y, -w.look.pivot.z),
                                          MatrixMultiply(c.offset, hierarchy::worldMatrix(reg, e, view.alpha)));
+        const Matrix m = MatrixMultiply(at, fromRest[c.wreck]); // the draw puts it back at `at` (rest, then this)
         const float s = std::max({Vector3Length({at.m0, at.m1, at.m2}), Vector3Length({at.m4, at.m5, at.m6}), Vector3Length({at.m8, at.m9, at.m10})});
-        Box& b = boxes[c.wreck];
         for (const uint16_t i : c.pieces) {
             const fracture::Piece& pc = w.fracture->geometry.pieces[i];
             const Vector3 mid = Vector3Transform(pc.center, at);
             const Vector3 half = Vector3Scale(Vector3Subtract(pc.max, pc.min), 0.5f * s);
             const float r = std::max({half.x, half.y, half.z}) * 1.8f; // any turn of it
-            if (c.still) { // settled: the still draw (always all of it: its shadows stay cached however the camera moves)
-                w.still[i] = MatrixMultiply(at, fromRest[c.wreck]);
-                Box& sb = stillBoxes[c.wreck];
-                sb.lo = Vector3Min(sb.lo, Vector3SubtractValue(mid, r)), sb.hi = Vector3Max(sb.hi, Vector3AddValue(mid, r));
-                continue;
-            }
-            // Too small to see from here (under hideUnder pixels across): left out, a zero matrix (and no shadow either).
-            if (tooSmall > 0.0f && 2.0f * r < tooSmall * Vector3Distance(mid, view.viewer)) continue;
-            w.pieces[i] = MatrixMultiply(at, fromRest[c.wreck]); // the draw puts it back at `at` (rest, then this)
-            b.lo = Vector3Min(b.lo, Vector3SubtractValue(mid, r)), b.hi = Vector3Max(b.hi, Vector3AddValue(mid, r));
+            // Too small to see from here (under hideUnder pixels across): left out, no shadow either. Still pieces are always
+            // drawn: their shadows stay cached however the camera moves.
+            if (!c.still && tooSmall > 0.0f && 2.0f * r < tooSmall * Vector3Distance(mid, view.viewer)) continue;
+            shown.push_back({c.wreck, i, c.still, mid, r, m});
+            whole[c.wreck].add(mid, r);
         }
     }
-    const auto emit = [&](const std::unordered_map<uint32_t, Box>& from, bool still) {
-        for (const auto& [id, b] : from) {
-            if (b.lo.x > b.hi.x) continue; // every piece too small to see
-            const Wreck& w = wrecks_.at(id);
-            const Model* model = scene_.assets().get(w.look.model);
-            if (!model) continue;
-            out.push_back({still ? &w.stillLook : &w.look, model, w.rest, Vector3Scale(Vector3Add(b.lo, b.hi), 0.5f), Vector3Scale(Vector3Subtract(b.hi, b.lo), 0.5f),
-                           still ? w.stillRevision : 0, nullptr, still ? std::span<const Matrix>(w.still) : std::span<const Matrix>(w.pieces)});
-        }
+    // Draws: per wreck, still and moving apart, and a big wreck in kArea cells (each culled on its own, frustum and occlusion).
+    struct Group {
+        uint32_t wreck;
+        bool still;
+        size_t slot; // its matrices: the wreck's areas[slot]
+        Box box;
     };
-    emit(boxes, false), emit(stillBoxes, true);
+    std::vector<Group> groups;
+    std::unordered_map<uint64_t, size_t> groupOf;
+    std::unordered_map<uint32_t, size_t> used; // areas taken this frame, per wreck
+    for (const Shown& p : shown) {
+        Wreck& w = wrecks_.at(p.wreck);
+        const Box& b = whole[p.wreck];
+        const bool big = std::max({b.hi.x - b.lo.x, b.hi.y - b.lo.y, b.hi.z - b.lo.z}) > kArea;
+        uint64_t cell = 0;
+        if (big) {
+            const auto q = [](float v) { return static_cast<uint64_t>(static_cast<int64_t>(std::floor(v / kArea)) & 0xFFFFF); };
+            cell = (q(p.mid.x) << 40) | (q(p.mid.y) << 20) | q(p.mid.z);
+        }
+        const uint64_t key = (cell * 0x9E3779B97F4A7C15ull) ^ (static_cast<uint64_t>(p.wreck) << 1) ^ (p.still ? 1u : 0u);
+        auto [it, fresh] = groupOf.try_emplace(key, groups.size());
+        if (fresh) {
+            const size_t slot = used[p.wreck]++;
+            if (w.areas.size() <= slot) w.areas.emplace_back();
+            w.areas[slot].assign(w.fracture->count(), Matrix{});
+            groups.push_back({p.wreck, p.still, slot, {}});
+        }
+        Group& g = groups[it->second];
+        w.areas[g.slot][p.index] = p.m;
+        g.box.add(p.mid, p.r);
+    }
+    // A wreck drawn in areas casts its shadow in one draw (the shadow maps see all of it anyway): the areas don't.
+    std::unordered_map<uint64_t, size_t> parts; // per (wreck, still): how many areas
+    for (const Group& g : groups) ++parts[(static_cast<uint64_t>(g.wreck) << 1) | (g.still ? 1u : 0u)];
+    std::unordered_map<uint64_t, size_t> shadowOf; // per (wreck, still) drawn in areas: its whole shadow draw's group
+    const size_t areaGroups = groups.size();
+    for (size_t k = 0; k < areaGroups; ++k) {
+        const Group g = groups[k];
+        const uint64_t id = (static_cast<uint64_t>(g.wreck) << 1) | (g.still ? 1u : 0u);
+        if (parts[id] < 2) continue;
+        Wreck& w = wrecks_.at(g.wreck);
+        auto [it, fresh] = shadowOf.try_emplace(id, groups.size());
+        if (fresh) {
+            const size_t slot = used[g.wreck]++;
+            if (w.areas.size() <= slot) w.areas.emplace_back();
+            w.areas[slot].assign(w.fracture->count(), Matrix{});
+            groups.push_back({g.wreck, g.still, slot, {}});
+        }
+        Group& shadow = groups[it->second];
+        const std::vector<Matrix>& area = w.areas[g.slot];
+        std::vector<Matrix>& all = w.areas[shadow.slot];
+        for (size_t i = 0; i < area.size(); ++i)
+            if (area[i].m15 != 0.0f) all[i] = area[i];
+        shadow.box.lo = Vector3Min(shadow.box.lo, g.box.lo), shadow.box.hi = Vector3Max(shadow.box.hi, g.box.hi);
+    }
+    for (size_t k = 0; k < groups.size(); ++k) {
+        const Group& g = groups[k];
+        const Wreck& w = wrecks_.at(g.wreck);
+        const Model* model = scene_.assets().get(w.look.model);
+        if (!model) continue;
+        SubsystemDraw& d = out.emplace_back(SubsystemDraw{g.still ? &w.stillLook : &w.look, model, w.rest, Vector3Scale(Vector3Add(g.box.lo, g.box.hi), 0.5f),
+                                                          Vector3Scale(Vector3Subtract(g.box.hi, g.box.lo), 0.5f), g.still ? w.stillRevision : 0, nullptr, w.areas[g.slot]});
+        const bool inParts = parts[(static_cast<uint64_t>(g.wreck) << 1) | (g.still ? 1u : 0u)] >= 2;
+        d.shadowOnly = inParts && k >= areaGroups, d.noShadow = inParts && k < areaGroups;
+    }
 }
 
 } // namespace eng

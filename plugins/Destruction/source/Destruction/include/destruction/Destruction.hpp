@@ -5,6 +5,7 @@
 // compound body each) that can break again, and what was anchored to the ground (a wall's bottom row) stays put.
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,8 @@ struct DebrisChunk {
     float density = 1.0f, friction = 0.6f, restitution = 0.0f;
     float fellFrom = 0.0f; // height it broke at: 200 m below that it's fallen off the world (removed)
     float sink = 0.0f;     // fading, a big piece: how far it sinks into the ground
+    uint32_t wreck = 0;    // the broken thing it's part of, drawn in one go (DestructionSubsystem::collectDraws); 0: its own Piece entities
+    Matrix offset{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; // its pieces' place from the entity (a bit turns about its middle)
 };
 
 /// A Destructible that broke (runtime only): switched off (Inactive) while its pieces are out, and back as it was
@@ -111,6 +114,10 @@ public:
     void afterPhysicsStep(float dt) override;
     void stoppedSimulating() override;
     void explosion(Vector3 at, float radius, float energy) override;
+    /// Every broken thing's pieces, one draw each (the PIECES shader variants; a matrix per piece).
+    void collectDraws(const DrawRequest& view, std::vector<SubsystemDraw>& out) override;
+    /// Broken things being drawn (one draw each).
+    [[nodiscard]] size_t wrecks() const noexcept { return wrecks_.size(); }
     /// Puts broken Destructibles back whole and removes every piece (Stop does this; a level restart can too).
     void restoreAll();
 
@@ -135,6 +142,15 @@ private:
     bool crumbling_ = false;
     std::optional<CloudEffect> dustOverride_; // shatter() is crumbling a settled chunk: all its pieces, gently, a little dust // the level's own Destructibles are marked LevelOriginal
     uint64_t breaks_ = 0;
+    /// A broken thing: all its chunks and bits draw as one (its fracture asset's pieces model, a matrix per piece).
+    struct Wreck {
+        std::shared_ptr<const BuiltFracture> fracture;
+        MeshRenderer look;           // the whole's, drawing the pieces model
+        std::vector<Matrix> pieces;  // this frame's (zero: not out, or gone)
+    };
+    std::unordered_map<uint32_t, Wreck> wrecks_;
+    uint32_t nextWreck_ = 0;
+    void dropUnusedWrecks();
 };
 
 namespace destruction {

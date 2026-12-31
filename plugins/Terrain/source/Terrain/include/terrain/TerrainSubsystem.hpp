@@ -30,7 +30,7 @@ public:
     void resetSettings() override { settings_ = {}; }
     void beforePhysicsStep(float dt) override;
     void stoppedSimulating() override;
-    void collectDraws(Vector3 viewer, bool staticMeshes, std::vector<SubsystemDraw>& out) override;
+    void collectDraws(const DrawRequest& view, std::vector<SubsystemDraw>& out) override;
     void appendStaticGeometry(MaterialLibrary& materials, std::vector<StaticMesh>& out) const override;
     uint64_t staticGeometryHash(MaterialLibrary& materials) const override;
     std::optional<float> groundHeight(float x, float z) const override;

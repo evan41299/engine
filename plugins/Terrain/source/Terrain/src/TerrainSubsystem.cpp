@@ -95,10 +95,10 @@ void TerrainSubsystem::beforePhysicsStep(float) {
 
 // ---- rendering and GI ----------------------------------------------------------------------------
 
-void TerrainSubsystem::collectDraws(Vector3 viewer, bool staticMeshes, std::vector<SubsystemDraw>& out) {
+void TerrainSubsystem::collectDraws(const DrawRequest& view, std::vector<SubsystemDraw>& out) {
     Terrain& land = terrain();
-    if (!staticMeshes || !land.enabled()) return;
-    land.prepareView(viewer);
+    if (!view.staticMeshes || !land.enabled()) return;
+    land.prepareView(view.viewer);
     chunks_.clear();
     land.draws(chunks_);
     for (const Terrain::ChunkDraw& c : chunks_) out.push_back({&land.renderer(), c.model, c.transform, c.center, c.extent, c.revision});

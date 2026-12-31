@@ -1,5 +1,6 @@
 // Headless: fracturing (closed pieces that add up to the whole, bonds, the patterns), breaking (strength, how far
 // it spreads, chunks, anchors) and Destructibles in a simulated Scene (hits break them, debris stays or fades).
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -286,9 +287,12 @@ void inScene() {
         check(reg.all_of<Broken, Inactive>(crate) && !reg.all_of<PhysicsBody>(crate) && w.sub->breaks() >= 1 && pieces == 16 && moving > 0, "a hard hit swaps it for its pieces, which fly");
         std::printf("     the ball goes on at %.1f m/s\n", w.scene.physics().velocity(reg.get<PhysicsBody>(ball).id).x);
         check(reg.valid(ball) && w.scene.physics().velocity(reg.get<PhysicsBody>(ball).id).x > 2.0f, "the ball carries on through");
-        size_t drawn = 0;
-        for (auto [e, mr] : reg.view<const MeshRenderer>().each()) drawn += w.assets.key(mr.model).starts_with("builtin:fracture/crate/");
-        check(drawn == 16, "each piece is drawn with its own model, the whole's look");
+        std::vector<SubsystemDraw> draws;
+        w.sub->collectDraws({}, draws);
+        const auto shown = draws.size() == 1 ? std::ranges::count_if(draws[0].pieces, [](const Matrix& m) { return m.m15 != 0.0f; }) : 0;
+        check(w.sub->wrecks() == 1 && draws.size() == 1 && draws[0].pieces.size() == 16 && shown == 16 &&
+                  w.assets.key(draws[0].renderer->model) == "builtin:fracture/crate/all" && draws[0].renderer->material == reg.get<MeshRenderer>(crate).material,
+              "its pieces are one draw (a matrix each), with the whole's look");
         const std::string saved = scene_io::toJson(w.scene);
         check(saved.find("builtin:fracture") == std::string::npos && saved.find("\"Debris\"") == std::string::npos && saved.find("\"Crate\"") != std::string::npos,
               "saving mid-game writes the crate whole, none of its pieces");

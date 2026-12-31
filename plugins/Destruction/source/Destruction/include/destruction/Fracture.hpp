@@ -70,6 +70,9 @@ struct Result {
 [[nodiscard]] MeshData fromModel(const Model& model);
 /// A piece's mesh as a GPU mesh (its cut faces' vertex colour `inside`, the rest white). Uploads.
 [[nodiscard]] Mesh toMesh(const MeshData& mesh, Color inside);
+/// The pieces in one mesh, each vertex naming its piece (bone id 0: its index in `pieces`) for the PIECES
+/// shader variants. Empty (no vertices) if they don't fit: more than 256 pieces or 65535 vertices.
+[[nodiscard]] Mesh toPiecesMesh(std::span<const Piece> pieces, Color inside);
 
 [[nodiscard]] std::string_view patternName(Pattern p);
 [[nodiscard]] Pattern patternFrom(std::string_view name);

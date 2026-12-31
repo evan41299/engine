@@ -1,6 +1,7 @@
 #include <chrono>
 #include "engine/gfx/Gfx.hpp"
 #include "engine/render/SceneRenderer.hpp"
+#include "engine/render/Pieces.hpp"
 #include "engine/render/Clouds.hpp"
 #include "engine/scene/SceneSubsystem.hpp"
 #include "engine/render/ShaderBuild.hpp"
@@ -93,6 +94,8 @@ SceneRenderer::~SceneRenderer() {
     if (depthMaterial_.maps) MemFree(depthMaterial_.maps);
     if (depthInstancedShader_.id) gfx::unloadProgram(depthInstancedShader_);
     if (depthInstancedMaterial_.maps) MemFree(depthInstancedMaterial_.maps);
+    if (depthPiecesShader_.id) gfx::unloadProgram(depthPiecesShader_);
+    if (depthPiecesMaterial_.maps) MemFree(depthPiecesMaterial_.maps);
 }
 
 void SceneRenderer::drawDepth() {
@@ -102,25 +105,24 @@ void SceneRenderer::drawDepth() {
         const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
         const auto vs = shader::preprocess("engine:shaders/depth.vs", read, shader::native());
         const auto fs = shader::preprocess("engine:shaders/depth.fs", read, shader::native());
-        const auto load = [&](bool instanced) {
+        // The variants differ in their vertex side only (include/instancing.glsl): define = "" is the plain one.
+        const auto load = [&](const char* define) {
             if (!vs.problems.empty() || !fs.problems.empty()) return Shader{};
-            const auto bind = shader::bindings(vs, fs);
-            const Shader s = instanced ? gfx::loadProgram(withDefine(vs.code, "INSTANCED").c_str(), withDefine(fs.code, "INSTANCED").c_str(), bind)
-                                       : gfx::loadProgram(vs.code.c_str(), fs.code.c_str(), bind);
+            const Shader s = *define ? gfx::loadProgram(withDefine(vs.code, define).c_str(), withDefine(fs.code, define).c_str(), shader::bindings(vs, fs))
+                                     : gfx::loadProgram(vs.code.c_str(), fs.code.c_str(), shader::bindings(vs, fs));
             if (!s.id || gfx::isDefault(s)) return Shader{};
             // Drivers finish compiling at the first draw (Intel's Windows GL hung there once): do that
             // draw now, into the G-buffer it will draw to, inside a zone that names the variant.
-            ENG_PROFILE_DYNAMIC(instanced ? "Depth Shader First Draw (instanced)" : "Depth Shader First Draw");
+            ENG_PROFILE_DYNAMIC(*define ? TextFormat("Depth Shader First Draw (%s)", define) : "Depth Shader First Draw");
             warmUp(s);
             return s;
         };
-        depthShader_ = load(false);
+        depthShader_ = load("");
         if (!depthShader_.id) TraceLog(LOG_WARNING, "RENDER: no depth prepass shader (content/shaders/depth.vs/.fs): drawing without one");
-        else depthInstancedShader_ = load(true);
-        depthMaterial_ = LoadMaterialDefault();
-        depthInstancedMaterial_ = LoadMaterialDefault();
-        depthMaterial_.shader = depthShader_;
-        depthInstancedMaterial_.shader = depthInstancedShader_;
+        else depthInstancedShader_ = load("INSTANCED"), depthPiecesShader_ = load("PIECES");
+        using Slot = std::pair<Material*, Shader>;
+        for (const auto& [m, s] : {Slot{&depthMaterial_, depthShader_}, Slot{&depthInstancedMaterial_, depthInstancedShader_}, Slot{&depthPiecesMaterial_, depthPiecesShader_}})
+            *m = LoadMaterialDefault(), m->shader = s;
     }
     if (!depthShader_.id) return;
     ENG_PROFILE("Depth Draws"); // the first draw is where a driver really compiles the shader
@@ -137,7 +139,8 @@ void SceneRenderer::buildBatches() {
     // Draws are sorted by material, then model: identical (LOD mesh, material) pairs are neighbours
     // (invisible ones in between are skipped). A planar reflector's mesh draws alone (its own mirror).
     const auto joins = [&](const Draw& a, const Draw& b) {
-        return a.model == b.model && a.reflector < 0 && b.reflector < 0 && !a.particles && !b.particles && a.renderer->material == b.renderer->material;
+        return a.model == b.model && a.reflector < 0 && b.reflector < 0 && !a.particles && !b.particles && a.pieces.empty() && b.pieces.empty() &&
+               a.renderer->material == b.renderer->material;
     };
     for (uint32_t i = 0; i < draws_.size();) {
         if (!draws_[i].visible) {
@@ -174,7 +177,7 @@ void SceneRenderer::buildBatches() {
         if (!on) j = i + 1;
         // Every mesh whose material has an instanced variant goes in the instance buffer, so a draw costs
         // one call and no uniforms. A group of at least Minimum Group is one call; smaller ones are a call each.
-        if (on && materials_.instanceable(draws_[i].renderer->material)) {
+        if (on && draws_[i].pieces.empty() && materials_.instanceable(draws_[i].renderer->material)) { // (a pieces draw is its own)
             const bool group = run_.size() >= minBatch;
             if (group) batches_.push_back({i, instances_.size(), static_cast<uint32_t>(run_.size()), true});
             for (const uint32_t k : run_) {
@@ -259,6 +262,10 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
             }
             endRun();
             setSides(d.renderer->material);
+            if (!d.pieces.empty()) {
+                if (depthPiecesShader_.id) drawPieces(m, depthPiecesMaterial_, d.transform, d.pieces);
+                continue;
+            }
             const auto one = [&](const Matrix& transform, float f) {
                 if (fadeLoc >= 0 && f != fade) { // the same pixels the lit pass will keep
                     fade = f;
@@ -293,8 +300,11 @@ void SceneRenderer::drawBatches(bool depthOnly, RenderStats* stats) {
             materials_.setReflection(mirror);
             materials_.setLodFade(d.lodFade);
             if (view_.mode == ViewMode::LodColoration) materials_.setLodLevel(static_cast<float>(d.lod));
-            const Material& material = materials_.bind(d.renderer->material, d.renderer->tint, false);
-            for (int i = 0; i < m.meshCount; ++i) gfx::drawMesh(m.meshes[i], material, d.transform);
+            if (!d.pieces.empty()) drawPieces(m, materials_.bindPieces(d.renderer->material, d.renderer->tint), d.transform, d.pieces);
+            else {
+                const Material& material = materials_.bind(d.renderer->material, d.renderer->tint, false);
+                for (int i = 0; i < m.meshCount; ++i) gfx::drawMesh(m.meshes[i], material, d.transform);
+            }
         }
         stats->drawCalls += static_cast<uint32_t>(m.meshCount);
         if (b.instanced && (b.count > 1 || d.particles))
@@ -363,13 +373,16 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         }
     // Plugins' draws that aren't entities (terrain tiles): as this view needs them.
     extraDraws_.clear();
-    for (const auto& sub : scene.subsystems()) sub->collectDraws(view.position, view_.staticMeshes, extraDraws_);
+    const DrawRequest request{view.position, view_.staticMeshes, view_.movableMeshes, alpha};
+    for (const auto& sub : scene.subsystems()) sub->collectDraws(request, extraDraws_);
     if (engineDraws_) extraDraws_.insert(extraDraws_.end(), engineDraws_->begin(), engineDraws_->end());
     const Model* quadModel = assets.get(quad_);
     for (const SubsystemDraw& x : extraDraws_) {
-        if (x.particles ? !view_.movableMeshes || !quadModel || x.particles->empty() : !view_.staticMeshes) continue; // Show flags
+        if (x.particles ? !view_.movableMeshes || !quadModel || x.particles->empty() : !x.pieces.empty() ? !view_.movableMeshes : !view_.staticMeshes)
+            continue; // Show flags
         Draw& d = draws_.emplace_back(Draw{x.renderer, x.particles ? quadModel : x.model, x.particles ? MatrixIdentity() : x.transform});
         d.particles = x.particles;
+        d.pieces = x.pieces;
         d.base = d.model;
         d.center = x.center, d.extent = x.extent;
         d.ownBounds = true;
@@ -452,6 +465,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         for (const Draw& d : draws_) // a level coarser than the view's (shadows are softer than surfaces); the far map: the coarsest
             if (d.renderer->castShadow && !d.fadingOut && d.renderer->visibleTo != Visibility::Debug) {
                 ShadowRenderer::Caster& c = casters_.emplace_back(ShadowRenderer::Caster{d.coarse(), d.transform, d.renderer->isStatic, d.coarse(true)});
+                c.pieces = d.pieces;
                 if (d.ownBounds) // its sphere in model space (terrain transforms are translations)
                     c.sphere = {d.center.x - d.transform.m12, d.center.y - d.transform.m13, d.center.z - d.transform.m14, Vector3Length(d.extent)},
                     c.revision = d.revision;
@@ -483,7 +497,7 @@ void SceneRenderer::selectLods(const Scene& scene, const Camera3D& view) {
     const size_t count = draws_.size();
     for (size_t i = 0; i < count; ++i) {
         Draw& d = draws_[i];
-        if (d.particles) {
+        if (d.particles || !d.pieces.empty()) { // no LOD levels
             lodLevels_[0] += d.visible ? 1 : 0;
             continue;
         }
@@ -665,9 +679,12 @@ void SceneRenderer::drawReflection(const Scene& scene, const Camera3D& view, siz
     for (const Draw& d : draws_) {
         if (d.particles || d.reflector == static_cast<int>(index) || d.fadingOut || !d.inMirrors || d.renderer->visibleTo == Visibility::Debug || !inside(planes, d.center, d.extent)) continue;
         if (r.plane.distance(d.center) + std::max({d.extent.x, d.extent.y, d.extent.z}) * 1.8f < 0.0f) continue; // wholly under it
-        const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
         const Model& m = *d.coarse(); // reflections are blurred and smaller: a level coarser
-        for (int i = 0; i < m.meshCount; ++i) gfx::drawMesh(m.meshes[i], material, d.transform);
+        if (!d.pieces.empty()) drawPieces(m, materials_.bindPieces(d.renderer->material, d.renderer->tint), d.transform, d.pieces);
+        else {
+            const Material& material = materials_.bind(d.renderer->material, d.renderer->tint);
+            for (int i = 0; i < m.meshCount; ++i) gfx::drawMesh(m.meshes[i], material, d.transform);
+        }
         reflectionDraws_ += static_cast<uint32_t>(m.meshCount);
     }
     gfx::flush();

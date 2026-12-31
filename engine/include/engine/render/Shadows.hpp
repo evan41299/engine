@@ -66,6 +66,7 @@ public:
         Vector4 sphere{0.0f, 0.0f, 0.0f, -1.0f}; // the model's bounding sphere if known (w >= 0); else measured once per mesh
         uint64_t revision = 0;                    // bumped when the model's contents change in place (terrain): redraws the far map
         std::string_view material{}; // a material instance whose vertex section moves its vertices (snow sinking into tracks, wind): drawn with its depth variant
+        std::span<const Matrix> pieces{}; // a pieces model (SubsystemDraw::pieces): one draw with the PIECES shadow shader
     };
     /// The depth material for a caster's `material` (MaterialLibrary::bindDepth), or null for the plain depth shader.
     using DepthMaterials = std::function<const Material*(std::string_view)>;
@@ -102,8 +103,8 @@ private:
         float radius;
     };
 
-    Shader shader_{}, instancedShader_{};
-    Material material_{}, instancedMaterial_{};
+    Shader shader_{}, instancedShader_{}, piecesShader_{};
+    Material material_{}, instancedMaterial_{}, piecesMaterial_{};
     InstancingSettings instancing_;
     InstanceBuffer instances_; // every tile's casters, uploaded once per render
     /// Consecutive casters of one tile with the same model: instances [first, first + count).
@@ -112,12 +113,14 @@ private:
         const Model* model;
         uint32_t first, count;
         std::string_view material; // non-empty: drawn one by one with its depth material
+        std::span<const Matrix> pieces{}; // non-empty: a pieces draw (count 1)
     };
     std::vector<Run> runs_;
     struct Picked {
         const Model* model;
         const Matrix* transform;
         std::string_view material;
+        std::span<const Matrix> pieces{};
     };
     std::vector<Picked> picked_; // scratch: one tile's casters
     bool tried_ = false, valid_ = false;

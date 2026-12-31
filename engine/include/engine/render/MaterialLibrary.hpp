@@ -44,6 +44,7 @@ struct MaterialProgram {
     std::vector<std::string> files;              // every file it's built from (hot reload)
     uint64_t revision = 0;                       // bumps on every successful compile
     bool instancedVariant = false;               // compiled with INSTANCED (per-instance model, tint, LOD fade)
+    bool piecesVariant = false;                  // compiled with PIECES (a broken thing's pieces: a matrix each, one draw)
     bool depthVariant = false;                   // its vertex section in the shadow depth template (shadow.vs/.fs)
     bool movesVertices = false;                  // has a vertex section (`#pragma vertex`)
     unsigned interaction = 0;                    // interaction map channels its own code reads (InteractionChannel bits)
@@ -61,6 +62,8 @@ struct MaterialProgram {
     uint64_t instancedFrom = 0;                 // the revision it was compiled from (stale after a recompile)
     std::unique_ptr<MaterialProgram> depth;     // the depth variant (shadow maps), compiled on first use
     uint64_t depthFrom = 0;
+    std::unique_ptr<MaterialProgram> pieces;    // the PIECES variant, compiled on first use
+    uint64_t piecesFrom = 0;
 };
 
 /// Parameter overrides of a material (a .mat.json, or an implicit one for a bare material).
@@ -190,6 +193,9 @@ public:
     /// Ready to pass to DrawMesh: the instance's shader, uniforms and textures, tinted.
     /// The returned material is shared scratch: valid until the next bind.
     const Material& bind(std::string_view instanceKey, Color tint, bool instanced = false);
+    /// The same for a draw of pieces (PIECES: the mesh's vertices name their piece, mesh.boneMatrices move them).
+    /// Falls back to the plain program when the variant doesn't compile.
+    const Material& bindPieces(std::string_view instanceKey, Color tint);
     /// Whether draws with this material instance can be instanced: its INSTANCED variant compiles
     /// (it does unless the material's code relies on per-draw uniforms). Compiles it on first ask.
     bool instanceable(std::string_view instanceKey);

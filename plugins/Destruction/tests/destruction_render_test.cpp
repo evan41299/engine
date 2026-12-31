@@ -142,12 +142,20 @@ void house(MaterialLibrary& materials, AssetManager& assets) {
     }
     std::printf("     dust clouds %zu, spray puffs %zu\n", scene.clouds().size(), pipeline.weather().sprayCount());
     shoot("falling");
+    const auto calls = [&](const char* when) {
+        const RenderStats& r = pipeline.stats().scene;
+        std::printf("     %s: %u draw calls, %u shadow draw calls, %zu loose pieces\n", when, r.drawCalls, r.shadowDrawCalls, sub->loosePieces());
+        return r.drawCalls + r.shadowDrawCalls;
+    };
+    const uint32_t falling = calls("falling");
     for (int i = 0; i < 240; ++i) scene.fixedUpdate(1.0f / 60.0f);
     shoot("down");
+    (void)calls("down");
     const float top = std::max(heightOf("Roof"), heightOf("Chunk"));
     std::printf("     4 bombs in the ground floor: %llu breaks, the roof (whole or in chunks) now tops out at %.2f m, %zu chunks\n",
                 static_cast<unsigned long long>(sub->breaks()), top, sub->chunks());
     check(sub->breaks() >= 5 && (reg.all_of<Broken>(roof) || heightOf("Roof") < 4.0f), "knock out the ground floor and the floors above come down (and break)");
+    check(falling < 200, "the falling house's pieces draw in a few calls (one per broken thing and pass)");
 }
 
 /// The whole stack in the Snow Lab (meshes, the project's input map, scripts): a crate in front of the player is in

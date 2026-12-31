@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +29,19 @@ struct SubsystemDraw {
     Vector3 center, extent; // world bounds
     uint64_t revision = 0;
     const std::vector<Instance>* particles = nullptr; // set: particle cards (model and transform unused: builtin:quad, one instanced draw)
+    /// Set: the model's vertices name their piece (bone id 0) and each piece moves by its matrix here (in the draw's
+    /// space), meshes in turn taking kPiecesPerMesh each. One draw for all of a broken thing's pieces (PIECES variant).
+    /// A zero matrix hides a piece. Must stay valid until the frame is drawn.
+    std::span<const Matrix> pieces{};
+};
+inline constexpr int kPiecesPerMesh = 128; // a pieces mesh's matrices (boneMatrices[128] in include/instancing.glsl)
+
+/// What a view asks subsystems to draw (SceneSubsystem::collectDraws).
+struct DrawRequest {
+    Vector3 viewer{};
+    bool staticMeshes = true;  // the view shows static meshes (Show flags)
+    bool movableMeshes = true; // ...and movable ones
+    float alpha = 1.0f;        // between the last two physics steps (moving things are drawn interpolated)
 };
 
 /// A per-level system a plugin adds to every Scene (Unreal's world subsystems): the terrain is one.
@@ -65,8 +79,8 @@ public:
     virtual void stoppedSimulating() {}
 
     // ---- rendering (render thread, GL current) ----
-    /// What this view should draw, seen from `viewer`. `staticMeshes`: the view shows static meshes.
-    virtual void collectDraws(Vector3 /*viewer*/, bool /*staticMeshes*/, std::vector<SubsystemDraw>& /*out*/) {}
+    /// What this view should draw.
+    virtual void collectDraws(const DrawRequest& /*view*/, std::vector<SubsystemDraw>& /*out*/) {}
     /// Triangles global illumination bounces light off, and a hash that changes when they do.
     virtual void appendStaticGeometry(MaterialLibrary& /*materials*/, std::vector<StaticMesh>& /*out*/) const {}
     [[nodiscard]] virtual uint64_t staticGeometryHash(MaterialLibrary& /*materials*/) const { return 0; }

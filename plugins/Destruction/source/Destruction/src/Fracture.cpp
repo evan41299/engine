@@ -504,7 +504,8 @@ MeshData fromModel(const Model& model) {
     return out;
 }
 
-Mesh toMesh(const MeshData& d, Color inside) {
+namespace {
+Mesh toMeshData(const MeshData& d, Color inside) {
     Mesh m{};
     m.vertexCount = static_cast<int>(d.vertices.size());
     m.triangleCount = static_cast<int>(d.indices.size() / 3);
@@ -522,8 +523,37 @@ Mesh toMesh(const MeshData& d, Color inside) {
         m.colors[i * 4] = c.r, m.colors[i * 4 + 1] = c.g, m.colors[i * 4 + 2] = c.b, m.colors[i * 4 + 3] = c.a;
     }
     for (size_t i = 0; i < d.indices.size(); ++i) m.indices[i] = static_cast<unsigned short>(d.indices[i]);
+    return m;
+}
+} // namespace
+
+Mesh toPiecesMesh(std::span<const Piece> pieces, Color inside) {
+    size_t vertices = 0, indices = 0;
+    for (const Piece& p : pieces) vertices += p.mesh.vertices.size(), indices += p.mesh.indices.size();
+    if (pieces.size() > 256 || vertices > 65535) return {};
+    MeshData all;
+    all.vertices.reserve(vertices), all.indices.reserve(indices);
+    std::vector<unsigned char> bones;
+    bones.reserve(vertices);
+    for (size_t k = 0; k < pieces.size(); ++k) {
+        const MeshData& d = pieces[k].mesh;
+        const auto base = static_cast<uint32_t>(all.vertices.size());
+        all.vertices.insert(all.vertices.end(), d.vertices.begin(), d.vertices.end());
+        for (const auto i : d.indices) all.indices.push_back(base + i);
+        bones.insert(bones.end(), d.vertices.size(), static_cast<unsigned char>(k));
+    }
+    Mesh m = toMeshData(all, inside);
+    m.boneIds = static_cast<unsigned char*>(MemAlloc(static_cast<unsigned>(m.vertexCount * 4)));
+    for (int i = 0; i < m.vertexCount; ++i) std::fill_n(m.boneIds + i * 4, 4, static_cast<unsigned char>(0)), m.boneIds[i * 4] = bones[static_cast<size_t>(i)];
+    if (IsWindowReady()) UploadMesh(&m, false); // with the piece ids (location 7)
+    return m;
+}
+
+Mesh toMesh(const MeshData& d, Color inside) {
+    Mesh m = toMeshData(d, inside);
     if (IsWindowReady()) UploadMesh(&m, false);
     return m;
 }
+
 
 } // namespace eng::fracture

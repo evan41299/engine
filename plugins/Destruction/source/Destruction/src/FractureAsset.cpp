@@ -9,6 +9,7 @@
 #include <raymath.h>
 
 #include <engine/render/LodBuild.hpp>
+#include <engine/scene/SceneSubsystem.hpp>
 
 namespace eng {
 
@@ -60,18 +61,35 @@ std::optional<fracture::Result> readCache(const std::filesystem::path& file) {
     return r;
 }
 
-/// A model of one mesh, with or without a GL context (headless: not uploaded, never drawn).
-Model modelOf(Mesh mesh) {
-    if (IsWindowReady()) return LoadModelFromMesh(mesh);
+/// A model of these meshes, with or without a GL context (headless: not uploaded, never drawn).
+Model modelOf(std::span<const Mesh> meshes) {
     Model m{};
     m.transform = MatrixIdentity();
-    m.meshCount = 1, m.materialCount = 1;
-    m.meshes = static_cast<Mesh*>(MemAlloc(sizeof(Mesh)));
-    m.meshes[0] = mesh;
+    m.meshCount = static_cast<int>(meshes.size()), m.materialCount = 1;
+    m.meshes = static_cast<Mesh*>(MemAlloc(static_cast<unsigned>(sizeof(Mesh) * meshes.size())));
+    std::ranges::copy(meshes, m.meshes);
     m.materials = static_cast<Material*>(MemAlloc(sizeof(Material)));
-    m.materials[0].maps = static_cast<MaterialMap*>(MemAlloc(sizeof(MaterialMap) * 12));
-    m.meshMaterial = static_cast<int*>(MemAlloc(sizeof(int)));
+    if (IsWindowReady()) m.materials[0] = LoadMaterialDefault();
+    else m.materials[0].maps = static_cast<MaterialMap*>(MemAlloc(sizeof(MaterialMap) * 12));
+    m.meshMaterial = static_cast<int*>(MemAlloc(static_cast<unsigned>(sizeof(int) * meshes.size()))); // zeroed: material 0
     return m;
+}
+Model modelOf(Mesh mesh) { return modelOf(std::span<const Mesh>(&mesh, 1)); }
+
+/// All the pieces in one model, kPiecesPerMesh a mesh; nullopt if a mesh wouldn't fit (too many vertices).
+std::optional<Model> piecesModel(const fracture::Result& g, Color inside) {
+    std::vector<Mesh> meshes;
+    const std::span<const fracture::Piece> all = g.pieces;
+    for (size_t first = 0; first < all.size(); first += kPiecesPerMesh) {
+        Mesh m = fracture::toPiecesMesh(all.subspan(first, std::min<size_t>(kPiecesPerMesh, all.size() - first)), inside);
+        if (m.vertexCount == 0) {
+            for (Mesh& done : meshes) UnloadMesh(done);
+            return std::nullopt;
+        }
+        meshes.push_back(m);
+    }
+    if (meshes.empty()) return std::nullopt;
+    return modelOf(meshes);
 }
 
 uint64_t fold(uint64_t h, const void* data, size_t n) { return lod::hashBytes({static_cast<const unsigned char*>(data), n}, h); }
@@ -181,6 +199,7 @@ std::shared_ptr<BuiltFracture> FractureLibrary::make(const std::string& name, co
         out->volume += g.pieces[i].volume;
         out->models.push_back(assets_.addModel("builtin:fracture/" + name + "/" + std::to_string(i), modelOf(fracture::toMesh(g.pieces[i].mesh, asset.inside))));
     }
+    if (auto all = piecesModel(g, asset.inside)) out->pieces = assets_.addModel("builtin:fracture/" + name + "/all", *all);
     return out;
 }
 

@@ -170,6 +170,7 @@ private:
         bool ownBounds = false;     // center/extent given (plugins' draws: meshes that change in place), not measured
         uint64_t revision = 0;      // ...and changes when they do
         const std::vector<Instance>* particles = nullptr; // a particle emitter's cards: one instanced draw of them (Particles.hpp)
+        std::span<const Matrix> pieces{}; // a broken thing's pieces: one draw of them all (SubsystemDraw::pieces)
         /// The level shadows and reflections use: one coarser (`farthest`: the coarsest).
         [[nodiscard]] const Model* coarse(bool farthest = false) const noexcept {
             return chain && chain->count() > 1 ? &chain->level(farthest ? chain->count() - 1 : lod + 1) : model;
@@ -219,8 +220,8 @@ private:
     std::optional<SkyState> skyState_;
     bool shadowed_ = false, hdr_ = false, prepass_ = true;
     ViewOptions view_; // debug view mode + show flags
-    Shader depthShader_{}, depthInstancedShader_{};
-    Material depthMaterial_{}, depthInstancedMaterial_{};
+    Shader depthShader_{}, depthInstancedShader_{}, depthPiecesShader_{};
+    Material depthMaterial_{}, depthInstancedMaterial_{}, depthPiecesMaterial_{};
     InstancingSettings instancing_;
     std::vector<Batch> batches_;
     InstanceBuffer instances_; // this view's, shared by the prepass and the main pass

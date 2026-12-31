@@ -105,6 +105,7 @@ void DestructionSubsystem::restoreAll() {
     }
     reg.clear<HitsOn>(); // bodies are made again: their hits are switched on again
     reg.clear<LevelOriginal>();
+    wrecks_.clear();
     started_ = false;
 }
 
@@ -223,6 +224,12 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
         if (rb) src.density = rb->density, src.friction = rb->friction, src.restitution = rb->restitution;
         all.resize(src.fracture->count());
         for (size_t i = 0; i < all.size(); ++i) all[i] = static_cast<uint16_t>(i);
+        if (src.fracture->pieces) { // one draw for everything it breaks into, from now on
+            src.wreck = ++nextWreck_;
+            MeshRenderer look = src.look;
+            look.model = src.fracture->pieces, look.isStatic = false;
+            wrecks_[src.wreck] = {src.fracture, look, std::vector<Matrix>(src.fracture->count())};
+        }
     } else if (const auto* c = reg.try_get<DebrisChunk>(e)) {
         src = *c;
         all = c->pieces;
@@ -294,6 +301,7 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
             hull.reserve(pc.hull.size());
             for (const Vector3 p : pc.hull) hull.push_back(toPhys(Vector3Multiply(Vector3Subtract(p, src.look.pivot), scale)));
             center = Vector3Add(center, Vector3Scale(pc.center, pc.volume)), volume += pc.volume;
+            if (src.wreck) continue; // drawn with the rest of the wreck
             const entt::entity piece = scene_.create("Piece");
             MeshRenderer mr = src.look;
             mr.model = f.models[i], mr.isStatic = false;
@@ -305,7 +313,8 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
         reg.emplace<PhysicsBody>(chunk, id);
         reg.emplace<PreviousPose>(chunk, t.position, t.rotation);
         reg.emplace<DebrisChunk>(chunk, DebrisChunk{src.fracture, g.pieces, src.strength, src.spread, g.anchored, born, -1.0f, scale, src.effect,
-                                                    src.look, src.density, src.friction, src.restitution, pose.position.y});
+                                                    src.look, src.density, src.friction, src.restitution, pose.position.y})
+            .wreck = src.wreck;
         if (g.anchored) continue;
         const Vector3 at = toWorld(volume > 0.0f ? Vector3Scale(center, 1.0f / volume) : center);
         Vector3 v = Vector3Add(v0, Vector3CrossProduct(w0, Vector3Subtract(at, com0)));
@@ -358,14 +367,17 @@ void DestructionSubsystem::spawnBit(const DebrisChunk& src, uint16_t piece, Vect
     reg.emplace<Transient>(bit);
     auto& t = reg.get<TransformComponent>(bit);
     t.position = at, t.rotation = rot;
-    const entt::entity child = scene_.create("Piece");
-    MeshRenderer mr = src.look;
-    mr.model = src.fracture->models[piece], mr.isStatic = false, mr.castShadow = false;
-    reg.emplace<MeshRenderer>(child, mr);
-    hierarchy::attach(reg, child, bit);
-    auto& ct = reg.get<TransformComponent>(child);
-    ct = {};
-    ct.position = Vector3Negate(Vector3Multiply(Vector3Subtract(pc.center, src.look.pivot), scale)), ct.scale = scale;
+    const Vector3 offset = Vector3Negate(Vector3Multiply(Vector3Subtract(pc.center, src.look.pivot), scale));
+    if (!src.wreck) {
+        const entt::entity child = scene_.create("Piece");
+        MeshRenderer mr = src.look;
+        mr.model = src.fracture->models[piece], mr.isStatic = false, mr.castShadow = false;
+        reg.emplace<MeshRenderer>(child, mr);
+        hierarchy::attach(reg, child, bit);
+        auto& ct = reg.get<TransformComponent>(child);
+        ct = {};
+        ct.position = offset, ct.scale = scale;
+    }
     const Vector3 away = Vector3Subtract(at, from);
     const float len = Vector3Length(away);
     DebrisBit b;
@@ -378,8 +390,10 @@ void DestructionSubsystem::spawnBit(const DebrisChunk& src, uint16_t piece, Vect
     const auto hit = scene_.physics().raycast(toPhys(at), {0, -60.0f, 0});
     b.ground = hit ? hit->point.y : at.y - 60.0f;
     reg.emplace<DebrisBit>(bit, b);
-    reg.emplace<DebrisChunk>(bit, DebrisChunk{src.fracture, {piece}, src.strength, src.spread, false, crumbling_ ? clock_ - debris_.lifetime * 0.5f : clock_, -1.0f, {1, 1, 1}, src.effect, src.look,
-                                              src.density, src.friction, src.restitution, at.y});
+    auto& c = reg.emplace<DebrisChunk>(bit, DebrisChunk{src.fracture, {piece}, src.strength, src.spread, false, crumbling_ ? clock_ - debris_.lifetime * 0.5f : clock_, -1.0f, {1, 1, 1},
+                                                         src.effect, src.look, src.density, src.friction, src.restitution, at.y});
+    c.wreck = src.wreck;
+    c.offset = MatrixMultiply(MatrixScale(scale.x, scale.y, scale.z), MatrixTranslate(offset.x, offset.y, offset.z));
 }
 
 void DestructionSubsystem::moveBits(float dt) {
@@ -494,6 +508,49 @@ void DestructionSubsystem::fade(float dt) {
         }
     crumbling_ = false;
     for (const entt::entity e : gone) scene_.destroy(e);
+    dropUnusedWrecks();
+}
+
+void DestructionSubsystem::dropUnusedWrecks() {
+    if (wrecks_.empty()) return;
+    std::unordered_map<uint32_t, bool> used;
+    for (auto [e, c] : scene_.registry().view<const DebrisChunk>().each()) used[c.wreck] = true;
+    std::erase_if(wrecks_, [&](const auto& w) { return !used.contains(w.first); });
+}
+
+void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<SubsystemDraw>& out) {
+    if (wrecks_.empty() || !view.movableMeshes) return;
+    const auto& reg = scene_.registry();
+    struct Box {
+        Vector3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+    };
+    std::unordered_map<uint32_t, Box> boxes;
+    for (auto& [id, w] : wrecks_) std::ranges::fill(w.pieces, Matrix{});
+    for (auto [e, c] : reg.view<const DebrisChunk>(entt::exclude<Inactive, Hidden>).each()) {
+        const auto it = wrecks_.find(c.wreck);
+        if (it == wrecks_.end()) continue;
+        Wreck& w = it->second;
+        // Where the pieces' model goes: as a MeshRenderer of the whole would draw it on this chunk (or bit).
+        const Matrix at = MatrixMultiply(MatrixTranslate(-w.look.pivot.x, -w.look.pivot.y, -w.look.pivot.z),
+                                         MatrixMultiply(c.offset, hierarchy::worldMatrix(reg, e, view.alpha)));
+        const float s = std::max({Vector3Length({at.m0, at.m1, at.m2}), Vector3Length({at.m4, at.m5, at.m6}), Vector3Length({at.m8, at.m9, at.m10})});
+        Box& b = boxes[c.wreck];
+        for (const uint16_t i : c.pieces) {
+            const fracture::Piece& pc = w.fracture->geometry.pieces[i];
+            w.pieces[i] = at;
+            const Vector3 mid = Vector3Transform(pc.center, at);
+            const Vector3 half = Vector3Scale(Vector3Subtract(pc.max, pc.min), 0.5f * s);
+            const float r = std::max({half.x, half.y, half.z}) * 1.8f; // any turn of it
+            b.lo = Vector3Min(b.lo, Vector3SubtractValue(mid, r)), b.hi = Vector3Max(b.hi, Vector3AddValue(mid, r));
+        }
+    }
+    for (const auto& [id, b] : boxes) {
+        const Wreck& w = wrecks_.at(id);
+        const Model* model = scene_.assets().get(w.look.model);
+        if (!model) continue;
+        out.push_back({&w.look, model, MatrixIdentity(), Vector3Scale(Vector3Add(b.lo, b.hi), 0.5f), Vector3Scale(Vector3Subtract(b.hi, b.lo), 0.5f), 0,
+                       nullptr, w.pieces});
+    }
 }
 
 } // namespace eng

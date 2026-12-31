@@ -20,6 +20,22 @@ mat3 normalMatrix() {
 vec4 clipPosition(vec3 p) { return mvp * (instanceModel * vec4(p, 1.0)); }
 void passInstance() { vTint = instanceTint; vLodFade = instanceData.x; vLodLevel = instanceData.y; }
 vec2 instanceExtra() { return instanceData.zw; } // free per-instance values (particles: rotation, age)
+#elif defined(PIECES)
+// A broken thing's pieces in one mesh (Destruction's fracture assets): each vertex names its piece (boneIds.x) and
+// each piece has its own move this frame (raylib uploads mesh.boneMatrices: pieces in the draw's object space). The
+// same in lit.vs, depth.vs and shadow.vs: one draw for all of a broken thing's pieces, in every pass.
+in vec4 vertexBoneIds;
+uniform mat4 boneMatrices[128];
+mat4 pieceMatrix() { return boneMatrices[int(vertexBoneIds.x + 0.5)]; }
+mat4 modelMatrix() { return matModel * pieceMatrix(); }
+mat3 normalMatrix() {
+    mat3 m = mat3(modelMatrix());
+    mat3 c = mat3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
+    return dot(m[0], c[0]) < 0.0 ? -c : c;
+}
+vec4 clipPosition(vec3 p) { return mvp * (pieceMatrix() * vec4(p, 1.0)); }
+void passInstance() {}
+vec2 instanceExtra() { return vec2(0.0); }
 #else
 mat4 modelMatrix() { return matModel; }
 mat3 normalMatrix() { return mat3(matNormal); }

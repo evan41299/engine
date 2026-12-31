@@ -40,6 +40,7 @@ inline constexpr const char* kFracturePresets[] = {"Wood", "Stone", "Glass", "Br
 struct BuiltFracture {
     fracture::Result geometry;
     std::vector<ModelHandle> models;             // one per piece
+    ModelHandle pieces{}; // all of them in one model (kPiecesPerMesh a mesh) for one draw per broken thing; invalid: too big
     std::vector<std::vector<uint16_t>> touching; // per piece: its bonded neighbours
     std::string effect;
     Color inside{150, 135, 120, 255}; // the cut faces' colour (and the dust's, greyed)

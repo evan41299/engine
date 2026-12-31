@@ -95,6 +95,7 @@ void unloadProgram(MaterialProgram& p) {
     if (p.valid) gfx::unloadProgram(p.shader);
     p.valid = false;
     if (p.instanced) unloadProgram(*p.instanced);
+    if (p.pieces) unloadProgram(*p.pieces);
 }
 
 /// Samplers a shader declares (outside #ifdef'd parts too: an upper bound on what it uses).
@@ -196,6 +197,7 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
     auto fsb = shader::preprocess(std::string(fsTemplate), reader, dialect, p.depthVariant ? std::string() : p.key);
     if (p.instancedVariant) vs.code = withDefine(std::move(vs.code), "INSTANCED"), fsb.code = withDefine(std::move(fsb.code), "INSTANCED");
     if (p.depthVariant) vs.code = withDefine(std::move(vs.code), "MATERIAL_DEPTH");
+    if (p.piecesVariant) vs.code = withDefine(std::move(vs.code), "PIECES");
     // The rain's surface textures (an array sampler) only where there's a unit for them: an array sampler left on unit 0
     // beside 2D ones would fail every draw.
     // ...and only if the shader stays within the samplers a shader may use (a material with many maps of its own may not).
@@ -235,8 +237,8 @@ MaterialProgram& MaterialLibrary::compileInto(MaterialProgram& p, const std::uno
 
     p.failed = !ok;
     if (!ok) {
-        const bool variant = p.instancedVariant || p.depthVariant;
-        TraceLog(LOG_WARNING, "MATERIAL: '%s'%s failed to compile%s", p.key.c_str(), p.instancedVariant ? " (instanced)" : p.depthVariant ? " (shadow depth)" : "",
+        const bool variant = p.instancedVariant || p.depthVariant || p.piecesVariant;
+        TraceLog(LOG_WARNING, "MATERIAL: '%s'%s failed to compile%s", p.key.c_str(), p.instancedVariant ? " (instanced)" : p.depthVariant ? " (shadow depth)" : p.piecesVariant ? " (pieces)" : "",
                  p.valid && !variant ? ", keeping the last working version"
                                      : (p.instancedVariant ? ": drawing it without instancing" : p.depthVariant ? ": its shadow doesn't follow its vertex section" : ""));
         return p;
@@ -721,6 +723,23 @@ const Material& MaterialLibrary::bind(std::string_view instanceKey, Color tint, 
     MaterialProgram* p = &resolve(instanceKey, inst);
     if (instanced)
         if (MaterialProgram* v = variant(*p)) p = v;
+    return bindProgram(p, inst, tint);
+}
+
+const Material& MaterialLibrary::bindPieces(std::string_view instanceKey, Color tint) {
+    if (!scratch_.maps) scratch_ = LoadMaterialDefault();
+    MaterialInstance* inst = nullptr;
+    MaterialProgram* p = &resolve(instanceKey, inst);
+    if (p->valid && (!p->pieces || p->piecesFrom != p->revision)) { // first use, or recompiled
+        if (!p->pieces) p->pieces = std::make_unique<MaterialProgram>();
+        MaterialProgram& v = *p->pieces;
+        v.key = p->key;
+        v.piecesVariant = true;
+        if (v.valid) gfx::unloadProgram(v.shader), v.valid = false;
+        compileInto(v, {});
+        p->piecesFrom = p->revision;
+    }
+    if (p->pieces && p->pieces->valid) p = p->pieces.get();
     return bindProgram(p, inst, tint);
 }
 

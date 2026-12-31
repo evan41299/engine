@@ -192,6 +192,76 @@ void pickup(AssetManager& assets) {
 
 } // namespace
 
+/// The lab's office block, a Structure: it stands on its own; take out the front row of ground-floor columns and the
+/// load moves to the back until something gives way, and the front of the building comes down.
+void office(MaterialLibrary& materials, AssetManager& assets) {
+    Scene scene(assets);
+    if (!scene_io::load(scene, assets.path("scenes/Destruction.scene.json"))) return check(false, "the Destruction Lab loads");
+    auto* sub = scene.subsystem<DestructionSubsystem>();
+    auto& reg = scene.registry();
+    if (sub) {
+        DebrisSettings clear = sub->debris();
+        clear.dustAmount = 0.0f; // to see what falls
+        sub->setDebris(clear);
+    }
+    scene.setSimulating(true);
+    for (int i = 0; i < 180; ++i) scene.fixedUpdate(1.0f / 60.0f);
+    const auto parts = [&](const char* name, auto&& pred) {
+        std::vector<entt::entity> out;
+        for (auto [e, tag] : reg.view<const Tag>().each())
+            if (tag.name == name && !reg.all_of<Inactive>(e) && reg.all_of<TransformComponent>(e) && pred(hierarchy::worldPose(reg, e).position)) out.push_back(e);
+        return out;
+    };
+    const auto roofs = [&] { return parts("OfficeRoof", [](Vector3 p) { return p.y > 10.0f; }).size(); };
+    const size_t roofsAtFirst = roofs();
+    const auto worst = [&] {
+        float most = 0.0f;
+        for (auto [e, tag] : reg.view<const Tag>().each()) {
+            const auto l = sub->structures().load(e);
+            if (l.capacity > 0.0f && !reg.all_of<Broken>(e)) most = std::max(most, l.carried / l.capacity);
+        }
+        return most * 100.0f;
+    };
+    std::printf("     the most loaded part carries %.0f%% of what it can\n", worst());
+    std::printf("     office: %zu structure(s), %zu roof slabs up, %llu breaks after 3 s\n", sub->structures().count(), roofsAtFirst, static_cast<unsigned long long>(sub->breaks()));
+    check(sub->structures().count() == 1 && roofsAtFirst == 6 && sub->breaks() == 0, "the office block stands on its own, held by its Structure");
+
+    RenderPipeline pipeline(materials);
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    pipeline.configure(settings);
+    const int kW = std::getenv("RENDER_TEST_PNG") ? 960 : 320, kH = kW * 9 / 16;
+    const Camera3D cam{{28.0f, 6.0f, -12.0f}, {20.0f, 4.5f, -28.0f}, {0, 1, 0}, 60, CAMERA_PERSPECTIVE};
+    const auto shoot = [&](const char* name) {
+        for (int i = 0; i < 2; ++i) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        if (const char* dir = std::getenv("RENDER_TEST_PNG")) {
+            Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+            ImageFlipVertical(&img);
+            ExportImage(img, TextFormat("%s/office_%s.png", dir, name));
+            UnloadImage(img);
+        }
+    };
+    shoot("standing");
+    // The front two rows of ground-floor columns, one after another.
+    const auto front = parts("OfficeColumn", [](Vector3 p) { return p.y < 3.0f && p.z > -28.5f; });
+    for (const entt::entity c : front) {
+        const Vector3 at = hierarchy::worldPose(reg, c).position;
+        (void)sub->damage(c, at, 20000.0f);
+        for (int i = 0; i < 20; ++i) scene.fixedUpdate(1.0f / 60.0f);
+        std::printf("     a column out: the most loaded part carries %.0f%%\n", worst());
+    }
+    for (int i = 0; i < 90; ++i) {
+        scene.fixedUpdate(1.0f / 60.0f);
+        if (std::getenv("RENDER_TEST_PNG")) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+    }
+    shoot("falling");
+    for (int i = 0; i < 300; ++i) scene.fixedUpdate(1.0f / 60.0f);
+    shoot("down");
+    const size_t left = roofs();
+    std::printf("     front columns out (%zu): %llu breaks, %zu of 6 roof slabs still up\n", front.size(), static_cast<unsigned long long>(sub->breaks()), left);
+    check(front.size() == 8 && left < roofsAtFirst && sub->breaks() > 8, "take out the front columns and the building comes down under its own weight");
+}
+
 int main() {
     SetTraceLogLevel(LOG_WARNING);
     InitWindow(64, 64, "destruction render tests");
@@ -203,6 +273,7 @@ int main() {
         pickup(assets);
         snowLab(materials, assets);
         house(materials, assets);
+        office(materials, assets);
     }
     plugins::manager().shutdown();
     CloseWindow();

@@ -524,7 +524,10 @@ void stacked() {
     w.sub->collectDraws({.viewer = {0, 1, 10}, .pixelAngle = pixel}, near);
     w.sub->collectDraws({.viewer = {0, 1, 3000}, .pixelAngle = pixel}, far);
     check(near.size() == 1 && far.empty(), "pieces too small to see from the camera (under 2 pixels) aren't drawn");
-    // A long wall breaks into areas: each drawn (and culled) on its own, one shadow draw for all of it.
+    // A long wall breaks into areas (Draw Huge Wrecks In Parts): each drawn (and culled) on its own, one shadow draw for all.
+    DebrisSettings inParts = w.sub->debris();
+    inParts.drawInAreas = true;
+    w.sub->setDebris(inParts);
     const entt::entity longWall = wall("Long", 6.0f);
     reg.get<TransformComponent>(longWall).position = {0, 6, 10};
     reg.get<TransformComponent>(longWall).scale = {40.0f, 2.0f, 0.3f};
@@ -568,6 +571,55 @@ void settled() {
     check(still() > 0 && staticDraw && w.scene.physics().awakeBodies() == 0, "pieces at rest go still: static bodies, drawn in a static draw (cached shadows)");
     w.scene.explode({0, 0.2f, 0}, 3.0f, 4000.0f);
     check(still() == 0, "...and a blast among them sets them moving again");
+}
+
+/// A Structure: four columns hold a slab with a balcony off its side (held up sideways). One column gone: it stands.
+/// The opposite one gone too: the two left carry too much and give way, and the slab and the balcony come down.
+void structure() {
+    World w;
+    FractureAsset asset;
+    asset.settings.pieces = 8;
+    (void)w.sub->library().buildFrom("block", asset, box({0.5f, 0.5f, 0.5f}));
+    auto& reg = w.scene.registry();
+    const entt::entity root = w.scene.create("Block");
+    reg.emplace<Structure>(root, Structure{.carries = 500.0f, .crumble = 0.5f, .delay = 0.2f});
+    const auto part = [&](const char* name, Vector3 at, Vector3 size, float strength) {
+        const entt::entity e = w.body(name, at, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Dynamic, 2400.0f);
+        reg.get<TransformComponent>(e).scale = size;
+        reg.emplace<MeshRenderer>(e);
+        reg.emplace<Destructible>(e, Destructible{.asset = "block", .strength = strength, .spread = 0.3f, .anchor = Destructible::Anchor::Ground, .effect = ""});
+        hierarchy::attach(reg, e, root);
+        reg.get<TransformComponent>(e).position = at, reg.get<TransformComponent>(e).scale = size; // (attach keeps the world pose: the root is at 0)
+        return e;
+    };
+    std::vector<entt::entity> columns;
+    for (const auto& [x, z] : {std::pair{-2.0f, -2.0f}, {2.0f, -2.0f}, {-2.0f, 2.0f}, {2.0f, 2.0f}})
+        columns.push_back(part("Column", {x, 1.5f, z}, {0.4f, 3.0f, 0.4f}, 3000.0f));
+    const entt::entity slab = part("Slab", {0, 3.15f, 0}, {4.4f, 0.3f, 4.4f}, 6000.0f);
+    const entt::entity balcony = part("Balcony", {0, 3.15f, 2.95f}, {2.0f, 0.25f, 1.5f}, 3000.0f);
+    w.scene.setSimulating(false), w.scene.setSimulating(true); // Play starts with it built (structures are found then)
+    w.steps(2);
+    const Structures& s = w.sub->structures();
+    const auto ratio = [&](entt::entity e) { return s.load(e).carried / std::max(s.load(e).capacity, 1.0f); };
+    std::printf("     columns carry %.0f%% of what they can\n", ratio(columns[0]) * 100.0f);
+    check(s.count() == 1 && reg.get<RigidBody>(slab).type == BodyType::Static && reg.get<RigidBody>(balcony).type == BodyType::Static && ratio(columns[0]) > 0.3f && ratio(columns[0]) < 0.7f,
+          "a Structure holds its parts where they stand (a balcony off the side too), each carrying what rests on it");
+    w.steps(60);
+    check(std::fabs(reg.get<TransformComponent>(balcony).position.y - 3.15f) < 0.01f, "...and the balcony stays up, held by the slab beside it");
+    (void)w.sub->damage(columns[0], {-2, 1, -2}, 12000.0f);
+    w.steps(90);
+    std::printf("     one column gone: slab %s at %.2f m, column 2 %s\n", reg.all_of<Broken>(slab) ? "broken" : "whole", reg.get<TransformComponent>(slab).position.y,
+                reg.all_of<Broken>(columns[1]) ? "broken" : "standing");
+    check(!reg.all_of<Broken>(slab) && std::fabs(reg.get<TransformComponent>(slab).position.y - 3.15f) < 0.01f && !reg.all_of<Broken>(columns[1]),
+          "one column gone: the other three carry it");
+    (void)w.sub->damage(columns[3], {2, 1, 2}, 12000.0f); // the opposite corner: two left, on the diagonal
+    w.steps(2);
+    std::printf("     two left: they carry %.0f%% of what they can\n", ratio(columns[1]) * 100.0f);
+    w.steps(180);
+    const bool slabDown = reg.all_of<Broken>(slab) || reg.get<TransformComponent>(slab).position.y < 2.5f;
+    const bool balconyDown = reg.all_of<Broken>(balcony) || reg.get<TransformComponent>(balcony).position.y < 2.5f;
+    check((reg.all_of<Broken>(columns[1]) || reg.all_of<Broken>(columns[2])) && slabDown && balconyDown,
+          "the opposite one gone too: the two left give way under the weight, and the slab and balcony come down");
 }
 
 void bomb() {
@@ -715,6 +767,7 @@ int main() {
     cloudsAndThrowing();
     stacked();
     settled();
+    structure();
     bomb();
     sledgehammer();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

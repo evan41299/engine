@@ -56,6 +56,7 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
     s.tinySize = std::clamp(j.value("tinySize", s.tinySize), 0.0f, 10.0f);
     s.hideUnder = std::clamp(j.value("hideUnder", s.hideUnder), 0.0f, 64.0f);
     s.stillAfter = std::clamp(j.value("stillAfter", s.stillAfter), 0.0f, 600.0f);
+    s.drawInAreas = j.value("drawInAreas", s.drawInAreas);
     s.kick = std::clamp(j.value("kick", s.kick), 0.0f, 4.0f);
     s.bounce = std::clamp(j.value("bounce", s.bounce), 0.0f, 1.0f);
     s.settle = std::clamp(j.value("settle", s.settle), 0.0f, 10.0f);
@@ -70,24 +71,26 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
 
 std::string DebrisSettings::toJson() const {
     return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces},
-                {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"stillAfter", stillAfter}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
+                {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"stillAfter", stillAfter}, {"drawInAreas", drawInAreas}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
                 {"dust", dust}, {"dustAmount", dustAmount}, {"dustSize", dustSize}, {"crumbleTime", crumbleTime}, {"dustTint", dustTint}}.dump();
 }
 
 namespace destruction {
 void registerTypes() {
-    static const bool once = [] { return game::registry().addComponent<Destructible>(), true; }();
+    static const bool once = [] { return game::registry().addComponent<Destructible>(), game::registry().addComponent<Structure>(), true; }();
     (void)once;
 }
 } // namespace destruction
 
-DestructionSubsystem::DestructionSubsystem(Scene& scene) : SceneSubsystem(scene), library_(scene.assets()) {}
+DestructionSubsystem::DestructionSubsystem(Scene& scene) : SceneSubsystem(scene), library_(scene.assets()), structures_(*this, scene) {}
 DestructionSubsystem::~DestructionSubsystem() = default;
 
 void DestructionSubsystem::configure(const ProjectSettings& settings) {
     const auto it = settings.plugins.find("Destruction");
     debris_ = it == settings.plugins.end() ? DebrisSettings{} : DebrisSettings::fromJson(it->second);
 }
+
+void DestructionSubsystem::startedSimulating() { structures_.collect(); } // parts held before their bodies are made
 
 void DestructionSubsystem::stoppedSimulating() {
     restoreAll();
@@ -110,6 +113,7 @@ void DestructionSubsystem::restoreAll() {
     reg.clear<LevelOriginal>();
     wrecks_.clear();
     started_ = false;
+    structures_.clear();
 }
 
 bool DestructionSubsystem::onTheGround(entt::entity e) {
@@ -140,7 +144,7 @@ void DestructionSubsystem::holdOnlyOnTheGround() {
     auto& reg = scene_.registry();
     std::vector<entt::entity> loose;
     for (auto [e, d, rb] : reg.view<const Destructible, const RigidBody>().each())
-        if (d.anchor == Destructible::Anchor::Ground && rb.type == BodyType::Static && !onTheGround(e)) loose.push_back(e);
+        if (d.anchor == Destructible::Anchor::Ground && rb.type == BodyType::Static && !structures_.holds(e) && !onTheGround(e)) loose.push_back(e);
     for (const entt::entity e : loose) { // resting on another breakable (a floor duplicated on top of one), or in the air
         reg.get<RigidBody>(e).type = BodyType::Dynamic; // Play only: the level comes back as it was saved at Stop
         scene_.invalidateBody(e);
@@ -194,6 +198,7 @@ void DestructionSubsystem::beforePhysicsStep(float) {
     if (!started_) { // the first step of Play: what's here now is the level's
         started_ = true;
         for (const entt::entity e : reg.view<const Destructible>()) reg.emplace_or_replace<LevelOriginal>(e);
+        structures_.build(); // before: a structure's parts are held by it, not left to rest
         holdOnlyOnTheGround();
     }
     std::vector<entt::entity> fresh;
@@ -239,6 +244,7 @@ void DestructionSubsystem::afterPhysicsStep(float dt) {
     for (const auto& [e, p] : pending)
         if (reg.valid(e)) (void)shatter(e, p.point, p.energy, Vector3Scale(p.into, std::min(p.speed * 0.25f, kMaxKick)), p.hitter, p.into, p.speed);
     moveBits(dt);
+    structures_.update(dt);
     fade(dt);
     settle(dt);
 }
@@ -663,7 +669,7 @@ void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<Sub
     for (const Shown& p : shown) {
         Wreck& w = wrecks_.at(p.wreck);
         const Box& b = whole[p.wreck];
-        const bool big = std::max({b.hi.x - b.lo.x, b.hi.y - b.lo.y, b.hi.z - b.lo.z}) > kArea;
+        const bool big = debris_.drawInAreas && std::max({b.hi.x - b.lo.x, b.hi.y - b.lo.y, b.hi.z - b.lo.z}) > kArea;
         uint64_t cell = 0;
         if (big) {
             const auto q = [](float v) { return static_cast<uint64_t>(static_cast<int64_t>(std::floor(v / kArea)) & 0xFFFFF); };

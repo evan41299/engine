@@ -15,6 +15,7 @@
 #include <optional>
 
 #include "destruction/FractureAsset.hpp"
+#include "destruction/Structure.hpp"
 
 namespace eng {
 
@@ -75,6 +76,7 @@ struct DebrisSettings {
     float smallSize = 0.2f;  ///< m: loose pieces smaller than this fly without collision (no body: cheap, they land on the ground below)
     float tinySize = 0.06f;  ///< m: loose pieces smaller than this are gone with the dust (never spawned)
     float hideUnder = 2.0f;  ///< pixels: pieces that would draw smaller than this on screen are left out (0: always drawn)
+    bool drawInAreas = false; ///< a broken thing over kArea (16 m) draws in 16 m parts, each culled on its own: only pays for huge ones (more draw calls)
     float stillAfter = 2.0f; ///< s asleep before a loose piece is set still: a static body, cached in the shadows (0: never); a blast or a break under it wakes it
     // How breaking throws pieces about.
     float kick = 1.0f;       ///< times how hard an impact throws the loose pieces (0: they just drop)
@@ -117,6 +119,7 @@ public:
     void beforePhysicsStep(float dt) override;
     void afterPhysicsStep(float dt) override;
     void stoppedSimulating() override;
+    void startedSimulating() override;
     void explosion(Vector3 at, float radius, float energy) override;
     /// Every broken thing's pieces, one draw each (the PIECES shader variants; a matrix per piece).
     void collectDraws(const DrawRequest& view, std::vector<SubsystemDraw>& out) override;
@@ -126,8 +129,11 @@ public:
     [[nodiscard]] size_t wrecks() const noexcept { return wrecks_.size(); }
     /// Puts broken Destructibles back whole and removes every piece (Stop does this; a level restart can too).
     void restoreAll();
+    /// The scene's Structures (built at Play start).
+    [[nodiscard]] const Structures& structures() const noexcept { return structures_; }
 
 private:
+    friend class Structures;
     struct Source; // what's breaking: a whole or a chunk
     [[nodiscard]] bool breakable(entt::entity e) const;
     /// Anchor: Ground holds only what stands on the ground (anything that isn't Destructible): at Play start, a static
@@ -147,6 +153,7 @@ private:
 
     FractureLibrary library_;
     DebrisSettings debris_;
+    Structures structures_;
     float clock_ = 0.0f;
     bool started_ = false;
     bool crumbling_ = false;

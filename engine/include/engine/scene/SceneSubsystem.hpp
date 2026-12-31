@@ -88,6 +88,8 @@ public:
     virtual void configure(const ProjectSettings& /*settings*/) {}
     /// Simulation stopped (or the scene was cleared): drop what it made in the physics world.
     virtual void stoppedSimulating() {}
+    /// Play starts (Scene::setSimulating(true)): before any body is made (dynamic bodies leave their parents then).
+    virtual void startedSimulating() {}
 
     // ---- rendering (render thread, GL current) ----
     /// What this view should draw.

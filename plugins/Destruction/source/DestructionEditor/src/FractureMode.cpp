@@ -484,6 +484,10 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     edit |= ImGui::SliderFloat("Hide Under", &s.hideUnder, 0.0f, 16.0f, "%.1f px");
     finished();
     ImGui::SetItemTooltip("Pieces that would draw smaller than this many pixels across are left out, far away (0: always drawn)");
+    edit |= ImGui::Checkbox("Draw Huge Wrecks In Parts", &s.drawInAreas);
+    finished();
+    ImGui::SetItemTooltip("A broken thing over 16 m draws in 16 m parts, each culled on its own (off screen, hidden behind walls).\n"
+                          "Costs more draw calls: only worth it for huge structures with tens of thousands of pieces. Off: one draw each");
     edit |= ImGui::SliderFloat("Still After", &s.stillAfter, 0.0f, 10.0f, "%.1f s");
     finished();
     ImGui::SetItemTooltip("Loose pieces at rest this long go still: a static body and cached shadows, nearly free (0: never). "

@@ -66,6 +66,34 @@ for k in range(3):
 w=ent('BrickWall',(10,1.0,-10),(4,2,0.25),mat=STONE,tint=BRICK,static=False,extra={'Destructible':breakable('BrickWall',400,0.2,'ground')})
 w['RigidBody']['density']=1800.0
 
+# ---- The office block, east: a Structure (it holds itself up, and comes down under its own weight) ----
+# 12 x 8 m, three storeys of concrete columns and floor slabs, brick walls round the back and sides, an open shop front,
+# a balcony off the first floor held up only by the slab beside it. Every part is a child of 'OfficeBlock', whose
+# Structure links what touches, holds it all where it stands, and works out what each part carries: knock out ground
+# floor columns and the load moves to the rest until one gives way, and what loses its support comes down.
+office=ent('OfficeBlock',(20,0,-28),model=None,body=None,extra={'Structure':{'carries':4000.0,'crumble':0.5,'delay':0.3,'overhang':1.6}})
+OX,OZ=14.0,-32.0; STOREY=3.5; COLS=[OX+4*i for i in range(4)]; ROWS=[OZ+4*j for j in range(3)]
+def opart(tag, x0,y0,z0,x1,y1,z1, asset, strength, density, tint=CONCRETE, spread=0.25):
+    e=box(tag, x0-20,y0,z0+28,x1-20,y1,z1+28, mat=STONE, tint=tint, static=False, body='dynamic', parent=office['Id'],
+          extra={'Destructible':breakable(asset, strength, spread, 'ground')})
+    e['RigidBody']['density']=density
+    return e
+for k in range(3):
+    y=k*STOREY
+    for x in COLS:
+        for z in ROWS: opart('OfficeColumn', x-0.2,y,z-0.2, x+0.2,y+3.2,z+0.2, 'OfficeColumn', 4000, 2400)
+    for i in range(3):
+        for j in range(2): opart('OfficeFloor' if k<2 else 'OfficeRoof', COLS[i],y+3.2,ROWS[j], COLS[i+1],y+3.5,ROWS[j+1], 'OfficeSlab', 6000, 2400, spread=0.2)
+    for i in range(3): # walls between the columns: the back, and the front above the shop
+        opart('OfficeWall', COLS[i]+0.2,y,ROWS[0]-0.125, COLS[i+1]-0.2,y+3.2,ROWS[0]+0.125, 'OfficeWall', 2500, 1800, BRICK)
+        if k>0: opart('OfficeWall', COLS[i]+0.2,y,ROWS[2]-0.125, COLS[i+1]-0.2,y+3.2,ROWS[2]+0.125, 'OfficeWall', 2500, 1800, BRICK)
+    for x in (COLS[0],COLS[3]): # the sides
+        for j in range(2):
+            e=opart('OfficeWall', x-0.125,y,ROWS[j]+0.2, x+0.125,y+3.2,ROWS[j+1]-0.2, 'OfficeWall', 2500, 1800, BRICK)
+            e['Transform']['scale']=[3.6,3.2,0.25]; e['Transform']['rotation']=quat_y(90) # the wall asset is cut 3.6 wide: turned
+opart('OfficeBalcony', COLS[1]+0.5,STOREY+3.2,ROWS[2], COLS[2]-0.5,STOREY+3.45,ROWS[2]+1.5, 'OfficeBalcony', 3000, 2400)
+sign('The office block: a Structure. Columns carry the floors; take out enough of them and the rest give way under the weight',(OX+6,0.65,ROWS[2]+3.5),5.0)
+
 for (x,z) in ((-6,-6),(6,-6),(0,4)): light('Lamp',(x,4.0,z),(255,225,190),5.0,12.0)
 player((0,1.0,2.0))
 

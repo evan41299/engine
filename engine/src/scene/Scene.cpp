@@ -164,6 +164,8 @@ void Scene::setSimulating(bool on) {
     }
     if (!on) registry_.clear<PhysicsBody, PreviousPose, ArmState, CameraShake, HeldForce, PhysicsOff>(); // destroys every body
     if (on) physics_.setJobs(PhysicsWorld::defaultJobs()); // match the current worker count (world is empty here)
+    if (on)
+        for (const auto& s : subsystems()) s->startedSimulating();
     timeScale_ = 1.0f;
 }
 

@@ -1,6 +1,7 @@
 // Headless: fracturing (closed pieces that add up to the whole, bonds, the patterns), breaking (strength, how far
 // it spreads, chunks, anchors) and Destructibles in a simulated Scene (hits break them, debris stays or fades).
 #include <algorithm>
+#include <vector>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -380,14 +381,16 @@ void spawned() {
     };
     const entt::entity level = crate({-3, 0.5f, 0});
     w.steps(2);
-    size_t kept = 0;
+    std::vector<entt::entity> spawnedCrates;
     for (int i = 0; i < 50; ++i) { // a spawner's worth
         const entt::entity e = crate({3, 0.5f, 0});
         w.steps(1);
         (void)w.sub->damage(e, {3, 0.5f, 0}, 5000.0f);
-        kept += reg.valid(e);
+        spawnedCrates.push_back(e);
     }
     (void)w.sub->damage(level, {-3, 0.5f, 0}, 5000.0f);
+    w.steps(30); // breaks over the frame budget wait for the next steps (slow CI machines)
+    const auto kept = std::ranges::count_if(spawnedCrates, [&](entt::entity e) { return reg.valid(e); });
     check(kept == 0 && reg.all_of<Broken>(level), "spawned Destructibles are removed when they break; the level's own are kept for Stop");
     w.scene.setSimulating(false);
     check(reg.valid(level) && !reg.all_of<Inactive>(level), "...and Stop brings the level's crate back");

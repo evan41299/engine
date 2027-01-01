@@ -179,6 +179,7 @@ private:
         std::span<const Matrix> pieces{}; // a broken thing's pieces: one draw of them all (SubsystemDraw::pieces)
         int pieceBase = -1;               // ...their matrices' place in this frame's PieceMatrices
         bool shadowOnly = false, noShadow = false; // SubsystemDraw's
+        uint8_t shadowCascades = 255;
         /// The level shadows and reflections use: one coarser (`farthest`: the coarsest).
         [[nodiscard]] const Model* coarse(bool farthest = false) const noexcept {
             return chain && chain->count() > 1 ? &chain->level(farthest ? chain->count() - 1 : lod + 1) : model;

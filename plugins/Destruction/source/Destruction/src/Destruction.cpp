@@ -60,6 +60,7 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
     s.stillAfter = std::clamp(j.value("stillAfter", s.stillAfter), 0.0f, 600.0f);
     s.drawInAreas = j.value("drawInAreas", s.drawInAreas);
     s.breakBudget = std::clamp(j.value("breakBudget", s.breakBudget), 0.0f, 100.0f);
+    s.shadowCascades = std::clamp(j.value("shadowCascades", s.shadowCascades), 0, 8);
     s.kick = std::clamp(j.value("kick", s.kick), 0.0f, 4.0f);
     s.bounce = std::clamp(j.value("bounce", s.bounce), 0.0f, 1.0f);
     s.settle = std::clamp(j.value("settle", s.settle), 0.0f, 10.0f);
@@ -74,7 +75,7 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
 
 std::string DebrisSettings::toJson() const {
     return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces},
-                {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"stillAfter", stillAfter}, {"drawInAreas", drawInAreas}, {"breakBudget", breakBudget}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
+                {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"stillAfter", stillAfter}, {"drawInAreas", drawInAreas}, {"breakBudget", breakBudget}, {"shadowCascades", shadowCascades}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
                 {"dust", dust}, {"dustAmount", dustAmount}, {"dustSize", dustSize}, {"crumbleTime", crumbleTime}, {"dustTint", dustTint}}.dump();
 }
 
@@ -768,6 +769,7 @@ void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<Sub
                                                           Vector3Scale(Vector3Subtract(g.box.hi, g.box.lo), 0.5f), g.still ? w.stillRevision : 0, nullptr, w.areas[g.slot]});
         const bool inParts = parts[(static_cast<uint64_t>(g.wreck) << 1) | (g.still ? 1u : 0u)] >= 2;
         d.shadowOnly = inParts && k >= areaGroups, d.noShadow = inParts && k < areaGroups;
+        if (!g.still) d.shadowCascades = static_cast<uint8_t>(debris_.shadowCascades), d.noShadow = d.noShadow || debris_.shadowCascades == 0;
     }
 }
 

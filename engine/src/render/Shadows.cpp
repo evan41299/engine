@@ -113,7 +113,7 @@ void ShadowRenderer::gather(int tile, const Cascade& cs, bool staticOnly, Vector
     const auto [right, up] = lightBasis(dir);
     picked_.clear();
     for (const Placed& p : placed_) {
-        if (staticOnly && !p.caster->isStatic) continue;
+        if (staticOnly ? !p.caster->isStatic : tile >= p.caster->cascades) continue;
         // Outside the map's square sideways: can't shadow anything in it. (Anything in front along the
         // light can, so depth isn't culled.)
         const Vector3 d = Vector3Subtract(p.center, cs.center);

@@ -386,7 +386,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         Draw& d = draws_.emplace_back(Draw{x.renderer, x.particles ? quadModel : x.model, x.particles ? MatrixIdentity() : x.transform});
         d.particles = x.particles;
         d.pieces = x.pieces;
-        d.shadowOnly = x.shadowOnly, d.noShadow = x.noShadow;
+        d.shadowOnly = x.shadowOnly, d.noShadow = x.noShadow, d.shadowCascades = x.shadowCascades;
         d.base = d.model;
         d.center = x.center, d.extent = x.extent;
         d.ownBounds = true;
@@ -481,7 +481,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
         for (const Draw& d : draws_) // a level coarser than the view's (shadows are softer than surfaces); the far map: the coarsest
             if (d.renderer->castShadow && !d.noShadow && !d.fadingOut && d.renderer->visibleTo != Visibility::Debug) {
                 ShadowRenderer::Caster& c = casters_.emplace_back(ShadowRenderer::Caster{d.coarse(), d.transform, d.renderer->isStatic, d.coarse(true)});
-                c.pieceBase = d.pieceBase;
+                c.pieceBase = d.pieceBase, c.cascades = d.shadowCascades;
                 if (d.ownBounds) { // its sphere in model space (Shadows places it with the transform, radius times its largest scale)
                     const Matrix& t = d.transform;
                     const float smallest = std::sqrt(std::min({t.m0 * t.m0 + t.m1 * t.m1 + t.m2 * t.m2, t.m4 * t.m4 + t.m5 * t.m5 + t.m6 * t.m6,

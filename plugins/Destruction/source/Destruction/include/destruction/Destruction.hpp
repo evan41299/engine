@@ -76,6 +76,7 @@ struct DebrisSettings {
     float smallSize = 0.2f;  ///< m: loose pieces smaller than this fly without collision (no body: cheap, they land on the ground below)
     float tinySize = 0.06f;  ///< m: loose pieces smaller than this are gone with the dust (never spawned)
     float hideUnder = 2.0f;  ///< pixels: pieces that would draw smaller than this on screen are left out (0: always drawn)
+    int shadowCascades = 2;   ///< moving debris casts into only the nearest this many shadow cascades (0: none; settled debris: all, cached)
     float breakBudget = 3.0f; ///< ms of breaking a physics step: more breaks than fit wait for the next steps (a collapse spreads over frames; the first always goes)
     bool drawInAreas = false; ///< a broken thing over kArea (16 m) draws in 16 m parts, each culled on its own: only pays for huge ones (more draw calls)
     float stillAfter = 2.0f; ///< s asleep before a loose piece is set still: a static body, cached in the shadows (0: never); a blast or a break under it wakes it

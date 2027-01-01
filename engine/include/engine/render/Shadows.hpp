@@ -67,6 +67,7 @@ public:
         uint64_t revision = 0;                    // bumped when the model's contents change in place (terrain): redraws the far map
         std::string_view material{}; // a material instance whose vertex section moves its vertices (snow sinking into tracks, wind): drawn with its depth variant
         int pieceBase = -1; // >= 0: a pieces model, its matrices from here in PieceMatrices (one draw, the PIECES shadow shader)
+        uint8_t cascades = 255; // only into the nearest this many cascades
     };
     /// The depth material for a caster's `material` (MaterialLibrary::bindDepth), or null for the plain depth shader.
     using DepthMaterials = std::function<const Material*(std::string_view)>;

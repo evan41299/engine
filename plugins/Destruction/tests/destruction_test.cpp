@@ -569,6 +569,8 @@ void settled() {
     const bool staticDraw = std::ranges::any_of(draws, [](const SubsystemDraw& d) { return d.renderer->isStatic && !d.pieces.empty(); });
     std::printf("     %zu of %zu pieces still after 6 s, %d bodies awake\n", still(), reg.view<const DebrisChunk>().size(), w.scene.physics().awakeBodies());
     check(still() > 0 && staticDraw && w.scene.physics().awakeBodies() == 0, "pieces at rest go still: static bodies, drawn in a static draw (cached shadows)");
+    const bool cascades = std::ranges::all_of(draws, [](const SubsystemDraw& d) { return d.renderer->isStatic ? d.shadowCascades == 255 : d.shadowCascades == 2; });
+    check(cascades, "moving debris casts into the two nearest shadow cascades only (Debris Shadow Cascades), settled debris into all");
     w.scene.explode({0, 0.2f, 0}, 3.0f, 4000.0f);
     check(still() == 0, "...and a blast among them sets them moving again");
 }

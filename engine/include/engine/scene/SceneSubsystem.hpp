@@ -35,6 +35,7 @@ struct SubsystemDraw {
     std::span<const Matrix> pieces{};
     bool shadowOnly = false; // only cast its shadow (views draw it in parts instead: noShadow draws)
     bool noShadow = false;   // drawn in views, no shadow (a shadowOnly draw casts it)
+    uint8_t shadowCascades = 255; // casts into only the nearest this many shadow cascades (moving debris: the far ones don't see it)
 };
 inline constexpr int kPiecesPerMesh = 128; // pieces a mesh of a pieces model (each vertex names its piece in a byte)
 

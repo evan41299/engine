@@ -484,6 +484,10 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     edit |= ImGui::SliderFloat("Hide Under", &s.hideUnder, 0.0f, 16.0f, "%.1f px");
     finished();
     ImGui::SetItemTooltip("Pieces that would draw smaller than this many pixels across are left out, far away (0: always drawn)");
+    edit |= ImGui::SliderInt("Debris Shadow Cascades", &s.shadowCascades, 0, 4);
+    finished();
+    ImGui::SetItemTooltip("Moving debris casts shadows into only the nearest this many shadow cascades (the far ones are too coarse to\n"
+                          "show it). 0: no shadows while it moves. Settled debris casts into all of them (they're cached)");
     edit |= ImGui::SliderFloat("Break Budget", &s.breakBudget, 0.5f, 16.0f, "%.1f ms");
     finished();
     ImGui::SetItemTooltip("Breaking a physics step may take this long: more breaks than fit wait for the next steps, so a big collapse\n"

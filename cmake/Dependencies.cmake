@@ -128,7 +128,7 @@ if(ENGINE_AUDIO)
     find_package(Threads REQUIRED)
     add_library(deps_miniaudio INTERFACE)
     target_include_directories(deps_miniaudio SYSTEM INTERFACE ${miniaudio_SOURCE_DIR})
-    target_link_libraries(deps_miniaudio INTERFACE Threads::Threads ${CMAKE_DL_LIBS} m)
+    target_link_libraries(deps_miniaudio INTERFACE Threads::Threads ${CMAKE_DL_LIBS} $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
     add_library(deps::miniaudio ALIAS deps_miniaudio)
 endif()
 

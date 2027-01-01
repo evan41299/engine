@@ -21,6 +21,7 @@
 #include <raymath.h>
 
 
+#include <engine/anim/Animator.hpp>
 #include <engine/core/Application.hpp>
 #include <engine/core/Jobs.hpp>
 #include <engine/render/GlobalIllumination.hpp>
@@ -2646,6 +2647,72 @@ void occlusionCulling(AssetManager& assets, MaterialLibrary& materials) {
     check(pipeline.stats().scene.occluded == 0, "...and nothing is culled right after the camera jumps (until it has seen from there)");
 }
 
+/// Skeletal animation on the GPU (engine/anim): the Demo's dummy, at rest and mid-stride, drawn and shadowed. Its
+/// legs and arms move where the mesh is drawn (PIECES variant with four weighted bones), shadows follow them.
+void skinning(MaterialLibrary& materials) {
+    AssetManager assets(ENGINE_DEMO_ASSETS);
+    MaterialLibrary demo(assets);
+    (void)materials;
+    Scene scene(assets);
+    scene.world().sky.enabled = false;
+    scene.world().environment.lightDir = {-0.3f, -1.0f, -0.4f};
+    auto& reg = scene.registry();
+    const entt::entity floor = scene.create("Floor");
+    reg.get<TransformComponent>(floor).scale = {20, 0.1f, 20};
+    reg.get<TransformComponent>(floor).position = {0, -0.05f, 0};
+    reg.emplace<MeshRenderer>(floor, MeshRenderer{assets.model("builtin:cube"), GRAY, "", true});
+    const entt::entity hero = scene.create("Dummy");
+    reg.emplace<MeshRenderer>(hero, MeshRenderer{assets.model("models/Dummy.glb"), WHITE, "", false});
+    const Model* m = assets.get(reg.get<MeshRenderer>(hero).model);
+    check(m && m->meshCount > 0 && m->meshes[0].boneIds && m->meshes[0].boneWeights, "a rigged glTF loads with bone ids and weights on its vertices");
+
+    ProjectSettings settings;
+    settings.post.enabled = false;
+    settings.lighting.method = Illumination::CascadedShadows;
+    RenderPipeline pipeline(demo);
+    pipeline.configure(settings);
+    constexpr int kW = 240, kH = 240;
+    const Camera3D side{{4, 1.0f, 0}, {0, 0.9f, 0}, {0, 1, 0}, 40, CAMERA_PERSPECTIVE}; // from its left: legs swing across the picture
+    const auto shot = [&](const char* name) {
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, side, kW, kH));
+        if (const char* dir = std::getenv("RENDER_TEST_PNG")) {
+            Image up = ImageCopy(img);
+            ImageFlipVertical(&up); // render targets read back bottom row first
+            ExportImage(up, TextFormat("%s/skinning_%s.png", dir, name));
+            UnloadImage(up);
+        }
+        std::vector<int> lum(static_cast<size_t>(kW * kH));
+        const auto* px = static_cast<const unsigned char*>(img.data);
+        for (size_t i = 0; i < lum.size(); ++i) lum[i] = px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2];
+        UnloadImage(img);
+        return lum;
+    };
+    const auto rest = shot("rest");
+    Animator& a = reg.emplace<Animator>(hero);
+    a.clip = "Walk";
+    anim::update(scene, 0.0f);
+    anim::update(scene, 0.25f); // mid-stride
+    const auto stride = shot("stride");
+    const auto drawCalls = pipeline.stats().scene.drawCalls;
+    int changed = 0, ahead = 0;
+    for (int y = 0; y < kH; ++y)
+        for (int x = 0; x < kW; ++x) {
+            const size_t i = static_cast<size_t>(y * kW + x);
+            if (std::abs(rest[i] - stride[i]) > 60) {
+                ++changed;
+                if (x < kW / 2 - 20 || x > kW / 2 + 20) ++ahead; // away from the middle: a swung leg or arm
+            }
+        }
+    std::printf("     %d pixels changed mid-stride, %d of them out front or behind; %u draw calls\n", changed, ahead, drawCalls);
+    check(changed > 400 && ahead > 150, "the animated pose is what's drawn (limbs swing out from the body)");
+    reg.remove<Animator>(hero);
+    reg.remove<SkinPose>(hero);
+    const auto back = shot("back");
+    int diff = 0;
+    for (size_t i = 0; i < rest.size(); ++i) diff += std::abs(rest[i] - back[i]) > 60;
+    check(diff < 20, "without a pose it draws at rest, as before");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -2672,6 +2739,7 @@ int main() {
         particleDraws(assets, materials);
         shaderWarmup(assets, materials);
         occlusionCulling(assets, materials);
+        skinning(materials);
         particlesDemo(assets, materials);
         lightsAndDither(assets, materials);
         spotsAndDepthOfField(assets, materials);

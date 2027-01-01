@@ -3,12 +3,14 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/anim/Animator.hpp"
 #include "engine/core/Profiler.hpp"
 #include "engine/scene/Components.hpp"
 #include "engine/scene/CameraRig.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/game/Water.hpp"
 #include "engine/scene/SceneSubsystem.hpp"
+#include "engine/scene/Sequence.hpp"
 
 #include <nlohmann/json.hpp>
 #include <raymath.h>
@@ -22,7 +24,10 @@ Vec3f toPhys(Vector3 v) noexcept { return {v.x, v.y, v.z}; }
 Quatf toPhys(Quaternion q) noexcept { return {q.x, q.y, q.z, q.w}; }
 } // namespace
 
-Scene::Scene(AssetManager& assets) : assets_(assets) { connectSignals(); }
+Scene::Scene(AssetManager& assets) : assets_(assets) {
+    connectSignals();
+    seq::setClipEvaluator(&anim::evaluateClip); // Sequencer clip sections play skeletal animation
+}
 
 void Scene::connectSignals() {
     registry_.on_destroy<PhysicsBody>().connect<&Scene::onBodyDestroyed>(*this);

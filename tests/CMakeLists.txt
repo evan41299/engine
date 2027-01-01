@@ -68,6 +68,12 @@ target_compile_definitions(scene_tests PRIVATE ENGINE_DEMO_ASSETS="${PROJECT_SOU
 target_link_libraries(scene_tests PRIVATE eng::engine nlohmann_json::nlohmann_json eng::warnings)
 add_test(NAME scene_tests COMMAND scene_tests)
 
+# Skeletal animation: glTF skeletons/clips, the mannequin's names, sampling, retargeting, the Animator (no GPU).
+add_executable(anim_tests anim_test.cpp)
+target_compile_definitions(anim_tests PRIVATE ENGINE_DEMO_ASSETS="${PROJECT_SOURCE_DIR}/projects/Demo/assets")
+target_link_libraries(anim_tests PRIVATE eng::engine eng::warnings)
+add_test(NAME anim_tests COMMAND anim_tests)
+
 # Mixing, 3D panning, loops, fades, voices and audio.* in scripts, rendered offline (no sound card).
 add_executable(audio_tests audio_test.cpp)
 target_compile_definitions(audio_tests PRIVATE ENGINE_DEMO_ASSETS="${PROJECT_SOURCE_DIR}/projects/Demo/assets")
@@ -81,6 +87,7 @@ add_test(NAME world_tests COMMAND world_tests)
 
 if(ENGINE_RENDER_TESTS)
     add_executable(render_tests render_test.cpp)
+    target_compile_definitions(render_tests PRIVATE ENGINE_DEMO_ASSETS="${PROJECT_SOURCE_DIR}/projects/Demo/assets")
     target_link_libraries(render_tests PRIVATE eng::engine eng::warnings)
     add_test(NAME render_tests COMMAND render_tests)
 

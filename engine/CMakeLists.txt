@@ -54,6 +54,10 @@ add_library(engine STATIC
     src/project/QuickMenu.cpp
     src/assets/AssetManager.cpp
     src/assets/Gltf.cpp
+    src/anim/AnimAsset.cpp
+    src/anim/Animator.cpp
+    src/anim/Mannequin.cpp
+    src/anim/Skeleton.cpp
     src/scene/CameraRig.cpp
     src/scene/EntityId.cpp
     src/scene/Hierarchy.cpp

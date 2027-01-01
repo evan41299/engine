@@ -994,6 +994,7 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 | players | `me.player` (1..4: who controls this and what's attached under it, 0 = shared; set it to hand an entity to another player), `me.visibleTo` ("everyone", "owner", "others"), `world.players` (every character, an array), `world.playerCount` (how many; settable), `world.player(n)` (their character), `when world.playerJoined(n)`. See "Local multiplayer" |
 | `world` | `find(id)` (a device from `me.id`, which stays the same across saves and Play), `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z` (`didHit()` is true for the terrain too, which returns null), `groundHeight(x, z)`, `time` |
 | `audio` | Clips from `assets/audio`, by name (`"boom"` finds boom.qoa/.ogg/.wav/.mp3/.flac) or file. Each play returns a sound (an int, 0 = none): `play(file)` (the same for everyone), `playAt(file, x, y, z)` (heard from there by the nearest view), `playOn(file, thing)` (moves with it), `loop(file)`, `loopOn(file, thing)` (stops when thing goes). Then `stop(s)`, `fadeOut(s, seconds)`, `isPlaying(s)`, `setVolume(s, v)`, `setPitch(s, p)` (a little random pitch keeps repeats fresh), `setPan(s, p)`. `music(file, fade)` / `stopMusic(fade)` (streamed, crossfades), `preload(file)`, `setMasterVolume(v)`. Leaving Play stops everything |
+| animation | On an entity with an Animator: `me.playAnimation("Walk")` (crossfades; false if it has no such clip), `me.blendToAnimation("Run", seconds)`, `me.stopAnimation()`, `me.animation` (the clip), `me.animationTime`, `me.animationSpeed`, `me.animationLoop`, `when me.animationEnd(clip)`. See "Skeletal animation" |
 | `time` | `time.delta` (this tick's seconds, = `deltaTime`), `time.now` (game seconds since Play), `time.real` (real seconds), `time.ticks`, `time.scale` (1 normal, 0.25 slow motion, 0 frozen: slows physics and scripts together), `time.fps` |
 | physics | `me.push(x,y,z)` force in newtons and `me.accelerate(x,y,z)` in m/s², both held on every physics step until the script's next tick (push every tick you want it), so they behave the same at any frame/physics/script rate; `me.impulse` (instant, mass-aware), `me.addVelocity` (instant, any mass), `me.setVelocity`, `me.jumpTo(height)` (peaks at that many meters whatever the gravity, mass or rates), `me.mass` |
 | hierarchy | `me.parent`, `me.root`, `me.childCount`, `me.child(i)`, `me.findChild("Camera")` (any depth), `me.isChildOf(other)`, `me.attachTo(other)`, `me.detach()` (both keep the world position) |
@@ -1074,6 +1075,35 @@ Click a switch or gem in the editor to see its typed entity pickers.
 The language lives in its own repo, [evan41299/Swag](https://github.com/evan41299/Swag), checked out
 here as the `extern/swag` submodule. Language changes go there (with a test), then the engine moves its
 submodule pointer to the new commit.
+
+## Skeletal animation
+
+Rigged characters are glTF 2.0 files (`.glb` / `.gltf`) with a skin: drop one in a MeshRenderer and add an
+**Animator** (Inspector) to play its clips. Skinning runs on the GPU in every pass (view, depth prepass,
+shadows, reflections) through the PIECES shader variants: one draw a mesh, the bone matrices in the frame's
+piece-matrix texture next to Destruction's pieces.
+
+- **Animator:** Clip (what plays), Animations (a file of more clips, e.g. an animation pack), Speed, Loop,
+  Play On Start, Blend Time (crossfades), Moves. Bounds grow with the pose, so culling and shadows stay right.
+- **Clips bind bones by name** (Unreal's compatible skeletons): a clip from any file plays on any skeleton with
+  those bone names. From another file, *Moves: auto* keeps this mesh's proportions (Unreal's skeleton
+  retargeting): rotations as turns from the clip skeleton's rest onto this one's, bones keep their lengths, the
+  hips' moves scale by hip height. *As recorded* takes every channel raw.
+- **The Unreal mannequin's skeleton** (`engine/anim/Mannequin.hpp`): the UE5 Manny/Quinn bone names and
+  hierarchy (89 bones) and `checkMannequin()` (missing core bones, misplaced ones, extras). Rig your own mesh to
+  those names and clips made for that skeleton play on it. Only names and structure are in the engine: Epic's
+  mannequin meshes and animations are licensed for Unreal Engine only, so make or buy clips you can use
+  elsewhere (Fab sellers' own content usually allows it; check each license).
+- **Axes:** glTF is Y-up, meters, facing +Z. Unreal exports through its glTF exporter in the same convention;
+  FBX isn't read (convert in Blender).
+- **Scripts:** `me.playAnimation("Walk")`, `me.blendToAnimation("Run", 0.3)`, `me.stopAnimation()`,
+  `me.animation`, `me.animationTime`, `me.animationSpeed`, `me.animationLoop`, `when me.animationEnd(clip)`.
+- **Sequencer:** clip sections on an entity with an Animator hold that clip at the section's time (previewed in the editor too).
+- **C++:** `anim::play/stop/clips`, `anim::boneWorld(scene, e, "hand_r", m)` (sockets), `SkinPose` (the pose),
+  `anim::load/cached` (skeletons and clips from a file).
+- **Demo:** `models/Dummy.glb` (a blocky placeholder rigged to the mannequin's names: Idle, Walk, Wave) and
+  `models/DummyMoves.glb` (an animation pack on a 1.2x taller skeleton: Jump), made by `tools/gen_mannequin.py`.
+  RigTools (a plugin, next) will author and auto-rig real characters.
 
 ## Particles
 

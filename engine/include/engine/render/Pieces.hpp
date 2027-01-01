@@ -30,7 +30,11 @@ private:
     Texture2D texture_{};
 };
 
-/// A pieces model's draw: each mesh with its matrices from `base` (kPiecesPerMesh a mesh). PieceMatrices bound.
+/// Marks a base as a skinned mesh's palette (engine/anim): four weighted bones a vertex, every mesh sharing the matrices.
+inline constexpr int kSkinnedBase = 1 << 30;
+
+/// A pieces model's draw: each mesh with its matrices from `base` (kPiecesPerMesh a mesh; skinned: all from base).
+/// PieceMatrices bound.
 void drawPieces(const Model& m, const Material& material, const Matrix& transform, int base);
 
 } // namespace eng

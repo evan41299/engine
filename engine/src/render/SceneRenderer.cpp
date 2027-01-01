@@ -2,6 +2,7 @@
 #include "engine/gfx/Gfx.hpp"
 #include "engine/render/SceneRenderer.hpp"
 #include "engine/render/Occlusion.hpp"
+#include "engine/anim/Animator.hpp"
 #include "engine/render/Pieces.hpp"
 #include "engine/render/Clouds.hpp"
 #include "engine/scene/SceneSubsystem.hpp"
@@ -56,6 +57,14 @@ std::optional<Camera3D> playerCamera(const Scene& scene, PlayerId player, float 
 std::optional<Camera3D> primaryCamera(const Scene& scene, float alpha) { return playerCamera(scene, 0, alpha); }
 
 namespace {
+
+/// A model-space box placed by `m`: the world box around it (centre + |matrix| * extent).
+void worldBox(const BoundingBox& b, const Matrix& m, Vector3& center, Vector3& extent) {
+    const Vector3 c = Vector3Scale(Vector3Add(b.min, b.max), 0.5f), e = Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f);
+    center = Vector3Transform(c, m);
+    extent = {std::abs(m.m0) * e.x + std::abs(m.m4) * e.y + std::abs(m.m8) * e.z, std::abs(m.m1) * e.x + std::abs(m.m5) * e.y + std::abs(m.m9) * e.z,
+              std::abs(m.m2) * e.x + std::abs(m.m6) * e.y + std::abs(m.m10) * e.z};
+}
 
 using Frustum = std::array<std::array<float, 4>, 6>;
 
@@ -372,6 +381,16 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
             src && (mr.isStatic ? view_.staticMeshes : view_.movableMeshes) && (mr.visibleTo != Visibility::Debug || view_.debugMeshes)) { // Show flags
             Draw& d = draws_.emplace_back(Draw{&mr, src, meshMatrix(*src, mr, hierarchy::worldMatrix(reg, e, alpha)), true, e});
             d.base = src;
+            if (const SkinPose* pose = reg.try_get<SkinPose>(e); pose && !pose->palette.empty() && src->meshCount > 0 && src->meshes[0].boneIds) {
+                d.pieces = pose->palette, d.skinned = true; // skinned on the GPU (the PIECES variants), one draw a mesh
+                auto [it, fresh] = bounds_.try_emplace(src);
+                if (fresh) it->second = meshBounds(*src);
+                BoundingBox b{Vector3Min(it->second.min, pose->min), Vector3Max(it->second.max, pose->max)}; // rest mesh and posed joints...
+                const float pad = 0.15f * Vector3Distance(b.min, b.max);                                        // ...plus flesh around them
+                b = {Vector3SubtractValue(b.min, pad), Vector3AddValue(b.max, pad)};
+                worldBox(b, d.transform, d.center, d.extent);
+                d.ownBounds = true;
+            }
         }
     // Plugins' draws that aren't entities (terrain tiles): as this view needs them.
     extraDraws_.clear();
@@ -417,13 +436,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
             }
             auto [it, fresh] = bounds_.try_emplace(d.base);
             if (fresh) it->second = meshBounds(*d.base);
-            const BoundingBox& b = it->second;
-            const Vector3 c = Vector3Scale(Vector3Add(b.min, b.max), 0.5f), e = Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f);
-            const Matrix& m = d.transform; // world box: centre + |matrix| * extent
-            d.center = Vector3Transform(c, m);
-            d.extent = {std::abs(m.m0) * e.x + std::abs(m.m4) * e.y + std::abs(m.m8) * e.z,
-                        std::abs(m.m1) * e.x + std::abs(m.m5) * e.y + std::abs(m.m9) * e.z,
-                        std::abs(m.m2) * e.x + std::abs(m.m6) * e.y + std::abs(m.m10) * e.z};
+            worldBox(it->second, d.transform, d.center, d.extent);
             d.visible = inside(planes, d.center, d.extent);
             culled_ += d.visible ? 0 : 1;
         }
@@ -463,7 +476,7 @@ void SceneRenderer::prepare(const Scene& scene, float alpha, const Camera3D& vie
     // Every pieces draw's matrices, in one texture for every pass (shadows, prepass, the view, reflections).
     pieces_.clear();
     for (Draw& d : draws_)
-        if (!d.pieces.empty()) d.pieceBase = pieces_.add(d.pieces);
+        if (!d.pieces.empty()) d.pieceBase = pieces_.add(d.pieces) | (d.skinned ? kSkinnedBase : 0);
     pieces_.upload();
     pieces_.bind();
 

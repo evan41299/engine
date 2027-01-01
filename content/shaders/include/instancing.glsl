@@ -25,14 +25,23 @@ vec2 instanceExtra() { return instanceData.zw; } // free per-instance values (pa
 // each piece has its own move this frame, in the frame's piece-matrix texture (engine/render/Pieces.hpp: four texels a
 // matrix, a column each) from this draw's pieceBase. The same in lit.vs, depth.vs and shadow.vs: one draw for all of a
 // broken thing's pieces, in every pass.
+// Skinned meshes (engine/anim) are the same with four weighted bones a vertex: pieceBase has bit 30 set, and the
+// matrices are the skeleton's palette (rest -> now, model space).
 in vec4 vertexBoneIds;
+in vec4 vertexBoneWeights;
 layout(binding = 19) uniform sampler2D pieceMatrices;
 uniform int pieceBase;
-mat4 pieceMatrix() {
-    int i = pieceBase + int(vertexBoneIds.x + 0.5);
+mat4 pieceAt(int i) {
     ivec2 p = ivec2((i & 255) * 4, i >> 8);
     return mat4(texelFetch(pieceMatrices, p, 0), texelFetch(pieceMatrices, p + ivec2(1, 0), 0), texelFetch(pieceMatrices, p + ivec2(2, 0), 0),
                 texelFetch(pieceMatrices, p + ivec2(3, 0), 0));
+}
+mat4 pieceMatrix() {
+    int base = pieceBase & 0x3FFFFFFF;
+    if ((pieceBase & 0x40000000) == 0) return pieceAt(base + int(vertexBoneIds.x + 0.5));
+    ivec4 b = ivec4(vertexBoneIds + 0.5) + base;
+    vec4 w = vertexBoneWeights / max(dot(vertexBoneWeights, vec4(1.0)), 1e-5); // exporters don't always sum to 1
+    return pieceAt(b.x) * w.x + pieceAt(b.y) * w.y + pieceAt(b.z) * w.z + pieceAt(b.w) * w.w;
 }
 // matModel: where the whole stood when it broke; patterns stay where they were on it (lit.vs: vPatternPos).
 mat4 modelMatrix() { return matModel * pieceMatrix(); }

@@ -6,6 +6,8 @@
 #include <tuple>
 #include <unordered_set>
 
+#include "engine/anim/Animator.hpp"
+#include "engine/game/Fields.hpp"
 #include "engine/scene/Hierarchy.hpp"
 #include "engine/scene/Scene.hpp"
 
@@ -31,6 +33,8 @@ PlayerId Context::ownerOf(entt::entity e) const { return hierarchy::ownerOf(scen
 
 Registry& registry() {
     static Registry r;
+    static const bool engineComponents = r.addComponent<Animator>(); // the engine's own, saved through fields() like game components
+    (void)engineComponents;
     return r;
 }
 

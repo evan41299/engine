@@ -49,7 +49,7 @@ void drawPieces(const Model& m, const Material& material, const Matrix& transfor
     int& loc = material.shader.locs[kLocPieceBase];
     if (loc == -1) loc = GetShaderLocation(material.shader, "pieceBase");
     for (int i = 0; i < m.meshCount; ++i) {
-        const int first = base + i * kPiecesPerMesh;
+        const int first = base & kSkinnedBase ? base : base + i * kPiecesPerMesh;
         gfx::setUniform(material.shader, loc, &first, gfx::Uniform::Int);
         gfx::drawMesh(m.meshes[i], material, transform);
     }

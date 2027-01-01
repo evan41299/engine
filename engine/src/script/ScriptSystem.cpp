@@ -24,6 +24,7 @@
 #include <raylib.h>
 #include <raymath.h>
 
+#include "engine/anim/Animator.hpp"
 #include "engine/audio/AudioEngine.hpp"
 #include "engine/core/Input.hpp"
 #include "engine/game/Interaction.hpp"
@@ -468,6 +469,7 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
         t.Events.Add(event("enter", {{"other", "Entity"}})); // something came into its trigger, or it came into one
         t.Events.Add(event("exit", {{"other", "Entity"}}));
         t.Events.Add(event("sequenceEnd", {})); // its SequencePlayer reached the end (not looping)
+        t.Events.Add(event("animationEnd", {{"clip", "string"}})); // its Animator's clip reached the end (not looping)
         t.Events.Add(event("interacted", {{"by", "Entity"}, {"label", "string"}}));       // an Interactor used one of its Interactable options
         t.Events.Add(event("interactedWith", {{"what", "Entity"}, {"label", "string"}})); // this Interactor used something's option
         t.Events.Add(event("pickedUp", {{"by", "Entity"}, {"hand", "string"}}));          // a Pickup went into a hand ("left", "right", "both")
@@ -1648,6 +1650,31 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
           }));
     E.add("getSequenceSpeed", {}, "float", "1 = normal, 2 = twice as fast, -1 = backwards", withPlayer([](Call& c, SequencePlayer& p) { return c.retFloat(p.speed); }));
     E.add("setSequenceSpeed", {Param("speed", F)}, "", "", withPlayer([](Call& c, SequencePlayer& p) { p.speed = std::clamp(c.num(0), -100.0f, 100.0f); return c.ok(); }));
+
+    // ---- skeletal animation (an Animator on this entity: engine/anim) ----
+    const auto withAnimator = []<class F>(F) -> Fn { // F: a captureless lambda(Call&, Animator&)
+        return [](Call& c) {
+            auto* a = c.reg().try_get<Animator>(c.self);
+            return a ? F{}(c, *a) : c.fail("This entity has no Animator (add one in the inspector)");
+        };
+    };
+    E.add("playAnimation", {Param("clip", S)}, "true/false", "Crossfade to a clip (its Animator's Blend Time): \"Walk\". False: it has no such clip",
+          withAnimator([](Call& c, Animator&) { return c.retBool(anim::play(*c.sys.scene, c.self, c.str(0))); }));
+    E.add("blendToAnimation", {Param("clip", S), Param("seconds", F)}, "true/false", "Crossfade to a clip over this many seconds (0: cut to it)",
+          withAnimator([](Call& c, Animator&) { return c.retBool(anim::play(*c.sys.scene, c.self, c.str(0), std::max(c.num(1), 0.0f))); }));
+    E.add("stopAnimation", {}, "", "Freeze where it is (playAnimation starts again)", withAnimator([](Call& c, Animator&) { anim::stop(*c.sys.scene, c.self); return c.ok(); }));
+    E.add("getAnimation", {}, "string", "The clip playing (\"\": none)", withAnimator([](Call& c, Animator&) {
+              const SkinPose* p = c.reg().try_get<SkinPose>(c.self);
+              return c.retString(p && !p->requested.empty() ? p->requested : p && p->now.clip ? p->now.clip->name : "");
+          }));
+    E.add("getAnimationTime", {}, "float", "Seconds into the clip", withAnimator([](Call& c, Animator&) {
+              const SkinPose* p = c.reg().try_get<SkinPose>(c.self);
+              return c.retFloat(p ? p->now.time : 0.0f);
+          }));
+    E.add("getAnimationSpeed", {}, "float", "1: as made, 0: frozen", withAnimator([](Call& c, Animator& a) { return c.retFloat(a.speed); }));
+    E.add("setAnimationSpeed", {Param("speed", F)}, "", "", withAnimator([](Call& c, Animator& a) { a.speed = std::clamp(c.num(0), -10.0f, 10.0f); return c.ok(); }));
+    E.add("getAnimationLoop", {}, "true/false", "Starts over at the end", withAnimator([](Call& c, Animator& a) { return c.retBool(a.loop); }));
+    E.add("setAnimationLoop", {Param("loop", EType::Bool)}, "", "", withAnimator([](Call& c, Animator& a) { a.loop = c.args[0].B; return c.ok(); }));
 
     // ---- particles (a ParticleEmitter on this entity) ----
     const auto withEmitter = []<class F>(F) -> Fn { // F: a captureless lambda(Call&, ParticleEmitter&)

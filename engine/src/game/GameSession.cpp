@@ -5,6 +5,7 @@
 
 #include <algorithm>
 
+#include "engine/anim/Animator.hpp"
 #include "engine/audio/AudioEngine.hpp"
 #include "engine/core/Input.hpp"
 #include "engine/core/Profiler.hpp"
@@ -79,6 +80,7 @@ void GameSession::stop() {
     if (!running_) return;
     run(game::Phase::Stop, 0.0f);
     scripts_.stop();
+    scene_.registry().clear<SkinPose>(); // back to the rest pose
     partition_.stop(); // the level whole again
     input_.setJoining(0);
     input_.setLeaving(false);
@@ -113,6 +115,13 @@ void GameSession::frame(float dt) {
     if (running_) {
         run(game::Phase::Frame, dt);
         seq::update(scene_, dt, [&](entt::entity e) { scripts_.entityEvent(e, "sequenceEnd"); }); // when me.sequenceEnd
+        anim::update( // after the Sequencer: its clip sections hold poses this frame
+            scene_, dt,
+            [](void* self, entt::entity e, const std::string& clip) {
+                const ScriptValue name{clip};
+                static_cast<GameSession*>(self)->scripts_.entityEvent(e, "animationEnd", {&name, 1}); // when me.animationEnd(clip)
+            },
+            this);
     }
     particles::update(scene_.registry(), dt); // visual only: per frame, after systems moved things
     effects::update(scene_, dt);              // particle systems start their emitters at their delays

@@ -1,5 +1,7 @@
 #include "engine/render/ShaderWarmup.hpp"
 
+#include "engine/anim/Animator.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -28,6 +30,7 @@ void walk(const json& j, ShaderWarmup& w) {
         if (const auto mr = j.find("MeshRenderer"); mr != j.end() && mr->is_object()) {
             const std::string m = mr->value("material", std::string());
             w.add(m, MaterialVariant::Plain), w.add(m, MaterialVariant::Instanced);
+            if (j.contains("Animator")) w.add(m, MaterialVariant::Pieces); // skinned (engine/anim)
         }
         if (const auto pe = j.find("ParticleEmitter"); pe != j.end() && pe->is_object())
             w.add(pe->value("material", std::string(ParticleEmitter::kUnlit)), MaterialVariant::Instanced);
@@ -59,6 +62,7 @@ void ShaderWarmup::gather(const Scene& scene) {
     add("", MaterialVariant::Plain), add("", MaterialVariant::Instanced); // the default (MasterLit)
     const auto& reg = scene.registry();
     for (auto [e, mr] : reg.view<const MeshRenderer>().each()) add(mr.material, MaterialVariant::Plain), add(mr.material, MaterialVariant::Instanced);
+    for (auto [e, a, mr] : reg.view<const Animator, const MeshRenderer>().each()) add(mr.material, MaterialVariant::Pieces); // skinned
     for (auto [e, p] : reg.view<const ParticleEmitter>().each()) add(p.material, MaterialVariant::Instanced);
     std::vector<MaterialUse> more;
     for (const auto& sub : scene.subsystems()) sub->materialsUsed(more);

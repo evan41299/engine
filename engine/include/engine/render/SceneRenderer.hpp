@@ -178,6 +178,7 @@ private:
         const std::vector<Instance>* particles = nullptr; // a particle emitter's cards: one instanced draw of them (Particles.hpp)
         std::span<const Matrix> pieces{}; // a broken thing's pieces: one draw of them all (SubsystemDraw::pieces)
         int pieceBase = -1;               // ...their matrices' place in this frame's PieceMatrices
+        bool skinned = false;             // pieces is a skeleton's palette (SkinPose): four weighted bones a vertex
         bool shadowOnly = false, noShadow = false; // SubsystemDraw's
         uint8_t shadowCascades = 255;
         /// The level shadows and reflections use: one coarser (`farthest`: the coarsest).

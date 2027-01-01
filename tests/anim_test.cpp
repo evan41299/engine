@@ -1,0 +1,211 @@
+// Skeletal animation with no GPU: skeletons and clips from glTF, the mannequin's names, sampling, crossfades,
+// retargeting by name, the Animator in a Scene (play, end events, Sequencer holds, bone sockets).
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include <raylib.h>
+#include <raymath.h>
+
+#include <engine/anim/AnimAsset.hpp>
+#include <engine/anim/Animator.hpp>
+#include <engine/anim/Mannequin.hpp>
+#include <engine/assets/AssetManager.hpp>
+#include <engine/audio/AudioEngine.hpp>
+#include <engine/core/Input.hpp>
+#include <engine/game/GameSession.hpp>
+#include <engine/project/Project.hpp>
+#include <engine/script/Hud.hpp>
+#include <engine/script/ScriptSystem.hpp>
+#include <engine/game/Registry.hpp>
+#include <engine/scene/Components.hpp>
+#include <engine/scene/Scene.hpp>
+
+using namespace eng;
+using namespace eng::anim;
+
+namespace {
+
+int failures = 0;
+void check(bool ok, const char* what) {
+    std::printf("[%s] %s\n", ok ? "PASS" : "FAIL", what);
+    failures += !ok;
+}
+
+const std::string kModels = std::string(ENGINE_DEMO_ASSETS) + "/models/";
+
+Vector3 at(const Matrix& m) { return {m.m12, m.m13, m.m14}; }
+
+bool nearIdentity(const Matrix& m) {
+    const float* a = &m.m0;
+    const Matrix id = MatrixIdentity();
+    const float* b = &id.m0;
+    for (int i = 0; i < 16; ++i)
+        if (std::abs(a[i] - b[i]) > 1e-4f) return false;
+    return true;
+}
+
+std::vector<Matrix> posed(const Skeleton& s, const Clip* clip, float t, Retarget r = Retarget::Animation) {
+    Pose pose = s.bind;
+    if (clip) sample(*clip, bind(*clip, s, r), t, pose);
+    std::vector<Matrix> m(s.size());
+    modelSpace(s, pose, m);
+    return m;
+}
+
+void loading() {
+    const Asset dummy = load(kModels + "Dummy.glb");
+    check(dummy.skeleton && dummy.skeleton->size() == 89 && mannequinBones().size() == 89, "a rigged glTF's skeleton loads: the mannequin's 89 bones");
+    const Skeleton& s = *dummy.skeleton;
+    const Compatibility c = checkMannequin(s);
+    check(c.compatible() && c.optional.empty() && c.extra.empty(), "...named and parented like the Unreal mannequin's");
+    const Clip *idle = dummy.clip("idle"), *walk = dummy.clip("Walk"), *wave = dummy.clip("Wave");
+    check(idle && walk && wave && std::abs(idle->duration - 2) < 1e-3f && std::abs(walk->duration - 1) < 1e-3f, "its clips load (by name, case ignored)");
+
+    std::vector<Matrix> rest = posed(s, nullptr, 0), pal(s.size());
+    palette(s, rest, pal);
+    bool identity = true;
+    for (const Matrix& m : pal) identity &= nearIdentity(m);
+    check(identity, "at rest every bone's skinning matrix is the identity (the mesh as modelled)");
+
+    const int footL = s.find("foot_l"), footR = s.find("foot_r"), thigh = s.find("thigh_l"), calf = s.find("calf_l");
+    const std::vector<Matrix> stride = posed(s, walk, 0.25f);
+    std::printf("     walk at 0.25 s: left foot z %.2f, right foot z %.2f\n", at(stride[static_cast<size_t>(footL)]).z, at(stride[static_cast<size_t>(footR)]).z);
+    check(at(stride[static_cast<size_t>(footL)]).z > 0.15f && at(stride[static_cast<size_t>(footR)]).z < -0.15f, "Walk swings one leg forward and the other back");
+    const float len = Vector3Distance(at(stride[static_cast<size_t>(thigh)]), at(stride[static_cast<size_t>(calf)]));
+    check(std::abs(len - 0.42f) < 1e-3f, "...bones keep their length");
+
+    // Retargeting: a taller skeleton's clip, matched by name.
+    const Asset moves = load(kModels + "DummyMoves.glb");
+    const Clip* jump = moves.clip("Jump");
+    check(moves.skeleton && !moves.skeleton->inverseBind.empty() && jump && std::abs(jump->pelvisHeight - 0.95f * 1.2f) < 1e-3f,
+          "a clips-only file (animation pack) loads, with its skeleton's hip height");
+    const int pelvis = s.find("pelvis");
+    const std::vector<Matrix> asRecorded = posed(s, jump, 0.45f, Retarget::Animation), kept = posed(s, jump, 0.45f, Retarget::Skeleton);
+    const float peak = at(kept[static_cast<size_t>(pelvis)]).y, raw = at(asRecorded[static_cast<size_t>(pelvis)]).y;
+    std::printf("     jump peak: hips at %.3f m retargeted, %.3f as recorded\n", peak, raw);
+    check(std::abs(peak - (0.95f + 0.5f / 1.2f)) < 0.01f && raw > peak + 0.2f, "retargeted, the hips' moves scale to this mesh's height");
+    const float keptLen = Vector3Distance(at(kept[static_cast<size_t>(thigh)]), at(kept[static_cast<size_t>(calf)]));
+    check(std::abs(keptLen - 0.42f) < 1e-3f, "...and bones keep this mesh's lengths");
+}
+
+void interpolation() {
+    Skeleton s;
+    s.names = {"a"}, s.parents = {-1}, s.bind = {Xform{}}, s.inverseBind = {MatrixIdentity()};
+    s.sortBones();
+    Clip c;
+    c.duration = 1;
+    Channel step{"a", Path::Translation, Interp::Step, {0, 1}, {{0, 0, 0, 0}, {10, 0, 0, 0}}};
+    Channel cubic{"a", Path::Scale, Interp::Cubic, {0, 1}, {{0, 0, 0, 0}, {1, 1, 1, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {3, 3, 3, 0}, {0, 0, 0, 0}}};
+    c.channels = {step, cubic};
+    Pose p = s.bind;
+    sample(c, bind(c, s, Retarget::Animation), 0.5f, p);
+    check(p[0].t.x == 0.0f, "step keys hold until the next");
+    check(std::abs(p[0].s.x - 2.0f) < 1e-4f, "cubic keys ease between values (flat tangents: halfway at the middle)");
+    sample(c, bind(c, s, Retarget::Animation), 5.0f, p);
+    check(p[0].t.x == 10.0f && std::abs(p[0].s.x - 3.0f) < 1e-4f, "past the end: the last key");
+}
+
+void animator() {
+    AssetManager assets{ENGINE_DEMO_ASSETS};
+    Model empty{};
+    empty.transform = MatrixIdentity();
+    const ModelHandle model = assets.addModel("models/Dummy.glb", empty); // the key is what matters here (no GPU)
+    Scene scene(assets);
+    const entt::entity e = scene.create("Hero");
+    scene.registry().emplace<MeshRenderer>(e).model = model;
+    Animator& a = scene.registry().emplace<Animator>(e);
+    a.clip = "Walk";
+    a.animations = "models/DummyMoves.glb";
+    check(game::registry().component("Animator") != nullptr, "Animator is a component (saved, in the Inspector) like game code's");
+
+    struct Ends {
+        std::vector<std::string> clips;
+    } ends;
+    const auto tick = [&](float dt) {
+        anim::update(scene, dt, [](void* u, entt::entity, const std::string& clip) { static_cast<Ends*>(u)->clips.push_back(clip); }, &ends);
+    };
+    tick(0.0f);
+    const SkinPose* p = scene.registry().try_get<SkinPose>(e);
+    check(p && p->palette.size() == 89 && p->now.clip && p->now.clip->name == "Walk", "playOnStart plays its clip: a palette for the GPU");
+    const std::vector<std::string> names = anim::clips(scene, e);
+    check(names == std::vector<std::string>{"Idle", "Walk", "Wave", "Jump"}, "its clips: the model's, then its animations file's");
+    tick(1.25f);
+    check(std::abs(p->now.time - 0.25f) < 1e-4f, "a loop starts over");
+
+    check(anim::play(scene, e, "Wave", 0.5f) && !anim::play(scene, e, "Nope"), "play() a clip it has (false for one it hasn't)");
+    tick(0.25f);
+    check(p->now.clip->name == "Wave" && p->before.clip && std::abs(p->fade - 0.5f) < 1e-4f, "...crossfading from the last");
+    a.loop = false;
+    tick(0.5f);
+    check(!p->before.clip, "the fade ends");
+    tick(2.0f);
+    check(ends.clips == std::vector<std::string>{"Wave"} && std::abs(p->now.time - 1.5f) < 1e-4f, "a clip that doesn't loop holds its end and says so (me.animationEnd)");
+
+    anim::evaluateClip(scene, e, "Jump", 0.45f);
+    const int pelvis = p->model->skeleton->find("pelvis");
+    check(std::abs(p->bones[static_cast<size_t>(pelvis)].m13 - (0.95f + 0.5f / 1.2f)) < 0.01f, "a Sequencer clip section poses it at once (retargeted from the pack)");
+    tick(0.1f);
+    check(p->now.clip->name == "Jump" && std::abs(p->now.time - 0.45f) < 1e-4f, "...and holds it for the frame");
+
+    scene.registry().get<TransformComponent>(e).position = {10, 0, 0};
+    Matrix hand;
+    check(anim::boneWorld(scene, e, "hand_r", hand) && hand.m12 < 10.0f && hand.m12 > 9.0f && !anim::boneWorld(scene, e, "tail", hand),
+          "bone sockets: where a bone is in the world (its right hand, at -x: facing +z)");
+}
+
+void scripts() {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "eng_anim_scripts";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "scripts");
+    std::ofstream(dir / "scripts" / "hero.swag") << R"(said is ""
+on begin
+    me.animationLoop = false
+    if not me.playAnimation("Nope")
+        said = "no such clip"
+    me.blendToAnimation("Wave", 0)
+
+when me.animationEnd(clip)
+    said = "{said}; {clip} ended at {me.animationTime}"
+
+when tick
+    hud.text("{me.animation} {said}", 0, 0, 10, white)
+)";
+    AssetManager assets{ENGINE_DEMO_ASSETS};
+    Model empty{};
+    empty.transform = MatrixIdentity();
+    const ModelHandle model = assets.addModel("models/Dummy.glb", empty);
+    Scene scene(assets);
+    const entt::entity e = scene.create("Hero");
+    scene.registry().emplace<MeshRenderer>(e).model = model;
+    scene.registry().emplace<Animator>(e).clip = "Idle";
+    scene.registry().emplace<Script>(e, Script{"hero.swag", {}});
+    Input players;
+    AudioEngine audio(AudioEngine::Output::Offline);
+    ScriptSystem scripts(dir, players, audio);
+    GameSession session(scene, scripts, players);
+    scene.setSimulating(true);
+    session.start(ProjectSettings{});
+    for (int i = 0; i < 120; ++i) session.fixedUpdate(1.0f / 60.0f), session.frame(1.0f / 60.0f); // 2 s: Wave is 1.5 s
+    std::string report;
+    for (const HudCommand& c : scripts.hud()) report = c.text;
+    std::printf("     \"%s\"; errors %u\n", report.c_str(), scripts.errorCount());
+    check(scripts.errorCount() == 0 && report == "Wave no such clip; Wave ended at 1.5", "scripts: me.playAnimation / blendToAnimation, me.animation, when me.animationEnd(clip)");
+    session.stop();
+    check(!scene.registry().all_of<SkinPose>(e), "stopping Play puts it back at rest");
+    std::filesystem::remove_all(dir);
+}
+
+} // namespace
+
+int main() {
+    loading();
+    interpolation();
+    animator();
+    scripts();
+    std::printf("%s\n", failures ? "FAILED" : "all passed");
+    return failures ? 1 : 0;
+}

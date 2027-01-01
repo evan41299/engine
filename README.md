@@ -1,6 +1,6 @@
 # Engine
 
-C++23 · raylib · EnTT · Dear ImGui (docking, via rlImGui) · Box3D · miniaudio (optional)
+C++23 · raylib · EnTT · Dear ImGui (docking, via rlImGui) · Box3D · miniaudio
 
 ## Architecture
 
@@ -37,7 +37,7 @@ scene_io ── JSON save/load (assets/scenes/*.scene.json)
 - **File formats:** scenes, prefabs and `project.json` carry a version and upgrade on load through
   `core/Migration.hpp` (one step per version). Changing a format means adding a step and bumping
   the version, never breaking old files.
-- **Audio:** off by default (`-DENGINE_AUDIO=ON` builds the miniaudio backend; same API).
+- **Audio:** miniaudio: WAV, OGG Vorbis, MP3, FLAC and QOA clips, 3D per split-screen view, streamed music, 256 voices. `-DENGINE_AUDIO=OFF` swaps in a silent backend (same API). Clips are decoded once and kept; use QOA for effects (~3.2 bits/sample, 1/5 of WAV, near-free decode) and OGG for music. `tools/gen_demo_sounds.py` synthesizes the Demo's and encodes QOA.
 
 ## Projects
 
@@ -993,7 +993,7 @@ every entity you haven't customized. Reset puts one back. Edits during Play appl
 | `input` | `down/pressed/released("jump")`, `value("jump")` (0..1: analog for sticks and triggers), `axis("left", "right")` (-1..1), `key("w")`, `bind("jump", "space")` (adds a binding for this run; Project Settings > Game > Input keeps them), `gamepads`. All of it reads the input of the player who owns the entity (`me.player`) |
 | players | `me.player` (1..4: who controls this and what's attached under it, 0 = shared; set it to hand an entity to another player), `me.visibleTo` ("everyone", "owner", "others"), `world.players` (every character, an array), `world.playerCount` (how many; settable), `world.player(n)` (their character), `when world.playerJoined(n)`. See "Local multiplayer" |
 | `world` | `find(id)` (a device from `me.id`, which stays the same across saves and Play), `spawn("Ball")`, `spawnAt("Ball", x, y, z)`, `raycast(x,y,z, dx,dy,dz)` then `hitX/Y/Z` (`didHit()` is true for the terrain too, which returns null), `groundHeight(x, z)`, `time` |
-| `audio` | `play("hit.wav")` (from `assets/audio`, the same for everyone), `playAt("hit.wav", x, y, z)` (heard from there by the nearest view). Build with `-DENGINE_AUDIO=ON` |
+| `audio` | Clips from `assets/audio`, by name (`"boom"` finds boom.qoa/.ogg/.wav/.mp3/.flac) or file. Each play returns a sound (an int, 0 = none): `play(file)` (the same for everyone), `playAt(file, x, y, z)` (heard from there by the nearest view), `playOn(file, thing)` (moves with it), `loop(file)`, `loopOn(file, thing)` (stops when thing goes). Then `stop(s)`, `fadeOut(s, seconds)`, `isPlaying(s)`, `setVolume(s, v)`, `setPitch(s, p)` (a little random pitch keeps repeats fresh), `setPan(s, p)`. `music(file, fade)` / `stopMusic(fade)` (streamed, crossfades), `preload(file)`, `setMasterVolume(v)`. Leaving Play stops everything |
 | `time` | `time.delta` (this tick's seconds, = `deltaTime`), `time.now` (game seconds since Play), `time.real` (real seconds), `time.ticks`, `time.scale` (1 normal, 0.25 slow motion, 0 frozen: slows physics and scripts together), `time.fps` |
 | physics | `me.push(x,y,z)` force in newtons and `me.accelerate(x,y,z)` in m/s², both held on every physics step until the script's next tick (push every tick you want it), so they behave the same at any frame/physics/script rate; `me.impulse` (instant, mass-aware), `me.addVelocity` (instant, any mass), `me.setVelocity`, `me.jumpTo(height)` (peaks at that many meters whatever the gravity, mass or rates), `me.mass` |
 | hierarchy | `me.parent`, `me.root`, `me.childCount`, `me.child(i)`, `me.findChild("Camera")` (any depth), `me.isChildOf(other)`, `me.attachTo(other)`, `me.detach()` (both keep the world position) |

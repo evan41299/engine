@@ -474,7 +474,7 @@ void splitScreen() {
     static std::vector<PlayerId>* sink = nullptr;
     sink = &joinedInCpp;
     game::registry().addSystem({"recordJoin", game::Phase::Join, [](game::Context& c) { sink->push_back(c.player); }});
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input players;
     ScriptSystem scripts(dir, players, audio);
     GameSession session(scene, scripts, players);
@@ -697,7 +697,7 @@ void debugDrawing() {
     const entt::entity e = scene.create("Bot");
     scene.registry().emplace<Script>(e, Script{"dbg.swag", {}});
     scene.registry().emplace<MeshRenderer>(e, MeshRenderer{{}, WHITE, "", true});
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input players;
     ScriptSystem scripts(dir, players, audio);
     GameSession session(scene, scripts, players);
@@ -776,7 +776,7 @@ when world.playerJoined(n)
     };
     const entt::entity ball = dropAt("Ball", 0, true), crate = dropAt("Crate", 5, false);
 
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input players;
     ScriptSystem scripts(dir, players, audio);
     scene.setSimulating(true);
@@ -883,7 +883,7 @@ when world.playerJoined(n)
 void commands() {
     AssetManager assets{{}};
     Scene scene(assets);
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input players;
     ScriptSystem scripts(std::filesystem::temp_directory_path() / "eng_commands_none", players, audio);
     const entt::entity a = scene.create("Crate A"), b = scene.create("Crate B");
@@ -961,7 +961,7 @@ void devicesDemo() {
     AssetManager assets{dir};
     Scene scene(assets);
     scene_io::fromJson(scene, stripMeshes(src / "scenes" / "Devices.scene.json").dump());
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input players;
     ScriptSystem scripts(dir, players, audio);
     GameSession session(scene, scripts, players);
@@ -1053,7 +1053,7 @@ void arenaDemo() {
     const ProjectSettings project; // one player, no joining: the level's setup wins
     const ProjectSettings play = playSettings(project, scene);
     check(play.maxPlayers == 4 && play.allowLeaving && !play.splitScreen, "playSettings puts the level's setup over the project's");
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input input;
     ScriptSystem scripts(dir, input, audio);
     GameSession session(scene, scripts, input);
@@ -1190,7 +1190,7 @@ void spawnedBodyMoves() {
     AssetManager assets{dir};
     Scene scene(assets);
     scene.registry().emplace<Script>(scene.create("Maker")).path = "maker.swag";
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input input;
     ScriptSystem scripts(dir, input, audio);
     GameSession session(scene, scripts, input);
@@ -1266,7 +1266,7 @@ void giveKey()
                   loaded->options[1].button == InteractButton::Alt && loaded->options[2].mode == InteractMode::Hold && loaded->options[2].needs == "Key",
               "Interactable options (a list field) save and load");
     }
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input input;
     ScriptSystem scripts(dir, input, audio);
     GameSession session(scene, scripts, input);
@@ -1396,7 +1396,7 @@ when me.pickedUp(by, hand)
     reg.get<TransformComponent>(eye).position = {0, 1.6f, 0};
     hierarchy::attach(reg, eye, player);
 
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input input;
     ScriptSystem scripts(dir, input, audio);
     GameSession session(scene, scripts, input);
@@ -1580,7 +1580,7 @@ void coopEditing() {
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir / "scripts");
     std::ofstream(dir / "scripts" / "spin.swag") << "arg speed = 2.0   // @range(0,10) How fast\narg lit = true\n";
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input input;
     ScriptSystem scripts(dir, input, audio);
     reg.emplace<Script>(c, Script{"spin.swag", {}});
@@ -1763,7 +1763,7 @@ void consoleAndStarts() {
     const entt::entity start = level.create("Start");
     level.registry().emplace<PlayerStart>(start);
     const std::string doc = scene_io::toJson(level);
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input input;
     ScriptSystem scripts(dir, input, audio);
     GameSession session(level, scripts, input);
@@ -1912,7 +1912,7 @@ void sequences() {
     const entt::entity director = game.create("Director");
     greg.emplace<SequencePlayer>(director).playOnStart = false;
     greg.emplace<Script>(director).path = "director.swag";
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input players;
     ScriptSystem scripts(dir, players, audio);
     GameSession session(game, scripts, players);
@@ -1944,7 +1944,7 @@ void particlesDemo() {
     json doc = json::parse(std::ifstream(src / "scenes" / "Particles.scene.json"));
     for (json& e : doc["entities"]) e.erase("MeshRenderer"); // meshes need a window
     scene_io::fromJson(scene, doc.dump());
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input players;
     ScriptSystem scripts(dir, players, audio);
     GameSession session(scene, scripts, players);

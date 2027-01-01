@@ -68,6 +68,12 @@ target_compile_definitions(scene_tests PRIVATE ENGINE_DEMO_ASSETS="${PROJECT_SOU
 target_link_libraries(scene_tests PRIVATE eng::engine nlohmann_json::nlohmann_json eng::warnings)
 add_test(NAME scene_tests COMMAND scene_tests)
 
+# Mixing, 3D panning, loops, fades, voices and audio.* in scripts, rendered offline (no sound card).
+add_executable(audio_tests audio_test.cpp)
+target_compile_definitions(audio_tests PRIVATE ENGINE_DEMO_ASSETS="${PROJECT_SOURCE_DIR}/projects/Demo/assets")
+target_link_libraries(audio_tests PRIVATE eng::engine eng::warnings)
+add_test(NAME audio_tests COMMAND audio_tests)
+
 # Plugins (descriptors, enabling, modules, content keys, scene subsystems) and world partition streaming: headless.
 add_executable(world_tests world_test.cpp)
 target_link_libraries(world_tests PRIVATE eng::engine eng::warnings)

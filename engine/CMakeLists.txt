@@ -106,7 +106,10 @@ add_library(eng::engine ALIAS engine)
 if(ENGINE_AUDIO)
     target_sources(engine PRIVATE src/audio/AudioEngine.cpp src/audio/miniaudio_impl.c)
     target_link_libraries(engine PRIVATE deps::miniaudio)
-    set_source_files_properties(src/audio/miniaudio_impl.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    set(ENGINE_QOA_INCLUDE ${raylib_SOURCE_DIR}/src/external CACHE PATH "Directory with qoa.h (raylib ships it)")
+    # By full path: raylib's external/ also has an older miniaudio.h, which must not shadow ours.
+    set_source_files_properties(src/audio/miniaudio_impl.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON
+        COMPILE_DEFINITIONS ENGINE_QOA_H="${ENGINE_QOA_INCLUDE}/qoa.h")
 else()
     target_sources(engine PRIVATE src/audio/AudioEngineNull.cpp)
 endif()

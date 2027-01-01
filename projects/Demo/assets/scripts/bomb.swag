@@ -13,6 +13,7 @@ left is 0.0
 airborne is 0.0
 blink is 0.0
 glow is false
+hiss is 0
 
 on begin
     if armed
@@ -49,9 +50,12 @@ when tick
 void light()
     lit = true
     left = fuse
+    hiss = audio.loopOn("fuse", me)                       // assets/audio/fuse.qoa, follows the bomb
 
 void boom()
     lit = false
+    audio.stop(hiss)
+    audio.setPitch(audio.playAt("boom", me.x, me.y, me.z), random(0.85, 1.1))   // a little different each time
     world.effect("effects/Boom.fx.json", me.x, me.y, me.z)   // flash, sparks, smoke, embers (Particle System editor)
     world.explode(me.x, me.y, me.z, radius, power)
     foreach p in world.players

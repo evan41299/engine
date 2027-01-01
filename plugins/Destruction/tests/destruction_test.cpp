@@ -440,7 +440,7 @@ void cloudsAndThrowing() {
         Scene scene(assets);
         const entt::entity e = scene.create("Puffer");
         scene.registry().emplace<Script>(e, Script{"puff.swag", {}});
-        AudioEngine audio;
+        AudioEngine audio(AudioEngine::Output::Offline);
         Input players;
         ScriptSystem scripts(dir, players, audio);
         GameSession session(scene, scripts, players);
@@ -664,7 +664,7 @@ void bomb() {
     reg.emplace<Script>(b, Script{"bomb.swag", {{"fuse", 0.5}, {"armed", true}}});
     std::filesystem::create_directories(w.dir / "assets" / "effects"); // what it plays (world.effect reads the level's assets)
     std::filesystem::copy_file(std::filesystem::path(DESTRUCTION_DEMO_ASSETS) / "effects" / "Boom.fx.json", w.dir / "assets" / "effects" / "Boom.fx.json");
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input players;
     ScriptSystem scripts(DESTRUCTION_DEMO_ASSETS, players, audio);
     GameSession session(w.scene, scripts, players);
@@ -699,7 +699,7 @@ void sledgehammer() {
     const entt::entity hammer = w.scene.create("Sledgehammer");
     reg.get<TransformComponent>(hammer).position = {0, 0.5f, 0};
     reg.emplace<Script>(hammer, Script{"sledgehammer.swag", {}});
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input players;
     ScriptSystem scripts(DESTRUCTION_DEMO_ASSETS, players, audio);
     GameSession session(w.scene, scripts, players);

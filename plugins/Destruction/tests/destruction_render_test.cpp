@@ -172,7 +172,7 @@ void pickup(AssetManager& assets) {
     reg.emplace<Collider>(crate);
     reg.emplace<RigidBody>(crate).density = 1.0f;
     reg.emplace<Pickup>(crate);
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input input;
     const auto project = Project::load(assets.root().parent_path());
     if (project) input.setMap(project->input);

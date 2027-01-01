@@ -980,6 +980,28 @@ struct ScriptSystem::Impl final : ISwagSchema, ISwagHost {
     // ---- state ----------------------------------------------------------------------------------
     ScriptFileSystem files;
     fs::path prefabRoot, audioRoot;
+    std::unordered_map<std::string, fs::path> soundPaths; // name -> file (extension found once)
+    std::vector<std::pair<SoundId, entt::entity>> followers; // audio.playOn/loopOn: moved each tick
+
+    /// A clip by name under assets/audio; with no extension, the first of the formats that exists.
+    const fs::path& sound(const std::string& name) {
+        if (const auto it = soundPaths.find(name); it != soundPaths.end()) return it->second;
+        fs::path p = audioRoot / eng::fromUtf8(name);
+        if (!p.has_extension())
+            for (const char* ext : {".qoa", ".ogg", ".wav", ".mp3", ".flac"})
+                if (fs::path q = fs::path(p) += ext; fs::exists(q)) { p = std::move(q); break; }
+        return soundPaths.emplace(name, std::move(p)).first->second;
+    }
+
+    void moveFollowers() {
+        auto& reg = scene->registry();
+        std::erase_if(followers, [&](const auto& f) {
+            if (!audio.playing(f.first)) return true;
+            if (!reg.valid(f.second)) return audio.stop(f.first, 0.1f), true;
+            audio.setPosition(f.first, hierarchy::worldPose(reg, f.second).position);
+            return false;
+        });
+    }
     Input& input;
     AudioEngine& audio;
 
@@ -1894,12 +1916,47 @@ ScriptSystem::Impl::Impl(const fs::path& assetRoot, Input& in, AudioEngine& au)
     });
     W.add("getTime", {}, "float", "Seconds since Play", [](Call& c) { return c.retFloat(static_cast<float>(c.sys.time)); });
 
-    // ---- audio ----
-    audioClass.add("play", {Param("file", S)}, "", "Play a sound from assets/audio, the same for everyone (music, UI)",
-                   [](Call& c) { c.sys.audio.playOneShot(c.sys.audioRoot / eng::fromUtf8(c.str(0))); return c.ok(); });
-    audioClass.add("playAt", {Param("file", S), Param("x", F), Param("y", F), Param("z", F)}, "",
-                   "Play a sound at a point: heard from there by the nearest player (split screen: each view listens)",
-                   [](Call& c) { c.sys.audio.playAt(c.sys.audioRoot / eng::fromUtf8(c.str(0)), c.vec(1)); return c.ok(); });
+    // ---- audio: clips by name (no extension: .qoa, .ogg, .wav, .mp3, .flac, first found) ----
+    auto& A = audioClass;
+    const auto N = EType::Int;
+    static constexpr auto play = [](Call& c, int file, SoundParams p, entt::entity follow = entt::null) {
+        if (follow != entt::null) p.at = hierarchy::worldPose(c.reg(), follow).position;
+        const SoundId id = c.sys.audio.play(c.sys.sound(c.str(file)), p);
+        if (id && follow != entt::null) c.sys.followers.emplace_back(id, follow);
+        return c.retInt(id);
+    };
+    static constexpr auto looped = [] { SoundParams p; p.loop = true; return p; };
+    static constexpr auto at = [](Vector3 v) { SoundParams p; p.at = v; return p; };
+    A.add("play", {Param("file", S)}, "int", "Play a clip from assets/audio, the same for everyone (UI, stingers). Returns the sound",
+          [](Call& c) { return play(c, 0, {}); });
+    A.add("playAt", {Param("file", S), Param("x", F), Param("y", F), Param("z", F)}, "int",
+          "Play a clip at a point: heard from there by the nearest player (split screen: each view listens)",
+          [](Call& c) { return play(c, 0, at(c.vec(1))); });
+    A.add("playOn", {Param("file", S), Param("thing", D)}, "int", "Play a clip that moves with thing (a voice, a passing car)",
+          [](Call& c) { return c.entity(1) == entt::null ? c.retInt(0) : play(c, 0, {}, c.entity(1)); });
+    A.add("loop", {Param("file", S)}, "int", "Play a clip over and over until audio.stop (ambience, a hum)",
+          [](Call& c) { return play(c, 0, looped()); });
+    A.add("loopOn", {Param("file", S), Param("thing", D)}, "int", "Loop a clip that moves with thing (an engine, a fire); stops when thing goes",
+          [](Call& c) { return c.entity(1) == entt::null ? c.retInt(0) : play(c, 0, looped(), c.entity(1)); });
+    A.add("stop", {Param("sound", N)}, "", "Stop a sound now", [](Call& c) { c.sys.audio.stop(static_cast<SoundId>(c.args[0].I)); return c.ok(); });
+    A.add("fadeOut", {Param("sound", N), Param("seconds", F)}, "", "Fade a sound out, then stop it",
+          [](Call& c) { c.sys.audio.stop(static_cast<SoundId>(c.args[0].I), c.num(1)); return c.ok(); });
+    A.add("isPlaying", {Param("sound", N)}, "true/false", "Still playing (false once it ends or is stopped)",
+          [](Call& c) { return c.retBool(c.sys.audio.playing(static_cast<SoundId>(c.args[0].I))); });
+    A.add("setVolume", {Param("sound", N), Param("volume", F)}, "", "0 silent, 1 as recorded (more is louder)",
+          [](Call& c) { c.sys.audio.setVolume(static_cast<SoundId>(c.args[0].I), std::max(c.num(1), 0.0f)); return c.ok(); });
+    A.add("setPitch", {Param("sound", N), Param("pitch", F)}, "", "Playback speed: 2 = an octave up. A little random pitch keeps repeats fresh",
+          [](Call& c) { c.sys.audio.setPitch(static_cast<SoundId>(c.args[0].I), std::max(c.num(1), 0.01f)); return c.ok(); });
+    A.add("setPan", {Param("sound", N), Param("pan", F)}, "", "-1 left .. 1 right (sounds not in the world)",
+          [](Call& c) { c.sys.audio.setPan(static_cast<SoundId>(c.args[0].I), std::clamp(c.num(1), -1.0f, 1.0f)); return c.ok(); });
+    A.add("music", {Param("file", S), Param("fade", F)}, "", "Play a music track (streamed, looping), crossfading from the last over fade seconds",
+          [](Call& c) { c.sys.audio.playMusic(c.sys.sound(c.str(0)), c.num(1)); return c.ok(); });
+    A.add("stopMusic", {Param("fade", F)}, "", "Fade the music out over fade seconds (0: now)",
+          [](Call& c) { c.sys.audio.stopMusic(c.num(0)); return c.ok(); });
+    A.add("preload", {Param("file", S)}, "", "Load a clip now so its first play doesn't hitch",
+          [](Call& c) { c.sys.audio.preload(c.sys.sound(c.str(0))); return c.ok(); });
+    A.add("setMasterVolume", {Param("volume", F)}, "", "Everything's volume, 0 to 1",
+          [](Call& c) { c.sys.audio.setMasterVolume(std::clamp(c.num(0), 0.0f, 1.0f)); return c.ok(); });
 
     // ---- math: what Swag's builtins don't have (angles in radians; rad/deg convert) ----
     auto& M = mathClass;
@@ -2115,6 +2172,9 @@ void ScriptSystem::stop() {
     s.lastOverlap.clear();
     s.hudBuild.clear();
     s.hudShown.clear();
+    s.followers.clear();
+    s.audio.stopAll(0.1f); // Play's sounds end with it
+    s.audio.stopMusic(0.5f);
     if (s.saveDirty) s.writeSave();
     for (const entt::entity e : s.contactListeners)
         if (s.scene->registry().valid(e)) s.scene->registry().remove<ContactEvents>(e);
@@ -2240,6 +2300,7 @@ void ScriptSystem::setAssetRoot(const fs::path& assetRoot) {
     s.files.setRoot(assetRoot / "scripts");
     s.prefabRoot = assetRoot / "prefabs";
     s.audioRoot = assetRoot / "audio";
+    s.soundPaths.clear();
     s.savePath = assetRoot.parent_path() / ".engine" / "save.json";
     s.saveData.clear();
     s.saveLoaded = false;
@@ -2290,6 +2351,7 @@ void ScriptSystem::fixedUpdate(float dt) { // the caller has called Input::begin
     s.hudShown.swap(s.hudBuild); // what shows until the next step
     for (const entt::entity e : particles::finished(s.scene->registry())) s.toDestroy.push_back(e); // one-shot effects that played out
     s.flushDestroyed();
+    if (!s.followers.empty()) s.moveFollowers();
 }
 
 CommandOutcome ScriptSystem::runCommand(Scene& scene, std::string_view source, std::span<const CommandDevice> devices) {

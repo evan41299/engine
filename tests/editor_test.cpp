@@ -282,7 +282,7 @@ void modeling() {
     }
     AssetManager assets(root / "assets");
     Scene scene(assets);
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input input;
     ScriptSystem scripts(root / "assets", input, audio);
     EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}, {}};
@@ -509,7 +509,7 @@ void pixelEditor() {
     std::filesystem::create_directories(root / "assets");
     AssetManager assets(root / "assets");
     Scene scene(assets);
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input input;
     ScriptSystem scripts(root / "assets", input, audio);
     EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}, {}};
@@ -758,7 +758,7 @@ void placement(AssetManager& assets) {
 void hiding(AssetManager& assets) {
     Scene scene(assets);
     auto& reg = scene.registry();
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input input;
     ScriptSystem scripts(defaultAssetRoot(), input, audio);
     EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}, {}};
@@ -802,7 +802,7 @@ void hiding(AssetManager& assets) {
 void sequencerPreview(AssetManager& assets) {
     Scene scene(assets);
     auto& reg = scene.registry();
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input input;
     ScriptSystem scripts(defaultAssetRoot(), input, audio);
     EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}, {}};
@@ -845,7 +845,7 @@ void swagAssist() {
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir / "scripts");
     std::ofstream(dir / "scripts" / "helpers.swag") << "// Adds one.\nint inc(int n)\n    return n + 1\n";
-    AudioEngine audio;
+    AudioEngine audio(AudioEngine::Output::Offline);
     Input input;
     ScriptSystem scripts(dir, input, audio);
     eng::Interactions::registerTypes(); // C++ components show in the headers too

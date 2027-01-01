@@ -34,7 +34,7 @@ macro(engine_quiet_fetch)
     engine_fetched(${ARGN})
 endmacro()
 
-option(ENGINE_AUDIO "Build the miniaudio backend (OFF = silent null backend)" OFF)
+option(ENGINE_AUDIO "Build the miniaudio backend (OFF = silent null backend)" ON)
 
 # --- raylib -----------------------------------------------------------------
 # raylib's raudio also embeds miniaudio; disable it so our backend owns audio.

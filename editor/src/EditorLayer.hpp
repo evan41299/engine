@@ -290,6 +290,16 @@ private:
     std::optional<std::filesystem::path> requested_;
     eng::Application* app_ = nullptr;
     eng::Project project_;
+    // Project Settings' own undo (Ctrl+Z / Ctrl+Y with the window focused): what they were before each finished edit.
+    struct SettingsState {
+        eng::ProjectSettings settings;
+        eng::InputMap input;
+        eng::QuickMenu quickMenu;
+    };
+    std::vector<SettingsState> settingsUndo_, settingsRedo_;
+    std::optional<SettingsState> settingsSaved_; // as last saved (the "before" of the next edit)
+    [[nodiscard]] SettingsState settingsState() const { return {project_.settings, project_.input, project_.quickMenu}; }
+    bool undoSettings(bool redo); // false: nothing to undo
     std::unique_ptr<eng::Scene> scene_;
     std::unique_ptr<eng::ScriptSystem> scripts_;
     std::unique_ptr<EditorContext> ctx_;

@@ -755,8 +755,9 @@ void EditorLayer::shortcuts() {
     if (km::pressed("edit.materialPick") && !playing()) materialPick_ = true; // a material for the selected meshes
     if (km::pressed("file.save")) save();
     if (km::pressed("app.quit")) requestClose();
-    if (km::pressed("edit.undo") && !mode().undo(*ctx_)) actions_->undo();
-    if (km::pressed("edit.redo") && !mode().redo(*ctx_)) actions_->redo();
+    const bool inSettings = focusedWindowIs(Workspace::kWindow[Workspace::ProjectSettings]); // Project Settings undo their own edits
+    if (km::pressed("edit.undo") && !(inSettings && undoSettings(false)) && !mode().undo(*ctx_)) actions_->undo();
+    if (km::pressed("edit.redo") && !(inSettings && undoSettings(true)) && !mode().redo(*ctx_)) actions_->redo();
     if (km::pressed("edit.browseTo") && !focusedWindowIs("Material")) { // the Material panel browses to its own
         if (const std::string key = selectedAssetKey(); !key.empty()) editor::browseTo(key);
         return;
@@ -1689,6 +1690,22 @@ void EditorLayer::buildSettingsPages() {
 }
 
 // Project-wide settings, saved in project.json the moment an edit finishes.
+bool EditorLayer::undoSettings(bool redo) {
+    auto& from = redo ? settingsRedo_ : settingsUndo_;
+    auto& to = redo ? settingsUndo_ : settingsRedo_;
+    if (from.empty()) return false;
+    to.push_back(settingsState());
+    const SettingsState& s = from.back();
+    project_.settings = s.settings, project_.input = s.input, project_.quickMenu = s.quickMenu;
+    from.pop_back();
+    settingsSaved_ = settingsState();
+    applyProjectSettings();
+    settingsPages_.clear(); // pages that cache what they show rebuild from the restored values
+    std::string error;
+    if (!project_.save(&error)) TraceLog(LOG_ERROR, "EDITOR: %s", error.c_str());
+    return true;
+}
+
 void EditorLayer::drawProjectSettings() {
     bool* open = workspace_->open(Workspace::ProjectSettings);
     if (!*open) return;
@@ -1702,7 +1719,11 @@ void EditorLayer::drawProjectSettings() {
     ImGui::EndChild();
 
     applyProjectSettings(); // live: the editor's Play uses them right away
+    if (!settingsSaved_) settingsSaved_ = settingsState();
     if (done) {
+        settingsUndo_.push_back(std::move(*settingsSaved_)), settingsRedo_.clear(); // one step per finished edit
+        if (settingsUndo_.size() > 100) settingsUndo_.erase(settingsUndo_.begin());
+        settingsSaved_ = settingsState();
         std::string error;
         if (!project_.save(&error)) TraceLog(LOG_ERROR, "EDITOR: %s", error.c_str());
     }

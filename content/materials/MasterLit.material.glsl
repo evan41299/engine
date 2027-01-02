@@ -47,18 +47,21 @@ uniform vec3 rimColor = vec3(0.6, 0.8, 1.0);         // @color
 uniform float rimStrength = 0.0;                     // @range(0,10)
 uniform float rimPower = 4.0;                        // @range(0.5,16)
 
-float patternAt(vec3 p) {
+float patternAt(vec3 p, vec3 n) {
     if (pattern == 1) return cells(p).x;
     if (pattern == 2) { vec2 c = cells(p); return smoothstep(0.0, 0.08, c.y - c.x); }
     if (pattern == 3) return 0.5 + 0.5 * sin(p.y * 6.2831 + fbm(p, octaves) * 3.0);
-    if (pattern == 4) return mod(floor(p.x) + floor(p.y) + floor(p.z), 2.0);
+    if (pattern == 4) { // read a hair inside the surface: a face lying on a cell boundary (a wall at x = -14) would flip
+        vec3 q = p - n * 0.01; // between cells pixel by pixel as the interpolated position wobbles by a last bit (z-fighting-like flicker)
+        return mod(floor(q.x) + floor(q.y) + floor(q.z), 2.0);
+    }
     return fbm(p, octaves);
 }
 
 void surface(SurfaceInput i, inout Surface s) {
     vec3 p = (objectSpace ? i.localPos : i.patternPos) * patternScale + scroll * i.time; // (pieces of it broken: their own bit of it)
     vec3 n = objectSpace ? i.localNormal : i.patternNormal;
-    float h = clamp((patternAt(p) - 0.5) * contrast + 0.5, 0.0, 1.0);
+    float h = clamp((patternAt(p, n) - 0.5) * contrast + 0.5, 0.0, 1.0);
     if (invertPattern) h = 1.0 - h;
 
     vec3 albedo = mix(baseColor, secondColor, h * colorVariation);

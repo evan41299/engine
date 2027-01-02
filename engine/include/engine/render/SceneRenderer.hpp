@@ -259,7 +259,7 @@ private:
     BlobFrame blobs_;                              // Illumination::BlobShadows, this frame
     LodSettings lod_;
     int viewHeight_ = 1080;
-    std::unordered_map<entt::entity, LodState> lodState_; // per view (each view has its own renderer)
+    std::unordered_map<uint64_t, LodState> lodState_; // per view (each view has its own renderer): by entity, else (plugins' draws) by mesh
     uint64_t lodFrame_ = 0;
     double lodClock_ = -1.0;
     uint32_t lodFading_ = 0;

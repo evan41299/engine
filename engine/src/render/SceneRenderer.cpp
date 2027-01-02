@@ -548,7 +548,10 @@ void SceneRenderer::selectLods(const Scene& scene, const Camera3D& view) {
         const float radius = Vector3Length(d.extent);
         const float dist = std::max(Vector3Distance(view.position, d.center) - radius, 0.0f); // nearest point of its bounds
         const float ppu = pixelsPerUnit(dist, view.fovy, static_cast<float>(viewHeight_)) * scale;
-        LodState& st = lodState_[d.entity];
+        // Its own fade state: entities by id; plugins' draws (terrain tiles: no entity) by their mesh, not all sharing one
+        // (which kept them cross-fading for ever as each wanted another level).
+        const uint64_t key = d.entity != entt::null ? static_cast<uint64_t>(entt::to_integral(d.entity)) : (1ull << 63) | reinterpret_cast<uintptr_t>(d.base);
+        LodState& st = lodState_[key];
         st.seen = lodFrame_;
         const int want = pickLod(chain.errors, ppu, lod_.pixelError, st.level);
         if (st.level < 0) {

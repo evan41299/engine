@@ -169,6 +169,11 @@ void hierarchyContents(EditorContext& ctx) {
 
     static std::string renameText;
     static entt::entity renameFor = entt::null;
+    // Something newly selected (the viewport, the Sequencer, the palette): its row opens up (its parents expand) and
+    // scrolls into view, once, as Unreal's Outliner does.
+    static entt::entity revealed = entt::null;
+    const entt::entity primary = reg.valid(sel.primary()) ? sel.primary() : entt::null;
+    const bool reveal = primary != revealed && primary != entt::null;
     const std::function<void(entt::entity)> node = [&](entt::entity e) {
         auto& tag = reg.get<Tag>(e);
         const auto it = children.find(e);
@@ -179,13 +184,14 @@ void hierarchyContents(EditorContext& ctx) {
                                    ImGuiTreeNodeFlags_DrawLinesToNodes | ImGuiTreeNodeFlags_AllowOverlap; // the eye sits on the row
         if (leaf) flags |= ImGuiTreeNodeFlags_Leaf;
         if (sel.contains(e)) flags |= ImGuiTreeNodeFlags_Selected;
-        if (reg.valid(sel.primary()) && hierarchy::isAncestor(reg, e, sel.primary())) ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+        if (primary != entt::null && e != primary && hierarchy::isAncestor(reg, e, primary)) ImGui::SetNextItemOpen(true, reveal ? ImGuiCond_Always : ImGuiCond_Once);
         const char* icon = reg.all_of<Script>(e) ? "[S] " : reg.all_of<CameraComponent>(e) ? "[C] " : "";
         const bool renaming = ctx.renaming == e;
         const bool hidden = editor::isHidden(ctx, e);
         if (hidden) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         const bool opened = renaming ? ImGui::TreeNodeEx("##node", flags, "%s", icon) : ImGui::TreeNodeEx("##node", flags, "%s%s", icon, tag.name.c_str());
         if (hidden) ImGui::PopStyleColor();
+        if (reveal && e == primary && !ImGui::IsItemVisible()) ImGui::SetScrollHereY(0.4f);
         const ImGuiIO& io = ImGui::GetIO();
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
             // A plain click on a selected row waits for the release: it may be the start of dragging them all.
@@ -257,6 +263,7 @@ void hierarchyContents(EditorContext& ctx) {
         ImGui::PopID();
     };
     for (const entt::entity e : roots) node(e);
+    if (reveal) revealed = primary;
     if (ctx.renaming != entt::null && std::ranges::find(order, ctx.renaming) == order.end()) ctx.renaming = renameFor = entt::null; // gone
 
     // Clicks: Ctrl toggles, Shift selects the rows between (Ctrl+Shift adds them), otherwise just it.

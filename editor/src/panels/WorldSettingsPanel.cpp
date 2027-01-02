@@ -90,29 +90,39 @@ void worldSettings(EditorContext& ctx, bool* open) {
         ImGui::SetItemTooltip("Sunlight by day, moonlight at night; ambient and fog follow the sky");
         skyTime(ctx, false);
 
-        int date[3] = {sky.year, sky.month, sky.day};
-        if (ImGui::InputInt3("Date (Y M D)", date)) {
-            sky.year = std::clamp(date[0], 1900, 2100);
-            sky.month = std::clamp(date[1], 1, 12);
-            sky.day = std::clamp(date[2], 1, 31);
-            changed = true;
-        }
-        done |= ImGui::IsItemDeactivatedAfterEdit();
+        done |= edit(changed, [&] { return ImGui::Checkbox("Physical Sun", &sky.physical); });
+        ImGui::SetItemTooltip("On: the real sun and moon for a place on Earth and a date.\n"
+                              "Off: a simple arc: it rises at 6:00, is highest at noon facing Sun Direction, sets at 18:00");
+        if (!sky.physical) {
+            done |= edit(changed, [&] { return ui::SliderFloat("Sun Direction", &sky.sunAzimuth, 0.0f, 360.0f, "%.0f deg"); });
+            ImGui::SetItemTooltip("Compass bearing of the sun at noon: 0 north (-Z), 90 east (+X), 180 south");
+            done |= edit(changed, [&] { return ui::SliderFloat("Sun Height", &sky.sunHeight, 1.0f, 90.0f, "%.0f deg"); });
+            ImGui::SetItemTooltip("How high it climbs at noon");
+        } else {
+            int date[3] = {sky.year, sky.month, sky.day};
+            if (ImGui::InputInt3("Date (Y M D)", date)) {
+                sky.year = std::clamp(date[0], 1900, 2100);
+                sky.month = std::clamp(date[1], 1, 12);
+                sky.day = std::clamp(date[2], 1, 31);
+                changed = true;
+            }
+            done |= ImGui::IsItemDeactivatedAfterEdit();
 
-        struct Place { const char* name; float lat, lon, utc; };
-        static constexpr Place kPlaces[] = {{"San Francisco", 37.77f, -122.42f, -7}, {"New York", 40.71f, -74.01f, -4},
-                                            {"London", 51.51f, -0.13f, 1},          {"Tokyo", 35.68f, 139.69f, 9},
-                                            {"Sydney", -33.87f, 151.21f, 10},       {"Reykjavik", 64.15f, -21.94f, 0},
-                                            {"Equator (Quito)", -0.18f, -78.47f, -5}};
-        if (ImGui::BeginCombo("Place", "Pick a city...")) {
-            for (const Place& p : kPlaces)
-                if (ImGui::Selectable(p.name)) sky.latitude = p.lat, sky.longitude = p.lon, sky.utcOffset = p.utc, changed = done = true;
-            ImGui::EndCombo();
+            struct Place { const char* name; float lat, lon, utc; };
+            static constexpr Place kPlaces[] = {{"San Francisco", 37.77f, -122.42f, -7}, {"New York", 40.71f, -74.01f, -4},
+                                                {"London", 51.51f, -0.13f, 1},          {"Tokyo", 35.68f, 139.69f, 9},
+                                                {"Sydney", -33.87f, 151.21f, 10},       {"Reykjavik", 64.15f, -21.94f, 0},
+                                                {"Equator (Quito)", -0.18f, -78.47f, -5}};
+            if (ImGui::BeginCombo("Place", "Pick a city...")) {
+                for (const Place& p : kPlaces)
+                    if (ImGui::Selectable(p.name)) sky.latitude = p.lat, sky.longitude = p.lon, sky.utcOffset = p.utc, changed = done = true;
+                ImGui::EndCombo();
+            }
+            done |= edit(changed, [&] { return ui::SliderFloat("Latitude", &sky.latitude, -90.0f, 90.0f, "%.2f deg"); });
+            done |= edit(changed, [&] { return ui::SliderFloat("Longitude", &sky.longitude, -180.0f, 180.0f, "%.2f deg"); });
+            done |= edit(changed, [&] { return ui::SliderFloat("UTC Offset", &sky.utcOffset, -12.0f, 14.0f, "%+.1f h"); });
+            ImGui::SetItemTooltip("Local clock time = UTC + this (include daylight saving)");
         }
-        done |= edit(changed, [&] { return ui::SliderFloat("Latitude", &sky.latitude, -90.0f, 90.0f, "%.2f deg"); });
-        done |= edit(changed, [&] { return ui::SliderFloat("Longitude", &sky.longitude, -180.0f, 180.0f, "%.2f deg"); });
-        done |= edit(changed, [&] { return ui::SliderFloat("UTC Offset", &sky.utcOffset, -12.0f, 14.0f, "%+.1f h"); });
-        ImGui::SetItemTooltip("Local clock time = UTC + this (include daylight saving)");
 
         done |= edit(changed, [&] { return ImGui::Checkbox("Time passes in Play", &sky.timeRunning); });
         ImGui::SameLine();
@@ -182,6 +192,8 @@ void worldSettings(EditorContext& ctx, bool* open) {
         static constexpr const char* kQuality[] = {"Low", "Medium", "High"};
         done |= edit(changed, [&] { return ImGui::Combo("Quality##clouds", &c.quality, kQuality, 3); });
         ImGui::SetItemTooltip("Ray-march steps: Low 32, Medium 56, High 96 (at half resolution, smoothed over frames)");
+        done |= edit(changed, [&] { return ImGui::Checkbox("Self Shadows", &c.selfShadows); });
+        ImGui::SetItemTooltip("The clouds shade themselves: sunlit tops and edges, darker bases and far sides.\nOff: flatter, and cheaper");
         done |= edit(changed, [&] { return ImGui::Checkbox("Shadows##clouds", &c.shadows); });
         ImGui::SetItemTooltip("The clouds shade the ground (a map around the camera)");
         if (c.shadows) {

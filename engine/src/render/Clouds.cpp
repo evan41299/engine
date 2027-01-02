@@ -363,7 +363,7 @@ void CloudRenderer::render(const Scene& scene, const Environment& env, const Cam
         uniform(m, "ambientBottom", Vector3Scale(Vector3Lerp(ground, sky, 0.5f), 0.7f), gfx::Uniform::Vec3);
         constexpr int kSteps[] = {32, 56, 96}, kLightSteps[] = {4, 6, 8};
         const int q = std::clamp(s.quality, 0, 2);
-        uniformInt(m, "steps", kSteps[q]), uniformInt(m, "lightSteps", kLightSteps[q]);
+        uniformInt(m, "steps", kSteps[q]), uniformInt(m, "lightSteps", s.selfShadows ? kLightSteps[q] : 0);
         uniform(m, "rainShafts", shafts, gfx::Uniform::Float);
         uniformInt(m, "frameIndex", static_cast<int>(frame_)), uniformInt(m, "historyValid", historyValid_ ? 1 : 0);
         BeginShaderMode(m);

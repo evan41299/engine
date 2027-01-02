@@ -34,6 +34,10 @@ struct GizmoSettings {
 
 /// The entity under a point of a w x h viewport, or entt::null.
 [[nodiscard]] entt::entity pick(const eng::Scene& scene, const Camera3D& cam, Vector2 local, int w, int h);
+/// What a click on `hit` selects, as Unreal selects the actor rather than its parts: the top of its attachment tree,
+/// then one level further down with each click while what's selected is on the way to `hit` (so a prefab's
+/// parts aren't moved by accident, yet stay a few clicks away). The Hierarchy still selects anything directly.
+[[nodiscard]] entt::entity clickTarget(const entt::registry& reg, entt::entity hit, entt::entity selected);
 
 /// Where a ray first meets a mesh (skipping `skip`'s whole subtree) or any ground (terrain): the point,
 /// the surface's normal and the entity hit (null for ground).

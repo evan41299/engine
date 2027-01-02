@@ -12,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <engine/render/Sky.hpp>
 #include <engine/assets/AssetManager.hpp>
 #include <engine/assets/Gltf.hpp>
 #include <engine/render/PointLights.hpp>
@@ -124,6 +125,17 @@ bool throws(auto&& f) {
         return true;
     }
     return false;
+}
+
+void simpleSun() {
+    // Not physical: an arc facing Sun Direction, up at 6:00, highest at noon, down at 18:00.
+    SkySettings sky;
+    sky.physical = false, sky.sunAzimuth = 90.0f, sky.sunHeight = 40.0f;
+    const auto at = [&](float hours) { return sky.timeOfDay = hours, evaluateSky(sky, 0.0); };
+    const SkyState noon = at(12.0f), rise = at(6.0f), night = at(0.0f);
+    check(std::abs(noon.sun.altitude - 40.0f * DEG2RAD) < 1e-4f && std::abs(noon.sun.azimuth - PI / 2) < 1e-4f, "simple sun: Sun Height, facing Sun Direction at noon");
+    check(std::abs(rise.sun.altitude) < 1e-4f && std::abs(rise.sun.azimuth) < 1e-4f && night.sun.altitude < 0.0f && night.moon.altitude > 0.0f,
+          "simple sun: rises 90 degrees round at 6:00, down at night with the moon up");
 }
 
 void ids() {
@@ -2286,6 +2298,7 @@ void splinesAndClouds() {
 }
 
 int main() {
+    simpleSun();
     splinesAndClouds();
     ids();
     scriptDevices();

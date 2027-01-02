@@ -116,10 +116,13 @@ void marchSpan(inout March m, vec3 ro, vec3 rd, float t0, float t1, int n, vec3 
         float d = cloudDensity(p, true, h);
         if (d > 0.0) {
             float sigma = d * shape.y * kExtinction;
-            float od = sunDepth(p, reach);
+            // Self Shadows off: no march towards the sun, just darker the lower in the cloud (h: 0 base .. 1 top).
+            float od = lightSteps > 0 ? sunDepth(p, reach) : (1.0 - h) * 3.0;
             // Two lobes (a bright forward one, a little back-scatter) and three octaves of multiple scattering:
             // each softer, dimmer and seeing less of the extinction (Hillaire 2016 / Wrenninge).
-            vec3 sun = sunColor * (phases.x * exp(-od) + 0.6 * phases.y * exp(-od * 0.3) + 0.45 * phases.z * exp(-od * 0.1));
+            // In the surfaces' units: sunColor is what lights a surface facing the sun, as ambientTop is the sky's; a
+            // droplet scattering it evenly (phase 1/4pi) sends out as much as the sky's, hence the 4pi.
+            vec3 sun = sunColor * (4.0 * PI) * (phases.x * exp(-od) + 0.5 * phases.y * exp(-od * 0.5) + 0.25 * phases.z * exp(-od * 0.25));
             float powder = mix(1.0, 1.0 - exp(-sigma * 120.0), look.w); // dark edges facing the sun (Schneider)
             vec3 amb = mix(ambientBottom, ambientTop, sqrt(h)) * look.z * 1.3; // the whole sky dome lights them
             vec3 lum = (sun * powder + amb) * sigma; // scattering = extinction (no absorption in water droplets)

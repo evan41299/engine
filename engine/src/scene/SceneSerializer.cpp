@@ -570,7 +570,8 @@ json writeSky(const SkySettings& s) {
     return {{"enabled", s.enabled},       {"drivesLight", s.drivesLight}, {"latitude", s.latitude},   {"longitude", s.longitude},
             {"utcOffset", s.utcOffset},   {"date", {s.year, s.month, s.day}},  {"timeOfDay", s.timeOfDay}, {"timeRunning", s.timeRunning},
             {"timeScale", s.timeScale},   {"cloudCover", s.cloudCover}, {"cloudSpeed", s.cloudSpeed}, {"sunSize", s.sunSize},
-            {"nightBrightness", s.nightBrightness}, {"moonBrightness", s.moonBrightness}};
+            {"nightBrightness", s.nightBrightness}, {"moonBrightness", s.moonBrightness}, {"physical", s.physical},
+            {"sunAzimuth", s.sunAzimuth}, {"sunHeight", s.sunHeight}};
 }
 
 void readSky(const json& j, SkySettings& s) {
@@ -589,6 +590,9 @@ void readSky(const json& j, SkySettings& s) {
     s.sunSize = j.value("sunSize", s.sunSize);
     s.nightBrightness = j.value("nightBrightness", s.nightBrightness);
     s.moonBrightness = j.value("moonBrightness", s.moonBrightness);
+    s.physical = j.value("physical", s.physical);
+    s.sunAzimuth = j.value("sunAzimuth", s.sunAzimuth);
+    s.sunHeight = j.value("sunHeight", s.sunHeight);
 }
 
 template <class T> json writeFields(const T& v) {

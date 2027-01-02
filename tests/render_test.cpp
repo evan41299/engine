@@ -1975,6 +1975,42 @@ void volumetricClouds(AssetManager& assets, MaterialLibrary& materials) {
 
 /// World Settings > Weather: open ground goes wet (darker, glossier), the ground under a roof stays dry, rain falls
 /// around the camera; and fog reaches over the sky.
+/// Clouds lit by a low sun: sunlit sides bright, the rest shaded (before, the sky's light drowned the sun's: flat grey).
+/// Self Shadows off flattens them.
+void cloudLighting(AssetManager& assets, MaterialLibrary& materials) {
+    Scene scene(assets);
+    ProjectSettings settings;
+    RenderPipeline pipeline(materials);
+    pipeline.configure(settings);
+    const int kW = 320, kH = 180;
+    auto& w = scene.world();
+    w.sky.timeOfDay = 7.4f;
+    w.clouds.enabled = true, w.clouds.shadows = false;
+    w.clouds.layers[0].coverage = 0.5f;
+    const Vector3 sun = evaluateSky(w.sky, 0.0).sunDir, side = Vector3Normalize({sun.z, 0, -sun.x});
+    const Camera3D cam{{0, 2, 0}, Vector3Add({0, 8, 0}, Vector3Scale(side, 20)), {0, 1, 0}, 70, CAMERA_PERSPECTIVE};
+    const auto shade = [&](const char* name) { // the clouds' mean brightness (the upper half, read back upside down; not blue sky)
+        for (int i = 0; i < 23; ++i) (void)pipeline.render(scene, 1.0f, cam, kW, kH);
+        Image img = LoadImageFromTexture(pipeline.render(scene, 1.0f, cam, kW, kH));
+        if (const char* dir = std::getenv("RENDER_TEST_PNG")) ExportImage(img, TextFormat("%s/cloudlight_%s.png", dir, name));
+        const auto* p = static_cast<const unsigned char*>(img.data);
+        double sum = 0;
+        int n = 0;
+        for (int i = kW * (kH / 2); i < kW * kH; ++i) {
+            if (p[i * 4 + 2] - p[i * 4] > 40) continue; // blue sky: only the clouds count
+            const double l = 0.3 * p[i * 4] + 0.59 * p[i * 4 + 1] + 0.11 * p[i * 4 + 2];
+            sum += l, ++n;
+        }
+        UnloadImage(img);
+        return n ? sum / n : 0.0;
+    };
+    const double lit = shade("self");
+    w.clouds.selfShadows = false;
+    const double flat = shade("flat");
+    std::printf("     the clouds' brightness: %.1f self-shadowed, %.1f without\n", lit, flat);
+    check(lit < flat - 15.0 && lit > 100.0, "clouds shade themselves (Self Shadows: greyer away from the sun, not black); brighter and flatter without");
+}
+
 void weatherAndFog(AssetManager& assets, MaterialLibrary& materials) {
     Scene scene(assets);
     auto& reg = scene.registry();
@@ -2713,6 +2749,16 @@ void skinning(MaterialLibrary& materials) {
     check(diff < 20, "without a pose it draws at rest, as before");
 }
 
+// RENDER_TEST_ONLY=volumetricClouds,lods: just those (when working on one).
+bool selected(const char* name) {
+    const char* only = std::getenv("RENDER_TEST_ONLY");
+    if (!only) return true;
+    const std::string list = std::string(",") + only + ",";
+    return list.find(std::string(",") + name + ",") != std::string::npos;
+}
+#define RUN(f, ...) \
+    if (selected(#f)) f(__VA_ARGS__)
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -2720,35 +2766,36 @@ int main() {
     {
         AssetManager assets(defaultAssetRoot());
         MaterialLibrary materials(assets);
-        skyCapture(materials);
-        nightAndMoon(materials);
-        staticGeometry(assets, materials);
-        courtyardGI(assets, materials);
-        giLevelBlend(assets, materials);
-        contactShadows(assets, materials);
-        sharedGI(assets, materials);
-        perPlayerVisibility(assets, materials);
-        planarReflections(assets, materials);
-        blobShadows(assets, materials);
-        retroPrecision(assets, materials);
-        farShadows(assets, materials);
-        lods(materials);
-        instancing(assets, materials);
-        viewModes(assets, materials);
-        sprites(assets, materials);
-        particleDraws(assets, materials);
-        shaderWarmup(assets, materials);
-        occlusionCulling(assets, materials);
-        skinning(materials);
-        particlesDemo(assets, materials);
-        lightsAndDither(assets, materials);
-        spotsAndDepthOfField(assets, materials);
-        screenEffects(assets, materials);
-        debugOverlay(assets, materials);
-        volumetricClouds(assets, materials);
-        weatherAndFog(assets, materials);
-        cullingStretched(assets, materials);
-        { // an overcast of volumetric clouds shuts out the sun (and the sunset) where the shadow map doesn't reach
+        RUN(skyCapture, materials);
+        RUN(nightAndMoon, materials);
+        RUN(staticGeometry, assets, materials);
+        RUN(courtyardGI, assets, materials);
+        RUN(giLevelBlend, assets, materials);
+        RUN(contactShadows, assets, materials);
+        RUN(sharedGI, assets, materials);
+        RUN(perPlayerVisibility, assets, materials);
+        RUN(planarReflections, assets, materials);
+        RUN(blobShadows, assets, materials);
+        RUN(retroPrecision, assets, materials);
+        RUN(farShadows, assets, materials);
+        RUN(lods, materials);
+        RUN(instancing, assets, materials);
+        RUN(viewModes, assets, materials);
+        RUN(sprites, assets, materials);
+        RUN(particleDraws, assets, materials);
+        RUN(shaderWarmup, assets, materials);
+        RUN(occlusionCulling, assets, materials);
+        RUN(skinning, materials);
+        RUN(particlesDemo, assets, materials);
+        RUN(lightsAndDither, assets, materials);
+        RUN(spotsAndDepthOfField, assets, materials);
+        RUN(screenEffects, assets, materials);
+        RUN(debugOverlay, assets, materials);
+        RUN(volumetricClouds, assets, materials);
+        RUN(cloudLighting, assets, materials);
+        RUN(weatherAndFog, assets, materials);
+        RUN(cullingStretched, assets, materials);
+        if (selected("cloudOvercast")) { // an overcast of volumetric clouds shuts out the sun (and the sunset) where the shadow map doesn't reach
             CloudSettings c;
             const float off = cloudOvercast(c);
             c.enabled = true, c.layerCount = 1, c.layers[0].coverage = 1.0f;
@@ -2756,9 +2803,9 @@ int main() {
             c.layers[0].coverage = 0.3f;
             check(off == 0.0f && full > 0.9f && cloudOvercast(c) < 0.05f, "cloud cover's overall shade: none off, nearly all overcast, little when broken");
         }
-        snowTile();
-        snowIncremental(assets, materials);
-        snowCapsCompute(assets, materials);
+        RUN(snowTile);
+        RUN(snowIncremental, assets, materials);
+        RUN(snowCapsCompute, assets, materials);
     }
     CloseWindow();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

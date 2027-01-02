@@ -50,8 +50,16 @@ SkyState evaluateSky(const SkySettings& s, double extraHours) {
     out.localHours = static_cast<float>(total - dayShift * 24.0);
     out.date = astro::addDays({s.year, s.month, s.day}, static_cast<int>(dayShift));
     const double days = astro::daysSinceJ2000(out.date, out.localHours - s.utcOffset);
-    out.sun = astro::sun(days, s.latitude, s.longitude);
-    out.moon = astro::moon(days, s.latitude, s.longitude);
+    if (s.physical) {
+        out.sun = astro::sun(days, s.latitude, s.longitude);
+        out.moon = astro::moon(days, s.latitude, s.longitude);
+    } else { // an arc: rises 90 degrees left of sunAzimuth at 6:00, highest facing it at noon, sets at 18:00; the moon opposite
+        const auto arc = [&](double hours) {
+            const float a = static_cast<float>((hours - 12.0) / 12.0 * PI); // -pi at midnight, 0 at noon
+            return astro::Horizontal{s.sunAzimuth * DEG2RAD + a, std::asin(std::sin(s.sunHeight * DEG2RAD) * std::cos(a))};
+        };
+        out.sun = arc(out.localHours), out.moon = arc(out.localHours + 12.0);
+    }
     out.sunDir = astro::toDirection(out.sun);
     out.moonDir = astro::toDirection(out.moon);
     out.moonPhase = astro::moonPhase(days);

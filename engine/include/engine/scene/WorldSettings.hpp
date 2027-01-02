@@ -12,6 +12,9 @@ namespace eng {
 struct SkySettings {
     bool enabled = true;
     bool drivesLight = true;              // sun/moon set the light, ambient and fog (else Environment's)
+    bool physical = true;                 // the real sun for a place and date; off: a simple arc facing sunAzimuth
+    float sunAzimuth = 180.0f;            // degrees, compass bearing of the sun at noon (not physical): 0 north, 90 east
+    float sunHeight = 60.0f;              // degrees above the horizon at noon (not physical); it rises at 6:00, sets at 18:00
     float latitude = 37.77f;              // degrees, north positive
     float longitude = -122.42f;           // degrees, east positive
     float utcOffset = -7.0f;              // hours: local clock time = UTC + this
@@ -58,6 +61,7 @@ struct CloudSettings {
     float powder = 0.6f;          // darker edges towards the sun
     float distance = 60000.0f;    // m: where they've faded into the haze
     int quality = 1;              // 0 low, 1 medium, 2 high (ray-march steps)
+    bool selfShadows = true;      // the clouds shade themselves (a short march towards the sun per sample); off: cheaper, flatter
     bool shadows = true;          // shadows on the ground (the sun through the clouds)
     float shadowStrength = 0.85f; // 0..1
     float shadowArea = 3000.0f;   // m: the square around the camera they fall in
@@ -80,6 +84,7 @@ void visitFields(T& c, F&& f) {
     f("breakup", c.breakup), f("breakupSize", c.breakupSize);
     f("density", c.density), f("detailSize", c.detailSize), f("detail", c.detail);
     f("wind", c.wind), f("ambient", c.ambient), f("powder", c.powder), f("distance", c.distance), f("quality", c.quality);
+    f("selfShadows", c.selfShadows);
     f("shadows", c.shadows), f("shadowStrength", c.shadowStrength), f("shadowArea", c.shadowArea);
 }
 

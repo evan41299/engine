@@ -199,13 +199,25 @@ int dropToSurface(Scene& scene, const Selection& selection) {
     return dropped;
 }
 
+entt::entity clickTarget(const entt::registry& reg, entt::entity hit, entt::entity selected) {
+    if (hit == entt::null) return hit;
+    entt::entity below = hit; // walking up: the one just under `e`, on the way to hit
+    for (entt::entity e = hit;;) {
+        if (e == selected) return below; // selected is hit or one of its parents: a level deeper
+        const entt::entity up = hierarchy::parentOf(reg, e);
+        if (up == entt::null) return e; // not on the way: the top
+        below = e, e = up;
+    }
+}
+
 bool Picker::update(const Scene& scene, Selection& selection, const Camera3D& cam, Vector2 origin, Vector2 size, bool hovered) {
     const ImGuiIO& io = ImGui::GetIO();
     const Vector2 mouse{io.MousePos.x - origin.x, io.MousePos.y - origin.y};
     const bool gizmo = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
     picked_ = Picked::None;
     if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !gizmo) {
-        const entt::entity hit = pick(scene, cam, mouse, static_cast<int>(size.x), static_cast<int>(size.y));
+        const entt::entity hit = clickTarget(scene.registry(), pick(scene, cam, mouse, static_cast<int>(size.x), static_cast<int>(size.y)),
+                                             selection.primary());
         picked_ = hit != entt::null ? Picked::Something : Picked::Nothing;
         if (io.KeyCtrl) {
             if (hit != entt::null) selection.toggle(hit);
@@ -237,8 +249,10 @@ bool Picker::update(const Scene& scene, Selection& selection, const Camera3D& ca
                 const Vector3 c = Vector3Scale(Vector3Add(b.min, b.max), 0.5f);
                 if (Vector3DotProduct(Vector3Subtract(c, cam.position), forward) <= 0.0f) continue;
                 const Vector2 p = GetWorldToScreenEx(c, cam, static_cast<int>(size.x), static_cast<int>(size.y));
-                if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) inside.push_back(e);
+                if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) inside.push_back(clickTarget(reg, e, entt::null)); // their tops
             }
+            std::ranges::sort(inside);
+            inside.erase(std::ranges::unique(inside).begin(), inside.end());
             if (!additive_) selection.clear();
             for (const entt::entity e : inside) selection.add(e);
             if (!inside.empty()) picked_ = Picked::Something;

@@ -1104,6 +1104,18 @@ void posing() {
     std::filesystem::remove(assets.path("sequences/__pose.sequence.json"));
 }
 
+// A click picks the top of the tree, then steps down towards what was clicked.
+void clickTargets() {
+    entt::registry reg;
+    const entt::entity root = reg.create(), arm = reg.create(), hand = reg.create(), lone = reg.create();
+    for (const entt::entity e : {root, arm, hand, lone}) reg.emplace<TransformComponent>(e);
+    (void)hierarchy::attach(reg, arm, root), (void)hierarchy::attach(reg, hand, arm);
+    check(viewport::clickTarget(reg, hand, entt::null) == root && viewport::clickTarget(reg, hand, lone) == root, "a click on a part selects the top");
+    check(viewport::clickTarget(reg, hand, root) == arm && viewport::clickTarget(reg, hand, arm) == hand && viewport::clickTarget(reg, hand, hand) == hand,
+          "clicking again steps down to what was clicked");
+    check(viewport::clickTarget(reg, lone, root) == lone && viewport::clickTarget(reg, entt::null, root) == entt::null, "on its own: itself; nothing: nothing");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -1119,6 +1131,7 @@ int main() {
         io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
         AssetManager assets(defaultAssetRoot());
         selection();
+        clickTargets();
         changes();
         multiEdit(assets);
         playChanges(assets);

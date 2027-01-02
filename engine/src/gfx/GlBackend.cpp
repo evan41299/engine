@@ -610,6 +610,14 @@ bool startReadback(Readback& r, unsigned fbo, int width, int height) {
     return r.fence != nullptr;
 }
 
+bool startBufferReadback(Readback& r) {
+    const ReadbackGl& gl = readbackGl();
+    if (!gl.ok() || r.fence || !r.buffer) return false;
+    rlDrawRenderBatchActive();
+    r.fence = gl.fenceSync(0x9117 /* SYNC_GPU_COMMANDS_COMPLETE */, 0);
+    return r.fence != nullptr;
+}
+
 bool finishReadback(Readback& r, std::span<float> out) {
     const ReadbackGl& gl = readbackGl();
     if (!r.fence || !gl.ok()) return false;

@@ -4,6 +4,8 @@
 #include <vector>
 
 #include <entt/entity/entity.hpp>
+#include <string>
+#include <vector>
 
 #include <engine/game/Registry.hpp>
 
@@ -20,6 +22,11 @@ bool drawFields(const eng::game::ComponentType& type, void* component, const eng
 /// interaction actions. The editor sets it (it has the script system).
 using CallSuggestions = std::function<std::vector<std::string>(const eng::Scene&, entt::entity target)>;
 CallSuggestions& callSuggestions();
+
+/// A "choices:<name>" string field: a list to pick from, made for the entity being inspected (its value may still be
+/// something else, shown as is). Register more (plugins) by name; built in: "clip" (the clips its Animator can play).
+using Choices = std::function<std::vector<std::string>(const eng::Scene&, entt::entity self)>;
+void registerChoices(std::string name, Choices list);
 
 /// A combo of the scene's entities by name (only those `allowed` says, if given), and a drop target for
 /// one dragged from the Hierarchy. True when it changed. For EntityRef fields and entity script args.

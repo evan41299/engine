@@ -1,7 +1,8 @@
 #pragma once
 // Occlusion culling: what's hidden behind other things isn't drawn. After each frame's scene is drawn, its depth is
 // shrunk on the GPU to a small grid (each cell the farthest depth under it) and read back without waiting; a frame
-// or two later, every mesh's box is projected with the view that depth was drawn from, and one that's farther than
+// or two later (on GPUs with compute shaders the grid goes straight into a buffer mapped behind a fence: no pixel
+// readback, which some drivers do synchronously, stalling the frame), every mesh's box is projected with the view that depth was drawn from, and one that's farther than
 // the farthest depth everywhere it covers is hidden. Cheap (one small pass, a copy of ~150 KB, a few lookups a mesh),
 // conservative (when unsure, drawn: no data yet, the box reaches behind the camera, the camera has jumped), and for
 // everything that draws through SceneRenderer: entities, plugins' draws (Destruction's broken things), engine draws.
@@ -42,6 +43,7 @@ public:
 
 private:
     bool compile();
+    bool shrinkOnCompute(unsigned depthTexture, int width, int height, int w, int h, gfx::Readback& into);
     struct Slot {
         gfx::Readback readback;
         Matrix viewProj{};
@@ -50,6 +52,8 @@ private:
     };
     MaterialLibrary& materials_;
     Shader shader_{};
+    unsigned compute_ = 0; // the compute version (caps().compute): into a buffer, no pixel readback
+    int locComputeDepth_ = -1, locComputeSize_[4]{-1, -1, -1, -1}; // sourceW, sourceH, targetW, targetH
     bool tried_ = false;
     int locDepth_ = -1, locSource_ = -1, locTarget_ = -1;
     RenderTexture2D grid_{}; // R32F

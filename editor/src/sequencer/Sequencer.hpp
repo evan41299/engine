@@ -70,7 +70,7 @@ private:
     };
     /// A row of the timeline: the cut row, an entity (binding), one of its components, or a track.
     struct Row {
-        enum class Type : uint8_t { Cut, Entity, Component, Track } type = Type::Cut;
+        enum class Type : uint8_t { Cut, Entity, Component, Track, Animation } type = Type::Cut; // Animation: its clip sections
         int binding = -1;
         std::string component = {};
         int track = -1;
@@ -100,6 +100,9 @@ private:
     void keyStrip(EditorContext& ctx);
     void timeline(EditorContext& ctx);
     void poseTools(EditorContext& ctx);
+    /// A menu of the clips `e` can play; picking one adds a section of it at the playhead (or sets `into`'s clip).
+    void clipMenu(EditorContext& ctx, entt::entity e, int binding, eng::seq::ClipSection* into = nullptr);
+    void animationRow(EditorContext& ctx, int binding, float y, float rowH, float x0, float x1, float pps);
 
     std::string key_;
     eng::seq::Sequence seq_;
@@ -112,6 +115,8 @@ private:
     std::optional<KeyRef> selected_;
     int selectedTrack_ = -1;
     bool draggingKey_ = false;
+    int dragSection_ = -1, dragEdge_ = 0; // a clip section being dragged (edge: 0 whole, 1 its end)
+    float dragFrom_ = 0.0f, dragStart_ = 0.0f, dragEnd_ = 0.0f;
     entt::entity pilotedByUs_ = entt::null;
 public:
     eng::seq::Interp newKeys = eng::seq::Interp::Smooth; ///< a track's first key (the editor keeps the choice)

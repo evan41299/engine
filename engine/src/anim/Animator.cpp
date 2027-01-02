@@ -16,7 +16,7 @@ namespace eng {
 
 void Animator::fields(Fields& f) {
     static constexpr const char* moveNames[] = {"auto", "as recorded", "keep proportions"};
-    f("clip", clip, {.tip = "What plays: a clip in the model's file or in Animations"});
+    f("clip", clip, {.tip = "What plays: a clip in the model's file or in Animations", .hint = "choices:clip"});
     f("animations", animations, {.tip = "A file of more clips (an animation pack, .glb): bones matched by name, so clips made for the Unreal mannequin's skeleton play on any mesh rigged to it",
                                  .hint = "asset:.glb"});
     f("speed", speed, {.min = 0, .max = 4, .tip = "1: as made; 0 freezes it"});

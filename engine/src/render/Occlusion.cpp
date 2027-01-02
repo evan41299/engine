@@ -5,6 +5,7 @@
 
 #include <raymath.h>
 
+#include "engine/core/Profiler.hpp"
 #include "engine/render/MaterialLibrary.hpp"
 #include "engine/render/PostChain.hpp"
 #include "engine/render/ShaderBuild.hpp"
@@ -22,12 +23,23 @@ void OcclusionCuller::release() {
     if (grid_.id) freeTarget(grid_);
     grid_ = {};
     if (shader_.id) gfx::unloadProgram(shader_);
-    shader_ = {}, tried_ = false, ready_ = false;
+    if (compute_) gfx::unloadComputeProgram(compute_);
+    shader_ = {}, compute_ = 0, tried_ = false, ready_ = false;
 }
 
 bool OcclusionCuller::compile() {
     tried_ = true;
     const shader::Reader read = [this](const std::string& key) { return materials_.read(key); };
+    if (gfx::caps().compute) { // preferred: no render target, no pixel readback
+        const auto cs = shader::preprocess("engine:shaders/occlusion_hiz.comp", read, shader::Dialect::Compute);
+        if (cs.problems.empty()) compute_ = gfx::loadComputeProgram(cs.code.c_str());
+        if (compute_) {
+            locComputeDepth_ = gfx::uniformLocation(compute_, "depthTexture");
+            const char* names[4] = {"sourceW", "sourceH", "targetW", "targetH"};
+            for (int i = 0; i < 4; ++i) locComputeSize_[i] = gfx::uniformLocation(compute_, names[i]);
+            return true;
+        }
+    }
     const auto vs = shader::preprocess("engine:shaders/post.vs", read, shader::native());
     const auto fs = shader::preprocess("engine:shaders/occlusion_hiz.fs", read, shader::native());
     if (!vs.problems.empty() || !fs.problems.empty()) return false;
@@ -41,12 +53,37 @@ bool OcclusionCuller::compile() {
     return true;
 }
 
+bool OcclusionCuller::shrinkOnCompute(unsigned depthTexture, int width, int height, int w, int h, gfx::Readback& into) {
+    const size_t bytes = static_cast<size_t>(w) * static_cast<size_t>(h) * sizeof(float);
+    if (into.buffer && (into.width != w || into.height != h)) gfx::freeReadback(into);
+    if (!into.buffer) into.buffer = gfx::createStorageBuffer(nullptr, bytes), into.width = w, into.height = h;
+    if (!into.buffer) return false;
+    gfx::bindTexture(kDepthUnit, depthTexture);
+    gfx::useProgram(compute_);
+    gfx::setUniformInt(compute_, locComputeDepth_, kDepthUnit);
+    const int sizes[4] = {width, height, w, h};
+    for (int i = 0; i < 4; ++i) gfx::setUniformInt(compute_, locComputeSize_[i], sizes[i]);
+    gfx::bindStorageBuffer(7, into.buffer);
+    gfx::dispatchCompute(static_cast<unsigned>((w + 7) / 8), static_cast<unsigned>((h + 7) / 8));
+    gfx::memoryBarrier(gfx::Barrier::BufferUpdate); // the map sees what it wrote
+    gfx::bindStorageBuffer(7, 0);
+    gfx::useProgram(0);
+    gfx::unbindTexture(kDepthUnit);
+    return gfx::startBufferReadback(into);
+}
+
 void OcclusionCuller::capture(unsigned depthTexture, int width, int height, const Matrix& viewProj, Vector3 eye) {
     if (!depthTexture || width < 16 || height < 16) return;
-    if (!shader_.id && (tried_ || !compile())) return;
+    if (!shader_.id && !compute_ && (tried_ || !compile())) return;
     Slot& slot = slots_[next_];
     if (slot.pending) return; // the GPU is three frames behind: skip this one
-    const int w = kWidth, h = std::max(8, static_cast<int>(std::lround(static_cast<float>(kWidth) * static_cast<float>(height) / static_cast<float>(width))));
+    const int w = std::min(kWidth, width), h = std::max(8, static_cast<int>(std::lround(static_cast<float>(w) * static_cast<float>(height) / static_cast<float>(width))));
+    if (compute_) {
+        if (!shrinkOnCompute(depthTexture, width, height, w, h, slot.readback)) return;
+        slot.viewProj = viewProj, slot.eye = eye, slot.pending = true;
+        next_ = (next_ + 1) % slots_.size();
+        return;
+    }
     if (grid_.texture.width != w || grid_.texture.height != h) {
         if (grid_.id) freeTarget(grid_);
         grid_ = makeTarget(w, h, PIXELFORMAT_UNCOMPRESSED_R32, false);
@@ -72,6 +109,7 @@ void OcclusionCuller::capture(unsigned depthTexture, int width, int height, cons
 }
 
 void OcclusionCuller::update(Vector3 eye) {
+    ENG_PROFILE("Occlusion Readback");
     // The newest readback that's done (older ones too, oldest first, so the newest wins).
     for (size_t k = 0; k < slots_.size(); ++k) {
         Slot& s = slots_[(next_ + k) % slots_.size()];

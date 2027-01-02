@@ -1085,7 +1085,7 @@ shadows, reflections) through the engine's matrix-palette shader variants (PIECE
 Destruction was their first user (each piece is a "bone" with weight 1); skinning is the same path with four
 weighted bones a vertex, so no second set of variants per material (half the shaders to compile and warm up).
 
-- **Animator:** Clip (what plays), Animations (a file of more clips, e.g. an animation pack), Speed, Loop,
+- **Animator:** Clip (what plays: picked from a list of the clips it has), Animations (a file of more clips, e.g. an animation pack), Speed, Loop,
   Play On Start, Blend Time (crossfades), Moves. Bounds grow with the pose, so culling and shadows stay right.
 - **Clips bind bones by name** (Unreal's compatible skeletons): a clip from any file plays on any skeleton with
   those bone names. From another file, *Moves: auto* keeps this mesh's proportions (Unreal's skeleton
@@ -1106,7 +1106,9 @@ weighted bones a vertex, so no second set of variants per material (half the sha
   FBX isn't read (convert in Blender).
 - **Scripts:** `me.playAnimation("Walk")`, `me.blendToAnimation("Run", 0.3)`, `me.stopAnimation()`,
   `me.animation`, `me.animationTime`, `me.animationSpeed`, `me.animationLoop`, `when me.animationEnd(clip)`.
-- **Sequencer:** clip sections on an entity with an Animator hold that clip at the section's time (previewed in the editor too).
+- **Sequencer:** an entity's **+ > Animation** lists its clips; the one picked plays from the playhead as a bar on
+  its Animation row (drag it, drag its end to trim; right-click: change the clip, loop, rate, offset, delete). It
+  holds the character there while the playhead is inside it (previewed in the editor, played in game, baked by Bake).
 - **C++:** `anim::play/stop/clips`, `anim::boneWorld(scene, e, "hand_r", m)` (sockets), `SkinPose` (the pose),
   `anim::load/cached` (skeletons and clips from a file).
 - **Demo:** `models/Dummy.glb` (a blocky placeholder rigged to the mannequin's names: Idle, Walk, Wave) and

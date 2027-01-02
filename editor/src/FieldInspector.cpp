@@ -1,6 +1,10 @@
 #include "ui/NumberFields.hpp"
 #include "FieldInspector.hpp"
 
+#include <unordered_map>
+
+#include <engine/anim/Animator.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <optional>
@@ -32,6 +36,8 @@ std::string label(const char* name) {
     }
     return out;
 }
+
+std::unordered_map<std::string, Choices>& choiceLists(); // "choices:<name>" fields (below)
 
 struct Drawer final : Fields {
     const Scene& scene;
@@ -87,6 +93,19 @@ struct Drawer final : Fields {
                     if (ImGui::Selectable("(just the event)", v.empty())) v.clear(), edited = true;
                     for (const std::string& name : target == entt::null ? std::vector<std::string>{} : callSuggestions()(scene, target))
                         if (ImGui::Selectable(name.c_str(), name == v)) v = name, edited = true;
+                    ImGui::EndCombo();
+                }
+                return edited;
+            });
+        } else if (hint.starts_with("choices:") && choiceLists().contains(std::string(hint.substr(8)))) { // pick from a list
+            const std::vector<std::string> options = choiceLists()[std::string(hint.substr(8))](scene, self);
+            changed |= wrap(n, [&] {
+                bool edited = false;
+                if (ImGui::BeginCombo(label(n).c_str(), v.empty() ? "(none)" : v.c_str())) {
+                    if (ImGui::Selectable("(none)", v.empty())) v.clear(), edited = true;
+                    for (const std::string& o : options)
+                        if (ImGui::Selectable(o.c_str(), o == v)) v = o, edited = true;
+                    if (options.empty()) ImGui::TextDisabled("Nothing to pick yet");
                     ImGui::EndCombo();
                 }
                 return edited;
@@ -189,6 +208,16 @@ bool entityPicker(const char* label, EntityRef& v, const Scene& scene, const std
     else ImGui::SetItemTooltip("Pick an entity, or drag one here from the Hierarchy");
     return edited;
 }
+
+namespace {
+std::unordered_map<std::string, Choices>& choiceLists() {
+    static std::unordered_map<std::string, Choices> lists{
+        {"clip", [](const Scene& scene, entt::entity e) { return e == entt::null ? std::vector<std::string>{} : anim::clips(const_cast<Scene&>(scene), e); }}};
+    return lists;
+}
+} // namespace
+
+void registerChoices(std::string name, Choices list) { choiceLists()[std::move(name)] = std::move(list); }
 
 CallSuggestions& callSuggestions() {
     static CallSuggestions fn;

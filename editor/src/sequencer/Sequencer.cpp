@@ -144,6 +144,83 @@ void Sequencer::keyPose(EditorContext& ctx, entt::entity e, const std::string& p
     rebuildBaseline(ctx); // keyed: not an edit to find again
 }
 
+void Sequencer::clipMenu(EditorContext& ctx, entt::entity e, int binding, seq::ClipSection* into) {
+    const std::vector<std::string> names = e == entt::null ? std::vector<std::string>{} : anim::clips(ctx.scene, e);
+    if (names.empty()) ImGui::TextDisabled("No clips (set its Animator's model / Animations)");
+    const SkinPose* p = e == entt::null ? nullptr : ctx.scene.registry().try_get<SkinPose>(e);
+    for (const std::string& name : names) {
+        const anim::Clip* c = nullptr;
+        for (const auto& from : {p ? p->model : nullptr, p ? p->extra : nullptr})
+            if (!c && from) c = from->clip(name);
+        const float len = c ? std::max(c->duration, 1.0f / seq_.fps) : 1.0f;
+        if (!ImGui::MenuItem(name.c_str(), std::format("{:.2f} s", len).c_str(), into && into->clip == name)) continue;
+        if (into) {
+            into->clip = name, into->end = into->start + len / std::max(std::fabs(into->rate), 0.01f);
+        } else {
+            seq::ClipSection s;
+            s.target = seq_.bindings[static_cast<size_t>(binding)], s.clip = name, s.start = snap(time_), s.end = s.start + len;
+            seq_.clips.push_back(s);
+            seq_.length = std::max(seq_.length, s.end);
+        }
+        dirty_ = needApply_ = true;
+    }
+}
+
+void Sequencer::animationRow(EditorContext& ctx, int binding, float y, float rowH, float x0, float x1, float pps) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const seq::Binding& b = seq_.bindings[static_cast<size_t>(binding)];
+    const float mouse = ImGui::GetIO().MousePos.x;
+    for (int i = 0; i < static_cast<int>(seq_.clips.size()); ++i) {
+        seq::ClipSection& c = seq_.clips[static_cast<size_t>(i)];
+        if (!c.target.same(b)) continue;
+        ImGui::PushID(i);
+        const float a = std::max(x0 + c.start * pps, x0 - 8), z = std::min(x0 + c.end * pps, x1 + 8);
+        if (z <= a) {
+            ImGui::PopID();
+            continue;
+        }
+        const ImVec2 lo{a, y + 3}, hi{z, y + rowH - 3};
+        ImGui::SetCursorScreenPos(lo);
+        ImGui::InvisibleButton("##clip", {std::max(z - a, 4.0f), hi.y - lo.y});
+        const bool hover = ImGui::IsItemHovered(), atEnd = hover && mouse > z - 6;
+        dl->AddRectFilled(lo, hi, hover ? IM_COL32(110, 150, 220, 255) : IM_COL32(80, 115, 180, 235), 3.0f);
+        dl->AddRectFilled({z - 4, lo.y}, hi, IM_COL32(150, 185, 240, 255), 3.0f); // the end handle
+        dl->PushClipRect(lo, {z - 5, hi.y}, true);
+        dl->AddText({a + 5, lo.y + 2}, IM_COL32(255, 255, 255, 255), std::format("{}{}", c.clip, c.loop ? " (loop)" : "").c_str());
+        dl->PopClipRect();
+        ImGui::SetItemTooltip("%s: %.2f - %.2f s (drag to move, its end to trim; right-click: clip, loop, rate)", c.clip.c_str(), c.start, c.end);
+        if (ImGui::IsItemActivated()) dragSection_ = i, dragEdge_ = atEnd ? 1 : 0, dragFrom_ = mouse, dragStart_ = c.start, dragEnd_ = c.end;
+        if (ImGui::IsItemActive() && dragSection_ == i && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 2.0f)) {
+            const float dt = (mouse - dragFrom_) / pps;
+            if (dragEdge_ == 1) c.end = std::max(snap(dragEnd_ + dt), c.start + 1.0f / seq_.fps);
+            else c.start = std::max(0.0f, snap(dragStart_ + dt)), c.end = c.start + (dragEnd_ - dragStart_);
+            seq_.length = std::max(seq_.length, c.end);
+            dirty_ = needApply_ = true;
+        }
+        if (ImGui::BeginPopupContextItem("##clipMenu")) {
+            if (ImGui::BeginMenu("Clip")) {
+                clipMenu(ctx, seq::resolve({ctx.scene}, b), binding, &c);
+                ImGui::EndMenu();
+            }
+            if (ImGui::MenuItem("Loop", nullptr, c.loop)) c.loop = !c.loop, dirty_ = needApply_ = true;
+            ImGui::SetNextItemWidth(80);
+            if (ui::DragFloat("Rate", &c.rate, 0.01f, 0.05f, 10.0f, "%.2f x")) dirty_ = needApply_ = true;
+            ImGui::SetNextItemWidth(80);
+            if (ui::DragFloat("Offset", &c.offset, 0.01f, 0.0f, 600.0f, "%.2f s")) dirty_ = needApply_ = true;
+            ImGui::SetItemTooltip("Seconds into the clip where the section starts");
+            ImGui::Separator();
+            bool gone = false;
+            if (ImGui::MenuItem("Delete")) seq_.clips.erase(seq_.clips.begin() + i), dirty_ = needApply_ = gone = true;
+            ImGui::EndPopup();
+            if (gone) {
+                ImGui::PopID();
+                return;
+            }
+        }
+        ImGui::PopID();
+    }
+}
+
 void Sequencer::poseTools(EditorContext& ctx) {
     if (!pose) return;
     const bool on = pose->enabled;
@@ -531,6 +608,8 @@ std::vector<Sequencer::Row> Sequencer::rows() const {
     for (int bi = 0; bi < static_cast<int>(seq_.bindings.size()); ++bi) {
         out.push_back({Row::Type::Entity, bi});
         if (std::ranges::contains(collapsed_, groupKey(bi))) continue;
+        if (std::ranges::any_of(seq_.clips, [&](const seq::ClipSection& c) { return c.target.same(seq_.bindings[static_cast<size_t>(bi)]); }))
+            out.push_back({Row::Type::Animation, bi});
         std::vector<std::string> comps; // in the order their first track was added
         for (const seq::Track& t : seq_.tracks)
             if (t.target.same(seq_.bindings[static_cast<size_t>(bi)]) && !std::ranges::contains(comps, t.component)) comps.push_back(t.component);
@@ -678,7 +757,12 @@ void Sequencer::timeline(EditorContext& ctx) {
             if (ImGui::SmallButton("+")) ImGui::OpenPopup("##addProp");
             ImGui::SetItemTooltip("Animate another of its properties");
             if (ImGui::BeginPopup("##addProp")) {
-                propertyMenu(ctx, seq::resolve({ctx.scene}, *b), {});
+                const entt::entity who = seq::resolve({ctx.scene}, *b);
+                if (who != entt::null && ctx.scene.registry().all_of<Animator>(who) && ImGui::BeginMenu("Animation")) {
+                    clipMenu(ctx, who, rw.binding);
+                    ImGui::EndMenu();
+                }
+                propertyMenu(ctx, who, {});
                 ImGui::EndPopup();
             }
             ImGui::SameLine();
@@ -705,6 +789,19 @@ void Sequencer::timeline(EditorContext& ctx) {
                 selected_.reset(), selectedTrack_ = -1, dirty_ = needApply_ = changedRows = true;
             }
             ImGui::SetItemTooltip("Remove its %s tracks", rw.component.c_str());
+            break;
+        }
+        case Row::Type::Animation: {
+            ImGui::SetCursorScreenPos({origin.x + style.FramePadding.x + indent, y + 2});
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Animation");
+            ImGui::SetCursorScreenPos({origin.x + left - 48, y + 2});
+            if (ImGui::SmallButton("+")) ImGui::OpenPopup("##addClip");
+            ImGui::SetItemTooltip("Play another clip from the playhead");
+            if (ImGui::BeginPopup("##addClip")) {
+                clipMenu(ctx, seq::resolve({ctx.scene}, *b), rw.binding);
+                ImGui::EndPopup();
+            }
             break;
         }
         case Row::Type::Track: {
@@ -756,6 +853,11 @@ void Sequencer::timeline(EditorContext& ctx) {
             break;
         }
 
+        if (rw.type == Row::Type::Animation) { // its clips as bars
+            animationRow(ctx, rw.binding, y, rowH, x0, x1, pps);
+            ImGui::PopID();
+            continue;
+        }
         const float cy = y + rowH * 0.5f, r = rowH * 0.3f;
         if (!cutRow && !trackRow) { // a group: its tracks' keys, summed up (click one: the playhead goes there)
             std::vector<float> times;

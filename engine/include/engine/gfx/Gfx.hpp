@@ -218,6 +218,9 @@ struct Readback {
     int width = 0, height = 0;
 };
 bool startReadback(Readback& r, unsigned fbo, int width, int height); // false: busy (the last one not collected) or unsupported
+/// The same for a buffer a compute shader wrote (r.buffer: a storage buffer of width x height floats, owned by r):
+/// only a fence, nothing copied, so it can't stall. false: busy or unsupported.
+bool startBufferReadback(Readback& r);
 /// When it's done: into `out` (width x height floats, bottom row first) and true. Never waits.
 bool finishReadback(Readback& r, std::span<float> out);
 void freeReadback(Readback& r);

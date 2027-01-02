@@ -1,0 +1,20 @@
+#version 450
+// Occlusion culling (engine/render/Occlusion.cpp), the compute way: the scene's depth shrunk to a small grid, each cell
+// the farthest depth under it, written straight into a buffer the CPU maps a frame or two later (no pixel readback:
+// some drivers copy those synchronously, which stalls the CPU until the GPU has finished the frame).
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 7) writeonly buffer Grid { float cells[]; };
+uniform sampler2D depthTexture; // the scene's depth (0 near .. 1 far)
+uniform int sourceW, sourceH, targetW, targetH;
+
+void main() {
+    ivec2 sourceSize = ivec2(sourceW, sourceH), targetSize = ivec2(targetW, targetH);
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= targetSize.x || p.y >= targetSize.y) return;
+    ivec2 lo = p * sourceSize / targetSize;
+    ivec2 hi = min(((p + 1) * sourceSize + targetSize - 1) / targetSize, sourceSize);
+    float farthest = 0.0;
+    for (int y = lo.y; y < hi.y; ++y)
+        for (int x = lo.x; x < hi.x; ++x) farthest = max(farthest, texelFetch(depthTexture, ivec2(x, y), 0).r);
+    cells[p.y * targetSize.x + p.x] = farthest;
+}

@@ -341,8 +341,39 @@ void smoothing() {
     check(smoothed < 0.3f * raw, "smoothing turns probe re-light steps into fades (no flicker from moving glow)");
 }
 
-/// `gi_tests --bench`: Medium quality on a courtyard-sized box scene (~2k triangles), every
-/// probe kept dirty so each update spends its whole budget: the worst case per frame.
+/// Glowing lights that never stop moving: how far the bounced light runs behind them, against light that had all the
+/// time it wanted. (Probes settling their bounces must not hold up re-lights for lights that moved.)
+void movingLightKeepsUp() {
+    SwagGI::GIConfig c = SwagGI::GISettings::preset(SwagGI::Quality::Medium).gi;
+    const auto lightAt = [](int frame) { return glowLight({std::cos(static_cast<float>(frame) * 0.01f) * 4, 1.5f, -3 + std::sin(static_cast<float>(frame) * 0.01f) * 2}); }; // ~2 m/s
+    GIWorker live(c), still(c);
+    for (GIWorker* w : {&live, &still}) w->setStatic(courtyard()), w->setSmoothing(0);
+    live.setEmitterLights({lightAt(0)}, 6);
+    settle(live, {0, 1.5f, -2}, 400);
+    double error = 0, sum = 0, ms = 0;
+    int longest = 0, since = 0;
+    SwagGI::Vec3 last{};
+    for (int frame = 1; frame <= 240; ++frame) {
+        live.setEmitterLights({lightAt(frame)}, 6);
+        live.start(1 / 60.0f, {0, 1.5f, -2}), live.finish();
+        ms += live.stats().totalMs;
+        const SwagGI::Vec3 lit = live.litEmitters().empty() ? last : live.litEmitters()[0].pos;
+        since = (lit - last).lenSq() > 0 ? 0 : since + 1, last = lit, longest = std::max(longest, since);
+        if (frame % 60) continue;
+        still.setEmitterLights({lightAt(frame)}, 6);
+        settle(still, {0, 1.5f, -2}, 400);
+        for (int i = 0; i < 40; ++i) {
+            const Vec3 p{-5.0f + (i % 8) * 1.4f, 0.8f + (i / 8) * 0.4f, -5.5f + (i % 5) * 1.2f};
+            const float a = around(live.grid(), p), b = around(still.grid(), p);
+            error += std::abs(a - b), sum += b;
+        }
+    }
+    std::printf("     a light moving 2 m/s: bounced light off by %.0f%% from settled, longest wait for a re-light %d updates, %.2f ms an update\n", 100 * error / sum, longest, ms / 240);
+    check(error < 0.25 * sum && longest <= 30, "bounced light keeps up with a light that never stops moving");
+}
+
+/// `gi_tests --bench`: Medium quality on a courtyard-sized box scene (~2k triangles): filling the grid from nothing,
+/// then how long a light change takes to reach every probe.
 void bench() {
     std::vector<GIMesh> scene = courtyard();
     for (int x = -5; x <= 5; ++x) // pillars and crates: ~1.6k more triangles
@@ -356,19 +387,29 @@ void bench() {
         w.setStatic(scene);
         w.setLights({sun()});
         w.setSky([](Vec3 d) { return d.y > 0 ? SwagGI::RGB{0.3f, 0.45f, 0.8f} : SwagGI::RGB{0.05f, 0.05f, 0.05f}; });
-        settle(w, {0, 1.5f, 0}, 3);
+        int fill = 0;
+        do { w.start(1.0f / 60.0f, {0, 1.5f, 0}), w.finish(), ++fill; } while (fill < 2000 && w.stats().dirty > 0);
+        const auto& g = w.grid();
         double total = 0, resolve = 0;
-        int rays = 0;
-        constexpr int kFrames = 60;
-        for (int i = 0; i < kFrames; ++i) {
-            w.invalidateAll();
-            w.start(1.0f, {0, 1.5f, 0}); // dt 1 s: the re-light throttle never holds it back
-            w.finish();
-            total += w.stats().totalMs, resolve += w.stats().resolveMs, rays += w.stats().rays;
+        int rays = 0, updates = 0;
+        constexpr int kChanges = 10;
+        for (int i = 1; i <= kChanges; ++i) { // the sun moves: how long until every probe has seen it once
+            SwagGI::Light l = sun();
+            l.dir = SwagGI::Vec3{0.2f + 0.05f * static_cast<float>(i), -0.5f, -1.0f}.norm();
+            w.setLights({l});
+            const uint32_t from = g.tick;
+            bool all = false;
+            while (!all) {
+                w.start(1.0f, {0, 1.5f, 0}); // dt 1 s: the re-light throttle never holds it back
+                w.finish();
+                ++updates, total += w.stats().totalMs, resolve += w.stats().resolveMs, rays += w.stats().rays;
+                all = true;
+                for (const auto& level : g.clipmap.levels) for (const auto& p : level.probes) all &= p.lastTick > from;
+            }
         }
-        std::printf("bench %u workers: %d probes x %d rays a frame, update %.2f ms (resolve %.2f), %.0f ns/ray, %zu triangles\n", workers,
-                    w.stats().probes, medium.gi.raysPerProbe, total / kFrames, resolve / kFrames, resolve * 1e6 / std::max(rays, 1),
-                    w.stats().triangles);
+        std::printf("bench %u workers: %zu probes lit from nothing in %d updates; sun moved: %.1f updates, %.1f ms in all (resolve %.1f), %d rays, %zu triangles\n",
+                    workers, g.clipmap.levels.size() * g.clipmap.levels[0].probes.size(), fill, static_cast<double>(updates) / kChanges, total / kChanges,
+                    resolve / kChanges, rays / kChanges, w.stats().triangles);
     }
 }
 
@@ -426,6 +467,7 @@ int main(int argc, char** argv) {
     flicker();
     smoothing();
     localChanges();
+    movingLightKeepsUp();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

@@ -78,7 +78,7 @@ void GIWorker::setStatic(std::vector<std::shared_ptr<const GIMesh>> meshes, std:
     static_ = std::move(meshes);
     sceneDirty_ = true;
     if (changed.empty()) {
-        relight_ = true;
+        relight_ = retrace_ = true;
         sinceRelight_ = 1e9f; // geometry changed: no waiting
     } else {
         changed_.insert(changed_.end(), changed.begin(), changed.end());
@@ -104,37 +104,31 @@ void GIWorker::relightEmitters() {
     int dirty = 0;
     for (const auto& level : grid_.clipmap.levels)
         for (const auto& p : level.probes)
-            if (p.dirty) {
+            if (p.dirty && !p.settling) {
                 if (!p.resolved) return;
                 ++dirty;
             }
-    if (dirty * 2 > grid_.cfg.maxDirtyPerFrame) return;
+    const float cost = static_cast<float>(dirty) * (grid_.cfg.surfaceCache ? SwagGI::ProbeGrid::kRelightCost : 1.0f);
+    if (cost * 2 > static_cast<float>(grid_.cfg.maxDirtyPerFrame)) return;
     const float step = std::max(0.5f, reach_ * 0.05f); // re-light after moving this far
     for (size_t i = 0; i < emitters_.size(); ++i) {
         const SwagGI::Light& l = emitters_[i];
         if (i >= applied_.size()) {
-            markNear(l.pos, reach_);
+            grid_.invalidateLighting(l.pos, reach_);
             applied_.push_back(l);
         } else if ((l.pos - applied_[i].pos).lenSq() > step * step || !sameLight(atPosition(l, applied_[i].pos), applied_[i])) {
-            markNear(applied_[i].pos, reach_); // where its light was...
-            markNear(l.pos, reach_);           // ...and where it is now
+            grid_.invalidateLighting(applied_[i].pos, reach_); // where its light was...
+            grid_.invalidateLighting(l.pos, reach_);           // ...and where it is now
             applied_[i] = l;
         }
     }
-    for (size_t i = emitters_.size(); i < applied_.size(); ++i) markNear(applied_[i].pos, reach_); // gone
+    for (size_t i = emitters_.size(); i < applied_.size(); ++i) grid_.invalidateLighting(applied_[i].pos, reach_); // gone
     applied_.resize(emitters_.size());
 }
 
 void GIWorker::setSky(SwagGI::SkyFn sky) {
     grid_.setSky(std::move(sky)); // projects it to SH on this thread: 512 lookups
     relight_ = true;
-}
-
-void GIWorker::markNear(SwagGI::Vec3 c, float reach) {
-    const float r2 = reach * reach;
-    for (auto& level : grid_.clipmap.levels)
-        for (auto& p : level.probes)
-            if ((p.pos - c).lenSq() < r2) p.dirty = true;
 }
 
 bool GIWorker::pack() {
@@ -252,20 +246,14 @@ void GIWorker::run() {
     }
     sinceRelight_ += dt_;
     if (relight_ && sinceRelight_ >= kRelightInterval) {
-        grid_.invalidateAll(); // old values stay visible until each probe is redone: no flash
-        relight_ = false;
+        // Old values stay visible until each probe is redone: no flash. Lights and sky keep the cached ray hits.
+        retrace_ ? grid_.invalidateAll() : grid_.invalidateLighting();
+        relight_ = retrace_ = false;
         sinceRelight_ = 0;
     }
 
     // What moved: the probes near where it was and where it is now (bounces and shadows reach a few cells).
-    for (const Box& b : changed_)
-        for (auto& level : grid_.clipmap.levels) {
-            const float m = std::max(3.0f, 2.5f * level.spacing);
-            for (auto& p : level.probes)
-                if (p.pos.x > b.min.x - m && p.pos.x < b.max.x + m && p.pos.y > b.min.y - m && p.pos.y < b.max.y + m && p.pos.z > b.min.z - m &&
-                    p.pos.z < b.max.z + m)
-                    p.dirty = true;
-        }
+    for (const Box& b : changed_) grid_.invalidateGeometry(b.min, b.max);
     changed_.clear();
     // Adaptive budget: as many probes as fit kTargetMs going by the last update (never fewer than a few).
     const int most = std::max(1, configured_);
@@ -291,7 +279,7 @@ void GIWorker::run() {
     }
     packed_.focus = focus_; // every update: unless the windows scrolled (repacked above), the GPU's atlas still matches
     if (!adaptive_) {
-    } else if (grid_.stats.probes >= budget_ && grid_.stats.updateMs > 0.0) // a full batch: scale it toward the target
+    } else if (grid_.stats.cost >= 0.95f * static_cast<float>(budget_) && grid_.stats.updateMs > 0.0) // a full batch: scale it toward the target
         budget_ = std::clamp(static_cast<int>(budget_ * std::clamp(kTargetMs / grid_.stats.updateMs, 0.5, 1.25)), std::min(8, most), most);
     else if (budget_ < most)
         budget_ = std::min(most, budget_ + std::max(1, budget_ / 8));

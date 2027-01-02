@@ -395,10 +395,14 @@ void giLevelBlend(AssetManager& assets, MaterialLibrary& materials) {
     GlobalIlluminationSettings settings;
     settings.enabled = true;
     settings.dynamicEmitters = false;
+    settings.smoothing = 0.0f; // compare settled light, not light still easing in
     gi.configure(settings);
     const SkyState state = evaluateSky(scene.world().sky, 0.0);
     const Environment env = skyEnvironment(scene.world().environment, state, scene.world().sky);
-    const auto settle = [&](Vector3 eye) { for (int f = 0; f < 60; ++f) gi.update(scene, env, &state, scene.world().sky, eye, {}, 6.0f); };
+    const auto settle = [&](Vector3 eye) { // until every probe is lit and its bounces have died down
+        for (int f = 0; f < 600 && (f < 3 || gi.stats().dirty > 0); ++f) gi.update(scene, env, &state, scene.world().sky, eye, {}, 6.0f);
+        gi.update(scene, env, &state, scene.world().sky, eye, {}, 6.0f); // uploads the last of it
+    };
 
     // Far flicker: points 9+ m from the camera; the camera moves one fine cell along x without the coarse window moving.
     std::vector<Vector3> far, up;

@@ -13,7 +13,18 @@ float giCoverage(int l, vec3 p) {
     vec3 e = (vec3(swaggiProbeDim) * 0.5 - 1.0) - abs(p - giFocus) / swaggiLevelSpacing[l];
     return min(min(e.x, e.y), e.z);
 }
-float giLevelWeight(int l, vec3 p) { return clamp(giCoverage(l, p) / max(swaggiLevelFade, 1e-3), 0.0, 1.0); }
+// Level l's share at p: 1 near the focus, 0 before its box ends. Across it fades with the round distance over
+// swaggiLevelFade cells, so the change of level is no straight line down a wall; up and down it's its own, shorter
+// fade (the windows are few cells tall: a long one left the floor and ceiling around you to the coarse levels).
+// Eased at both ends: a linear ramp shows as a crease.
+// The last level keeps going to its final cell: what follows is only the plain ambient, which knows no walls.
+float giLevelWeight(int l, vec3 p) {
+    float fade = l == swaggiLevelCount - 1 ? min(swaggiLevelFade, 1.0) : swaggiLevelFade;
+    vec3 d = abs(p - giFocus) / swaggiLevelSpacing[l], e = vec3(swaggiProbeDim) * 0.5 - 1.0;
+    float side = clamp((min(e.x, e.z) - length(d.xz)) / max(fade, 1e-3), 0.0, 1.0);
+    float up = clamp((e.y - d.y) / clamp(swaggiLevelFade, 1e-3, 1.0), 0.0, 1.0);
+    return smoothstep(0.0, 1.0, side) * smoothstep(0.0, 1.0, up);
+}
 // 1 where the level has probes around p (fading out over the cell past its box), else 0.
 float giInside(int l, vec3 p) { return clamp(giCoverage(l, p) + 1.0, 0.0, 1.0); }
 

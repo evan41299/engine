@@ -103,6 +103,8 @@ public:
     // After finish():
     [[nodiscard]] const GIPacked& packed() const noexcept { return packed_; }
     [[nodiscard]] const SwagGI::ProbeGrid& grid() const noexcept { return grid_; }
+    /// The moving lights as the probes around them were last re-lit.
+    [[nodiscard]] const std::vector<SwagGI::Light>& litEmitters() const noexcept { return applied_; }
     struct Stats {
         int probes = 0;             // resolved by the last update
         int rays = 0;               // closest-hit rays it cast
@@ -121,7 +123,6 @@ public:
 private:
     void dispatchRoot();
     void run();
-    void markNear(SwagGI::Vec3 centre, float reach);
     void relightEmitters();
     bool pack();
 
@@ -131,6 +132,7 @@ private:
     SwagGI::ProbeGrid grid_;
     SwagGI::TriScene scene_;
     bool built_ = false, sceneDirty_ = false, relight_ = false;
+    bool retrace_ = false; // the next full re-light also re-traces every ray (all geometry changed)
     std::vector<std::shared_ptr<const GIMesh>> static_;
     std::vector<Box> changed_;  // static geometry that moved: re-light the probes near it
     int budget_ = 0;            // probes per update (adaptive, up to the config's maxDirtyPerFrame)

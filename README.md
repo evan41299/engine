@@ -218,9 +218,13 @@ Unreal's material → material instance split, in GLSL:
     of dark bands at the clipmap's edges. *Smoothing* (0.15 s by default) eases what the GPU gets
     toward newly lit probes, so light that changes in steps (a moving glow re-lights its probes every
     half meter) fades instead of popping: the biggest frame-to-frame probe change drops from 21% to 4%
-    in the GI test. A probe that just scrolled in shows at once. The atlas is half floats. Cost
+    in the GI test. A probe that just scrolled in shows at once. The atlas is half floats. Cost before the surface cache
     on 2 cores (Release, Medium, every probe kept dirty): 96 probes × 128 rays a frame, 2.2 ms on
     the workers.
+  - **Surface cache** (SwaGI's `gi.surfaceCache`): static geometry and ray directions don't change, so each ray's hit is
+    kept and the surfaces they hit are lit once and shared. Lights and sky then re-light without casting a probe ray, and
+    the surfaces are lit by the probes too, so light bounces until it dies down. `GIWorker` tells it what changed:
+    `invalidateLighting` (sun, sky, moving glow), `invalidateGeometry` (boxes of what moved), `invalidateAll` (terrain).
   - **Never waits:** if the last update is still running (a burst of probes after something moved),
     the frame goes on with the light as it is and the next update starts when that one's done, so a
     slow update costs latency, not frame time. Probes per update adapt to keep each one near 12 ms,
@@ -256,11 +260,13 @@ Unreal's material → material instance split, in GLSL:
     changes:
     1. Level weights come from the distance to where the probes were centred, not from the window
        edges. The windows jump a cell at a time, so walking up to something used to brighten it in
-       one step; now it fades. The biggest step in the GL test drops from 18.6% to 4.5%.
+       one step; now it fades. Across, the fade follows the round distance and eases at both ends, so no straight
+       band shows down a wall; up and down it's one cell at most, so the floor and ceiling around you stay in
+       the fine level. The biggest step in the GL test is 0.6% (SwaGI's own blend: 6.2%).
     2. A coarse level only hands its doubtful share to a finer level where that one has probes.
        Outside its window, the finer level would just stretch its edge probes, so distant surfaces
        changed whenever the camera moved a cell.
-    3. Past the coarsest window it fades to the plain ambient.
+    3. Past the coarsest window it fades to the plain ambient, over the last cell only: the ambient knows no walls.
 - **Glowing objects cast light:** moving (not Static) MeshRenderers whose material glows are point
   lights at their centres. The lit shader adds their light directly (GGX, no shadows, the 16 that
   matter most per view), and GI bounces it. Intensity is radiance × π r², and the light fades to 0 at

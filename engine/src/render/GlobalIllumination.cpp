@@ -123,6 +123,7 @@ void GlobalIllumination::update(const Scene& scene, const Environment& env, cons
                 l.pos = vec(p.position);
                 l.color = {p.color.x, p.color.y, p.color.z};
                 l.range = p.range;
+                l.radius = p.radius; // as the lit shader: no brighter than at the glowing object's own surface
                 points.push_back(l);
             }
         worker_->setEmitterLights(std::move(points), emitterRange);

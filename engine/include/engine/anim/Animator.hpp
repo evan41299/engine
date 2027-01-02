@@ -4,6 +4,7 @@
 // bone matrices (SkinPose), which the PIECES shader variants skin on the GPU in every pass.
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,6 +30,7 @@ struct Animator {
     bool playOnStart = true;
     float blendTime = 0.2f; ///< s to crossfade when the clip changes
     Moves moves = Moves::Auto; ///< clips from another file: keep this mesh's bone lengths (Auto) or take every move as recorded
+    float lodDistance = 25.0f; ///< m: posed every frame within this of the nearest viewer, every 2nd out to twice it, every 4th past (0: always)
     void fields(Fields& f);
 };
 
@@ -67,14 +69,19 @@ struct SkinPose {
     anim::Pose local;               // per bone, relative to its parent: this frame's pose
     std::vector<Matrix> palette;    // per bone: rest -> now, in model space (what the GPU skins with)
     std::vector<Matrix> bones;      // per bone in model space (sockets, debug)
+    uint8_t interval = 1;           // posed every this many updates (far: 2 or 4); clips still advance every update
     Vector3 min{}, max{};           // model-space bounds of the posed mesh
 };
 
 namespace anim {
 
 /// Poses every Animator's skeleton (Play): advances clips, crossfades, fills SkinPose. `ended(e, clip)`: a clip
-/// that doesn't loop reached its end.
-void update(Scene& scene, float dt, void (*ended)(void* user, entt::entity e, const std::string& clip) = nullptr, void* user = nullptr);
+/// that doesn't loop reached its end. `viewers` (cameras, players): far from all of them, skeletons are posed less
+/// often (Animator::lodDistance); none given: every frame.
+void update(Scene& scene, float dt, void (*ended)(void* user, entt::entity e, const std::string& clip) = nullptr, void* user = nullptr,
+            std::span<const Vector3> viewers = {});
+/// Poses every how many updates at `distance` from the nearest viewer: 1, 2 or 4.
+[[nodiscard]] uint8_t poseInterval(float lodDistance, float distance) noexcept;
 /// Starts a clip on an entity with an Animator (crossfading over `blend` s; < 0: its blendTime). False: no such clip.
 bool play(Scene& scene, entt::entity e, std::string_view clip, float blend = -1.0f);
 void stop(Scene& scene, entt::entity e);

@@ -81,6 +81,8 @@ struct DebrisSettings {
                             ///< they keep falling and bounce on the ground under them) (stage 1; 0: no limit)
     float pulverize = 0.25f;     ///< 0..1: of the loose pieces near the impact, this share turns to dust (smallest first); a fracture asset can set its own
     float pulverizeReach = 0.6f; ///< 0..1: how near: of the way from the impact to the farthest piece knocked loose
+    float passThrough = 0.4f;    ///< m: loose pieces smaller than this don't collide with each other (they still land on everything
+                                 ///< else): far fewer contacts in a pile; bigger ones stack (0: all collide)
     float farDistance = 60.0f;   ///< m from the nearest camera: breaks past this are simplified (0: off)
     float farKeep = 0.5f;        ///< 0.1..1: of the loose pieces of a far break, this share is kept (the rest dust), grown so the
                                  ///< rubble looks as much; all fly without collision (bits), moved every other step

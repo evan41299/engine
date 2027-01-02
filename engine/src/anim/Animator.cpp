@@ -26,6 +26,8 @@ void Animator::fields(Fields& f) {
     f("moves", moves, {.tip = "Clips from another file: Auto keeps this mesh's bone lengths (only rotations, and the hips' moves scaled to its height); "
                               "As recorded takes every move (right when the clip was made on this very skeleton)",
                        .names = moveNames});
+    f("lodDistance", lodDistance, {.min = 0, .max = 500, .tip = "Farther than this from every camera or player, the skeleton is posed every 2nd frame, past twice "
+                                                                "this every 4th (the clip keeps its time). 0: every frame"});
 }
 
 namespace anim {
@@ -116,8 +118,15 @@ void start(const Animator& a, const Skeleton& skel, SkinPose& p, std::string_vie
 
 } // namespace
 
-void update(Scene& scene, float dt, void (*ended)(void*, entt::entity, const std::string&), void* user) {
+uint8_t poseInterval(float lodDistance, float distance) noexcept {
+    if (lodDistance <= 0.0f || distance <= lodDistance) return 1;
+    return distance <= 2.0f * lodDistance ? 2 : 4;
+}
+
+void update(Scene& scene, float dt, void (*ended)(void*, entt::entity, const std::string&), void* user, std::span<const Vector3> viewers) {
     ENG_PROFILE("Animation");
+    static uint32_t frame = 0; // which far skeletons pose this update: staggered by entity
+    ++frame;
     auto& reg = scene.registry();
     std::vector<std::pair<entt::entity, std::string>> finished;
     for (auto [e, a, mr] : reg.view<const Animator, const MeshRenderer>(entt::exclude<Inactive>).each()) {
@@ -131,8 +140,10 @@ void update(Scene& scene, float dt, void (*ended)(void*, entt::entity, const std
             p.started = true;
             if (a.playOnStart && !a.clip.empty() && p.requested.empty()) start(a, *skel, p, a.clip, 0.0f);
         }
-        if (!p.requested.empty()) start(a, *skel, p, std::exchange(p.requested, {}), p.requestedBlend);
+        bool now = false; // pose this update whatever the distance: a clip just started, a Sequencer holding it
+        if (!p.requested.empty()) start(a, *skel, p, std::exchange(p.requested, {}), p.requestedBlend), now = true;
         if (p.sequenceTime >= 0.0f) { // a Sequencer section holds it this frame
+            now = true;
             if (!p.now.clip || p.now.clip->name != p.sequenceClip) p.now = find(a, p, *skel, p.sequenceClip);
             p.now.time = p.sequenceTime, p.fade = 1.0f, p.sequenceTime = -1.0f;
         } else if (p.playing) {
@@ -144,6 +155,15 @@ void update(Scene& scene, float dt, void (*ended)(void*, entt::entity, const std
                 if (p.fade >= 1.0f) p.before = {};
             }
         }
+        // Far from every viewer: posed every 2nd or 4th update (sampling and the palette are the cost; the clip's time
+        // above still moves every update). Never skipped before the first pose, a new clip, or a Sequencer's hold.
+        if (!viewers.empty() && !p.palette.empty() && !now) {
+            const Vector3 at = hierarchy::worldPose(reg, e).position;
+            float near = INFINITY;
+            for (const Vector3& v : viewers) near = std::min(near, Vector3Distance(v, at));
+            p.interval = poseInterval(a.lodDistance, near);
+            if ((frame + entt::to_integral(e)) % p.interval) continue;
+        } else p.interval = 1;
         pose(*skel, p, reg.try_get<BonePose>(e));
     }
     for (auto [e, hand, mr] : reg.view<const BonePose, const MeshRenderer>(entt::exclude<Inactive, Animator>).each()) // posed, playing nothing

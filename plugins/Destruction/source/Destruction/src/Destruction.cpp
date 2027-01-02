@@ -73,6 +73,7 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
     s.pulverize = std::clamp(j.value("pulverize", s.pulverize), 0.0f, 1.0f);
     s.pulverizeReach = std::clamp(j.value("pulverizeReach", s.pulverizeReach), 0.0f, 1.0f);
     s.physicsBudget = std::clamp(j.value("physicsBudget", s.physicsBudget), 0.0f, 100.0f);
+    s.passThrough = std::clamp(j.value("passThrough", s.passThrough), 0.0f, 10.0f);
     s.farDistance = std::clamp(j.value("farDistance", s.farDistance), 0.0f, 10000.0f);
     s.farKeep = std::clamp(j.value("farKeep", s.farKeep), 0.1f, 1.0f);
 
@@ -83,7 +84,7 @@ std::string DebrisSettings::toJson() const {
     return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces},
                 {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"stillAfter", stillAfter}, {"drawInAreas", drawInAreas}, {"breakBudget", breakBudget}, {"shadowCascades", shadowCascades}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
                 {"dust", dust}, {"dustAmount", dustAmount}, {"dustSize", dustSize}, {"crumbleTime", crumbleTime}, {"maxBodies", maxBodies}, {"pulverize", pulverize}, {"dustTint", dustTint},
-                {"pulverizeReach", pulverizeReach}, {"physicsBudget", physicsBudget}, {"farDistance", farDistance}, {"farKeep", farKeep}}.dump();
+                {"pulverizeReach", pulverizeReach}, {"physicsBudget", physicsBudget}, {"farDistance", farDistance}, {"farKeep", farKeep}, {"passThrough", passThrough}}.dump();
 }
 
 namespace destruction {
@@ -518,6 +519,7 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
                       .friction = src.friction,
                       .restitution = std::min(src.restitution, debris_.bounce),
                       .hitEvents = g.pieces.size() > 1,
+                      .debris = single && size < debris_.passThrough / std::max(quality_, 0.5f), // small: blind to other debris (the wrangler widens it)
                       .sleepSpeed = g.anchored ? 0.0f : 0.15f, // debris settles (and so goes still) sooner than Box3D's 5 cm/s
                       .linearDamping = g.anchored ? 0.0f : debris_.settle * 0.5f,
                       .angularDamping = g.anchored ? 0.0f : debris_.settle,

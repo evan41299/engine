@@ -495,6 +495,10 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     edit |= ImGui::SliderFloat("Pulverize Reach", &s.pulverizeReach, 0.0f, 1.0f, "%.2f");
     finished();
     ImGui::SetItemTooltip("How near the impact: of the way out to the farthest piece knocked loose");
+    edit |= ImGui::SliderFloat("Pass Through", &s.passThrough, 0.0f, 2.0f, s.passThrough > 0.0f ? "under %.2f m" : "off");
+    finished();
+    ImGui::SetItemTooltip("Loose pieces smaller than this don't collide with each other (they still land on the ground, walls and\n"
+                          "bigger pieces): a pile's contacts, most of the physics cost, drop a lot. Bigger pieces stack. 0: all collide");
     edit |= ImGui::SliderFloat("Far Distance", &s.farDistance, 0.0f, 300.0f, s.farDistance > 0.0f ? "%.0f m" : "off");
     finished();
     ImGui::SetItemTooltip("Breaks farther than this from every camera are simplified (Far Keep), and far bodies are the first\n"

@@ -115,13 +115,14 @@ void GameSession::frame(float dt) {
     if (running_) {
         run(game::Phase::Frame, dt);
         seq::update(scene_, dt, [&](entt::entity e) { scripts_.entityEvent(e, "sequenceEnd"); }); // when me.sequenceEnd
+        const std::vector<Vector3> viewers = streamingSources(); // far skeletons pose less often
         anim::update( // after the Sequencer: its clip sections hold poses this frame
             scene_, dt,
             [](void* self, entt::entity e, const std::string& clip) {
                 const ScriptValue name{clip};
                 static_cast<GameSession*>(self)->scripts_.entityEvent(e, "animationEnd", {&name, 1}); // when me.animationEnd(clip)
             },
-            this);
+            this, viewers);
     }
     particles::update(scene_.registry(), dt); // visual only: per frame, after systems moved things
     effects::update(scene_, dt);              // particle systems start their emitters at their delays

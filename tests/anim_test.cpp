@@ -1,6 +1,7 @@
 // Skeletal animation with no GPU: skeletons and clips from glTF, the mannequin's names, sampling, crossfades,
 // retargeting by name, the Animator in a Scene (play, end events, Sequencer holds, bone sockets).
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -198,6 +199,31 @@ void animator() {
     check(std::abs(p->bones[static_cast<size_t>(pelvis)].m13 - (0.95f + 0.5f / 1.2f)) < 0.01f, "a Sequencer clip section poses it at once (retargeted from the pack)");
     tick(0.1f);
     check(p->now.clip->name == "Jump" && std::abs(p->now.time - 0.45f) < 1e-4f, "...and holds it for the frame");
+
+    // Far from every viewer: posed every 2nd / 4th update, the clip's time still moving every update.
+    check(anim::poseInterval(25, 10) == 1 && anim::poseInterval(25, 40) == 2 && anim::poseInterval(25, 80) == 4 && anim::poseInterval(0, 900) == 1,
+          "animation LOD: every frame near, every 2nd out to twice Lod Distance, every 4th past (0: always)");
+    a.loop = true;
+    (void)anim::play(scene, e, "Walk", 0.0f);
+    tick(0.0f);
+    const Vector3 far[] = {{0, 0, 100}};
+    int posed = 0;
+    for (int i = 0; i < 8; ++i) {
+        const std::vector<Matrix> before = p->palette;
+        anim::update(scene, 0.05f, nullptr, nullptr, far);
+        posed += std::memcmp(before.data(), p->palette.data(), before.size() * sizeof(Matrix)) != 0 ? 1 : 0;
+    }
+    const float walked = p->now.time;
+    const unsigned farInterval = p->interval;
+    const Vector3 near[] = {{0, 0, 3}};
+    int nearPosed = 0;
+    for (int i = 0; i < 4; ++i) {
+        const std::vector<Matrix> before = p->palette;
+        anim::update(scene, 0.05f, nullptr, nullptr, near);
+        nearPosed += std::memcmp(before.data(), p->palette.data(), before.size() * sizeof(Matrix)) != 0 ? 1 : 0;
+    }
+    std::printf("     100 m off: posed %d of 8 updates (interval %u); 3 m off: %d of 4\n", posed, farInterval, nearPosed);
+    check(posed == 2 && farInterval == 4 && std::abs(walked - 0.4f) < 1e-3f && nearPosed == 4, "...its clip keeping time, posed every update again up close");
 
     scene.registry().get<TransformComponent>(e).position = {10, 0, 0};
     Matrix hand;

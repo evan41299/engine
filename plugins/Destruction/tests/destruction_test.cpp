@@ -941,9 +941,12 @@ int main() {
         bench("fade after 3 s", debris(DebrisSettings::Keep::Fade, 3, 1, 0));
         DebrisSettings now; // the project defaults: Max Bodies, Pulverize, the wrangler at 10 ms
         now.keep = DebrisSettings::Keep::Stay, now.maxPieces = 0;
-        bench("defaults: 250 bodies, pulverize 0.25, 10 ms", now);
-        now.physicsBudget = 4.0f;
-        bench("...wrangler at 4 ms", now);
+        now.physicsBudget = 0.0f, now.passThrough = 0.0f;
+        bench("defaults, no wrangler, all collide", now);
+        now.passThrough = 0.4f;
+        bench("...pieces under 0.4 m pass through", now);
+        now.physicsBudget = 10.0f;
+        bench("defaults (wrangler at 10 ms)", now);
         return 0;
     }
     destruction::registerTypes();

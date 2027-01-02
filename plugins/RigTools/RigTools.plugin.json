@@ -1,0 +1,13 @@
+{
+  "name": "RigTools",
+  "version": "1.0",
+  "description": "Rig characters: the Rig Editor places markers (chin, groin, wrists, elbows, knees) on a mesh, builds the Unreal mannequin's skeleton inside it and skins it (bone heat), writing a rigged .glb that plays mannequin clips. Import turns (up, facing, scale) too.",
+  "category": "Animation",
+  "author": "Engine",
+  "enabledByDefault": true,
+  "dependencies": [],
+  "modules": [
+    {"name": "RigTools", "type": "runtime"},
+    {"name": "RigToolsEditor", "type": "editor"}
+  ]
+}

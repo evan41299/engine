@@ -56,6 +56,7 @@ add_library(engine STATIC
     src/assets/Gltf.cpp
     src/assets/ModelImport.cpp
     src/anim/AnimAsset.cpp
+    src/anim/AnimSave.cpp
     src/anim/Animator.cpp
     src/anim/Mannequin.cpp
     src/anim/Skeleton.cpp

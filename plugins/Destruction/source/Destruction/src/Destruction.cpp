@@ -73,6 +73,8 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
     s.pulverize = std::clamp(j.value("pulverize", s.pulverize), 0.0f, 1.0f);
     s.pulverizeReach = std::clamp(j.value("pulverizeReach", s.pulverizeReach), 0.0f, 1.0f);
     s.physicsBudget = std::clamp(j.value("physicsBudget", s.physicsBudget), 0.0f, 100.0f);
+    s.farDistance = std::clamp(j.value("farDistance", s.farDistance), 0.0f, 10000.0f);
+    s.farKeep = std::clamp(j.value("farKeep", s.farKeep), 0.1f, 1.0f);
 
     return s;
 }
@@ -81,7 +83,7 @@ std::string DebrisSettings::toJson() const {
     return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces},
                 {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"stillAfter", stillAfter}, {"drawInAreas", drawInAreas}, {"breakBudget", breakBudget}, {"shadowCascades", shadowCascades}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
                 {"dust", dust}, {"dustAmount", dustAmount}, {"dustSize", dustSize}, {"crumbleTime", crumbleTime}, {"maxBodies", maxBodies}, {"pulverize", pulverize}, {"dustTint", dustTint},
-                {"pulverizeReach", pulverizeReach}, {"physicsBudget", physicsBudget}}.dump();
+                {"pulverizeReach", pulverizeReach}, {"physicsBudget", physicsBudget}, {"farDistance", farDistance}, {"farKeep", farKeep}}.dump();
 }
 
 namespace destruction {
@@ -253,8 +255,10 @@ struct Stopwatch {
 
 void DestructionSubsystem::beforePhysicsStep(float) {
     stepStart_ = std::chrono::steady_clock::now(); // to the end of afterPhysicsStep: the step and its breaking (the wrangler)
+    ++steps_;
+    if (!viewersNext_.empty()) viewers_.swap(viewersNext_), viewersNext_.clear();
     timing_.breakMs = timing_.structureMs = 0.0, timing_.breaks = timing_.bodies = timing_.bits = 0;
-    timing_.pulverized = timing_.demoted = 0;
+    timing_.pulverized = timing_.demoted = timing_.farDropped = 0;
     if (!waiting_.empty()) breakWaiting(); // what didn't fit in the last steps' budget, first
     // Destructibles report their hard hits (bodies made since the last step), and their pieces are ready.
     auto& reg = scene_.registry();
@@ -479,11 +483,24 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
         for (size_t k = 0; k < count; ++k) dust[near[k].second] = 1;
         timing_.pulverized += static_cast<uint32_t>(count);
     }
+    // Far (past Far Distance from every camera): Far Keep of the loose pieces, grown to look as much, all bits.
+    const bool far = debris_.farDistance > 0.0f && viewerDistance(point) > debris_.farDistance;
+    const float keep = std::clamp(debris_.farKeep * (0.5f + 0.5f * quality_), 0.1f, 1.0f), grow = std::cbrt(1.0f / keep);
     for (size_t gi = 0; gi < groups.size(); ++gi) {
         const destruction::Group& g = groups[gi];
         if (dust[gi]) continue;
         const bool single = g.loose && !g.anchored && g.pieces.size() == 1;
         const float size = single ? sizeOf(g.pieces[0]) : INFINITY;
+        if (single && far) {
+            if (static_cast<float>((g.pieces[0] * 2654435761u) % 1000u) / 1000.0f >= keep) { // stable per piece
+                ++timing_.farDropped;
+                continue;
+            }
+            const entt::entity bit = spawnBit(src, g.pieces[0], toWorld(f.geometry.pieces[g.pieces[0]].center), pose.rotation, Vector3Scale(scale, grow), v0, w0, com0,
+                                              point, into, kick, push);
+            reg.get<DebrisBit>(bit).far = true;
+            continue;
+        }
         if (size < debris_.tinySize) continue;
         if (size < lim.smallSize) {
             spawnBit(src, g.pieces[0], toWorld(f.geometry.pieces[g.pieces[0]].center), pose.rotation, scale, v0, w0, com0, point, into, kick, push);
@@ -630,12 +647,12 @@ void DestructionSubsystem::demote(entt::entity e) {
     scene_.destroy(e);
 }
 
-void DestructionSubsystem::moveBits(float dt) {
+void DestructionSubsystem::moveBits(float step) {
     auto& reg = scene_.registry();
     for (auto [e, b, t] : reg.view<DebrisBit, TransformComponent>().each()) {
         // What it landed on (or was falling towards) can go: rubble fading, a chunk breaking. Look again now and then
         // (staggered), and fall on to whatever's under it now.
-        if ((b.recheck -= dt) <= 0.0f) {
+        if ((b.recheck -= step) <= 0.0f) {
             b.recheck = 0.4f + 0.2f * static_cast<float>(entt::to_integral(e) % 8) / 8.0f;
             const auto hit = scene_.physics().raycast(toPhys(Vector3Add(t.position, {0, b.radius, 0})), {0, -60.0f, 0});
             const float ground = hit ? hit->point.y : t.position.y - 60.0f;
@@ -643,6 +660,12 @@ void DestructionSubsystem::moveBits(float dt) {
             b.ground = ground;
         }
         if (b.resting) continue;
+        float dt = step;
+        if (b.far) { // far: every other step, the two steps' time in one
+            b.owed += step;
+            if ((steps_ + entt::to_integral(e)) & 1u) continue;
+            dt = b.owed, b.owed = 0.0f;
+        }
         b.velocity.y -= 9.81f * dt;
         t.position = Vector3Add(t.position, Vector3Scale(b.velocity, dt));
         if (const float w = Vector3Length(b.spin); w > 1e-3f)
@@ -702,7 +725,8 @@ void DestructionSubsystem::fade(float dt) {
     if (lim.bodies > 0) {
         std::vector<std::pair<float, entt::entity>> byAge;
         for (auto [e, c, body] : reg.view<const DebrisChunk, const PhysicsBody>(entt::exclude<DebrisBit>).each())
-            if (!c.anchored && !c.still) byAge.emplace_back(c.born, e);
+            if (!c.anchored && !c.still) // far from every camera: first to go (as if oldest)
+                byAge.emplace_back(debris_.farDistance > 0.0f && viewerDistance(reg.get<TransformComponent>(e).position) > debris_.farDistance ? c.born - 1e6f : c.born, e);
         if (byAge.size() > lim.bodies) {
             std::ranges::sort(byAge);
             const size_t extra = byAge.size() - lim.bodies;
@@ -791,7 +815,14 @@ void DestructionSubsystem::materialsUsed(std::vector<MaterialUse>& out) const {
     for (auto [e, d, mr] : scene_.registry().view<const Destructible, const MeshRenderer>().each()) out.push_back({mr.material, MaterialVariant::Pieces});
 }
 
+float DestructionSubsystem::viewerDistance(Vector3 at) const {
+    float d = viewers_.empty() ? 0.0f : INFINITY; // no camera yet (tests, the first frame): near
+    for (const Vector3& v : viewers_) d = std::min(d, Vector3Distance(v, at));
+    return d;
+}
+
 void DestructionSubsystem::collectDraws(const DrawRequest& view, std::vector<SubsystemDraw>& out) {
+    if (view.pixelAngle > 0.0f && viewersNext_.size() < 8) viewersNext_.push_back(view.viewer); // camera views (not shadow or probe passes)
     if (wrecks_.empty() || !view.movableMeshes) return;
     ENG_PROFILE("Destruction: Draws");
     timing_.drawsMs = 0.0;

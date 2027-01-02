@@ -777,6 +777,39 @@ void blastPulverizes() {
     check(before > 10 && dust > 0 && w.sub->loosePieces() == before - dust, "a blast pulverizes a share of the loose pieces near it");
 }
 
+/// Far Distance: a break far from every camera keeps Far Keep of its loose pieces, grown, all bits (no bodies).
+void farBreaks() {
+    const auto smash = [](float cameraAt) {
+        World w;
+        DebrisSettings d = exact();
+        d.farDistance = 50.0f, d.farKeep = 0.5f, d.smallSize = d.tinySize = 0.0f;
+        w.sub->setDebris(d);
+        FractureAsset asset;
+        asset.settings.pieces = 24;
+        (void)w.sub->library().buildFrom("crate", asset, box({0.5f, 0.5f, 0.5f}));
+        auto& reg = w.scene.registry();
+        const entt::entity crate = w.body("Crate", {0, 0.5f, 0}, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Dynamic, 100.0f);
+        reg.emplace<MeshRenderer>(crate);
+        reg.emplace<Destructible>(crate, Destructible{.asset = "crate", .strength = 50.0f, .spread = 1.0f, .anchor = Destructible::Anchor::None, .effect = ""});
+        std::vector<SubsystemDraw> draws;
+        w.sub->collectDraws(DrawRequest{{cameraAt, 2, 0}, true, true, 1.0f, 0.001f}, draws); // a camera, seen by the next step
+        w.steps(2);
+        (void)w.sub->damage(crate, {0, 0.5f, 0.5f}, 20000.0f);
+        size_t bodies = 0, bits = 0, far = 0;
+        for (auto [e, c] : reg.view<const DebrisChunk>().each()) {
+            if (c.anchored) continue;
+            reg.all_of<DebrisBit>(e) ? ++bits : ++bodies;
+            if (const auto* b = reg.try_get<DebrisBit>(e); b && b->far) ++far;
+        }
+        return std::tuple{bodies, bits, far, w.sub->timing().farDropped};
+    };
+    const auto [nb, nbits, nfar, ndrop] = smash(10.0f);
+    const auto [fb, fbits, ffar, fdrop] = smash(200.0f);
+    std::printf("     24 pieces, camera 10 m off: %zu bodies %zu bits; 200 m off: %zu bodies, %zu bits (%zu far), %u left out\n", nb, nbits, fb, fbits, ffar, fdrop);
+    check(nfar == 0 && ndrop == 0 && nb + nbits > 16, "near a camera: every piece");
+    check(fb == 0 && ffar == fbits && fdrop > 4 && fbits + fdrop == nb + nbits, "far from every camera: about half the pieces, all far bits");
+}
+
 void bomb() {
     World w;
     FractureAsset asset;
@@ -933,6 +966,7 @@ int main() {
     stagesAndWrangler();
     bitsFallWhenUnsupported();
     blastPulverizes();
+    farBreaks();
     bomb();
     sledgehammer();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

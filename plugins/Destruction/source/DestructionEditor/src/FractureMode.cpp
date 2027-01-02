@@ -495,6 +495,14 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     edit |= ImGui::SliderFloat("Pulverize Reach", &s.pulverizeReach, 0.0f, 1.0f, "%.2f");
     finished();
     ImGui::SetItemTooltip("How near the impact: of the way out to the farthest piece knocked loose");
+    edit |= ImGui::SliderFloat("Far Distance", &s.farDistance, 0.0f, 300.0f, s.farDistance > 0.0f ? "%.0f m" : "off");
+    finished();
+    ImGui::SetItemTooltip("Breaks farther than this from every camera are simplified (Far Keep), and far bodies are the first\n"
+                          "to lose collision when over Max Bodies. 0: off");
+    edit |= ImGui::SliderFloat("Far Keep", &s.farKeep, 0.1f, 1.0f, "%.2f");
+    finished();
+    ImGui::SetItemTooltip("Of a far break's loose pieces, this share is kept, grown to look as much (0.5: half the pieces, each 1.26x);\n"
+                          "the rest are dust. They fly without collision, moved every other physics step");
 
     ImGui::SeparatorText("Debris");
     int keep = static_cast<int>(s.keep);

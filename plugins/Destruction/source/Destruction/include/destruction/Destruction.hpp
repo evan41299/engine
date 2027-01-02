@@ -65,7 +65,9 @@ struct DebrisBit {
     Vector3 velocity{}, spin{};
     float ground = 0.0f, radius = 0.05f;
     float recheck = 0.0f; // s until the ground under it is looked up again (what it landed on may be gone: fading rubble)
+    float owed = 0.0f;    // far: time not yet moved (far bits move every other step)
     bool resting = false;
+    bool far = false;     // broken past Far Distance: moved at half rate
 };
 
 /// Project Settings > Destruction (project.json settings.plugins.Destruction).
@@ -79,6 +81,9 @@ struct DebrisSettings {
                             ///< they keep falling and bounce on the ground under them) (stage 1; 0: no limit)
     float pulverize = 0.25f;     ///< 0..1: of the loose pieces near the impact, this share turns to dust (smallest first); a fracture asset can set its own
     float pulverizeReach = 0.6f; ///< 0..1: how near: of the way from the impact to the farthest piece knocked loose
+    float farDistance = 60.0f;   ///< m from the nearest camera: breaks past this are simplified (0: off)
+    float farKeep = 0.5f;        ///< 0.1..1: of the loose pieces of a far break, this share is kept (the rest dust), grown so the
+                                 ///< rubble looks as much; all fly without collision (bits), moved every other step
     float physicsBudget = 10.0f; ///< ms: the physics wrangler lowers destruction quality while a physics step (with breaking) takes longer (0: off)
     float smallSize = 0.2f;  ///< m: loose pieces smaller than this fly without collision (no body: cheap, they land on the ground below)
     float tinySize = 0.06f;  ///< m: loose pieces smaller than this are gone with the dust (never spawned)
@@ -142,7 +147,7 @@ public:
     struct Timing {
         double breakMs = 0.0, structureMs = 0.0, drawsMs = 0.0;
         uint32_t breaks = 0, bodies = 0, bits = 0;
-        uint32_t pulverized = 0, demoted = 0; // this step: pieces turned to dust on breaking; bodies made bits (over Max Bodies)
+        uint32_t pulverized = 0, demoted = 0, farDropped = 0; // farDropped: pieces of far breaks left out (Far Keep) // this step: pieces turned to dust on breaking; bodies made bits (over Max Bodies)
         double stepMs = 0.0;                  // a physics step with its breaking, smoothed (what the wrangler watches)
     };
     /// The physics wrangler's destruction quality: 1 as set, down to kMinQuality while steps run over Physics Budget
@@ -185,6 +190,9 @@ private:
 
     FractureLibrary library_;
     float quality_ = 1.0f;
+    uint64_t steps_ = 0;
+    std::vector<Vector3> viewers_, viewersNext_; // the cameras drawn last frame (Far Distance is from the nearest)
+    [[nodiscard]] float viewerDistance(Vector3 at) const;
     std::chrono::steady_clock::time_point stepStart_{};
     DebrisSettings debris_;
     Structures structures_;

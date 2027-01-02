@@ -4,11 +4,14 @@
 #include <string>
 #include <vector>
 
+#include <entt/entity/registry.hpp>
+
 #include <nlohmann/json.hpp>
 
 #include <engine/scene/Sequence.hpp>
 
 struct EditorContext;
+class PoseEditing;
 
 namespace editor {
 
@@ -45,6 +48,9 @@ public:
     [[nodiscard]] float time() const noexcept { return time_; }
     void setTime(float t);
     bool autoKey = false;
+    PoseEditing* pose = nullptr; ///< the viewport's pose tools (the toolbar's Pose button turns them on)
+    /// A pose tool changed a BonePose property: keyed at the playhead (Auto-key or not: posing is animating here).
+    void keyPose(EditorContext& ctx, entt::entity e, const std::string& property, const nlohmann::json& before, const nlohmann::json& after);
     bool lockCamera = true; // look through the camera cut track's camera (piloting it)
     bool save(EditorContext& ctx);
 
@@ -93,6 +99,7 @@ private:
     void addTrackMenu(EditorContext& ctx);
     void keyStrip(EditorContext& ctx);
     void timeline(EditorContext& ctx);
+    void poseTools(EditorContext& ctx);
 
     std::string key_;
     eng::seq::Sequence seq_;
@@ -112,6 +119,9 @@ public:
 private:
     std::vector<std::string> collapsed_; // groupKey()s of folded entity / component rows
     std::string status_;
+    // Bake
+    std::string bakeName_ = "Baked", bakePack_;
+    bool bakeRootMotion_ = false;
 };
 
 } // namespace editor

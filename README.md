@@ -1111,7 +1111,36 @@ weighted bones a vertex, so no second set of variants per material (half the sha
   `anim::load/cached` (skeletons and clips from a file).
 - **Demo:** `models/Dummy.glb` (a blocky placeholder rigged to the mannequin's names: Idle, Walk, Wave) and
   `models/DummyMoves.glb` (an animation pack on a 1.2x taller skeleton: Jump), made by `tools/gen_mannequin.py`.
-  RigTools (a plugin, next) will author and auto-rig real characters.
+
+### Rigging (RigTools plugin)
+
+**Window > Rig Editor** (or double-click a `.rig.json`): pick a character mesh (glTF, Y up, facing +Z, arms out in
+an A or T pose; turn it in the Import tab if not).
+
+- **Auto Rig:** eight markers, as Mixamo's: chin, groin, wrists, elbows, knees. Pick one and click the body: it
+  goes in the middle of the limb under the mouse (not on the skin); Mirror places the other side too, and the next
+  marker is picked. **Guess All** places every marker from the body's proportions, so it's usually a few nudges.
+  The skeleton it will build shows over the mesh as you go. **Rig** places the mannequin's 89 bones inside the body
+  (slice centres; fingers from the hand's reach), skins it by bone heat (heat diffusion over the surface from each
+  bone, so weights don't jump gaps between arm and torso; Stiffness: sharper or softer joints) and writes
+  `<model>_Rigged.glb` (the markers stay in `<model>.rig.json`). A few seconds for a 30k-vertex body.
+- **Try:** the rigged mesh playing clips from any file on the mannequin's skeleton.
+- **Import:** the model's `.import.json` (Z up, turn, scale).
+
+### Posing and baking (Sequencer)
+
+The Sequencer's **Pose** button turns on pose tools in the viewport (Unreal's Control Rig, FK + two-bone IK): the
+selected character's skeleton shows; click a joint to pick its bone and turn it with the gizmo. **Move / IK**
+drags hands and feet instead (the arm or leg follows, the hand keeps its angle) and moves the hips or root. Each
+change goes into the character's **BonePose** (bones set over whatever its clip does, by Weight) and is keyed at
+the playhead as a rotation / translation track (`bones.hand_r.rotation`), Auto-key or not. Esc lets go of the
+bone; Delete puts it back to the clip. **Key Pose** keys every posed bone as it is.
+
+**Bake...** records what the selected character does over the sequence (clip sections, the posed tracks, and
+with *Root motion* its own movement into the root bone) into a clip in an animation pack (`animations/<sequence>.glb`,
+added beside its other clips or replacing one of the same name; a model file is never overwritten). Channels
+that never leave the rest pose are left out and keys their neighbours give back dropped. Point an Animator's
+Animations at the pack to play it. C++: `anim::bake`, `anim::addToPack`.
 
 ## Particles
 

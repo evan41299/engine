@@ -3,6 +3,8 @@
 #include "Hiding.hpp"
 #include "sequencer/Sequencer.hpp"
 #include "EditorLayer.hpp"
+
+#include <engine/anim/Animator.hpp>
 #include "Keymap.hpp"
 #include "ModelMaterial.hpp"
 #include "engine/scene/CameraLens.hpp"
@@ -163,6 +165,10 @@ void EditorLayer::onAttach(Application& app) {
         ctx_->openPanel("Sequencer");
     };
     // Undo steps and the unsaved-changes check see the level without the Sequencer's preview.
+    sequencer_.pose = &pose_;
+    pose_.onPosed = [this](entt::entity e, const std::string& property, const nlohmann::json& before, const nlohmann::json& after) {
+        sequencer_.keyPose(*ctx_, e, property, before, after);
+    };
     actions_->beforeSnapshot = [this] { sequencer_.restoreScene(*ctx_); };
     actions_->afterSnapshot = [this] { sequencer_.reapply(*ctx_); };
     actions_->afterRestore = [this] { sequencer_.sceneReplaced(); };
@@ -641,6 +647,7 @@ void EditorLayer::onUpdate(float dt) {
     if (coop_) coopUpdate(dt);
     else gamepad(dt);
     sequencer_.update(*ctx_, dt, *workspace_->open("Sequencer") && !playing()); // before the pilot: a camera cut can take the view
+    if (!playing()) eng::anim::refresh(*scene_); // rigged characters posed as the Sequencer / BonePose has them (Play: GameSession)
     updatePilot();
     editor::syncHidden(*ctx_, playing()); // after undo/redo (entities remade), and off during Play
     // The editor's time-of-day preview (in Play the scene's fixed step moves the sky: it's game state).
@@ -758,6 +765,7 @@ void EditorLayer::shortcuts() {
     if (km::pressed("edit.paste")) actions_->paste();
     if (km::pressed("edit.duplicate")) actions_->duplicate();
     if (!playing() && splines_.keys(*scene_)) return actions_->commit(); // Delete / Esc on a selected spline point
+    if (!playing() && pose_.keys(*scene_)) return actions_->commit();    // ...on a picked bone
     if (km::pressed("edit.delete")) actions_->remove();
     if (km::pressed("edit.selectNone")) ctx_->selection.clear();
     if (km::pressed("edit.group")) actions_->group();
@@ -1091,8 +1099,10 @@ void EditorLayer::drawViewport() {
                 const Workspace::Prefs& sp = workspace_->prefs();
                 const bool splineKeys = !camera_.capturingMouse() && !ImGui::GetIO().WantTextInput;
                 splineUsed = splines_.frame(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered, splineKeys, sp.snap, sp.snapMove);
+                splineUsed |= pose_.frame(*scene_, ctx_->selection, renderCam_, {min.x, min.y}, {size.x, size.y}, imageHovered && !splineUsed);
             }
-            if (!placement_.active() && (playing() || mode().gizmo()) && (playing() || !splines_.pointSelected())) drawGizmo({min.x, min.y}, {size.x, size.y});
+            if (!placement_.active() && (playing() || mode().gizmo()) && (playing() || (!splines_.pointSelected() && !pose_.boneSelected())))
+                drawGizmo({min.x, min.y}, {size.x, size.y});
 
             // Time of day, top-right of the viewport (when the level has a sky).
             bool overOverlay = false;

@@ -1,6 +1,7 @@
-# Next: RigTools plugin
+# RigTools plugin: status
 
-Native skeletal meshes are in (engine/anim, README "Skeletal animation"). RigTools is the authoring side, as a plugin.
+Done: Rig Editor (markers -> mannequin skeleton -> bone heat -> rigged .glb, Try, Import), Sequencer pose tools
+(FK, two-bone IK, BonePose tracks) and baking into animation packs. Open items below.
 
 ## Scope
 - **Skeleton templates:** the Unreal mannequin (engine/anim/Mannequin.hpp) first; bone axes matched to UE's so

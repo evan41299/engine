@@ -17,6 +17,7 @@
 
 #include <engine/assets/AssetManager.hpp>
 #include <engine/core/Application.hpp>
+#include <engine/anim/Animator.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Scene.hpp>
@@ -32,6 +33,7 @@
 #include "EditActions.hpp"
 #include "modeling/EditMesh.hpp"
 #include "modeling/ModelingMode.hpp"
+#include "PoseEditing.hpp"
 #include "SelectionMode.hpp"
 #include "PadModes.hpp"
 #include "Keymap.hpp"
@@ -1043,6 +1045,65 @@ void keymapTest() {
     std::filesystem::remove(file);
 }
 
+/// Posing in the viewport (PoseEditing) and keying it (Sequencer::keyPose): the Demo's dummy.
+void posing() {
+    AssetManager assets(ENGINE_DEMO_ASSETS);
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    AudioEngine audio(AudioEngine::Output::Offline);
+    Input input;
+    ScriptSystem scripts(defaultAssetRoot(), input, audio);
+    EditorContext ctx{scene, scripts, {}, entt::null, {}, nullptr, {}, {}, {}, {}, nullptr, {}, {}, {}, {}, {}, {}, entt::null, {}, {}, {}};
+    const entt::entity hero = scene.create("Hero");
+    reg.emplace<MeshRenderer>(hero).model = assets.model("models/Dummy.glb");
+    ctx.selection.set(hero);
+    PoseEditing pose;
+    pose.enabled = true;
+    const Camera3D cam{{0, 1.2f, 4}, {0, 1.0f, 0}, {0, 1, 0}, 45, CAMERA_PERSPECTIVE};
+    ImGuiIO& io = ImGui::GetIO();
+    const auto frame = [&] {
+        ImGui::NewFrame();
+        ImGuizmo::BeginFrame();
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize({800, 600});
+        ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoInputs);
+        pose.frame(scene, ctx.selection, cam, {0, 0}, {800, 600}, true);
+        ImGui::End();
+        ImGui::Render();
+    };
+    frame();
+    const SkinPose* p = reg.try_get<SkinPose>(hero);
+    check(p && p->bones.size() == 89, "Pose on: the selected rigged character is posed outside Play (its skeleton shows)");
+    const int hand = p->model->skeleton->find("hand_r");
+    const Vector2 at = GetWorldToScreenEx({p->bones[static_cast<size_t>(hand)].m12, p->bones[static_cast<size_t>(hand)].m13, p->bones[static_cast<size_t>(hand)].m14}, cam, 800, 600);
+    io.AddMousePosEvent(at.x, at.y);
+    frame();
+    io.AddMouseButtonEvent(0, true);
+    frame();
+    io.AddMouseButtonEvent(0, false);
+    frame();
+    check(pose.boneSelected() && pose.bone() == "hand_r", "clicking a joint picks its bone (its gizmo replaces the entity's)");
+
+    editor::Sequencer sq;
+    sq.open(ctx, "sequences/__pose.sequence.json");
+    sq.sequence().length = 1.0f;
+    sq.update(ctx, 0.0f, true);
+    sq.setTime(1.0f);
+    sq.update(ctx, 0.0f, true);
+    const Quaternion up = QuaternionFromAxisAngle({0, 0, 1}, -PI / 2);
+    reg.emplace<BonePose>(hero).bones["upperarm_r"].rotation = up; // as a gizmo drag leaves it
+    sq.keyPose(ctx, hero, "bones.upperarm_r.rotation", nlohmann::json{0, 0, 0, 1}, nlohmann::json{up.x, up.y, up.z, up.w});
+    const auto& tracks = sq.sequence().tracks;
+    check(tracks.size() == 1 && tracks[0].component == "BonePose" && tracks[0].kind == seq::Kind::Quat && tracks[0].keys.size() == 2,
+          "a posed bone is keyed at the playhead (Auto-key or not), a rotation track from where it was");
+    sq.setTime(0.5f);
+    sq.update(ctx, 0.0f, true);
+    const Quaternion mid = reg.get<BonePose>(hero).bones["upperarm_r"].rotation;
+    check(mid.z < -0.1f && mid.z > up.z + 0.1f, "scrubbing plays the pose between its keys");
+    sq.update(ctx, 0.0f, false);
+    std::filesystem::remove(assets.path("sequences/__pose.sequence.json"));
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetTraceLogLevel(LOG_WARNING);
@@ -1071,6 +1132,7 @@ int main() {
         swagAssist();
         padModes(assets);
         keymapTest();
+        posing();
         ImGui::DestroyContext();
     }
     CloseWindow();

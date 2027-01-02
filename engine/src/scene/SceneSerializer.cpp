@@ -1,5 +1,6 @@
 #include "engine/scene/SceneSerializer.hpp"
 
+#include "engine/anim/Animator.hpp"
 #include "engine/game/Interaction.hpp"
 #include "engine/scene/ComponentJson.hpp"
 #include "engine/core/Platform.hpp"
@@ -87,7 +88,7 @@ constexpr Migration kSteps[] = {{1, &entityIds}};
 
 template <class... C>
 struct ComponentList {};
-using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection, Streaming, ParticleEmitter, Light, PostProcess, SequencePlayer>;
+using SerializedComponents = ComponentList<Tag, TransformComponent, MeshRenderer, RigidBody, Collider, Script, CameraComponent, CameraArm, Owner, PlayerStart, PlanarReflection, Streaming, ParticleEmitter, Light, PostProcess, SequencePlayer, BonePose>;
 
 json writeEmitter(const ParticleEmitter& c) {
     using P = ParticleEmitter;
@@ -249,6 +250,30 @@ struct Codec {
     void read(const json& j, PlanarReflection& c) const {
         c.strength = std::clamp(j.value("strength", c.strength), 0.0f, 1.0f);
         c.distortion = std::clamp(j.value("distortion", c.distortion), 0.0f, 0.5f);
+    }
+
+    json write(const BonePose& c) const {
+        json bones = json::object();
+        for (const auto& [name, b] : c.bones) {
+            json j{{"rotation", {b.rotation.x, b.rotation.y, b.rotation.z, b.rotation.w}}};
+            if (b.moved) j["translation"] = {b.translation.x, b.translation.y, b.translation.z};
+            bones[name] = std::move(j);
+        }
+        return {{"weight", c.weight}, {"bones", std::move(bones)}};
+    }
+    void read(const json& j, BonePose& c) const {
+        c.weight = std::clamp(j.value("weight", c.weight), 0.0f, 1.0f);
+        if (const auto bones = j.find("bones"); bones != j.end() && bones->is_object()) {
+            c.bones.clear();
+            for (auto it = bones->begin(); it != bones->end(); ++it) {
+                BonePose::Bone b;
+                if (const auto r = it->find("rotation"); r != it->end() && r->is_array() && r->size() == 4)
+                    b.rotation = {(*r)[0].get<float>(), (*r)[1].get<float>(), (*r)[2].get<float>(), (*r)[3].get<float>()};
+                if (const auto t = it->find("translation"); t != it->end() && t->is_array() && t->size() == 3)
+                    b.moved = true, b.translation = {(*t)[0].get<float>(), (*t)[1].get<float>(), (*t)[2].get<float>()};
+                c.bones[it.key()] = b;
+            }
+        }
     }
 
     json write(const SequencePlayer& c) const {

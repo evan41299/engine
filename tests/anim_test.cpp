@@ -11,6 +11,7 @@
 #include <raymath.h>
 
 #include <engine/anim/AnimAsset.hpp>
+#include <engine/anim/Bake.hpp>
 #include <engine/anim/Animator.hpp>
 #include <engine/anim/Mannequin.hpp>
 #include <engine/assets/AssetManager.hpp>
@@ -24,6 +25,9 @@
 #include <engine/game/Registry.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Scene.hpp>
+#include <engine/scene/ComponentJson.hpp>
+#include <nlohmann/json.hpp>
+#include <engine/scene/Sequence.hpp>
 
 using namespace eng;
 using namespace eng::anim;
@@ -201,6 +205,75 @@ void animator() {
           "bone sockets: where a bone is in the world (its right hand, at -x: facing +z)");
 }
 
+/// Posing by hand (BonePose: the pose tools' and the Sequencer's) and baking a sequence into a clip.
+void poseAndBake() {
+    AssetManager assets{ENGINE_DEMO_ASSETS};
+    Model empty{};
+    empty.transform = MatrixIdentity();
+    const ModelHandle model = assets.addModel("models/Dummy.glb", empty);
+    Scene scene(assets);
+    const entt::entity e = scene.create("Hero");
+    scene.registry().emplace<MeshRenderer>(e).model = model;
+    BonePose& hand = scene.registry().emplace<BonePose>(e);
+    const Quaternion raised = QuaternionFromAxisAngle({0, 0, 1}, -PI / 2); // right arm out and up
+    hand.bones["upperarm_r"].rotation = raised;
+    anim::refresh(scene);
+    const SkinPose* p = scene.registry().try_get<SkinPose>(e);
+    const int arm = p ? p->model->skeleton->find("upperarm_r") : -1;
+    check(p && arm >= 0 && std::abs(QuaternionEquals(p->local[static_cast<size_t>(arm)].r, raised)) == 1, "a BonePose turns its bones (no Animator needed; the editor poses it outside Play)");
+    const auto j = scene_io::componentJson(scene, e, "BonePose");
+    check(j && (*j)["bones"]["upperarm_r"]["rotation"].size() == 4 && seq::kindOf("BonePose", "bones.upperarm_r.rotation", (*j)["bones"]["upperarm_r"]["rotation"]) == seq::Kind::Quat,
+          "...saved as JSON the Sequencer keys (bone rotations are rotation tracks)");
+    hand.weight = 0.5f;
+    anim::refresh(scene);
+    check(std::abs(QuaternionEquals(p->local[static_cast<size_t>(arm)].r, QuaternionSlerp(QuaternionIdentity(), raised, 0.5f))) == 1, "...by Weight over the clip");
+    hand.weight = 1.0f;
+
+    // A sequence that raises the arm over a second and walks the entity 2 m: baked with root motion.
+    seq::Sequence s;
+    s.length = 1.0f, s.fps = 30.0f;
+    seq::Track t;
+    t.target = {scene.idOf(e), {}, "Hero"}, t.component = "BonePose", t.property = "bones.upperarm_r.rotation", t.kind = seq::Kind::Quat;
+    seq::setKey(t, 0.0f, {{0, 0, 0, 1}}, 1.0f / 30.0f, seq::Interp::Linear);
+    seq::setKey(t, 1.0f, {{raised.x, raised.y, raised.z, raised.w}}, 1.0f / 30.0f, seq::Interp::Linear);
+    seq::Track move;
+    move.target = t.target, move.component = "Transform", move.property = "position", move.kind = seq::Kind::Vec3;
+    seq::setKey(move, 0.0f, {{0, 0, 0}}, 1.0f / 30.0f, seq::Interp::Linear);
+    seq::setKey(move, 1.0f, {{0, 0, 2}}, 1.0f / 30.0f, seq::Interp::Linear);
+    s.tracks = {t, move};
+    seq::bind(s, t.target);
+    anim::BakeOptions o;
+    o.name = "Raise", o.rootMotion = true;
+    const anim::Clip clip = anim::bake(scene, e, s, o);
+    const auto has = [&](const char* bone, anim::Path path) {
+        return std::ranges::find_if(clip.channels, [&](const anim::Channel& c) { return c.bone == bone && c.path == path; }) != clip.channels.end();
+    };
+    std::printf("     baked %zu channels over %.2f s\n", clip.channels.size(), clip.duration);
+    check(std::abs(clip.duration - 1.0f) < 1e-4f && has("upperarm_r", anim::Path::Rotation) && has("root", anim::Path::Translation) && !has("calf_l", anim::Path::Rotation),
+          "bake() records what moves (the keyed arm, root motion) and leaves out what rests");
+    const auto arc = std::ranges::find_if(clip.channels, [](const anim::Channel& c) { return c.bone == "upperarm_r"; });
+    check(arc->times.size() < 31 && arc->times.size() >= 2, "...with keys its neighbours give back dropped");
+    const auto skel = scene.registry().get<SkinPose>(e).model->skeleton;
+    anim::Pose half = skel->bind;
+    anim::sample(clip, anim::bind(clip, *skel, anim::Retarget::Animation), 0.5f, half);
+    const int root = skel->find("root");
+    const Quaternion want = QuaternionSlerp(QuaternionIdentity(), raised, 0.5f), got = half[static_cast<size_t>(arm)].r;
+    check(std::abs(got.x * want.x + got.y * want.y + got.z * want.z + got.w * want.w) > 0.9999f &&
+              std::abs(half[static_cast<size_t>(root)].t.z - 1.0f) < 0.01f,
+          "...and plays back as keyed (halfway: the arm halfway up, the root 1 m along)");
+
+    const auto dir = std::filesystem::temp_directory_path() / "eng_bake_test";
+    std::filesystem::remove_all(dir);
+    check(anim::addToPack(dir / "Moves.glb", skel, clip), "baked clips go into an animation pack");
+    anim::Clip other = clip;
+    other.name = "Raise Again";
+    check(anim::addToPack(dir / "Moves.glb", skel, other) && anim::addToPack(dir / "Moves.glb", skel, clip), "...beside the others (the same name replaced)");
+    const anim::Asset pack = anim::load(dir / "Moves.glb");
+    check(pack.clips.size() == 2 && pack.clip("Raise") && pack.skeleton && pack.skeleton->size() == 89, "...which loads back with its skeleton");
+    check(!anim::addToPack(kModels + "Dummy.glb", skel, clip), "a model file isn't overwritten as a pack (its meshes would be lost)");
+    std::filesystem::remove_all(dir);
+}
+
 void scripts() {
     const std::filesystem::path dir = std::filesystem::temp_directory_path() / "eng_anim_scripts";
     std::filesystem::remove_all(dir);
@@ -250,6 +323,7 @@ int main() {
     interpolation();
     boneAxes();
     animator();
+    poseAndBake();
     scripts();
     std::printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

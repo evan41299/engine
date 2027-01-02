@@ -57,6 +57,7 @@ add_library(engine STATIC
     src/assets/ModelImport.cpp
     src/anim/AnimAsset.cpp
     src/anim/AnimSave.cpp
+    src/anim/Bake.cpp
     src/anim/Animator.cpp
     src/anim/Mannequin.cpp
     src/anim/Skeleton.cpp

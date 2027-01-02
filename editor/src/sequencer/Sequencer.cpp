@@ -1,5 +1,10 @@
 #include "Sequencer.hpp"
 
+#include <engine/anim/Animator.hpp>
+#include <engine/anim/Bake.hpp>
+
+#include "PoseEditing.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -127,6 +132,76 @@ void Sequencer::detectEdits(EditorContext& ctx) {
             if (was == b.components.end()) continue;
             diffLeaves(*was, *it, "", [&](const std::string& property, const json& before, const json& after) { keyChange(ctx, b.id, it.key(), property, before, after); });
         }
+    }
+}
+
+void Sequencer::keyPose(EditorContext& ctx, entt::entity e, const std::string& property, const json& before, const json& after) {
+    if (key_.empty() || e == entt::null) return;
+    const bool was = autoKey;
+    autoKey = true;
+    keyChange(ctx, ctx.scene.idOf(e), BonePose::kName, property, before, after);
+    autoKey = was;
+    rebuildBaseline(ctx); // keyed: not an edit to find again
+}
+
+void Sequencer::poseTools(EditorContext& ctx) {
+    if (!pose) return;
+    const bool on = pose->enabled;
+    if (on) ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(60, 120, 190, 255));
+    if (ImGui::Button("Pose")) pose->enabled = !pose->enabled;
+    if (on) ImGui::PopStyleColor();
+    ImGui::SetItemTooltip("Pose the selected rigged character in the viewport (Unreal's Control Rig): click a joint and turn it; every change is keyed "
+                          "at the playhead as a BonePose track. Esc lets go, Delete puts the bone back to its clip");
+    if (!pose->enabled) return;
+    ImGui::SameLine();
+    ImGui::Checkbox("Move / IK", &pose->move);
+    ImGui::SetItemTooltip("Drag hands and feet (the arm / leg follows, two-bone IK) and move the hips or root, instead of turning bones");
+    ImGui::SameLine();
+    auto& reg = ctx.scene.registry();
+    const entt::entity e = ctx.selection.primary();
+    const SkinPose* p = reg.valid(e) ? reg.try_get<SkinPose>(e) : nullptr;
+    const bool rigged = p && p->model && p->model->skeleton;
+    ImGui::BeginDisabled(!rigged);
+    if (ImGui::Button("Key Pose")) // every hand-set bone of the selected character, at the playhead
+        if (const BonePose* hand = reg.try_get<BonePose>(e))
+            for (const auto& [name, b] : hand->bones) {
+                const json r{b.rotation.x, b.rotation.y, b.rotation.z, b.rotation.w};
+                keyPose(ctx, e, "bones." + name + ".rotation", r, r);
+                if (b.moved) {
+                    const json t{b.translation.x, b.translation.y, b.translation.z};
+                    keyPose(ctx, e, "bones." + name + ".translation", t, t);
+                }
+            }
+    ImGui::SetItemTooltip("Key every bone you've posed on the selected character, as it is now");
+    ImGui::SameLine();
+    if (ImGui::Button("Bake...")) {
+        if (bakePack_.empty()) bakePack_ = "animations/" + std::filesystem::path(key_).stem().stem().string() + ".glb";
+        ImGui::OpenPopup("##bake");
+    }
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip(rigged ? "Turn what the selected character does over this sequence (clips, poses) into a clip in an animation pack"
+                                 : "Select a rigged character (a glTF with a skin)");
+    if (ImGui::BeginPopup("##bake")) {
+        char name[128], pack[512];
+        std::snprintf(name, sizeof name, "%s", bakeName_.c_str());
+        std::snprintf(pack, sizeof pack, "%s", bakePack_.c_str());
+        if (ImGui::InputText("Clip", name, sizeof name)) bakeName_ = name;
+        if (ImGui::InputText("Pack", pack, sizeof pack)) bakePack_ = pack;
+        ImGui::SetItemTooltip("The animation pack (.glb) it goes into: added beside its other clips, or replacing one of the same name");
+        ImGui::Checkbox("Root motion", &bakeRootMotion_);
+        ImGui::SetItemTooltip("The character's own movement over the sequence (its Transform track) goes into the root bone");
+        ImGui::TextDisabled("%.2f s at %.0f fps", seq_.length, seq_.fps);
+        if (ImGui::Button("Bake") && rigged) {
+            anim::BakeOptions o;
+            o.name = bakeName_, o.fps = seq_.fps, o.rootMotion = bakeRootMotion_;
+            anim::Clip clip = anim::bake(ctx.scene, e, seq_, o);
+            const size_t channels = clip.channels.size();
+            const bool ok = anim::addToPack(ctx.scene.assets().path(bakePack_), p->model->skeleton, std::move(clip));
+            status_ = ok ? std::format("Baked {} ({} channels) into {}", bakeName_, channels, bakePack_) : "Couldn't write " + bakePack_ + " (a model file? pick a pack)";
+            needApply_ = true; // back to the playhead
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
 }
 
@@ -345,6 +420,8 @@ void Sequencer::toolbar(EditorContext& ctx) {
     ImGui::SameLine(0, 18);
     if (ImGui::Button("+ Track")) ImGui::OpenPopup("##addTrack");
     addTrackMenu(ctx);
+    ImGui::SameLine(0, 18);
+    poseTools(ctx);
     if (!status_.empty()) {
         ImGui::SameLine(0, 18);
         ImGui::TextDisabled("%s", status_.c_str());

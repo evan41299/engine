@@ -27,6 +27,7 @@
 #include "EditorGamepad.hpp"
 #include "PadModes.hpp"
 #include <engine/ui/ConsoleWindow.hpp>
+#include "PoseEditing.hpp"
 #include "SplineEditing.hpp"
 #include "ViewportTools.hpp"
 #include "WindowChrome.hpp"
@@ -112,6 +113,7 @@ private:
     [[nodiscard]] entt::entity hitTest(Vector2 local) const; // entity under a viewport point
     viewport::Picker picker_;
     SplineEditing splines_; // the selected entity's spline points in the viewport
+    PoseEditing pose_;      // the selected character's bones (the Sequencer's Pose tools)
 
     // ---- editor modes (EditorMode.hpp): the toolbar's Mode menu, Shift+1..9 ----
     void setMode(std::string_view name);

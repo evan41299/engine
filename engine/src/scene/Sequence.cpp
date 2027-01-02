@@ -127,6 +127,7 @@ std::optional<Kind> kindOf(std::string_view component, std::string_view property
     if (v.size() == 3) return Kind::Vec3;
     if (v.size() != 4) return std::nullopt;
     if (component == "Transform" && property == "rotation") return Kind::Quat;
+    if (component == "BonePose" && property.ends_with(".rotation")) return Kind::Quat; // a bone turned by hand
     return std::ranges::all_of(v, [](const json& x) { return x.is_number_integer(); }) ? Kind::Color : Kind::Vec4;
 }
 

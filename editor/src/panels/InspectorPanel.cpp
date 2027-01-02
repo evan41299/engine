@@ -22,6 +22,7 @@
 #include <engine/render/MaterialParams.hpp>
 #include <engine/script/ScriptValue.hpp>
 #include <engine/scene/CameraLens.hpp>
+#include <engine/anim/Animator.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Particles.hpp>
@@ -444,6 +445,14 @@ bool editEmitter(EditorContext& ctx, std::span<const entt::entity> sel, Particle
     return changed;
 }
 
+bool editBonePose(BonePose& p) {
+    bool changed = editor::property("weight", [&] { return ui::DragFloat("Weight", &p.weight, 0.01f, 0.0f, 1.0f, "%.2f"); });
+    ImGui::SetItemTooltip("0: the clip as it is, 1: these bones as posed");
+    ImGui::TextDisabled("%zu bone%s posed (Sequencer > Pose to edit)", p.bones.size(), p.bones.size() == 1 ? "" : "s");
+    if (!p.bones.empty() && ImGui::SmallButton("Clear the pose")) p.bones.clear(), changed = true;
+    return changed;
+}
+
 bool editSequencePlayer(EditorContext& ctx, SequencePlayer& p) {
     static constexpr AssetKind kSequences[]{AssetKind::Sequence};
     bool changed = editor::property("sequence", [&] { return editor::assetField("Sequence", p.sequence, {.kinds = kSequences, .none = "(none)"}, ctx.scene.assets()); });
@@ -642,6 +651,7 @@ void inspectorContents(EditorContext& ctx) {
     section<Light>(scene, sel, true, editLight, removed);
     section<PostProcess>(scene, sel, true, [&](PostProcess& v) { return editPostProcess(ctx, v); }, removed);
     section<SequencePlayer>(scene, sel, true, [&](SequencePlayer& p) { return editSequencePlayer(ctx, p); }, removed);
+    section<BonePose>(scene, sel, true, editBonePose, removed);
     section<ParticleEmitter>(scene, sel, true, [&](ParticleEmitter& p) { return editEmitter(ctx, sel, p); }, removed);
     gameComponents(scene, sel);
     if (!editRequest.empty()) ctx.openCode(std::exchange(editRequest, {}), 0);

@@ -19,6 +19,7 @@ add_executable(editor
     src/TransformModal.cpp
     src/SelectionMode.cpp
     src/SplineEditing.cpp
+    src/PoseEditing.cpp
     src/Hiding.cpp
     src/sequencer/Sequencer.cpp
     src/DockTabs.cpp

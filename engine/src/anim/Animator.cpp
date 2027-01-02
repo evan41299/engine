@@ -33,6 +33,8 @@ namespace {
 
 using Layer = SkinPose::Layer;
 
+const Animator kNoAnimator{};
+
 /// Finds the files the entity's clips come from (again only when a key changed).
 const Skeleton* resolve(Scene& scene, const Animator& a, const MeshRenderer& mr, SkinPose& p) {
     const AssetManager& assets = scene.assets();
@@ -70,9 +72,10 @@ bool advance(Layer& l, float dt, bool loop) {
     return was && l.time >= len;
 }
 
-/// Samples the layers into bone matrices.
-void pose(const Skeleton& skel, SkinPose& p) {
-    thread_local Pose now, before;
+/// Samples the layers (and the hand-set pose over them) into bone matrices.
+void pose(const Skeleton& skel, SkinPose& p, const BonePose* hand = nullptr) {
+    thread_local Pose before;
+    Pose& now = p.local;
     now = skel.bind;
     if (p.now.clip) sample(*p.now.clip, p.now.binding, p.now.time, now);
     if (p.fade < 1.0f && p.before.clip) {
@@ -81,6 +84,13 @@ void pose(const Skeleton& skel, SkinPose& p) {
         blend(before, now, p.fade);
         now.swap(before);
     }
+    if (hand && hand->weight > 0.0f)
+        for (const auto& [name, b] : hand->bones)
+            if (const int i = skel.find(name); i >= 0) {
+                Xform& x = now[static_cast<size_t>(i)];
+                x.r = QuaternionSlerp(x.r, QuaternionNormalize(b.rotation), hand->weight);
+                if (b.moved) x.t = Vector3Lerp(x.t, b.translation, hand->weight);
+            }
     p.bones.resize(skel.size());
     p.palette.resize(skel.size());
     modelSpace(skel, now, p.bones);
@@ -134,8 +144,10 @@ void update(Scene& scene, float dt, void (*ended)(void*, entt::entity, const std
                 if (p.fade >= 1.0f) p.before = {};
             }
         }
-        pose(*skel, p);
+        pose(*skel, p, reg.try_get<BonePose>(e));
     }
+    for (auto [e, hand, mr] : reg.view<const BonePose, const MeshRenderer>(entt::exclude<Inactive, Animator>).each()) // posed, playing nothing
+        (void)refresh(scene, e);
     if (ended)
         for (const auto& [e, clip] : finished) ended(user, e, clip);
 }
@@ -184,7 +196,31 @@ void evaluateClip(Scene& scene, entt::entity target, const std::string& clip, fl
     // Posed right away too: the Sequencer previews in the editor, where update() doesn't run.
     if (!p.now.clip || p.now.clip->name != clip) p.now = find(*a, p, *skel, clip);
     p.now.time = time, p.fade = 1.0f;
-    pose(*skel, p);
+    pose(*skel, p, reg.try_get<BonePose>(target));
+}
+
+bool refresh(Scene& scene, entt::entity e) {
+    auto& reg = scene.registry();
+    const MeshRenderer* mr = reg.try_get<MeshRenderer>(e);
+    if (!mr) return false;
+    const Animator* a = reg.try_get<Animator>(e);
+    SkinPose& p = reg.get_or_emplace<SkinPose>(e);
+    const Skeleton* skel = resolve(scene, a ? *a : kNoAnimator, *mr, p);
+    if (!skel) return p.palette.clear(), false;
+    pose(*skel, p, reg.try_get<BonePose>(e));
+    return true;
+}
+
+void refresh(Scene& scene) {
+    auto& reg = scene.registry();
+    std::vector<entt::entity> posed;
+    for (auto [e, mr] : reg.view<const MeshRenderer>(entt::exclude<Inactive>).each())
+        if (reg.any_of<Animator, BonePose>(e)) posed.push_back(e);
+    for (const entt::entity e : posed) (void)refresh(scene, e);
+    std::vector<entt::entity> stale; // posed once, now neither: back to the plain draw
+    for (auto [e, p] : reg.view<SkinPose>().each())
+        if (!reg.any_of<Animator, BonePose>(e)) stale.push_back(e);
+    reg.remove<SkinPose>(stale.begin(), stale.end());
 }
 
 bool boneWorld(Scene& scene, entt::entity e, std::string_view bone, Matrix& out) {

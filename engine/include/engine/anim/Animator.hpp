@@ -2,6 +2,7 @@
 // Plays skeletal animation on a MeshRenderer whose model is rigged (a glTF with a skin): the Animator
 // component says what plays; anim::update() poses the skeleton each frame and hands the renderer the
 // bone matrices (SkinPose), which the PIECES shader variants skin on the GPU in every pass.
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -31,6 +32,20 @@ struct Animator {
     void fields(Fields& f);
 };
 
+/// A pose set by hand (Unreal's Control Rig, FK): bones turned (and moved) over whatever the clip does, by Weight. The
+/// Sequencer keys it ("bones.thigh_l.rotation" is a rotation track), the pose tools in the viewport edit it, and
+/// anim::bake() turns the result into a clip. Saved with the level, so it also poses a character that plays nothing.
+struct BonePose {
+    static constexpr const char* kName = "BonePose";
+    struct Bone {
+        Quaternion rotation{0, 0, 0, 1}; // relative to its parent, like the skeleton's own
+        bool moved = false;              // translation set too (hips, root)
+        Vector3 translation{};
+    };
+    std::map<std::string, Bone> bones;
+    float weight = 1.0f; // 0: the clip as it is, 1: these bones as set
+};
+
 /// An Animator's state while playing (not saved): the pose the renderer skins with.
 struct SkinPose {
     struct Layer {
@@ -49,6 +64,7 @@ struct SkinPose {
     float requestedBlend = -1.0f;
     float sequenceTime = -1.0f;     // >= 0: a Sequencer clip section holds it at this time this frame
     std::string sequenceClip;
+    anim::Pose local;               // per bone, relative to its parent: this frame's pose
     std::vector<Matrix> palette;    // per bone: rest -> now, in model space (what the GPU skins with)
     std::vector<Matrix> bones;      // per bone in model space (sockets, debug)
     Vector3 min{}, max{};           // model-space bounds of the posed mesh
@@ -66,6 +82,12 @@ void stop(Scene& scene, entt::entity e);
 [[nodiscard]] std::vector<std::string> clips(Scene& scene, entt::entity e);
 /// The Sequencer's clip sections (seq::setClipEvaluator): hold `clip` at `time` on `target`.
 void evaluateClip(Scene& scene, entt::entity target, const std::string& clip, float time);
+/// Outside Play (the editor): poses every Animator / BonePose where it stands (clips don't advance; the Sequencer's
+/// clip sections and BonePose tracks show). Cheap: call once a frame.
+void refresh(Scene& scene);
+/// One entity's pose now (as refresh() does it). False: it has no rigged model.
+bool refresh(Scene& scene, entt::entity e);
+
 /// A bone's place in the world (sockets: attach a sword to "hand_r"). False: not posed / no such bone.
 [[nodiscard]] bool boneWorld(Scene& scene, entt::entity e, std::string_view bone, Matrix& out);
 

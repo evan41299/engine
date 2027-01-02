@@ -19,6 +19,7 @@
 #include <engine/project/Project.hpp>
 #include <engine/render/MaterialLibrary.hpp>
 #include <engine/core/Profiler.hpp>
+#include <engine/core/Jobs.hpp>
 #include <engine/render/RenderPipeline.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/scene/Scene.hpp>
@@ -112,6 +113,9 @@ void house(MaterialLibrary& materials, AssetManager& assets) {
     const entt::entity roof = named(scene, "Roof");
     check(sub && roof != entt::null, "the lab has a house with a roof");
     if (!sub || roof == entt::null) return;
+    DebrisSettings exact = sub->debris();
+    exact.physicsBudget = 0.0f; // no wrangler: it follows wall-clock time, and llvmpipe's frames would change what breaks
+    sub->setDebris(exact);
     scene.setSimulating(true);
     for (int i = 0; i < 300; ++i) scene.fixedUpdate(1.0f / 60.0f);
     const float roofY = reg.get<TransformComponent>(roof).position.y;
@@ -203,6 +207,7 @@ void office(MaterialLibrary& materials, AssetManager& assets) {
     if (sub) {
         DebrisSettings clear = sub->debris();
         clear.dustAmount = 0.0f; // to see what falls
+        clear.physicsBudget = 0.0f; // no wrangler (wall-clock: the same collapse every run)
         sub->setDebris(clear);
     }
     scene.setSimulating(true);
@@ -326,6 +331,38 @@ void office(MaterialLibrary& materials, AssetManager& assets) {
     check(front.size() == 8 && left < roofsAtFirst && sub->breaks() > 8, "take out the front columns and the building comes down under its own weight");
 }
 
+/// The office block duplicated (as the editor does), both brought down at once, drawn every frame.
+void twoOffices(MaterialLibrary& materials, AssetManager& assets) {
+    Scene scene(assets);
+    if (!scene_io::load(scene, assets.path("scenes/Destruction.scene.json"))) return check(false, "the Destruction Lab loads");
+    auto& reg = scene.registry();
+    entt::entity office = entt::null;
+    for (auto [e, st] : reg.view<const Structure>().each()) office = e;
+    const entt::entity copy = scene_io::instantiate(scene, scene_io::entityToJson(scene, office));
+    reg.get<TransformComponent>(copy).position.x += 30.0f;
+    Jobs jobs; // physics on worker threads, as in the editor
+    jobs.start(std::max(Jobs::autoWorkers(), 3u));
+    PhysicsWorld::setDefaultJobs(&jobs);
+    scene.setSimulating(true);
+    RenderPipeline pipeline(materials);
+    ProjectSettings settings;
+    pipeline.configure(settings);
+    const Camera3D cam{{35.0f, 12.0f, 5.0f}, {35.0f, 4.5f, -28.0f}, {0, 1, 0}, 70, CAMERA_PERSPECTIVE};
+    const auto frames = [&](int n) {
+        for (int i = 0; i < n; ++i) scene.fixedUpdate(1.0f / 60.0f), (void)pipeline.render(scene, 1.0f, cam, 320, 180);
+    };
+    frames(10);
+    for (const entt::entity b : {office, copy}) {
+        const Vector3 at = hierarchy::worldPose(reg, b).position;
+        scene.explode({at.x, at.y + 1.0f, at.z + 5.0f}, 6.0f, 80000.0f);
+        scene.explode({at.x, at.y + 1.0f, at.z}, 6.0f, 80000.0f);
+    }
+    frames(400);
+    scene.setSimulating(false);
+    PhysicsWorld::setDefaultJobs(nullptr);
+    check(true, "two office blocks brought down at once, drawn every frame: no crash");
+}
+
 int main() {
     SetTraceLogLevel(LOG_WARNING);
     InitWindow(64, 64, "destruction render tests");
@@ -338,6 +375,7 @@ int main() {
         snowLab(materials, assets);
         house(materials, assets);
         office(materials, assets);
+        twoOffices(materials, assets);
     }
     plugins::manager().shutdown();
     CloseWindow();

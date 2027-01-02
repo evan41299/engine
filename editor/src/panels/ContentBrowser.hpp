@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "Assets.hpp"
@@ -41,6 +42,8 @@ private:
 
     void scan();
     void drawTree(const std::filesystem::path& dir);
+    /// The folders in `dir`, as last read from disk (drawing never reads the same folder twice a second).
+    const std::vector<std::filesystem::path>& folders(const std::filesystem::path& dir);
     void drawBar();
     void drawTiles(EditorContext& ctx);
     void open(EditorContext& ctx, const Item& item);
@@ -56,7 +59,13 @@ private:
     std::filesystem::path root_, trash_, current_, engine_;
     std::vector<Item> items_;
     bool dirty_ = true;
-    double lastScan_ = 0.0;
+    double lastScan_ = 0.0, scanTook_ = 0.0; // seconds
+    struct Folder {
+        std::vector<std::filesystem::path> children;
+        double read = -1.0;
+    };
+    std::unordered_map<std::string, Folder> folders_;
+    bool readOne_ = false; // this frame re-read a folder that was due: the others wait their turn
     std::array<char, 128> filter_{};
     float tile_ = 76.0f; // tile size in pixels (zoom slider)
 

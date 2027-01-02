@@ -224,7 +224,11 @@ Unreal's material → material instance split, in GLSL:
   - **Surface cache** (SwaGI's `gi.surfaceCache`): static geometry and ray directions don't change, so each ray's hit is
     kept and the surfaces they hit are lit once and shared. Lights and sky then re-light without casting a probe ray, and
     the surfaces are lit by the probes too, so light bounces until it dies down. `GIWorker` tells it what changed:
-    `invalidateLighting` (sun, sky, moving glow), `invalidateGeometry` (boxes of what moved), `invalidateAll` (terrain).
+    `invalidateLighting` (sun, sky, moving glow), `invalidateGeometry` (boxes of what moved, all in one pass spread over a
+    few updates), `invalidateAll` (terrain). Static geometry is looked at every *Geometry Interval* (0.25 s).
+  - **Destruction:** of a broken static thing, the pieces still standing stay in GI one by one
+    (`SceneSubsystem::visitStaticParts`), so a break re-traces only around what fell; loose and moving pieces never count.
+    Fracture mode's project settings, *In Global Illumination*: nothing broken, what stands (default), or big settled rubble too.
   - **Never waits:** if the last update is still running (a burst of probes after something moved),
     the frame goes on with the light as it is and the next update starts when that one's done, so a
     slow update costs latency, not frame time. Probes per update adapt to keep each one near 12 ms,
@@ -808,7 +812,8 @@ zone under Scripts. `-DENGINE_PROFILING=OFF` compiles every zone out.
   slower of CPU and GPU got without it). Keep the camera still while it runs. The baseline is timed
   first and again last; their average is what each is compared with, and if they differ a lot it says
   so (something else changed meanwhile: small savings are noise then).
-- **UI** splits into *UI Build* (the panels' code) and *UI Draw* (sending it to the GPU). A big UI Draw
+- **UI** splits into *UI Build* (the panels' code, each panel its own `UI: ...` zone under it: sort the table by Max ms to
+  find one that spikes) and *UI Draw* (sending it to the GPU). A big UI Draw
   on the CPU with a busy GPU is the CPU waiting for the GPU, not ImGui's cost. ImGui is drawn with
   one upload per window and one indexed draw per command (not rlImGui's vertex-by-vertex path);
   `ENGINE_IMGUI_RLGL=1` goes back to rlImGui's.

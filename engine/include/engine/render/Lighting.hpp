@@ -52,6 +52,7 @@ struct GlobalIlluminationSettings {
     float intensity = 1.0f;        // scales the bounced/sky light
     bool dynamicEmitters = true;   // moving glowing objects' light bounces too (LightingSettings::emitters)
     float smoothing = 0.15f;       // seconds: probe changes fade in over about this long (0 = at once)
+    float geometryInterval = 0.25f; // seconds between looks for static geometry that changed: what breaks or moves meanwhile is one update
     SwagGI::GISettings probes = SwagGI::GISettings::preset(SwagGI::Quality::Medium); // grid, rays, quality
 };
 

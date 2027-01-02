@@ -550,6 +550,17 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     ImGui::SetItemTooltip("Loose pieces at rest this long go still: a static body and cached shadows, nearly free (0: never). "
                           "A blast near them, or a break under them, sets them moving again");
 
+    int gi = static_cast<int>(s.gi);
+    if (ImGui::Combo("In Global Illumination", &gi, "Nothing broken\0What still stands\0What stands and big rubble\0")) s.gi = static_cast<DebrisSettings::GI>(gi), edit = done = true;
+    ImGui::SetItemTooltip("What light still bounces off, and is kept out by, once a static thing breaks. Loose and moving pieces never\n"
+                          "count. Nothing broken: cheapest, but light passes through what's left of a wall.\n"
+                          "Global Illumination > Geometry Interval sets how soon a break shows");
+    ImGui::BeginDisabled(s.gi != DebrisSettings::GI::Rubble);
+    edit |= ImGui::SliderFloat("GI Rubble Size", &s.giRubbleSize, 0.0f, 5.0f, "over %.2f m");
+    finished();
+    ImGui::SetItemTooltip("Settled pieces at least this big count too (they have to go still first: Still After)");
+    ImGui::EndDisabled();
+
     ImGui::SeparatorText("Throwing");
     edit |= ImGui::SliderFloat("Kick", &s.kick, 0.0f, 2.0f, "x%.2f");
     finished();

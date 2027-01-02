@@ -1,5 +1,6 @@
 #include "engine/render/Shadows.hpp"
 #include "engine/render/Pieces.hpp"
+#include "engine/core/Profiler.hpp"
 #include "engine/gfx/Gfx.hpp"
 
 #include <algorithm>
@@ -140,7 +141,11 @@ void ShadowRenderer::gather(int tile, const Cascade& cs, bool staticOnly, Vector
 
 void ShadowRenderer::drawRuns(std::span<const Cascade* const> tiles, int tileCount, int res, const DepthMaterials& depthMaterials) {
     const bool instancing = instancing_.enabled && instancedShader_.id;
-    if (instancing) instances_.upload();
+    if (instancing) {
+        ENG_PROFILE("Shadows: Upload Instances");
+        instances_.upload();
+    }
+    ENG_PROFILE("Shadows: Draws");
     int bound = -1;
     for (const Run& r : runs_) {
         if (r.tile != bound) {
@@ -216,28 +221,36 @@ const ShadowFrame& ShadowRenderer::render(std::span<const Caster> casters, const
         const Vector4 t = atlasTile(i, tiles);
         return std::array<int, 2>{static_cast<int>(t.x * static_cast<float>(depth_.width)), static_cast<int>(t.y * static_cast<float>(depth_.height))};
     };
-    if (!s.farShadows || farRedraw) { // everything
-        gfx::viewport(0, 0, depth_.width, depth_.height);
-        gfx::clearColorAndDepth();
-    } else { // just the cascades' tiles: the far map stays
-        gfx::setScissor(true);
-        for (int i = 0; i < n; ++i) {
-            const auto [x, y] = tilePixels(i);
-            gfx::viewport(x, y, res, res);
-            gfx::setScissor(true, x, y, res, res);
+    ENG_PROFILE_COUNT("Shadow casters", casters.size());
+    ENG_PROFILE_COUNT("Far shadow map redrawn", farRedraw ? 1 : 0);
+    {
+        ENG_PROFILE("Shadows: Clear"); // a driver that's behind may wait here
+        if (!s.farShadows || farRedraw) { // everything
+            gfx::viewport(0, 0, depth_.width, depth_.height);
             gfx::clearColorAndDepth();
+        } else { // just the cascades' tiles: the far map stays
+            gfx::setScissor(true);
+            for (int i = 0; i < n; ++i) {
+                const auto [x, y] = tilePixels(i);
+                gfx::viewport(x, y, res, res);
+                gfx::setScissor(true, x, y, res, res);
+                gfx::clearColorAndDepth();
+            }
+            gfx::setScissor(false);
         }
-        gfx::setScissor(false);
     }
     // Every map's casters first, so the instances go to the GPU in one upload; then the draws.
     instances_.clear();
     runs_.clear();
     std::array<const Cascade*, kMaxShadowTiles> maps{};
-    for (int i = 0; i < n; ++i) gather(i, *(maps[static_cast<size_t>(i)] = &cascades_[static_cast<size_t>(i)]), false, dir);
-    if (farRedraw) {
-        far_ = {true, fitFar(view.position, dir, farRadius, res, s.bias), view.position, dir, farRadius, n, res, statics};
-        gather(n, *(maps[static_cast<size_t>(n)] = &far_.cascade), true, dir);
-        ++farRedraws_;
+    {
+        ENG_PROFILE("Shadows: Pick Casters");
+        for (int i = 0; i < n; ++i) gather(i, *(maps[static_cast<size_t>(i)] = &cascades_[static_cast<size_t>(i)]), false, dir);
+        if (farRedraw) {
+            far_ = {true, fitFar(view.position, dir, farRadius, res, s.bias), view.position, dir, farRadius, n, res, statics};
+            gather(n, *(maps[static_cast<size_t>(n)] = &far_.cascade), true, dir);
+            ++farRedraws_;
+        }
     }
     drawRuns(maps, tiles, res, depthMaterials);
     if (!s.farShadows) far_.valid = false;

@@ -5,6 +5,9 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <functional>
+#include <map>
+#include <tuple>
 
 #include "engine/core/Jobs.hpp"
 
@@ -72,6 +75,34 @@ bool GIWorker::configure(const SwagGI::GIConfig& config) {
     if (rebuilt) applied_.clear();
     packed_.atlas.clear(); // repack next update: bias and leak settings travel with the atlas
     return rebuilt;
+}
+
+std::vector<GIWorker::Box> GIWorker::merged(std::vector<Box> boxes, size_t most) {
+    const auto size = [](const Box& b) { return (b.max - b.min).lenSq(); };
+    std::ranges::sort(boxes, std::greater{}, size);
+    std::vector<Box> out;
+    for (const Box& b : boxes) { // biggest first: a broken thing's pieces are inside where the whole was
+        const bool inside = std::ranges::any_of(out, [&](const Box& o) {
+            constexpr float e = 1e-3f;
+            return b.min.x > o.min.x - e && b.min.y > o.min.y - e && b.min.z > o.min.z - e && b.max.x < o.max.x + e && b.max.y < o.max.y + e && b.max.z < o.max.z + e;
+        });
+        if (!inside) out.push_back(b);
+    }
+    for (float cell = 1.0f; out.size() > most && cell < 1e6f; cell *= 2.0f) { // those whose middles share a cell become one
+        std::map<std::tuple<int, int, int>, Box> cells;
+        for (const Box& b : out) {
+            const SwagGI::Vec3 mid = (b.min + b.max) * 0.5f;
+            const auto at = [&](float v) { return static_cast<int>(std::floor(v / cell)); };
+            const auto [it, fresh] = cells.try_emplace(std::tuple{at(mid.x), at(mid.y), at(mid.z)}, b);
+            if (fresh) continue;
+            Box& o = it->second;
+            o.min = {std::min(o.min.x, b.min.x), std::min(o.min.y, b.min.y), std::min(o.min.z, b.min.z)};
+            o.max = {std::max(o.max.x, b.max.x), std::max(o.max.y, b.max.y), std::max(o.max.z, b.max.z)};
+        }
+        out.clear();
+        for (const auto& [key, b] : cells) out.push_back(b);
+    }
+    return out;
 }
 
 void GIWorker::setStatic(std::vector<std::shared_ptr<const GIMesh>> meshes, std::vector<Box> changed) {
@@ -253,8 +284,12 @@ void GIWorker::run() {
     }
 
     // What moved: the probes near where it was and where it is now (bounces and shadows reach a few cells).
-    for (const Box& b : changed_) grid_.invalidateGeometry(b.min, b.max);
-    changed_.clear();
+    if (!changed_.empty()) {
+        std::vector<SwagGI::SurfaceCache::Box> boxes;
+        for (const Box& b : merged(std::move(changed_), 32)) boxes.push_back({b.min, b.max});
+        grid_.invalidateGeometry(std::move(boxes));
+        changed_.clear();
+    }
     // Adaptive budget: as many probes as fit kTargetMs going by the last update (never fewer than a few).
     const int most = std::max(1, configured_);
     if (budget_ <= 0 || budget_ > most || !adaptive_) budget_ = most;
@@ -286,7 +321,7 @@ void GIWorker::run() {
     stats_.probes = grid_.stats.probes;
     stats_.rays = grid_.stats.castRays;
     stats_.resolveMs = grid_.stats.updateMs;
-    stats_.dirty = grid_.dirtyCount();
+    stats_.dirty = grid_.dirtyCount() + (grid_.geometryPending() ? 1 : 0);
     stats_.triangles = scene_.triangleCount();
     stats_.totalMs = msSince(t0);
 }

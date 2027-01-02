@@ -84,6 +84,7 @@ private:
         GIWorker::Box box{};
     };
     std::unordered_map<entt::entity, CachedStatic> statics_;
+    std::unordered_map<uint64_t, CachedStatic> parts_; // subsystems' (SceneSubsystem::visitStaticParts)
     std::vector<std::shared_ptr<const GIMesh>> subsystemMeshes_;
     int share_ = 1, appliedShare_ = 1;
     double nextGeometryCheck_ = 0, lastUpdate_ = -1;

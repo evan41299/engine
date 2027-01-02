@@ -100,7 +100,7 @@ void readPost(const json& j, PostSettings& p) {
 // Global illumination: our switches plus every SwaGI field by its reflected name ("gi.raysPerProbe").
 json writeGI(const GlobalIlluminationSettings& g) {
     json j{{"enabled", g.enabled}, {"intensity", g.intensity}, {"dynamicEmitters", g.dynamicEmitters},
-           {"smoothing", g.smoothing}, {"quality", SwagGI::qualityName(g.probes.quality)}};
+           {"smoothing", g.smoothing}, {"geometryInterval", g.geometryInterval}, {"quality", SwagGI::qualityName(g.probes.quality)}};
     SwagGI::GISettings probes = g.probes;
     json& out = j["probes"] = json::object();
     for (const SwagGI::SettingField& f : probes.fields())
@@ -117,6 +117,7 @@ void readGI(const json& j, GlobalIlluminationSettings& g) {
     g.intensity = std::clamp(j.value("intensity", g.intensity), 0.0f, 8.0f);
     g.dynamicEmitters = j.value("dynamicEmitters", g.dynamicEmitters);
     g.smoothing = std::clamp(j.value("smoothing", g.smoothing), 0.0f, 2.0f);
+    g.geometryInterval = std::clamp(j.value("geometryInterval", g.geometryInterval), 0.05f, 5.0f);
     const std::string quality = j.value("quality", std::string(SwagGI::qualityName(g.probes.quality)));
     for (const SwagGI::Quality q : {SwagGI::Quality::Low, SwagGI::Quality::Medium, SwagGI::Quality::High, SwagGI::Quality::Ultra})
         if (quality == SwagGI::qualityName(q)) g.probes.applyPreset(q);

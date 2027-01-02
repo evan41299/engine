@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
+#include <vector>
 
 #include <raylib.h>
 #include <raymath.h>
@@ -17,6 +19,7 @@
 #include <engine/script/ScriptSystem.hpp>
 #include <engine/plugin/Plugins.hpp>
 #include <engine/project/Project.hpp>
+#include <engine/render/GlobalIllumination.hpp>
 #include <engine/render/MaterialLibrary.hpp>
 #include <engine/core/Profiler.hpp>
 #include <engine/core/Jobs.hpp>
@@ -96,6 +99,98 @@ void snowLab(MaterialLibrary& materials, AssetManager& assets) {
     std::printf("     %zu of %d pixels changed\n", changed, kW * kH);
     check(changed > static_cast<size_t>(kW * kH / 50), "the broken pieces are drawn where the whole was");
     UnloadImage(before), UnloadImage(after);
+}
+
+/// Global illumination's rays and a static wall that breaks: what still stands blocks them, where pieces fell they pass,
+/// another break leaves the pieces that stay alone, and nothing loose counts.
+void wallInGI(MaterialLibrary& materials, AssetManager& assets) {
+    Scene scene(assets);
+    auto& reg = scene.registry();
+    auto* sub = scene.subsystem<DestructionSubsystem>();
+    if (!sub) return check(false, "the destruction subsystem");
+    DebrisSettings s;
+    s.pulverize = 0.0f, s.maxBodies = 0, s.physicsBudget = 0.0f, s.keep = DebrisSettings::Keep::Stay, s.maxPieces = 0;
+    sub->setDebris(s);
+    const auto solid = [&](const char* name, Vector3 at, Vector3 size) {
+        const entt::entity e = scene.create(name);
+        auto& t = reg.get<TransformComponent>(e);
+        t.position = at, t.scale = size;
+        auto& mr = reg.emplace<MeshRenderer>(e);
+        mr.model = assets.model("builtin:cube"), mr.isStatic = true;
+        reg.emplace<Collider>(e).halfExtents = {0.5f, 0.5f, 0.5f};
+        auto& rb = reg.emplace<RigidBody>(e);
+        rb.type = BodyType::Static, rb.density = 400.0f;
+        return e;
+    };
+    solid("Floor", {0, -0.5f, 0}, {30, 1, 30});
+    const entt::entity wall = solid("Wall", {0, 1.5f, 0}, {4.0f, 3.0f, 0.3f});
+    FractureAsset asset;
+    asset.settings.pieces = 60;
+    asset.scale = {4.0f, 3.0f, 0.3f}; // cut at the size it stands: pieces as thick as the wall, one layer
+    const Model* cube = assets.get(reg.get<MeshRenderer>(wall).model);
+    (void)sub->library().buildFrom("giwall", asset, fracture::fromModel(*cube));
+    reg.emplace<Destructible>(wall, Destructible{.asset = "giwall", .strength = 200.0f, .spread = 0.2f, .anchor = Destructible::Anchor::Ground, .effect = ""});
+    scene.setSimulating(true);
+    const auto steps = [&](int n) { for (int i = 0; i < n; ++i) scene.fixedUpdate(1.0f / 60.0f); };
+    steps(2);
+
+    GlobalIllumination gi(materials);
+    GlobalIlluminationSettings gs;
+    gs.enabled = true, gs.geometryInterval = 0.05f;
+    gi.configure(gs);
+    const Environment env;
+    const SkySettings sky;
+    const auto look = [&] {
+        WaitTime(0.06);
+        gi.update(scene, env, nullptr, sky, {0, 1.7f, 4}, {}, 6.0f);
+        gi.update(scene, env, nullptr, sky, {0, 1.7f, 4}, {}, 6.0f);
+    };
+    struct Seen { int standing = 0, blocked = 0, fallen = 0, open = 0; };
+    const Matrix at = hierarchy::worldMatrix(reg, wall);
+    const auto f = sub->library().get("giwall");
+    const auto probe = [&] { // a ray through the middle of every piece's place, straight across the wall
+        std::vector<char> stands(f->count(), 0);
+        for (auto [e, c] : reg.view<const DebrisChunk>().each())
+            if (c.anchored) for (const uint16_t i : c.pieces) stands[i] = 1;
+        Seen r;
+        for (size_t i = 0; i < f->count(); ++i) {
+            const Vector3 mid = Vector3Transform(f->geometry.pieces[i].center, at);
+            const bool hit = gi.worker()->grid().cast({mid.x, mid.y, 3.0f}, {0, 0, -1}, 5.0f).valid;
+            ++(stands[i] ? r.standing : r.fallen), (stands[i] ? r.blocked : r.open) += stands[i] ? hit : !hit;
+        }
+        return r;
+    };
+    const auto keys = [&] {
+        std::map<uint64_t, uint64_t> k;
+        sub->visitStaticParts(materials, [&](uint64_t id, uint64_t key, const auto&) { k[id] = key; });
+        return k;
+    };
+    look();
+    check(keys().empty() && probe().open == 0, "GI: a whole wall is its own mesh and blocks every ray");
+    check(sub->damage(wall, {1.2f, 2.4f, 0.15f}, 400.0f, {0, 0, -2}), "GI: the wall breaks");
+    steps(2), look();
+    const Seen one = probe();
+    const auto first = keys();
+    std::printf("     one hit: %d pieces stand (%d block light), %d fell (%d let it through)\n", one.standing, one.blocked, one.fallen, one.open);
+    check(one.fallen > 0 && one.standing > 30 && one.blocked == one.standing && static_cast<int>(first.size()) == one.standing, "GI: what still stands of a broken wall blocks light");
+    // (A slanted cut can leave a neighbour across the middle of a gap.)
+    check(one.fallen > 5 && one.open * 5 >= one.fallen * 4, "GI: light passes where the wall is gone");
+    for (auto [e, c] : reg.view<const DebrisChunk>().each())
+        if (c.anchored) { (void)sub->damage(e, {-1.5f, 2.5f, 0.15f}, 400.0f, {0, 0, -2}); break; }
+    steps(2), look();
+    size_t moved = 0;
+    const auto second = keys();
+    for (const auto& [id, key] : second) moved += !first.contains(id) || first.at(id) != key;
+    std::printf("     hit again: %zu stand, %zu of them changed for GI\n", second.size(), moved);
+    check(second.size() < first.size() && moved == 0, "GI: another break only takes pieces out, the rest isn't traced again");
+    s.gi = DebrisSettings::GI::Rubble, s.giRubbleSize = 0.0f, s.stillAfter = 0.1f;
+    sub->setDebris(s), steps(600);
+    check(keys().size() > second.size(), "GI, with rubble: settled pieces count too");
+    s.gi = DebrisSettings::GI::Off;
+    sub->setDebris(s), look();
+    check(keys().empty() && probe().blocked == 0, "GI Off: nothing of a broken wall counts");
+    scene.setSimulating(false), look();
+    check(keys().empty() && probe().open == 0, "GI: Stop puts the whole wall back");
 }
 
 /// The Destruction Lab's house: it stands while nobody touches it; knock out the ground-floor walls and it comes down.
@@ -373,6 +468,7 @@ int main() {
         MaterialLibrary materials(assets);
         pickup(assets);
         snowLab(materials, assets);
+        wallInGI(materials, assets);
         house(materials, assets);
         office(materials, assets);
         twoOffices(materials, assets);

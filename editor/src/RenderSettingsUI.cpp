@@ -415,6 +415,10 @@ bool RenderSettingsUI::globalIllumination(GlobalIlluminationSettings& g) {
     track();
     ImGui::SetItemTooltip("Changes in bounced light fade in over about this long instead of popping (moving glow re-lights\n"
                           "probes in steps). 0 = at once. New probes (walking into new space) show at once either way.");
+    ui::SliderFloat("Geometry Interval", &g.geometryInterval, 0.05f, 2.0f, "%.2f s");
+    track();
+    ImGui::SetItemTooltip("How often to look for static geometry that changed (moved, broken, added). Everything since the last look\n"
+                          "is one update: longer is cheaper when much breaks, shorter shows it sooner");
     done |= ImGui::Checkbox("Moving Glow Bounces", &g.dynamicEmitters);
     ImGui::SetItemTooltip("The light of moving glowing objects (Glowing Objects, above) bounces off surfaces too");
     ImGui::TextDisabled("%d probes | %d rays/frame | full refresh %d frames", cost.probes, cost.rayBudgetPerFrame, cost.fullRefreshFrames);

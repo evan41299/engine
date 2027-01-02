@@ -67,6 +67,8 @@ public:
     };
     /// The static scene: rebuilds the ray scene, then re-lights the probes near `changed` (the old and new
     /// places of what moved), or every probe when `changed` is empty (lights, terrain, the first build).
+    /// At most `most` boxes that cover `boxes`: ones inside others go, then neighbours merge.
+    [[nodiscard]] static std::vector<Box> merged(std::vector<Box> boxes, size_t most);
     void setStatic(std::vector<std::shared_ptr<const GIMesh>> meshes, std::vector<Box> changed = {});
     void setStatic(std::vector<GIMesh> meshes) { // all new: every probe
         std::vector<std::shared_ptr<const GIMesh>> shared;

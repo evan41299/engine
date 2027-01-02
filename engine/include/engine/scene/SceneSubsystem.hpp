@@ -18,6 +18,7 @@ class MaterialLibrary;
 struct MeshRenderer;
 struct StaticMesh;
 struct Instance;
+struct StaticMesh;
 struct ProjectSettings;
 
 /// Something a subsystem draws that isn't an entity (terrain chunks): culled, shadowed and lit like
@@ -100,6 +101,11 @@ public:
     /// Triangles global illumination bounces light off, and a hash that changes when they do.
     virtual void appendStaticGeometry(MaterialLibrary& /*materials*/, std::vector<StaticMesh>& /*out*/) const {}
     [[nodiscard]] virtual uint64_t staticGeometryHash(MaterialLibrary& /*materials*/) const { return 0; }
+    /// The same for things made of many parts that come and go one by one (a broken wall's standing pieces): GI then
+    /// re-traces only around the parts that changed. Visit each with an id (stable while it's the same part), a key that
+    /// changes when it looks or sits different, and its triangles (only asked for when the key is new).
+    using StaticPartVisitor = std::function<void(uint64_t id, uint64_t key, const std::function<StaticMesh()>& mesh)>;
+    virtual void visitStaticParts(MaterialLibrary& /*materials*/, const StaticPartVisitor& /*visit*/) const {}
 
     // ---- queries ----
     /// Ground height at (x, z) if this subsystem has ground there (scripts' world.groundHeight).

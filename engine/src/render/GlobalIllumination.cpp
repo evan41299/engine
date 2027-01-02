@@ -177,7 +177,7 @@ void GlobalIllumination::upload(const GIPacked& packed) {
 void GlobalIllumination::gatherStatic(const Scene& scene) {
     const double now = GetTime();
     if (now < nextGeometryCheck_) return;
-    nextGeometryCheck_ = now + 0.25; // moving a static wall in the editor shows up within a quarter second
+    nextGeometryCheck_ = now + settings_.geometryInterval;
     // Per entity: only what changed is collected again, and only the probes near it re-lit.
     const auto toGI = [](StaticMesh& m, GIWorker::Box* box) -> std::shared_ptr<const GIMesh> {
         if (m.indices.empty()) return nullptr;
@@ -197,29 +197,42 @@ void GlobalIllumination::gatherStatic(const Scene& scene) {
     const bool first = geometryHash_ == 0;
     bool changed = false, everything = first;
     std::vector<GIWorker::Box> moved;
+    // `id` is part of the scene now: as last time (same key), or new or changed (where it was and where it is).
+    const auto seen = [&](auto& was, auto& now_, const auto& id, uint64_t key, auto&& collect) {
+        const auto it = was.find(id);
+        if (it != was.end() && it->second.key == key) {
+            now_.emplace(id, std::move(it->second));
+            was.erase(it);
+            return;
+        }
+        if (it != was.end()) {
+            if (it->second.mesh) moved.push_back(it->second.box);
+            was.erase(it);
+        }
+        StaticMesh m = collect();
+        CachedStatic c{key, nullptr, {}};
+        c.mesh = toGI(m, &c.box);
+        if (c.mesh) moved.push_back(c.box);
+        now_.emplace(id, std::move(c));
+        changed = true;
+    };
+    const auto gone = [&](const auto& was) { // whatever seen() didn't take
+        for (const auto& [id, c] : was)
+            if (c.mesh) moved.push_back(c.box), changed = true;
+    };
     std::unordered_map<entt::entity, CachedStatic> kept;
     kept.reserve(statics_.size());
-    for (const StaticKey& k : staticGeometryKeys(scene, materials_)) {
-        auto it = statics_.find(k.entity);
-        if (it != statics_.end() && it->second.key == k.key) {
-            kept.emplace(k.entity, std::move(it->second));
-            statics_.erase(it);
-            continue;
-        }
-        if (it != statics_.end()) { // moved / changed: where it was
-            if (it->second.mesh) moved.push_back(it->second.box);
-            statics_.erase(it);
-        }
-        StaticMesh m = collectStaticMesh(scene, materials_, k.entity);
-        CachedStatic c{k.key, nullptr, {}};
-        c.mesh = toGI(m, &c.box);
-        if (c.mesh) moved.push_back(c.box); // and where it is now
-        kept.emplace(k.entity, std::move(c));
-        changed = true;
-    }
-    for (const auto& [e, c] : statics_) // gone
-        if (c.mesh) moved.push_back(c.box), changed = true;
+    for (const StaticKey& k : staticGeometryKeys(scene, materials_)) seen(statics_, kept, k.entity, k.key, [&] { return collectStaticMesh(scene, materials_, k.entity); });
+    gone(statics_);
     statics_ = std::move(kept);
+    std::unordered_map<uint64_t, CachedStatic> parts;
+    uint64_t which = 0;
+    for (const auto& sub : scene.subsystems()) {
+        const uint64_t salt = ++which * 0x9E3779B97F4A7C15ull;
+        sub->visitStaticParts(materials_, [&](uint64_t id, uint64_t key, const std::function<StaticMesh()>& mesh) { seen(parts_, parts, id ^ salt, key, mesh); });
+    }
+    gone(parts_);
+    parts_ = std::move(parts);
     if (const uint64_t sub = subsystemGeometryHash(scene, materials_); sub != subsystemHash_ || first) { // terrain: all of it
         subsystemHash_ = sub;
         subsystemMeshes_.clear();
@@ -232,7 +245,9 @@ void GlobalIllumination::gatherStatic(const Scene& scene) {
     std::vector<std::shared_ptr<const GIMesh>> meshes = subsystemMeshes_;
     for (const auto& [e, c] : statics_)
         if (c.mesh) meshes.push_back(c.mesh);
-    if (everything || moved.size() > 64) moved.clear(); // lots changed: re-light it all
+    for (const auto& [id, c] : parts_)
+        if (c.mesh) meshes.push_back(c.mesh);
+    if (everything) moved.clear(); // re-traces it all
     ENG_PROFILE_COUNT("GI static changes", static_cast<int64_t>(moved.size()));
     worker_->setStatic(std::move(meshes), std::move(moved));
 }

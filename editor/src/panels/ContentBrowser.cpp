@@ -3,6 +3,7 @@
 #include "../ModelMaterial.hpp"
 #include "../EditorExtensions.hpp"
 #include "../NameCheck.hpp"
+#include <engine/core/Profiler.hpp>
 #include <engine/assets/Gltf.hpp>
 #include <engine/scene/Cloud.hpp>
 #include <engine/scene/Effect.hpp>
@@ -113,6 +114,9 @@ std::string ContentBrowser::relative(const fs::path& p) const {
 }
 
 void ContentBrowser::scan() {
+    ENG_PROFILE("Browser: Scan Files");
+    const auto started = std::chrono::steady_clock::now();
+    if (dirty_) folders_.clear(); // something here changed: the tree too
     items_.clear();
     std::error_code ec;
     if (!fs::is_directory(current_, ec)) current_ = root_;
@@ -136,15 +140,25 @@ void ContentBrowser::scan() {
     });
     dirty_ = false;
     lastScan_ = ImGui::GetTime();
+    scanTook_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+}
+
+const std::vector<fs::path>& ContentBrowser::folders(const fs::path& dir) {
+    Folder& f = folders_[eng::utf8(dir)];
+    const double now = ImGui::GetTime();
+    if (f.read >= 0.0 && (readOne_ || now - f.read < kRescanSeconds)) return f.children;
+    readOne_ = f.read >= 0.0; // never seen: now, whatever else was read
+    f.read = now;
+    f.children.clear();
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(dir, ec))
+        if (e.is_directory(ec) && !e.path().filename().string().starts_with('.')) f.children.push_back(e.path());
+    std::ranges::sort(f.children);
+    return f.children;
 }
 
 void ContentBrowser::drawTree(const fs::path& dir) {
-    std::error_code ec;
-    std::vector<fs::path> children;
-    for (const auto& e : fs::directory_iterator(dir, ec))
-        if (e.is_directory() && !e.path().filename().string().starts_with('.')) children.push_back(e.path());
-    std::ranges::sort(children);
-
+    const std::vector<fs::path> children = folders(dir); // a copy: opening one below may add to the map
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
     if (children.empty()) flags |= ImGuiTreeNodeFlags_Leaf;
     if (dir == current_) flags |= ImGuiTreeNodeFlags_Selected;
@@ -493,7 +507,9 @@ void ContentBrowser::draw(EditorContext& ctx, bool* open) {
         ImGui::TextDisabled("No project open");
         return ImGui::End();
     }
-    if (dirty_ || ImGui::GetTime() - lastScan_ > kRescanSeconds) scan();
+    // Looking again for files changed outside the editor may take 1% of the time at most (a search reads the whole project).
+    if (dirty_ || ImGui::GetTime() - lastScan_ > std::max(kRescanSeconds, scanTook_ * 100.0)) scan();
+    readOne_ = false;
 
     drawBar();
     ImGui::Separator();
@@ -502,12 +518,18 @@ void ContentBrowser::draw(EditorContext& ctx, bool* open) {
         ImGui::TableSetupColumn("files", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableNextColumn();
         ImGui::BeginChild("##tree");
-        drawTree(root_);
-        drawTree(engine_);
+        {
+            ENG_PROFILE("Browser: Folders");
+            drawTree(root_);
+            drawTree(engine_);
+        }
         ImGui::EndChild();
         ImGui::TableNextColumn();
         ImGui::BeginChild("##files", {}, 0, ImGui::GetIO().KeyCtrl ? ImGuiWindowFlags_NoScrollWithMouse : 0); // Ctrl+wheel zooms
-        drawTiles(ctx);
+        {
+            ENG_PROFILE("Browser: Tiles");
+            drawTiles(ctx);
+        }
         ImGui::EndChild();
         ImGui::EndTable();
     }

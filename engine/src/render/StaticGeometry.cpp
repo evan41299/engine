@@ -59,6 +59,8 @@ uint64_t entityKey(const Scene& scene, MaterialLibrary& materials, entt::entity 
 }
 } // namespace
 
+material::GISurface giSurfaceOf(MaterialLibrary& materials, const MeshRenderer& look) { return tinted(materials.giSurface(look.material), look.tint); }
+
 std::vector<StaticKey> staticGeometryKeys(const Scene& scene, MaterialLibrary& materials) {
     std::vector<StaticKey> out;
     forEachStatic(scene, [&](entt::entity e, const MeshRenderer& mr) { out.push_back({e, entityKey(scene, materials, e, mr)}); });
@@ -89,7 +91,7 @@ StaticMesh collectStaticMesh(const Scene& scene, MaterialLibrary& materials, ent
     // GI rays hit LOD1 when there is one: about half the triangles (faster BVH builds, less memory,
     // better cache use) within 1% of the shape, far finer than probes metres apart can see.
     const Model* model = &scene.assets().lods(mr->model).level(1);
-    m.surface = tinted(materials.giSurface(mr->material), mr->tint);
+    m.surface = giSurfaceOf(materials, *mr);
     const Matrix world = meshMatrix(*model, *mr, hierarchy::worldMatrix(reg, e));
     for (int i = 0; i < model->meshCount; ++i) appendMeshTriangles(model->meshes[i], world, m.vertices, m.indices);
     return m;

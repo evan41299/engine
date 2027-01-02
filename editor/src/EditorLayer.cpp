@@ -1795,40 +1795,53 @@ void EditorLayer::onImGui() {
             actions_->commit();
         return;
     }
-    menuBar();
-    toolBar();
-    workspace_->dockSpace(); // after the bars: it fills what they leave
-
-    drawViewport();
-    panels::hierarchy(*ctx_, workspace_->open(Workspace::Hierarchy));
-    panels::inspector(*ctx_, workspace_->open(Workspace::Inspector));
-    panels::console(*ctx_, workspace_->open(Workspace::Console));
-    panels::worldSettings(*ctx_, workspace_->open(Workspace::WorldSettings));
+    // Each panel its own zone in the Profiler, under UI Build: a slow one shows by name.
+    const auto timed = []([[maybe_unused]] std::string_view zone, auto&& draw) {
+        ENG_PROFILE_DYNAMIC(zone);
+        draw();
+    };
+    timed("UI: Menu & Toolbar", [&] {
+        menuBar();
+        toolBar();
+        workspace_->dockSpace(); // after the bars: it fills what they leave
+    });
+    timed("UI: Viewport", [&] { drawViewport(); });
+    timed("UI: Hierarchy", [&] { panels::hierarchy(*ctx_, workspace_->open(Workspace::Hierarchy)); });
+    timed("UI: Inspector", [&] { panels::inspector(*ctx_, workspace_->open(Workspace::Inspector)); });
+    timed("UI: Console", [&] { panels::console(*ctx_, workspace_->open(Workspace::Console)); });
+    timed("UI: World Settings", [&] { panels::worldSettings(*ctx_, workspace_->open(Workspace::WorldSettings)); });
     for (const auto& p : editor::extensions::panels()) // plugins' panels
-        if (bool* open = workspace_->open(p.name, p.openByDefault); *open) p.draw(*ctx_, open);
-    if (pluginsWindow(project_, workspace_->open(Workspace::Plugins))) applyPlugins();
-    browser_.setZoom(workspace_->prefs().browserZoom);
-    browser_.draw(*ctx_, workspace_->open(Workspace::ContentBrowser));
-    workspace_->prefs().browserZoom = browser_.zoom(); // remembered in imgui.ini
-    const Workspace::Prefs& prefs = workspace_->prefs();
-    code_.draw(*ctx_, workspace_->open(Workspace::Code),
-               {prefs.codeFontSize, static_cast<int>(prefs.codeTabSize), prefs.codeWhitespace, prefs.codeMiniMap, prefs.codeLight});
-    settings_.draw(*workspace_, workspace_->open(Workspace::Settings));
-    material_.draw(*ctx_, workspace_->open(Workspace::Material));
-    effects_.draw(*ctx_);
+        if (bool* open = workspace_->open(p.name, p.openByDefault); *open) timed("UI: " + p.name, [&] { p.draw(*ctx_, open); });
+    timed("UI: Plugins", [&] {
+        if (pluginsWindow(project_, workspace_->open(Workspace::Plugins))) applyPlugins();
+    });
+    timed("UI: Content Browser", [&] {
+        browser_.setZoom(workspace_->prefs().browserZoom);
+        browser_.draw(*ctx_, workspace_->open(Workspace::ContentBrowser));
+        workspace_->prefs().browserZoom = browser_.zoom(); // remembered in imgui.ini
+    });
+    timed("UI: Code", [&] {
+        const Workspace::Prefs& prefs = workspace_->prefs();
+        code_.draw(*ctx_, workspace_->open(Workspace::Code),
+                   {prefs.codeFontSize, static_cast<int>(prefs.codeTabSize), prefs.codeWhitespace, prefs.codeMiniMap, prefs.codeLight});
+    });
+    timed("UI: Settings", [&] { settings_.draw(*workspace_, workspace_->open(Workspace::Settings)); });
+    timed("UI: Material", [&] { material_.draw(*ctx_, workspace_->open(Workspace::Material)); });
+    timed("UI: Particle System", [&] { effects_.draw(*ctx_); });
     if (!playing()) scene_->tickClouds(GetFrameTime()); // previews (Cloud Effect > Puff) puff and end outside Play too
-    prefab_->draw(*ctx_, workspace_->open(Workspace::Prefab));
-    drawStats();
-    profiler_.draw(workspace_->open(Workspace::Profiler));
-    drawProjectSettings();
-    drawPackageWindow();
-
-    workspace_->popups();
-    popups();
-    palette_.draw([this](std::vector<editor::PaletteItem>& items) { paletteItems(items); });
-    editor::keymap::window(&keymapOpen_);
-    chrome_.edges();
-    console_.draw(); // ` : over everything
+    timed("UI: Prefab", [&] { prefab_->draw(*ctx_, workspace_->open(Workspace::Prefab)); });
+    timed("UI: Stats", [&] { drawStats(); });
+    timed("UI: Profiler", [&] { profiler_.draw(workspace_->open(Workspace::Profiler)); });
+    timed("UI: Project Settings", [&] { drawProjectSettings(); });
+    timed("UI: Package Game", [&] { drawPackageWindow(); });
+    timed("UI: Popups & Palette", [&] {
+        workspace_->popups();
+        popups();
+        palette_.draw([this](std::vector<editor::PaletteItem>& items) { paletteItems(items); });
+        editor::keymap::window(&keymapOpen_);
+        chrome_.edges();
+        console_.draw(); // ` : over everything
+    });
 
     // An edit is "done" when the mouse or Enter/Tab is released: record it as one undo step.
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) || ImGui::IsKeyReleased(ImGuiKey_Enter) ||

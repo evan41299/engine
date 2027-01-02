@@ -15,6 +15,7 @@
 #include <engine/scene/Cloud.hpp>
 #include <engine/scene/Components.hpp>
 #include <engine/core/Profiler.hpp>
+#include <engine/render/StaticGeometry.hpp>
 #include <engine/scene/Hierarchy.hpp>
 #include <engine/scene/Particles.hpp>
 #include <engine/scene/Scene.hpp>
@@ -76,6 +77,9 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
     s.passThrough = std::clamp(j.value("passThrough", s.passThrough), 0.0f, 10.0f);
     s.farDistance = std::clamp(j.value("farDistance", s.farDistance), 0.0f, 10000.0f);
     s.farKeep = std::clamp(j.value("farKeep", s.farKeep), 0.1f, 1.0f);
+    const std::string gi = j.value("gi", std::string("standing"));
+    s.gi = gi == "off" ? GI::Off : gi == "rubble" ? GI::Rubble : GI::Standing;
+    s.giRubbleSize = std::clamp(j.value("giRubbleSize", s.giRubbleSize), 0.0f, 100.0f);
 
     return s;
 }
@@ -84,7 +88,7 @@ std::string DebrisSettings::toJson() const {
     return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces},
                 {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"stillAfter", stillAfter}, {"drawInAreas", drawInAreas}, {"breakBudget", breakBudget}, {"shadowCascades", shadowCascades}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
                 {"dust", dust}, {"dustAmount", dustAmount}, {"dustSize", dustSize}, {"crumbleTime", crumbleTime}, {"maxBodies", maxBodies}, {"pulverize", pulverize}, {"dustTint", dustTint},
-                {"pulverizeReach", pulverizeReach}, {"physicsBudget", physicsBudget}, {"farDistance", farDistance}, {"farKeep", farKeep}, {"passThrough", passThrough}}.dump();
+                {"pulverizeReach", pulverizeReach}, {"physicsBudget", physicsBudget}, {"farDistance", farDistance}, {"farKeep", farKeep}, {"passThrough", passThrough}, {"gi", gi == GI::Off ? "off" : gi == GI::Rubble ? "rubble" : "standing"}, {"giRubbleSize", giRubbleSize}}.dump();
 }
 
 namespace destruction {
@@ -815,6 +819,40 @@ void DestructionSubsystem::dropUnusedWrecks() {
 
 void DestructionSubsystem::materialsUsed(std::vector<MaterialUse>& out) const {
     for (auto [e, d, mr] : scene_.registry().view<const Destructible, const MeshRenderer>().each()) out.push_back({mr.material, MaterialVariant::Pieces});
+}
+
+void DestructionSubsystem::visitStaticParts(MaterialLibrary& materials, const StaticPartVisitor& visit) const {
+    if (debris_.gi == DebrisSettings::GI::Off) return;
+    const auto& reg = scene_.registry();
+    for (auto [e, c] : reg.view<const DebrisChunk>(entt::exclude<Inactive, Hidden>).each()) {
+        if (!c.look.isStatic || c.fading >= 0.0f) continue; // the whole wasn't in GI either, or it's going
+        if (!c.anchored && !(debris_.gi == DebrisSettings::GI::Rubble && c.still)) continue;
+        const Matrix at = MatrixMultiply(MatrixTranslate(-c.look.pivot.x, -c.look.pivot.y, -c.look.pivot.z), MatrixMultiply(c.offset, hierarchy::worldMatrix(reg, e)));
+        const material::GISurface surface = giSurfaceOf(materials, c.look);
+        // Same place and look: to the millimetre (each break makes what still stands again).
+        uint64_t key = 1469598103934665603ull;
+        const auto mix = [&key](uint64_t v) { key = (key ^ v) * 1099511628211ull, key ^= key >> 29; };
+        for (const float v : MatrixToFloatV(at).v) mix(static_cast<uint64_t>(std::llround(v * 1000.0f)));
+        for (const float v : surface.albedo) mix(static_cast<uint64_t>(std::llround(v * 65535.0f)));
+        for (const float v : surface.emissive) mix(static_cast<uint64_t>(std::llround(v * 65535.0f)));
+        mix(static_cast<uint64_t>(std::llround(surface.emissiveStrength * 1000.0f)));
+        mix(reinterpret_cast<uintptr_t>(c.fracture.get()));
+        for (const uint16_t i : c.pieces) {
+            const fracture::Piece& pc = c.fracture->geometry.pieces[i];
+            const Vector3 across = Vector3Multiply(Vector3Subtract(pc.max, pc.min), c.scale);
+            if (!c.anchored && c.pieces.size() == 1 && std::max({std::fabs(across.x), std::fabs(across.y), std::fabs(across.z)}) < debris_.giRubbleSize) continue;
+            const uint64_t id = (c.wreck ? uint64_t{c.wreck} << 16 : uint64_t{1} << 63 | uint64_t{entt::to_integral(e)} << 16) | i;
+            visit(id, key, [&, entity = e] {
+                StaticMesh m;
+                m.entity = entity, m.surface = surface, m.indices = pc.mesh.indices;
+                m.vertices.reserve(pc.mesh.vertices.size());
+                for (const auto& v : pc.mesh.vertices) m.vertices.push_back(Vector3Transform(v.p, at));
+                if (MatrixDeterminant(at) < 0.0f)
+                    for (size_t t = 0; t + 2 < m.indices.size(); t += 3) std::swap(m.indices[t + 1], m.indices[t + 2]); // mirrored: still facing out
+                return m;
+            });
+        }
+    }
 }
 
 float DestructionSubsystem::viewerDistance(Vector3 at) const {

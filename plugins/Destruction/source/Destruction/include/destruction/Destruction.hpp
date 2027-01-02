@@ -93,6 +93,11 @@ struct DebrisSettings {
     int shadowCascades = 2;   ///< moving debris casts into only the nearest this many shadow cascades (0: none; settled debris: all, cached)
     float breakBudget = 3.0f; ///< ms of breaking a physics step: more breaks than fit wait for the next steps (a collapse spreads over frames; the first always goes)
     bool drawInAreas = false; ///< a broken thing over kArea (16 m) draws in 16 m parts, each culled on its own: only pays for huge ones (more draw calls)
+    /// What of broken static things light still bounces off and is blocked by (global illumination): nothing, what still
+    /// stands, or settled rubble at least giRubbleSize across too. Loose, moving pieces never.
+    enum class GI : uint8_t { Off, Standing, Rubble };
+    GI gi = GI::Standing;
+    float giRubbleSize = 1.0f; ///< m
     float stillAfter = 2.0f; ///< s asleep before a loose piece is set still: a static body, cached in the shadows (0: never); a blast or a break under it wakes it
     // How breaking throws pieces about.
     float kick = 1.0f;       ///< times how hard an impact throws the loose pieces (0: they just drop)
@@ -135,6 +140,7 @@ public:
     void beforePhysicsStep(float dt) override;
     void afterPhysicsStep(float dt) override;
     void stoppedSimulating() override;
+    void visitStaticParts(MaterialLibrary& materials, const StaticPartVisitor& visit) const override;
     void startedSimulating() override;
     void explosion(Vector3 at, float radius, float energy) override;
     /// Every broken thing's pieces, one draw each (the PIECES shader variants; a matrix per piece).

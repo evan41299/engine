@@ -11,6 +11,7 @@ namespace eng {
 
 class Scene;
 class MaterialLibrary;
+struct MeshRenderer;
 
 /// One static mesh in world space, the way global illumination sees it: triangles to hit and one
 /// surface colour/glow (feeds SwagGI::TriScene::addMesh directly).
@@ -20,6 +21,9 @@ struct StaticMesh {
     std::vector<uint32_t> indices;  // triangles, counter-clockwise seen from outside (mirroring is undone)
     material::GISurface surface;    // MeshRenderer tint already applied
 };
+
+/// What GI sees of a mesh drawn with `look`: its material's surface, tinted.
+[[nodiscard]] material::GISurface giSurfaceOf(MaterialLibrary& materials, const MeshRenderer& look);
 
 /// Changes whenever the static geometry does: a static MeshRenderer added, removed, moved, scaled,
 /// switched to another model or material, retinted, or its material's GI surface edited. Rebuild the

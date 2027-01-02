@@ -374,6 +374,14 @@ void inScene() {
 }
 
 /// Destructibles spawned during Play aren't kept when they break (only the level's own come back at Stop).
+void giSettings() {
+    DebrisSettings s;
+    check(DebrisSettings::fromJson("{}").gi == DebrisSettings::GI::Standing, "GI keeps what stands of broken things by default");
+    s.gi = DebrisSettings::GI::Rubble, s.giRubbleSize = 2.5f;
+    const DebrisSettings back = DebrisSettings::fromJson(s.toJson());
+    check(back.gi == s.gi && back.giRubbleSize == s.giRubbleSize, "the GI settings are saved");
+}
+
 void spawned() {
     World w;
     FractureAsset asset;
@@ -958,6 +966,7 @@ int main() {
         breaking(lib);
     }
     inScene();
+    giSettings();
     spawned();
     turned();
     cloudsAndThrowing();

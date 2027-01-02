@@ -611,6 +611,15 @@ void DestructionSubsystem::demote(entt::entity e) {
 void DestructionSubsystem::moveBits(float dt) {
     auto& reg = scene_.registry();
     for (auto [e, b, t] : reg.view<DebrisBit, TransformComponent>().each()) {
+        // What it landed on (or was falling towards) can go: rubble fading, a chunk breaking. Look again now and then
+        // (staggered), and fall on to whatever's under it now.
+        if ((b.recheck -= dt) <= 0.0f) {
+            b.recheck = 0.4f + 0.2f * static_cast<float>(entt::to_integral(e) % 8) / 8.0f;
+            const auto hit = scene_.physics().raycast(toPhys(Vector3Add(t.position, {0, b.radius, 0})), {0, -60.0f, 0});
+            const float ground = hit ? hit->point.y : t.position.y - 60.0f;
+            if (ground < b.ground - 0.02f) b.resting = false;
+            b.ground = ground;
+        }
         if (b.resting) continue;
         b.velocity.y -= 9.81f * dt;
         t.position = Vector3Add(t.position, Vector3Scale(b.velocity, dt));
@@ -710,7 +719,15 @@ void DestructionSubsystem::fade(float dt) {
         const bool bit = reg.all_of<DebrisBit>(e);
         if (!bit && c.fading == 0.0f) { // a big piece sinks into the ground in a little dust (no body: it goes through)
             const auto* body = reg.try_get<PhysicsBody>(e);
-            if (body && Vector3Length(fromPhys(scene_.physics().velocity(body->id))) > 0.5f) { // still moving: a bit, falling on as it shrinks
+            // Still moving, or up on something (a pile, a ledge): a bit, falling on to the ground as it shrinks; sinking is
+            // only for what lies on the ground.
+            const auto down = body ? scene_.physics().raycast(scene_.physics().centerOfMass(body->id), {0, -60.0f, 0}, entt::to_integral(e)) : std::nullopt;
+            const fracture::Piece& pp = c.fracture->geometry.pieces[c.pieces[0]];
+            const float reach = 0.6f * Vector3Length(Vector3Multiply(Vector3Subtract(pp.max, pp.min), c.scale));
+            const auto under = down ? static_cast<entt::entity>(down->userData) : entt::null;
+            const bool onRubble = reg.valid(under) && reg.all_of<DebrisChunk>(under); // that may fade from under it too
+            const bool up = body && (!down || scene_.physics().centerOfMass(body->id).y - down->point.y > reach || onRubble);
+            if (body && (Vector3Length(fromPhys(scene_.physics().velocity(body->id))) > 0.5f || up)) {
                 falling.push_back(e);
                 continue;
             }

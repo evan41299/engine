@@ -474,6 +474,10 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
         ImGui::EndCombo();
     }
     ImGui::SetItemTooltip("Sets Max Bodies, Max Pieces, Physics Budget, Pulverize and Small Pieces together");
+    if (const auto* sub = ctx.scene.subsystem<DestructionSubsystem>(); sub && ctx.scene.simulating()) { // live, while playing
+        const auto& t = sub->timing();
+        ImGui::TextDisabled("Now: quality %.0f%%, physics step %.1f ms (%zu loose pieces)", sub->quality() * 100.0f, t.stepMs, sub->loosePieces());
+    }
     edit |= ImGui::SliderFloat("Physics Budget", &s.physicsBudget, 0.0f, 30.0f, s.physicsBudget > 0.0f ? "%.1f ms" : "off");
     finished();
     ImGui::SetItemTooltip("The physics wrangler: while a physics step (with its breaking) takes longer than this, destruction quality\n"

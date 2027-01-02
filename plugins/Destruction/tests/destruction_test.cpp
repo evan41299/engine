@@ -721,6 +721,35 @@ void stagesAndWrangler() {
     check(w.sub->quality() > low, "...and brings it back up with room to spare");
 }
 
+/// Bits resting on something that goes (fading rubble, a table knocked away) fall on to what's under them now.
+void bitsFallWhenUnsupported() {
+    World w;
+    DebrisSettings d = exact();
+    d.smallSize = 10.0f, d.tinySize = 0.0f; // every loose piece a bit
+    w.sub->setDebris(d);
+    FractureAsset asset;
+    asset.settings.pieces = 10;
+    (void)w.sub->library().buildFrom("crate", asset, box({0.3f, 0.3f, 0.3f}));
+    auto& reg = w.scene.registry();
+    const entt::entity table = w.body("Table", {0, 1.0f, 0}, ColliderShape::Box, {1.0f, 0.1f, 1.0f}, BodyType::Static, 100.0f);
+    const entt::entity crate = w.body("Crate", {0, 1.4f, 0}, ColliderShape::Box, {0.3f, 0.3f, 0.3f}, BodyType::Dynamic, 100.0f);
+    reg.emplace<MeshRenderer>(crate);
+    reg.emplace<Destructible>(crate, Destructible{.asset = "crate", .strength = 50.0f, .spread = 1.0f, .anchor = Destructible::Anchor::None, .effect = ""});
+    w.steps(2);
+    (void)w.sub->damage(crate, {0, 1.7f, 0}, 300.0f);
+    w.steps(120);
+    const auto highest = [&] {
+        float y = -100.0f;
+        for (auto [e, b, t] : reg.view<const DebrisBit, const TransformComponent>().each()) y = std::max(y, t.position.y);
+        return y;
+    };
+    const float onTable = highest();
+    w.scene.destroy(table);
+    w.steps(90);
+    std::printf("     bits on a table: highest at %.2f m; the table gone, %.2f m\n", onTable, highest());
+    check(onTable > 1.05f && highest() < 0.5f, "bits whose support goes fall on to what's under them");
+}
+
 void bomb() {
     World w;
     FractureAsset asset;
@@ -875,6 +904,7 @@ int main() {
     breakBudget();
     pulverize();
     stagesAndWrangler();
+    bitsFallWhenUnsupported();
     bomb();
     sledgehammer();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

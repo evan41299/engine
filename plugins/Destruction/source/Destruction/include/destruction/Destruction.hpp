@@ -64,6 +64,7 @@ struct LevelOriginal {};
 struct DebrisBit {
     Vector3 velocity{}, spin{};
     float ground = 0.0f, radius = 0.05f;
+    float recheck = 0.0f; // s until the ground under it is looked up again (what it landed on may be gone: fading rubble)
     bool resting = false;
 };
 

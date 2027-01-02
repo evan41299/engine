@@ -225,7 +225,7 @@ void CloudRenderer::setCommon(const Shader& sh, const CloudSettings& s, float ti
             gfx::Uniform::Vec4);
     const float baseSize = std::max(s.layers[0].size, 100.0f);
     uniform(sh, "shape", Vector4{0.0f, std::max(s.density, 0.0f), std::max(s.detailSize, 10.0f) / baseSize, 0.0f}, gfx::Uniform::Vec4);
-    uniform(sh, "look", Vector4{std::clamp(s.detail, 0.0f, 1.0f), 0.0f, std::max(s.ambient, 0.0f), std::clamp(s.powder, 0.0f, 1.0f)}, gfx::Uniform::Vec4);
+    uniform(sh, "look", Vector4{std::clamp(s.detail, 0.0f, 1.0f), std::clamp(s.baseBrightness, 0.0f, 1.0f), std::max(s.ambient, 0.0f), std::clamp(s.powder, 0.0f, 1.0f)}, gfx::Uniform::Vec4);
     const int layers = std::clamp(s.layerCount, 0, CloudSettings::kMaxLayers);
     uniformInt(sh, "layerCount", layers);
     std::array<Vector4, CloudSettings::kMaxLayers> layerShape{}, layerLook{};
@@ -365,6 +365,8 @@ void CloudRenderer::render(const Scene& scene, const Environment& env, const Cam
         const int q = std::clamp(s.quality, 0, 2);
         uniformInt(m, "steps", kSteps[q]), uniformInt(m, "lightSteps", s.selfShadows ? kLightSteps[q] : 0);
         uniform(m, "rainShafts", shafts, gfx::Uniform::Float);
+        uniform(m, "cloudLight", Vector4{std::max(s.sunLight, 0.0f), std::max(s.absorption, 0.0f), std::max(s.multiScatter, 0.0f), std::max(s.silverLining, 0.0f)},
+                gfx::Uniform::Vec4);
         uniformInt(m, "frameIndex", static_cast<int>(frame_)), uniformInt(m, "historyValid", historyValid_ ? 1 : 0);
         BeginShaderMode(m);
         DrawRectangle(0, 0, hw, hh, WHITE); // every texel: the shader reads gl_FragCoord

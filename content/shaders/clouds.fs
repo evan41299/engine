@@ -22,6 +22,7 @@ uniform int steps;             // primary samples across the layer
 uniform int lightSteps;        // samples towards the sun
 uniform int frameIndex;        // jitter pattern
 uniform int historyValid;      // 0: first frame or resized
+uniform vec4 cloudLight;       // sun strength, absorption (shadow depth), multiple scattering (light in the shade), silver lining
 uniform float rainShafts;      // how visible the rain under the clouds is (World Settings > Weather > Rain Shafts; 0 off)
 out vec4 finalColor;
 
@@ -117,14 +118,16 @@ void marchSpan(inout March m, vec3 ro, vec3 rd, float t0, float t1, int n, vec3 
         if (d > 0.0) {
             float sigma = d * shape.y * kExtinction;
             // Self Shadows off: no march towards the sun, just darker the lower in the cloud (h: 0 base .. 1 top).
-            float od = lightSteps > 0 ? sunDepth(p, reach) : (1.0 - h) * 3.0;
+            float od = (lightSteps > 0 ? sunDepth(p, reach) : (1.0 - h) * 3.0) * cloudLight.y;
             // Two lobes (a bright forward one, a little back-scatter) and three octaves of multiple scattering:
             // each softer, dimmer and seeing less of the extinction (Hillaire 2016 / Wrenninge).
             // In the surfaces' units: sunColor is what lights a surface facing the sun, as ambientTop is the sky's; a
             // droplet scattering it evenly (phase 1/4pi) sends out as much as the sky's, hence the 4pi.
-            vec3 sun = sunColor * (4.0 * PI) * (phases.x * exp(-od) + 0.5 * phases.y * exp(-od * 0.5) + 0.25 * phases.z * exp(-od * 0.25));
+            vec3 sun = sunColor * (4.0 * PI * cloudLight.x)
+                     * (phases.x * exp(-od) + cloudLight.z * (0.5 * phases.y * exp(-od * 0.5) + 0.25 * phases.z * exp(-od * 0.25)));
             float powder = mix(1.0, 1.0 - exp(-sigma * 120.0), look.w); // dark edges facing the sun (Schneider)
-            vec3 amb = mix(ambientBottom, ambientTop, sqrt(h)) * look.z * 1.3; // the whole sky dome lights them
+            // The whole sky dome lights them, less towards the base (look.y: Base Brightness): the ground sees little of the sky.
+            vec3 amb = mix(ambientBottom, ambientTop, sqrt(h)) * look.z * mix(look.y, 1.0, h);
             vec3 lum = (sun * powder + amb) * sigma; // scattering = extinction (no absorption in water droplets)
             float tr = exp(-sigma * dt);
             m.light += m.T * (lum - lum * tr) / max(sigma, 1e-6); // integrated over the step (energy conserving)
@@ -149,7 +152,8 @@ void main() {
         limit = min(limit, length(wp.xyz / wp.w - ro));
     }
     float mu = dot(rd, sunDir);
-    vec3 phases = vec3(mix(hg(mu, 0.8), hg(mu, -0.3), 0.3), mix(hg(mu, 0.4), hg(mu, -0.15), 0.3), 1.0 / (4.0 * PI));
+    // Silver Lining (cloudLight.w) scales the forward lobe: the bright rim looking towards the sun.
+    vec3 phases = vec3(0.7 * hg(mu, 0.8) * cloudLight.w + 0.3 * hg(mu, -0.3), mix(hg(mu, 0.4), hg(mu, -0.15), 0.3), 1.0 / (4.0 * PI));
     March m = March(vec3(0.0), 1.0, 0.0, 0.0);
 
     // The stretches to march: each layer's and the banks' box, nearest first, none marched twice where they overlap.

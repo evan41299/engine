@@ -57,7 +57,12 @@ struct CloudSettings {
     float detailSize = 1100.0f;   // m: the wisps eroding their edges (on the lowest layer; others in proportion)
     float detail = 0.55f;         // 0 smooth blobs .. 1 ragged edges
     Vector3 wind{10.0f, 0.0f, 4.0f}; // m/s: how they drift
-    float ambient = 1.0f;         // sky light inside them
+    float ambient = 0.9f;         // sky light inside them (too much washes out their shading)
+    float baseBrightness = 0.6f;  // 0 .. 1: sky light at their bases next to their tops (low: dark, heavy undersides)
+    float sunLight = 1.0f;        // 0 .. 3: how bright the sun makes them
+    float absorption = 1.0f;      // 0.25 .. 4: how fast sunlight dies inside (higher: deeper shade on bases and far sides)
+    float multiScatter = 1.0f;    // 0 .. 2: light bounced around inside reaching the shaded parts (lower: darker backs)
+    float silverLining = 1.0f;    // 0 .. 3: the bright rim when looking towards the sun through their edges
     float powder = 0.6f;          // darker edges towards the sun
     float distance = 60000.0f;    // m: where they've faded into the haze
     int quality = 1;              // 0 low, 1 medium, 2 high (ray-march steps)
@@ -84,7 +89,8 @@ void visitFields(T& c, F&& f) {
     f("breakup", c.breakup), f("breakupSize", c.breakupSize);
     f("density", c.density), f("detailSize", c.detailSize), f("detail", c.detail);
     f("wind", c.wind), f("ambient", c.ambient), f("powder", c.powder), f("distance", c.distance), f("quality", c.quality);
-    f("selfShadows", c.selfShadows);
+    f("selfShadows", c.selfShadows), f("baseBrightness", c.baseBrightness), f("sunLight", c.sunLight), f("absorption", c.absorption);
+    f("multiScatter", c.multiScatter), f("silverLining", c.silverLining);
     f("shadows", c.shadows), f("shadowStrength", c.shadowStrength), f("shadowArea", c.shadowArea);
 }
 

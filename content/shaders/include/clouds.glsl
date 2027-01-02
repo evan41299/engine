@@ -10,7 +10,7 @@ uniform sampler3D detailNoise; // RGB: worley fbm at 3 frequencies (tiles)
 uniform vec3 cameraPos;
 uniform vec4 sky;              // planet radius, fade-out distance (m), breakup 0..1, breakup size (m)
 uniform vec4 shape;            // -, density (extinction scale), detail tile / shape tile, -
-uniform vec4 look;             // detail erosion 0..1, -, ambient scale, powder 0..1
+uniform vec4 look;             // detail erosion 0..1, base brightness 0..1, ambient scale, powder 0..1
 #define MAX_LAYERS 3
 uniform int layerCount;
 uniform vec4 layerShape[MAX_LAYERS]; // bottom altitude, top altitude (m), coverage 0..1, type 0 flat .. 1 towering

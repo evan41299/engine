@@ -184,10 +184,23 @@ void worldSettings(EditorContext& ctx, bool* open) {
         done |= edit(changed, [&] { return ui::SliderFloat("Wisp Size", &c.detailSize, 50.0f, 5000.0f, "%.0f m", ImGuiSliderFlags_Logarithmic); });
         done |= edit(changed, [&] { return ImGui::DragFloat3("Wind", &c.wind.x, 0.1f, -100.0f, 100.0f, "%.1f m/s"); });
         ImGui::SetItemTooltip("How the clouds drift (x, up, z)");
-        done |= edit(changed, [&] { return ui::SliderFloat("Sky Light##clouds", &c.ambient, 0.0f, 3.0f); });
-        ImGui::SetItemTooltip("How much the sky lights them from all round (brighter undersides)");
-        done |= edit(changed, [&] { return ui::SliderFloat("Dark Edges", &c.powder, 0.0f, 1.0f); });
-        ImGui::SetItemTooltip("The darker rims of clouds lit from behind you");
+        if (ImGui::TreeNodeEx("Lighting##clouds", ImGuiTreeNodeFlags_DefaultOpen)) {
+            done |= edit(changed, [&] { return ui::SliderFloat("Sun Light", &c.sunLight, 0.0f, 3.0f); });
+            ImGui::SetItemTooltip("How bright the sun makes them");
+            done |= edit(changed, [&] { return ui::SliderFloat("Sky Light##clouds", &c.ambient, 0.0f, 3.0f); });
+            ImGui::SetItemTooltip("How much the sky lights them from all round. Too much washes out their shading");
+            done |= edit(changed, [&] { return ui::SliderFloat("Base Brightness", &c.baseBrightness, 0.0f, 1.0f); });
+            ImGui::SetItemTooltip("Sky light at their bases next to their tops: low gives dark, heavy undersides");
+            done |= edit(changed, [&] { return ui::SliderFloat("Absorption", &c.absorption, 0.25f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic); });
+            ImGui::SetItemTooltip("How fast sunlight dies inside them (with Self Shadows): higher gives deeper shade on bases and far sides");
+            done |= edit(changed, [&] { return ui::SliderFloat("Inner Light", &c.multiScatter, 0.0f, 2.0f); });
+            ImGui::SetItemTooltip("Light bounced around inside reaching their shaded parts (multiple scattering): lower, darker backs");
+            done |= edit(changed, [&] { return ui::SliderFloat("Silver Lining", &c.silverLining, 0.0f, 3.0f); });
+            ImGui::SetItemTooltip("The bright rim through their edges when looking towards the sun");
+            done |= edit(changed, [&] { return ui::SliderFloat("Dark Edges", &c.powder, 0.0f, 1.0f); });
+            ImGui::SetItemTooltip("The darker rims of clouds lit from behind you");
+            ImGui::TreePop();
+        }
         done |= edit(changed, [&] { return ui::SliderFloat("Fade Distance", &c.distance, 5000.0f, 200000.0f, "%.0f m", ImGuiSliderFlags_Logarithmic); });
         static constexpr const char* kQuality[] = {"Low", "Medium", "High"};
         done |= edit(changed, [&] { return ImGui::Combo("Quality##clouds", &c.quality, kQuality, 3); });

@@ -46,21 +46,73 @@ bool isRootOrPelvis(const Skeleton& s, int bone) {
     return p < 0 || s.parents[static_cast<size_t>(p)] < 0;
 }
 
-/// Hip height at rest: the first child of a root, in model space.
-float pelvisHeight(const Skeleton& s) {
-    for (size_t i = 0; i < s.size(); ++i) {
-        const int p = s.parents[i];
-        if (p >= 0 && s.parents[static_cast<size_t>(p)] < 0) {
-            const Matrix m = MatrixMultiply(MatrixMultiply(toMatrix(s.bind[i]), toMatrix(s.bind[static_cast<size_t>(p)])), s.above);
-            return m.m13;
-        }
-    }
-    return 0.0f;
+/// The hips: the first child of a root (-1: none).
+int pelvisOf(const Skeleton& s) {
+    for (size_t i = 0; i < s.size(); ++i)
+        if (const int p = s.parents[i]; p >= 0 && s.parents[static_cast<size_t>(p)] < 0) return static_cast<int>(i);
+    return -1;
 }
 
-Vector4 at(const Channel& c, size_t key, size_t stride, size_t part) { return c.values[key * stride + part]; }
+/// Each bone's world rotation and matrix in the import-turned model space.
+struct Globals {
+    std::vector<Quaternion> r;
+    std::vector<Matrix> m;
+};
+void globals(const Skeleton& s, const Pose& pose, Globals& g) {
+    Vector3 t, sc;
+    Quaternion ar;
+    MatrixDecompose(s.above, &t, &ar, &sc);
+    const Quaternion rootR = QuaternionMultiply(s.facing, ar);
+    const Matrix rootM = MatrixMultiply(s.above, QuaternionToMatrix(s.facing));
+    g.r.resize(s.size()), g.m.resize(s.size());
+    for (const int i : s.order) {
+        const auto u = static_cast<size_t>(i);
+        const int p = s.parents[u];
+        g.r[u] = QuaternionMultiply(p < 0 ? rootR : g.r[static_cast<size_t>(p)], pose[u].r);
+        g.m[u] = MatrixMultiply(toMatrix(pose[u]), p < 0 ? rootM : g.m[static_cast<size_t>(p)]);
+    }
+}
+
+Vector3 origin(const Matrix& m) { return {m.m12, m.m13, m.m14}; }
 
 Quaternion quat(Vector4 v) { return {v.x, v.y, v.z, v.w}; }
+
+/// A channel's value at `time` (rotations normalized).
+Vector4 value(const Channel& c, float time) {
+    const size_t stride = c.interp == Interp::Cubic ? 3 : 1, mid = c.interp == Interp::Cubic ? 1 : 0;
+    const auto at = [&](size_t key, size_t part) { return c.values[key * stride + part]; };
+    const size_t n = c.times.size();
+    if (time <= c.times.front() || n == 1) return at(0, mid);
+    if (time >= c.times.back()) return at(n - 1, mid);
+    const size_t k = static_cast<size_t>(std::ranges::upper_bound(c.times, time) - c.times.begin()) - 1; // times[k] <= time < times[k+1]
+    const float t0 = c.times[k], dt = c.times[k + 1] - t0, u = dt > 0 ? (time - t0) / dt : 0.0f;
+    const Vector4 a = at(k, mid), b = at(k + 1, mid);
+    switch (c.interp) {
+    case Interp::Step: return a;
+    case Interp::Linear:
+        if (c.path == Path::Rotation) {
+            const Quaternion q = QuaternionSlerp(quat(a), quat(b), u);
+            return {q.x, q.y, q.z, q.w};
+        }
+        return Vector4Lerp(a, b, u);
+    case Interp::Cubic: { // Hermite with the glTF tangents (scaled by the key gap)
+        const Vector4 outA = at(k, 2), inB = at(k + 1, 0);
+        const float u2 = u * u, u3 = u2 * u;
+        const float h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+        const Vector4 v = Vector4Add(Vector4Add(Vector4Scale(a, h00), Vector4Scale(outA, h10 * dt)), Vector4Add(Vector4Scale(b, h01), Vector4Scale(inB, h11 * dt)));
+        return c.path == Path::Rotation ? Vector4Normalize(v) : v;
+    }
+    }
+    return a;
+}
+
+void write(Xform& x, const Channel& c, Vector4 v, float scale) {
+    switch (c.path) {
+    case Path::Translation: x.t = Vector3Scale({v.x, v.y, v.z}, scale); break;
+    case Path::Rotation: x.r = QuaternionNormalize(quat(v)); break;
+    case Path::Scale: x.s = {v.x, v.y, v.z}; break;
+    }
+}
 
 } // namespace
 
@@ -68,8 +120,36 @@ Binding bind(const Clip& clip, const Skeleton& skeleton, Retarget retarget) {
     Binding b;
     b.bones.reserve(clip.channels.size());
     b.scale.assign(clip.channels.size(), 1.0f);
-    b.turn.assign(clip.channels.size(), QuaternionIdentity());
-    const float ours = retarget == Retarget::Skeleton ? pelvisHeight(skeleton) : 0.0f;
+    if (retarget == Retarget::Skeleton && clip.source && !clip.source->names.empty()) { // through the clip's own skeleton
+        const Skeleton& src = *clip.source;
+        b.source = clip.source, b.target = &skeleton;
+        for (const Channel& c : clip.channels) b.onSource.push_back(src.find(c.bone)), b.bones.push_back(skeleton.find(c.bone));
+        Globals gs, go;
+        globals(src, src.bind, gs);
+        globals(skeleton, skeleton.bind, go);
+        const size_t n = skeleton.size();
+        b.fromSource.assign(n, -1), b.restTurn.assign(n, QuaternionIdentity()), b.restSource.assign(n, {}), b.restOurs.assign(n, {}), b.moves.assign(n, false);
+        for (size_t o = 0; o < n; ++o) {
+            const int s = src.find(skeleton.names[o]);
+            b.fromSource[o] = s;
+            b.restOurs[o] = origin(go.m[o]);
+            b.moves[o] = isRootOrPelvis(skeleton, static_cast<int>(o));
+            if (s < 0) continue;
+            b.restTurn[o] = QuaternionMultiply(QuaternionInvert(gs.r[static_cast<size_t>(s)]), go.r[o]);
+            b.restSource[o] = origin(gs.m[static_cast<size_t>(s)]);
+        }
+        const int po = pelvisOf(skeleton), ps = pelvisOf(src);
+        if (po >= 0 && ps >= 0 && gs.m[static_cast<size_t>(ps)].m13 > 1e-4f) b.moveScale = go.m[static_cast<size_t>(po)].m13 / gs.m[static_cast<size_t>(ps)].m13;
+        return b;
+    }
+    // Straight onto the bones by name (as recorded, or without a source skeleton: rotations raw, hips scaled by height).
+    const int pelvis = pelvisOf(skeleton);
+    float ours = 0.0f;
+    if (retarget == Retarget::Skeleton && pelvis >= 0) {
+        Globals go;
+        globals(skeleton, skeleton.bind, go);
+        ours = go.m[static_cast<size_t>(pelvis)].m13;
+    }
     const float moveScale = ours > 0.0f && clip.pelvisHeight > 0.0f ? ours / clip.pelvisHeight : 1.0f;
     for (size_t i = 0; i < clip.channels.size(); ++i) {
         const Channel& c = clip.channels[i];
@@ -78,54 +158,54 @@ Binding bind(const Clip& clip, const Skeleton& skeleton, Retarget retarget) {
             if (c.path == Path::Scale || !isRootOrPelvis(skeleton, bone)) bone = -1; // keeps its own length
             else b.scale[i] = moveScale;
         }
-        if (bone >= 0 && retarget == Retarget::Skeleton && c.path == Path::Rotation && c.hasRest) // the move relative to its rest, onto ours
-            b.turn[i] = QuaternionMultiply(QuaternionInvert(c.rest), skeleton.bind[static_cast<size_t>(bone)].r);
         b.bones.push_back(bone);
     }
     return b;
 }
 
 void sample(const Clip& clip, const Binding& binding, float time, Pose& pose) {
-    for (size_t ci = 0; ci < clip.channels.size(); ++ci) {
-        const int bone = binding.bones[ci];
-        const Channel& c = clip.channels[ci];
-        if (bone < 0 || c.times.empty() || static_cast<size_t>(bone) >= pose.size()) continue;
-        const size_t stride = c.interp == Interp::Cubic ? 3 : 1, mid = c.interp == Interp::Cubic ? 1 : 0;
-        const size_t n = c.times.size();
-        Vector4 v;
-        if (time <= c.times.front() || n == 1) {
-            v = at(c, 0, stride, mid);
-        } else if (time >= c.times.back()) {
-            v = at(c, n - 1, stride, mid);
-        } else {
-            const size_t k = static_cast<size_t>(std::ranges::upper_bound(c.times, time) - c.times.begin()) - 1; // times[k] <= time < times[k+1]
-            const float t0 = c.times[k], dt = c.times[k + 1] - t0, u = dt > 0 ? (time - t0) / dt : 0.0f;
-            const Vector4 a = at(c, k, stride, mid), b = at(c, k + 1, stride, mid);
-            switch (c.interp) {
-            case Interp::Step: v = a; break;
-            case Interp::Linear:
-                v = c.path == Path::Rotation ? [&] {
-                    const Quaternion q = QuaternionSlerp(quat(a), quat(b), u);
-                    return Vector4{q.x, q.y, q.z, q.w};
-                }()
-                                             : Vector4Lerp(a, b, u);
-                break;
-            case Interp::Cubic: { // Hermite with the glTF tangents (scaled by the key gap)
-                const Vector4 outA = at(c, k, stride, 2), inB = at(c, k + 1, stride, 0);
-                const float u2 = u * u, u3 = u2 * u;
-                const float h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
-                v = Vector4Add(Vector4Add(Vector4Scale(a, h00), Vector4Scale(outA, h10 * dt)), Vector4Add(Vector4Scale(b, h01), Vector4Scale(inB, h11 * dt)));
-                if (c.path == Path::Rotation) v = Vector4Normalize(v);
-                break;
-            }
+    if (!binding.source) {
+        for (size_t ci = 0; ci < clip.channels.size(); ++ci) {
+            const int bone = binding.bones[ci];
+            const Channel& c = clip.channels[ci];
+            if (bone < 0 || c.times.empty() || static_cast<size_t>(bone) >= pose.size()) continue;
+            write(pose[static_cast<size_t>(bone)], c, value(c, time), binding.scale[ci]);
+        }
+        return;
+    }
+    // Retargeted: play it on its own skeleton, then turn ours to match, bone by bone down the tree.
+    const Skeleton& src = *binding.source;
+    thread_local Pose there;
+    thread_local Globals gs, go;
+    there = src.bind;
+    for (size_t ci = 0; ci < clip.channels.size(); ++ci)
+        if (const int s = binding.onSource[ci]; s >= 0 && !clip.channels[ci].times.empty())
+            write(there[static_cast<size_t>(s)], clip.channels[ci], value(clip.channels[ci], time), 1.0f);
+    globals(src, there, gs);
+    const Skeleton& dst = *binding.target;
+    const size_t n = dst.size();
+    if (pose.size() < n) return;
+    Vector3 t, sc;
+    Quaternion ar;
+    MatrixDecompose(dst.above, &t, &ar, &sc);
+    const Quaternion rootR = QuaternionMultiply(dst.facing, ar);
+    const Matrix rootM = MatrixMultiply(dst.above, QuaternionToMatrix(dst.facing));
+    go.r.resize(n), go.m.resize(n);
+    for (const int i : dst.order) {
+        const auto o = static_cast<size_t>(i);
+        const int p = dst.parents[o];
+        const Quaternion parentR = p < 0 ? rootR : go.r[static_cast<size_t>(p)];
+        const Matrix parentM = p < 0 ? rootM : go.m[static_cast<size_t>(p)];
+        if (const int s = binding.fromSource[o]; s >= 0) {
+            const Quaternion want = QuaternionMultiply(gs.r[static_cast<size_t>(s)], binding.restTurn[o]); // its namesake's turn from rest, on our rest
+            pose[o].r = QuaternionNormalize(QuaternionMultiply(QuaternionInvert(parentR), want));
+            if (binding.moves[o]) {
+                const Vector3 moved = Vector3Scale(Vector3Subtract(origin(gs.m[static_cast<size_t>(s)]), binding.restSource[o]), binding.moveScale);
+                pose[o].t = Vector3Transform(Vector3Add(binding.restOurs[o], moved), MatrixInvert(parentM));
             }
         }
-        Xform& x = pose[static_cast<size_t>(bone)];
-        switch (c.path) {
-        case Path::Translation: x.t = Vector3Scale({v.x, v.y, v.z}, binding.scale[ci]); break;
-        case Path::Rotation: x.r = QuaternionNormalize(QuaternionMultiply(quat(v), binding.turn[ci])); break;
-        case Path::Scale: x.s = {v.x, v.y, v.z}; break;
-        }
+        go.r[o] = QuaternionMultiply(parentR, pose[o].r);
+        go.m[o] = MatrixMultiply(toMatrix(pose[o]), parentM);
     }
 }
 

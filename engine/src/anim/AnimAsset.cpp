@@ -10,6 +10,7 @@
 
 #include "engine/assets/AssetManager.hpp"
 #include "engine/assets/Gltf.hpp"
+#include "engine/assets/ModelImport.hpp"
 #include "engine/core/Platform.hpp"
 
 namespace eng::anim {
@@ -99,6 +100,7 @@ Asset load(const std::filesystem::path& file) {
             s->inverseBind.push_back(MatrixMultiply(meshFix, inv));
         }
         s->sortBones();
+        s->facing = ModelImport::read(file).rotation(); // compared in the space it's drawn in
         out.skeleton = std::move(s);
     }
 
@@ -117,6 +119,7 @@ Asset load(const std::filesystem::path& file) {
         Clip clip;
         clip.name = a.value("name", "Clip" + std::to_string(out.clips.size()));
         clip.pelvisHeight = pelvis;
+        clip.source = out.skeleton;
         const json samplers = a.value("samplers", json::array());
         for (const auto& c : a.value("channels", json::array())) {
             const json target = c.value("target", json::object());
@@ -127,7 +130,6 @@ Asset load(const std::filesystem::path& file) {
             if (out.skeleton && jointOf[static_cast<size_t>(node)] < 0) continue; // an Armature node or a prop: not a bone
             Channel ch;
             ch.bone = nameOf(static_cast<size_t>(node));
-            if (out.skeleton) ch.hasRest = true, ch.rest = out.skeleton->bind[static_cast<size_t>(jointOf[static_cast<size_t>(node)])].r;
             if (path == "translation") ch.path = Path::Translation;
             else if (path == "rotation") ch.path = Path::Rotation;
             else if (path == "scale") ch.path = Path::Scale;

@@ -54,6 +54,7 @@ add_library(engine STATIC
     src/project/QuickMenu.cpp
     src/assets/AssetManager.cpp
     src/assets/Gltf.cpp
+    src/assets/ModelImport.cpp
     src/anim/AnimAsset.cpp
     src/anim/Animator.cpp
     src/anim/Mannequin.cpp

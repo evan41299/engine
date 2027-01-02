@@ -3,6 +3,7 @@
 // A clip names its bones, so it plays on any skeleton with those names: every clip made for the Unreal
 // mannequin's skeleton plays on a mesh rigged to it (Mannequin.hpp), whoever made the mesh.
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -29,6 +30,7 @@ struct Skeleton {
     std::vector<Matrix> inverseBind; // a vertex, as the mesh has it, into its bone's space
     std::vector<int> order;          // parents before children (model-space passes go in this order)
     Matrix above{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; // above the roots in the file (an "Armature" node's turn/scale)
+    Quaternion facing{0, 0, 0, 1}; // the file's import turn (ModelImport): skeletons are compared in that turned space
 
     [[nodiscard]] size_t size() const noexcept { return names.size(); }
     [[nodiscard]] int find(std::string_view name) const; // -1: none
@@ -46,8 +48,6 @@ struct Channel {
     Interp interp = Interp::Linear;
     std::vector<float> times;    // seconds, rising
     std::vector<Vector4> values; // xyz (+w for rotations)
-    bool hasRest = false;        // rotations: its bone's rest rotation on the skeleton it was made on (retargeting)
-    Quaternion rest{0, 0, 0, 1};
 };
 
 struct Clip {
@@ -55,6 +55,7 @@ struct Clip {
     float duration = 0.0f;
     std::vector<Channel> channels;
     float pelvisHeight = 0.0f; // its own skeleton's hip height at rest, if its file had one (retargeting scales moves by it)
+    std::shared_ptr<const Skeleton> source; // the skeleton it was made on, when its file has one (retargeting goes through it)
 };
 
 /// Each bone's place this moment, relative to its parent.
@@ -63,15 +64,24 @@ using Pose = std::vector<Xform>;
 /// How a clip's moves apply to a skeleton that isn't the one it was made on (Unreal's translation retargeting).
 enum class Retarget : uint8_t {
     Animation, // every channel as recorded: right on the skeleton it was made for
-    Skeleton,  // rotations only, as turns from the clip skeleton's rest onto this one's (bones keep their own lengths and
-               // rest angles); the root and pelvis still move (scaled by hip height)
+    Skeleton,  // each bone turns in the world as the clip's bone turns from its rest (so bone axes may differ: a Blender rig
+               // plays Unreal-made clips), bones keep their lengths; the root and pelvis still move (scaled by hip height)
 };
 
 /// Which bone each of a clip's channels drives on a skeleton (by name; -1: it has no such bone or it's left out).
 struct Binding {
     std::vector<int> bones;
-    std::vector<float> scale;      // per channel: translations scaled by (retargeted root motion)
-    std::vector<Quaternion> turn;  // per channel: rotations times this (retargeted: from its rest onto ours)
+    std::vector<float> scale; // per channel: translations scaled by (retargeted root motion without a source skeleton)
+    // Retargeted through the clip's own skeleton (Retarget::Skeleton with Clip::source): the clip plays on that
+    // skeleton, then each of our bones takes its namesake's turn from rest, in the (import-turned) model space.
+    std::shared_ptr<const Skeleton> source;
+    const Skeleton* target = nullptr;       // the skeleton bound to (keep it alive as long as the binding)
+    std::vector<int> onSource;              // per channel: the source bone it drives
+    std::vector<int> fromSource;            // per our bone: its namesake there (-1: none, stays at rest)
+    std::vector<Quaternion> restTurn;       // per our bone: inverse(source rest) * our rest, world rotations
+    std::vector<Vector3> restSource, restOurs; // per bone: rest positions in model space (root motion)
+    std::vector<bool> moves;                // per our bone: takes translation (the root and pelvis)
+    float moveScale = 1.0f;
 };
 [[nodiscard]] Binding bind(const Clip& clip, const Skeleton& skeleton, Retarget retarget);
 

@@ -14,6 +14,7 @@
 #include <engine/anim/Animator.hpp>
 #include <engine/anim/Mannequin.hpp>
 #include <engine/assets/AssetManager.hpp>
+#include <engine/assets/ModelImport.hpp>
 #include <engine/audio/AudioEngine.hpp>
 #include <engine/core/Input.hpp>
 #include <engine/game/GameSession.hpp>
@@ -90,6 +91,18 @@ void loading() {
     check(std::abs(peak - (0.95f + 0.5f / 1.2f)) < 0.01f && raw > peak + 0.2f, "retargeted, the hips' moves scale to this mesh's height");
     const float keptLen = Vector3Distance(at(kept[static_cast<size_t>(thigh)]), at(kept[static_cast<size_t>(calf)]));
     check(std::abs(keptLen - 0.42f) < 1e-3f, "...and bones keep this mesh's lengths");
+
+    // Import turns (<file>.import.json): the skeleton is compared in the turned space.
+    const auto dir = std::filesystem::temp_directory_path() / "eng_anim_import";
+    std::filesystem::create_directories(dir);
+    std::filesystem::copy_file(kModels + "DummyMoves.glb", dir / "Turned.glb", std::filesystem::copy_options::overwrite_existing);
+    ModelImport turn;
+    turn.turn = 180, turn.zUp = true, turn.scale = 0.01f;
+    check(turn.write(dir / "Turned.glb") && ModelImport::read(dir / "Turned.glb").turn == 180 && ModelImport::read(dir / "Turned.glb").zUp, "import settings round-trip in a sidecar");
+    const Asset turned = load(dir / "Turned.glb");
+    const Vector3 up = Vector3RotateByQuaternion({0, 0, 1}, turned.skeleton->facing), side = Vector3RotateByQuaternion({1, 0, 0}, turned.skeleton->facing);
+    check(up.y > 0.99f && side.x < -0.99f, "...turning its skeleton too (Z-up: its +z becomes up; then 180 about up)");
+    std::filesystem::remove_all(dir);
 }
 
 void interpolation() {
@@ -107,6 +120,37 @@ void interpolation() {
     check(std::abs(p[0].s.x - 2.0f) < 1e-4f, "cubic keys ease between values (flat tangents: halfway at the middle)");
     sample(c, bind(c, s, Retarget::Animation), 5.0f, p);
     check(p[0].t.x == 10.0f && std::abs(p[0].s.x - 3.0f) < 1e-4f, "past the end: the last key");
+}
+
+/// Bone axes that differ (an Unreal rig's bones point along x, a Blender rig's along y): retargeting goes through
+/// world turns, so a clip made on one poses the other the same.
+void boneAxes() {
+    const auto chain = [](Quaternion thighRest, Vector3 calfOffset) {
+        Skeleton s;
+        s.names = {"root", "thigh", "calf"}, s.parents = {-1, 0, 1};
+        s.bind = {Xform{}, Xform{{0, 1, 0}, thighRest}, Xform{calfOffset}};
+        s.inverseBind.assign(3, MatrixIdentity());
+        s.sortBones();
+        return s;
+    };
+    const Quaternion alongX = QuaternionFromAxisAngle({0, 0, 1}, -PI / 2); // local +x points down
+    auto unreal = std::make_shared<Skeleton>(chain(alongX, {0.5f, 0, 0}));
+    const Skeleton blender = chain(QuaternionIdentity(), {0, -0.5f, 0});
+    const Quaternion swing = QuaternionMultiply(QuaternionFromAxisAngle({1, 0, 0}, -PI / 6), alongX); // forward 30 degrees, on Unreal's axes
+    Clip c;
+    c.name = "Swing", c.duration = 1, c.source = unreal;
+    c.channels = {Channel{"thigh", Path::Rotation, Interp::Linear, {0}, {{swing.x, swing.y, swing.z, swing.w}}}};
+    const auto calf = [&](Retarget r) {
+        Pose p = blender.bind;
+        sample(c, bind(c, blender, r), 0, p);
+        std::vector<Matrix> m(3);
+        modelSpace(blender, p, m);
+        return at(m[2]);
+    };
+    const Vector3 world = calf(Retarget::Skeleton), raw = calf(Retarget::Animation);
+    std::printf("     Blender rig's knee: retargeted (%.2f, %.2f, %.2f), raw (%.2f, %.2f, %.2f)\n", world.x, world.y, world.z, raw.x, raw.y, raw.z);
+    check(Vector3Distance(world, {0, 1 - 0.5f * std::cos(PI / 6), 0.5f * std::sin(PI / 6)}) < 1e-3f, "a clip made on bones along x swings a rig with bones along y the same way");
+    check(std::abs(raw.x) > 0.3f, "...which raw rotations get wrong (the leg goes sideways)");
 }
 
 void animator() {
@@ -204,6 +248,7 @@ when tick
 int main() {
     loading();
     interpolation();
+    boneAxes();
     animator();
     scripts();
     std::printf("%s\n", failures ? "FAILED" : "all passed");

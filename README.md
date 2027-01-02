@@ -1080,15 +1080,23 @@ submodule pointer to the new commit.
 
 Rigged characters are glTF 2.0 files (`.glb` / `.gltf`) with a skin: drop one in a MeshRenderer and add an
 **Animator** (Inspector) to play its clips. Skinning runs on the GPU in every pass (view, depth prepass,
-shadows, reflections) through the PIECES shader variants: one draw a mesh, the bone matrices in the frame's
-piece-matrix texture next to Destruction's pieces.
+shadows, reflections) through the engine's matrix-palette shader variants (PIECES, in
+`content/shaders/include/instancing.glsl`): one draw a mesh, the bone matrices in the frame's palette texture.
+Destruction was their first user (each piece is a "bone" with weight 1); skinning is the same path with four
+weighted bones a vertex, so no second set of variants per material (half the shaders to compile and warm up).
 
 - **Animator:** Clip (what plays), Animations (a file of more clips, e.g. an animation pack), Speed, Loop,
   Play On Start, Blend Time (crossfades), Moves. Bounds grow with the pose, so culling and shadows stay right.
 - **Clips bind bones by name** (Unreal's compatible skeletons): a clip from any file plays on any skeleton with
   those bone names. From another file, *Moves: auto* keeps this mesh's proportions (Unreal's skeleton
-  retargeting): rotations as turns from the clip skeleton's rest onto this one's, bones keep their lengths, the
-  hips' moves scale by hip height. *As recorded* takes every channel raw.
+  retargeting): the clip plays on the skeleton it came with, and each of this mesh's bones turns in the world as
+  its namesake turns from rest. So bone axes don't have to match: a Blender rig (bones along +Y) plays clips made
+  on Unreal's skeleton (bones along +X), as long as both rest in a similar pose (A vs T pose shows). Bones keep
+  their lengths; the hips' moves scale by hip height. *As recorded* takes every channel raw.
+- **Import turns:** a sidecar `<model>.import.json` (`{"up": "z", "turn": 180, "scale": 0.01}`, set in the Rig
+  Editor's Import section) turns a file that isn't Y-up / meters / the facing you want, as it loads: meshes,
+  colliders, bounds and skeletons follow. Blender's glTF exporter already writes Y-up meters facing +Z (its -Y);
+  use it for Z-up exports, FBX round trips at 100x, or turning a character to face the engine's forward (-Z).
 - **The Unreal mannequin's skeleton** (`engine/anim/Mannequin.hpp`): the UE5 Manny/Quinn bone names and
   hierarchy (89 bones) and `checkMannequin()` (missing core bones, misplaced ones, extras). Rig your own mesh to
   those names and clips made for that skeleton play on it. Only names and structure are in the engine: Epic's

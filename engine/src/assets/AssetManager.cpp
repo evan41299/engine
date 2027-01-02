@@ -1,6 +1,7 @@
 #include "engine/assets/AssetManager.hpp"
 #include "engine/gfx/Gfx.hpp"
 #include "engine/assets/Gltf.hpp"
+#include "engine/assets/ModelImport.hpp"
 #include "engine/plugin/Plugins.hpp"
 
 #include <algorithm>
@@ -198,6 +199,7 @@ ModelHandle AssetManager::model(std::string_view key) {
             return loadBuiltin("cube");
         }
         Model m = LoadModel(eng::utf8(path).c_str());
+        if (const ModelImport turn = ModelImport::read(path); !turn.identity()) m.transform = MatrixMultiply(m.transform, turn.matrix()); // its sidecar
         if (m.meshCount > 0 && m.meshes[0].vertexCount > 0) return m;
         UnloadModel(m); // missing/corrupt file: keep the handle valid with a visible fallback
         TraceLog(LOG_WARNING, "ASSETS: failed to load '%s', using cube", eng::utf8(path).c_str());

@@ -249,13 +249,13 @@ void Workspace::beforeFrame() {
     }
 }
 
-void Workspace::dockSpace() {
+void Workspace::dockSpace(bool keepAliveOnly) {
     const ImGuiID id = ImGui::GetID("MainDockSpace");
     if (needDefaultLayout_) {
         buildDefaultLayout(id);
         needDefaultLayout_ = false;
     }
-    ImGui::DockSpaceOverViewport(id, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
+    ImGui::DockSpaceOverViewport(id, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode | (keepAliveOnly ? ImGuiDockNodeFlags_KeepAliveOnly : 0));
 }
 
 void Workspace::buildDefaultLayout(unsigned int id) {

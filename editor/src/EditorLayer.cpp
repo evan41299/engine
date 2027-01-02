@@ -240,6 +240,7 @@ bool EditorLayer::openProject(const std::filesystem::path& path) {
     else newScene();
     // ENGINE_OPEN_ASSET=<key>: open that asset in its editor (a plugin's too) as the project opens (handy with --frames
     // --screenshot to look at a window from a script).
+    if (std::getenv("ENGINE_FULLSCREEN")) setFullscreen(true); // the viewport alone (as F11), for scripted screenshots
     if (const char* key = std::getenv("ENGINE_OPEN_ASSET")) {
         const std::string k = key;
         if (const auto* opener = editor::extensions::assetOpener(k)) opener->open(*ctx_, k);
@@ -746,6 +747,8 @@ void EditorLayer::shortcuts() {
         return;
     }
     if (km::pressed("edit.palette")) palette_.open();
+    if (km::pressed("edit.openAsset")) palette_.open("/");
+    if (km::pressed("view.fullscreen")) setFullscreen(!fullscreen_);
     for (const auto& [id, mode] : {std::pair{"view.wireframe", eng::ViewMode::Wireframe}, std::pair{"view.unlit", eng::ViewMode::Unlit},
                                    std::pair{"view.lit", eng::ViewMode::Lit}, std::pair{"view.lightingOnly", eng::ViewMode::LightingOnly}})
         if (km::pressed(id)) workspace_->prefs().viewMode = eng::viewModeInfo(mode).name;
@@ -759,6 +762,14 @@ void EditorLayer::shortcuts() {
         return;
     }
     if (browser_.focused()) return; // its keys (F2, Delete, Enter) are for files
+    // F frames the selection from the Hierarchy, or from the viewport (hovered or focused) unless the mode has its own F
+    // (Modeling's Fill), as in Unreal.
+    if (km::pressed("viewport.focus") && !camera_.capturingMouse() && !(playing() && mouseCaptured_)) {
+        const bool fromList = focusedWindowIs("Hierarchy") || hoveredWindowIs("Hierarchy");
+        const bool fromView = (viewportHovered_ || focusedWindowIs(Workspace::kWindow[Workspace::Viewport]) || focusedWindowIs(kFullscreenViewport)) &&
+                              (playing() || (mode().editorKeys() && !mode().busy()));
+        if (fromList || fromView) return focusSelection();
+    }
     if (!playing() && (!mode().editorKeys() || mode().busy())) return; // the mode has its own (ModeFrame), or is mid-move
     if (km::pressed("edit.copy")) actions_->copy();
     if (km::pressed("edit.cut")) actions_->cut();
@@ -786,7 +797,6 @@ void EditorLayer::shortcuts() {
     if (km::pressed("viewport.translate")) gizmoOp_ = ImGuizmo::TRANSLATE;
     if (km::pressed("viewport.rotate")) gizmoOp_ = ImGuizmo::ROTATE;
     if (km::pressed("viewport.scale")) gizmoOp_ = ImGuizmo::SCALE;
-    if (km::pressed("viewport.focus")) focusSelection();
 }
 
 const char* viewModeShortcut(eng::ViewMode m) {
@@ -1064,7 +1074,7 @@ void EditorLayer::drawGizmo(Vector2 origin, Vector2 size) {
 void EditorLayer::drawViewport() {
     bool* open = workspace_->open(Workspace::Viewport);
     viewportHovered_ = false;
-    if (!*open) {
+    if (!*open && !fullscreen_) {
         viewportW_ = viewportH_ = 0;
         return;
     }
@@ -1073,7 +1083,17 @@ void EditorLayer::drawViewport() {
         ImGui::SetNextWindowFocus();
         focusViewport_ = false;
     }
-    if (ImGui::Begin(Workspace::kWindow[Workspace::Viewport], open)) {
+    bool windowShown;
+    if (fullscreen_) { // the whole window, over where the dock space would be (it's kept alive, untouched)
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(vp->Pos), ImGui::SetNextWindowSize(vp->Size), ImGui::SetNextWindowViewport(vp->ID);
+        windowShown = ImGui::Begin(kFullscreenViewport, nullptr,
+                             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                 ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
+    } else {
+        windowShown = ImGui::Begin(Workspace::kWindow[Workspace::Viewport], open);
+    }
+    if (windowShown) {
         const ImVec2 size = ImGui::GetContentRegionAvail();
         viewportW_ = static_cast<int>(size.x);
         viewportH_ = static_cast<int>(size.y);
@@ -1218,6 +1238,8 @@ void EditorLayer::menuBar() {
         if (ImGui::MenuItem("Focus Selection", editor::keymap::label("viewport.focus"), false, sel)) focusSelection();
         ImGui::Separator();
         if (ImGui::MenuItem("Command Palette...", editor::keymap::label("edit.palette"))) palette_.open();
+        if (ImGui::MenuItem("Open Asset...", editor::keymap::label("edit.openAsset"))) palette_.open("/");
+        if (ImGui::MenuItem("Fullscreen", editor::keymap::label("view.fullscreen"), fullscreen_)) setFullscreen(!fullscreen_);
         ImGui::SetItemTooltip("Search actions, entities, assets and settings pages, and run or open one");
         if (ImGui::MenuItem("Keyboard Shortcuts...")) keymapOpen_ = true;
         ImGui::SetItemTooltip("See and change the editor's keys (Unreal's Editor Preferences > Keyboard Shortcuts)");
@@ -1740,6 +1762,18 @@ void EditorLayer::onImGui() {
         console_.draw();
         return;
     }
+    if (fullscreen_) { // F11 / Ctrl+F: the viewport alone, the panels' layout kept for coming back
+        workspace_->dockSpace(true);
+        drawViewport();
+        workspace_->popups();
+        popups();
+        palette_.draw([this](std::vector<editor::PaletteItem>& items) { paletteItems(items); });
+        editor::keymap::window(&keymapOpen_);
+        console_.draw();
+        if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) || ImGui::IsKeyReleased(ImGuiKey_Enter) || ImGui::IsKeyReleased(ImGuiKey_KeypadEnter))
+            actions_->commit();
+        return;
+    }
     menuBar();
     toolBar();
     workspace_->dockSpace(); // after the bars: it fills what they leave
@@ -1828,6 +1862,17 @@ std::string EditorLayer::selectedAssetKey() const {
     if (const auto* p = reg.try_get<eng::ParticleEmitter>(e)) return p->material;
     if (const auto* sc = reg.try_get<eng::Script>(e); sc && !sc->path.empty()) return "scripts/" + sc->path;
     return {};
+}
+
+bool EditorLayer::hoveredWindowIs(const char* name) {
+    const ImGuiWindow* w = ImGui::GetCurrentContext()->HoveredWindow;
+    return w && w->RootWindow && std::string_view(w->RootWindow->Name) == name;
+}
+
+void EditorLayer::setFullscreen(bool on) {
+    fullscreen_ = on;
+    if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) != on) ToggleBorderlessWindowed(); // the whole screen, no OS frame
+    focusViewport_ = true;
 }
 
 bool EditorLayer::focusedWindowIs(const char* name) {

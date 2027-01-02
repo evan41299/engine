@@ -8,6 +8,10 @@
 
 #include "AssetCatalog.hpp"
 #include "EditorLayer.hpp"
+#include <engine/scene/Cloud.hpp>
+#include <engine/scene/Effect.hpp>
+#include "AssetPicker.hpp"
+#include "EditorExtensions.hpp"
 #include "Keymap.hpp"
 #include "code/Languages.hpp"
 
@@ -83,13 +87,22 @@ void EditorLayer::paletteItems(std::vector<PaletteItem>& out) {
         switch (a.kind) {
         case AssetKind::Scene: run = [this, file] { openScene(file); }; break;
         case AssetKind::Prefab: run = [this, file] { ctx_->openPrefab(file); }; break;
-        case AssetKind::Model3D: run = [this, key = a.key] { placeAsset(key, {0, 0, 0}); }; break;
+        case AssetKind::Model3D: // the Rig Editor (RigTools) if it's on, else where it is in the Content Browser
+            if (const auto* rig = editor::extensions::assetOpener(a.key + ".rig.json")) run = [this, rig, key = a.key] { rig->open(*ctx_, key + ".rig.json"); };
+            else run = [key = a.key] { editor::browseTo(key); };
+            break;
         case AssetKind::MasterMaterial:
         case AssetKind::MaterialInstance: run = [this, key = a.key] { ctx_->editMaterial(key); }; break;
+        case AssetKind::Sequence: run = [this, key = a.key] { if (ctx_->openSequence) ctx_->openSequence(key); }; break;
+        case AssetKind::Picture:
+        case AssetKind::Audio: run = [key = a.key] { editor::browseTo(key); }; break;
         default:
-            if (code::isCodeFile(file)) run = [this, file] { openCode(file, 0); };
+            if (const auto* opener = editor::extensions::assetOpener(a.key)) run = [this, opener, key = a.key] { opener->open(*ctx_, key); }; // a plugin's type
+            else if ((a.key.ends_with(eng::Effect::kExtension) || a.key.ends_with(eng::CloudEffect::kExtension)) && ctx_->editEffect)
+                run = [this, key = a.key] { ctx_->editEffect(key); };
+            else if (code::isCodeFile(file)) run = [this, file] { openCode(file, 0); };
         }
-        if (!run) continue; // images, sounds: nothing to open them in here
+        if (!run) continue;
         out.push_back({PaletteItem::Asset, a.name, a.key, {}, std::move(run)});
     }
 

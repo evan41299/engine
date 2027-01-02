@@ -274,7 +274,11 @@ private:
     void selectAll();       // Ctrl+A
     void renameSelection(); // F2: a name field in the Hierarchy
     void dropSelection();   // End: onto the surface below
-    editor::CommandPalette palette_; // Ctrl+P
+    editor::CommandPalette palette_; // Ctrl+Shift+A (Ctrl+P: assets only)
+    bool fullscreen_ = false;         // F11 / Ctrl+F: the viewport fills the screen
+    static constexpr const char* kFullscreenViewport = "Viewport (fullscreen)###FullscreenViewport";
+    void setFullscreen(bool on);
+    static bool hoveredWindowIs(const char* name);
     void paletteItems(std::vector<editor::PaletteItem>& out); // EditorPalette.cpp
     bool gizmoHot_ = false, boxSelecting_ = false;
     bool gizmosAuto_ = false;           // gizmos are showing because a click picked something (a click on nothing hides them)

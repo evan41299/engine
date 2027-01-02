@@ -84,14 +84,17 @@ State& state() {
         cmd("edit.drop", "Edit", "Drop to Surface", "Move the selection straight down onto what's under it", ch(KEY_END));
         cmd("edit.selectAll", "Edit", "Select All", "", ch(KEY_A, true));
         cmd("edit.selectNone", "Edit", "Select None", "", ch(KEY_ESCAPE));
-        cmd("edit.palette", "Edit", "Command Palette", "Search actions, entities, assets and settings", ch(KEY_P, true));
+        cmd("edit.openAsset", "Edit", "Open Asset", "Search the project's assets and open one in its editor (Unreal's Ctrl+P)", ch(KEY_P, true));
+        cmd("edit.palette", "Edit", "Command Palette", "Search actions, entities, assets and settings (Rider's Find Action)", ch(KEY_A, true, true));
         cmd("edit.materialPick", "Edit", "Material for the Selection", "Pick a material for the selected meshes", ch(KEY_M, true));
         cmd("edit.browseTo", "Edit", "Browse to Asset", "Show the selected entity's asset in the Content Browser", ch(KEY_B, true));
         // Viewport
         cmd("viewport.translate", "Viewport", "Move Tool", "", ch(KEY_W));
         cmd("viewport.rotate", "Viewport", "Rotate Tool", "", ch(KEY_E));
         cmd("viewport.scale", "Viewport", "Scale Tool", "", ch(KEY_R));
-        cmd("viewport.focus", "Viewport", "Focus Selection", "Frame the selection in the view", ch(KEY_F));
+        cmd("viewport.focus", "Viewport", "Focus Selection", "Frame the selection in the view (from the viewport or the Hierarchy)", ch(KEY_F));
+        cmd("view.fullscreen", "Viewport", "Fullscreen", "The viewport fills the screen (the window goes fullscreen, panels hide); again to come back", ch(KEY_F11),
+            ch(KEY_F, true));
         cmd("viewport.gizmos", "Viewport", "Show Gizmos", "Grid, helpers, selection boxes and the transform gizmo", ch(KEY_G));
         cmd("viewport.hide", "Viewport", "Hide / Show Selection", "In the editor's view only", ch(KEY_H));
         cmd("viewport.showAll", "Viewport", "Show Everything", "Everything hidden comes back", ch(KEY_H, true));

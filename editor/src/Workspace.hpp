@@ -88,7 +88,7 @@ public:
     /// Applies a pending layout switch. Must run before ImGui::NewFrame (Layer::onBeforeImGui).
     void beforeFrame();
     /// The main dockspace (fills what the menu and tool bars leave); builds the default layout when due.
-    void dockSpace();
+    void dockSpace(bool keepAliveOnly = false); ///< keepAliveOnly: not shown (fullscreen viewport), its layout kept
 
     /// Contents of the Window and Layout menus.
     void windowMenu();

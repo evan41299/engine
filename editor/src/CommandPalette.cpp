@@ -86,11 +86,11 @@ void CommandPalette::draw(const std::function<void(std::vector<PaletteItem>&)>& 
     }
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::InputTextWithHint("##query", "Search actions, entities, assets, settings   (> actions  @ entities  / assets  # settings)", &query_))
-        cursor_ = 0;
+    const char* hint = prefix_ == "/" ? "Open an asset in its editor: type to search" : "Search actions, entities, assets, settings   (> actions  @ entities  / assets  # settings)";
+    if (ImGui::InputTextWithHint("##query", hint, &query_)) cursor_ = 0;
     ImGui::SetItemDefaultFocus();
 
-    const auto shown = filter(items_, query_);
+    const auto shown = filter(items_, prefix_ + query_); // opened narrowed (Ctrl+P: assets), the narrowing isn't in the box
     const int count = static_cast<int>(shown.size());
     if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) cursor_ = count ? (cursor_ + 1) % count : 0;
     if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) cursor_ = count ? (cursor_ + count - 1) % count : 0;

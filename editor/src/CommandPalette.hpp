@@ -26,7 +26,8 @@ struct PaletteItem {
 /// Esc to close. Prefixes narrow it: ">" actions, "@" entities, "/" assets, "#" settings pages.
 class CommandPalette {
 public:
-    void open() noexcept { opening_ = true; }
+    /// `prefix` starts the search narrowed: "/" assets (Ctrl+P, Unreal's Open Asset), "@" entities...
+    void open(std::string prefix = {}) { opening_ = true, prefix_ = std::move(prefix); }
     [[nodiscard]] bool isOpen() const noexcept { return open_; }
     /// Each frame. `collect` lists everything when it opens (kept while it's open).
     void draw(const std::function<void(std::vector<PaletteItem>&)>& collect);
@@ -36,7 +37,7 @@ public:
 
 private:
     bool opening_ = false, open_ = false;
-    std::string query_;
+    std::string query_, prefix_;
     int cursor_ = 0;
     std::vector<PaletteItem> items_;
 };

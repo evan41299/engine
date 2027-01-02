@@ -408,7 +408,7 @@ own.
 | Menu | What's there |
 |---|---|
 | File | Save (Ctrl+S), Reload From Disk, New Demo Scene, Quit (Ctrl+Q, asks about unsaved changes) |
-| Edit | Undo/Redo (Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z), Cut/Copy/Paste (system clipboard), Duplicate (Ctrl+D), Delete, Rename (F2), Group (Ctrl+G), Drop to Surface (End), Select All (Ctrl+A), Select None (Esc), Focus (F), Command Palette (Ctrl+P), Keyboard Shortcuts |
+| Edit | Undo/Redo (Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z), Cut/Copy/Paste (system clipboard), Duplicate (Ctrl+D), Delete, Rename (F2), Group (Ctrl+G), Drop to Surface (End), Select All (Ctrl+A), Select None (Esc), Focus (F), Command Palette (Ctrl+Shift+A), Open Asset (Ctrl+P), Fullscreen (F11 / Ctrl+F), Keyboard Shortcuts |
 | View | Game camera in Play, gizmo world/local, snap, custom title bar |
 | Window | Show/hide each panel; Reset Layout |
 | Layout | Save Layout As..., switch between saved layouts, delete them, Reset to Default |
@@ -424,7 +424,10 @@ Play/Stop (F5), Pause (F6), Step one physics tick (F7), and Game camera.
 | End | Drop the selection onto the surface under it |
 | Ctrl+G | Group: attach the selection under a new empty entity at its centre |
 | F2 / double-click in the Hierarchy | Rename in place (Enter keeps it, Esc cancels) |
-| Ctrl+P | Command palette (below) |
+| Ctrl+P | Open Asset: search the project's assets, Enter opens it in its editor (Unreal's) |
+| Ctrl+Shift+A | Command palette (below; Rider's Find Action) |
+| F11 / Ctrl+F | Fullscreen: the viewport fills the screen (window borderless fullscreen, panels hidden, their layout kept); again to come back |
+| F | Focus the selection, from the viewport or the Hierarchy (Modeling keeps F for Fill in its view) |
 | RMB + WASD/QE | Fly (Shift faster, wheel = speed) |
 | Alt+LMB, MMB, wheel | Orbit, pan, zoom |
 | Ctrl while dragging a gizmo | Flip snapping |
@@ -705,9 +708,11 @@ Each item has a Test button. Errors show under it as you type. Each run is one u
 records its step when you click). The defaults are left out of project.json, so they can improve in
 later versions.
 
-**Command palette (Ctrl+P, or Edit > Command Palette).** One search box for every editor action
-(with its shortcut), every entity in the scene (select and frame it), every asset (open it: scenes,
-prefabs, materials, scripts and shaders; models are placed) and every Project Settings page. Type a
+**Command palette (Ctrl+Shift+A, or Edit > Command Palette).** One search box for every editor action
+(with its shortcut), every entity in the scene (select and frame it), every asset (open it in its editor:
+scenes, prefabs, materials, sequences, particle systems, plugins' assets, scripts and shaders; models in the
+Rig Editor; pictures and sounds shown in the Content Browser) and every Project Settings page. **Ctrl+P**
+opens it narrowed to assets (Unreal's Open Asset). Type a
 few letters in order ("dts" finds Drop to Surface), Up/Down, Enter. A prefix narrows it: `>`
 actions, `@` entities, `/` assets, `#` settings.
 
@@ -727,7 +732,7 @@ Only (all the light on plain grey), Global Illumination (bounced and sky light o
 Shadows (white where the sun reaches, black in shadow), Ambient Occlusion; *Buffers*: Base Color,
 Roughness, Metallic, Emissive, World Normals, Depth; *Optimization*: LOD Coloration (white LOD0, red
 1, green 2, blue 3, yellow 4+) and Instancing (green = drawn instanced). Alt+4 Lit, Alt+3 Unlit,
-Alt+2 Wireframe, Alt+6 Lighting Only, as in Unreal; the palette (Ctrl+P) lists them all. Debug
+Alt+2 Wireframe, Alt+6 Lighting Only, as in Unreal; the palette (Ctrl+Shift+A) lists them all. Debug
 modes skip post processing, so they show raw values. **Show** turns things off in this viewport
 only (never in the level or Project Settings): static and movable meshes, sky, fog, shadows, GI,
 contact shadows, planar reflections, post processing; and the editor's own drawing: grid, helpers,

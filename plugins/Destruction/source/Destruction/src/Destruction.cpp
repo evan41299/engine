@@ -68,6 +68,7 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
     s.dustAmount = std::clamp(j.value("dustAmount", s.dustAmount), 0.0f, 10.0f);
     s.dustSize = std::clamp(j.value("dustSize", s.dustSize), 0.1f, 10.0f);
     s.crumbleTime = std::clamp(j.value("crumbleTime", s.crumbleTime), 0.0f, 20.0f);
+    s.dustTint = j.value("dustTint", s.dustTint);
     s.maxBodies = std::clamp(j.value("maxBodies", s.maxBodies), 0, 100000);
     s.pulverize = std::clamp(j.value("pulverize", s.pulverize), 0.0f, 1.0f);
     s.pulverizeReach = std::clamp(j.value("pulverizeReach", s.pulverizeReach), 0.0f, 1.0f);
@@ -79,7 +80,7 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
 std::string DebrisSettings::toJson() const {
     return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces},
                 {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"stillAfter", stillAfter}, {"drawInAreas", drawInAreas}, {"breakBudget", breakBudget}, {"shadowCascades", shadowCascades}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
-                {"dust", dust}, {"dustAmount", dustAmount}, {"dustSize", dustSize}, {"crumbleTime", crumbleTime}, {"maxBodies", maxBodies}, {"pulverize", pulverize},
+                {"dust", dust}, {"dustAmount", dustAmount}, {"dustSize", dustSize}, {"crumbleTime", crumbleTime}, {"maxBodies", maxBodies}, {"pulverize", pulverize}, {"dustTint", dustTint},
                 {"pulverizeReach", pulverizeReach}, {"physicsBudget", physicsBudget}}.dump();
 }
 
@@ -173,6 +174,25 @@ void DestructionSubsystem::explosion(Vector3 at, float radius, float energy) {
     auto& reg = scene_.registry();
     PhysicsWorld& physics = scene_.physics();
     wake(at, radius); // settled rubble in the blast flies again
+    // Loose pieces already lying near it: the same share as a break's Pulverize turns to dust (the blast's middle: most).
+    {
+        const float share = limits().pulverize, reach = radius * std::max(debris_.pulverizeReach, 0.05f);
+        std::vector<entt::entity> dust;
+        for (auto [e, c, t] : reg.view<const DebrisChunk, const TransformComponent>().each()) {
+            if (c.anchored || c.pieces.size() != 1) continue;
+            const float d = Vector3Distance(t.position, at);
+            if (d > reach) continue;
+            const float own = c.fracture->pulverize >= 0.0f ? c.fracture->pulverize : share;
+            const float pick = static_cast<float>((entt::to_integral(e) * 2654435761u) % 1000u) / 1000.0f; // stable per piece
+            if (pick < own * (1.5f - d / reach)) dust.push_back(e);
+        }
+        for (const entt::entity e : dust) {
+            const DebrisChunk& c = reg.get<DebrisChunk>(e);
+            puffDust(*c.fracture, c.effect, reg.get<TransformComponent>(e).position, 0.4f, 0.15f, 0.3f);
+            scene_.destroy(e);
+        }
+        timing_.pulverized += static_cast<uint32_t>(dust.size());
+    }
     std::vector<entt::entity> hit;
     for (const uint32_t user : physics.overlapSphere(toPhys(at), radius))
         if (const auto e = static_cast<entt::entity>(user); breakable(e) && std::ranges::find(hit, e) == hit.end()) hit.push_back(e);
@@ -278,7 +298,9 @@ void DestructionSubsystem::afterPhysicsStep(float dt) {
             const float ms = massOf(self), mo = massOf(other);
             if (ms <= 0.0f && mo <= 0.0f) continue;
             const float mu = ms <= 0.0f ? mo : mo <= 0.0f ? ms : ms * mo / (ms + mo);
-            const float energy = 0.5f * mu * h.speed * h.speed;
+            float energy = 0.5f * mu * h.speed * h.speed;
+            if (reg.valid(other) && reg.all_of<DebrisChunk>(other)) // its own building's rubble raining on what's left: as much as it says
+                if (const Structure* st = structures_.settingsOf(self)) energy *= std::clamp(st->debrisDamage, 0.0f, 1.0f);
             const Vector3 into = Vector3Scale(fromPhys(h.normal), sign); // from the other into this one
             if (auto [it, fresh] = pending.try_emplace(self, Pending{other, fromPhys(h.point), into, energy, h.speed}); !fresh && energy > it->second.energy)
                 it->second = {other, fromPhys(h.point), into, energy, h.speed};
@@ -640,7 +662,7 @@ void DestructionSubsystem::puffDust(const BuiltFracture& f, const std::string& e
     std::optional<CloudEffect> e = dustOverride_ ? dustOverride_ : own ? clouds::get(scene_.assets(), effect) : std::nullopt;
     if (!e && !debris_.dust.empty()) e = clouds::get(scene_.assets(), debris_.dust);
     CloudEffect c = e.value_or(clouds::dust(scene_.assets()));
-    if (f.dustTint && !own) c.color = dustColor(f);
+    if (debris_.dustTint && f.dustTint && !own) c.color = dustColor(f);
     const float big = std::clamp(across / 0.5f, 0.7f, 2.0f) * debris_.dustSize; // bigger things, bigger puffs
     c.rate *= share * debris_.dustAmount, c.radius = std::max(c.radius, across), c.size *= big, c.growTo *= big;
     if (duration > 0.0f) c.duration = duration;

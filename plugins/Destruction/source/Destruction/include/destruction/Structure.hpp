@@ -34,6 +34,7 @@ struct Structure {
     float crumble = 0.5f; ///< what loses its support: 0 falls whole (and breaks where it lands), 1 crumbles as it lets go
     float delay = 0.3f;   ///< s between one part giving way and the next (a collapse spreads, not all at once)
     float overhang = 1.6f; ///< m a floor may reach past what holds it up (a balcony); farther, it lets go
+    float debrisDamage = 0.25f; ///< 0..1: how hard its own falling debris hits its parts (1: full impact energy; low: rubble doesn't knock out what's left)
     void fields(Fields& f);
 };
 
@@ -48,6 +49,8 @@ public:
     /// Each step: what broke since, what lets go, what gives way under the weight.
     void update(float dt);
     void clear();
+    /// The Structure settings `e` is a part of, or null.
+    [[nodiscard]] const Structure* settingsOf(entt::entity e) const;
     /// Part of a structure (it holds it: not left to rest on what's under it).
     [[nodiscard]] bool holds(entt::entity e) const { return partOf_.contains(e); }
 

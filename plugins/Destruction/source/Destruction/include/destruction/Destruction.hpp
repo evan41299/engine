@@ -75,7 +75,7 @@ struct DebrisSettings {
     float lifetime = 8.0f;  ///< s before loose debris fades (Fade)
     float fadeTime = 1.0f;  ///< s it takes to shrink away
     int maxPieces = 400;    ///< loose pieces at most: past this the oldest fade now (0: no limit) (stage 2)
-    int maxBodies = 250;    ///< loose pieces with collision at most: past this the oldest become bits (no collision or shadow;
+    int maxBodies = 5000;   ///< loose pieces with collision at most: past this the oldest become bits (no collision or shadow;
                             ///< they keep falling and bounce on the ground under them) (stage 1; 0: no limit)
     float pulverize = 0.25f;     ///< 0..1: of the loose pieces near the impact, this share turns to dust (smallest first); a fracture asset can set its own
     float pulverizeReach = 0.6f; ///< 0..1: how near: of the way from the impact to the farthest piece knocked loose
@@ -96,6 +96,7 @@ struct DebrisSettings {
     float dustAmount = 1.0f; ///< times as many puffs
     float dustSize = 1.0f;   ///< times as big
     float crumbleTime = 2.0f; ///< s a break keeps crumbling dust after its burst
+    bool dustTint = true;    ///< off: no dust takes the cut faces' colour, whatever its fracture asset says
     [[nodiscard]] static DebrisSettings fromJson(const std::string& text);
     [[nodiscard]] std::string toJson() const;
 };

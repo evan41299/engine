@@ -750,6 +750,33 @@ void bitsFallWhenUnsupported() {
     check(onTable > 1.05f && highest() < 0.5f, "bits whose support goes fall on to what's under them");
 }
 
+/// A blast among loose pieces already lying there turns a share of the nearest to dust (Pulverize), none far off.
+void blastPulverizes() {
+    World w;
+    DebrisSettings d = exact();
+    d.pulverize = 0.6f, d.pulverizeReach = 0.5f, d.smallSize = 10.0f, d.tinySize = 0.0f;
+    w.sub->setDebris(d);
+    FractureAsset asset;
+    asset.settings.pieces = 30;
+    (void)w.sub->library().buildFrom("crate", asset, box({0.5f, 0.5f, 0.5f}));
+    auto& reg = w.scene.registry();
+    const entt::entity crate = w.body("Crate", {0, 0.5f, 0}, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Dynamic, 100.0f);
+    reg.emplace<MeshRenderer>(crate);
+    reg.emplace<Destructible>(crate, Destructible{.asset = "crate", .strength = 50.0f, .spread = 1.0f, .anchor = Destructible::Anchor::None, .effect = ""});
+    w.steps(2);
+    d.pulverize = 0.0f; // the break itself: all of them
+    w.sub->setDebris(d);
+    (void)w.sub->damage(crate, {0, 1.0f, 0}, 60.0f);
+    w.steps(120);
+    const size_t before = w.sub->loosePieces();
+    d.pulverize = 0.6f;
+    w.sub->setDebris(d);
+    w.scene.explode({0, 0.2f, 0}, 4.0f, 100.0f);
+    const uint32_t dust = w.sub->timing().pulverized;
+    std::printf("     a blast on %zu loose pieces: %u turned to dust, %zu left\n", before, dust, w.sub->loosePieces());
+    check(before > 10 && dust > 0 && w.sub->loosePieces() == before - dust, "a blast pulverizes a share of the loose pieces near it");
+}
+
 void bomb() {
     World w;
     FractureAsset asset;
@@ -905,6 +932,7 @@ int main() {
     pulverize();
     stagesAndWrangler();
     bitsFallWhenUnsupported();
+    blastPulverizes();
     bomb();
     sledgehammer();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

@@ -42,6 +42,13 @@ void Structure::fields(Fields& f) {
     f("delay", delay, {.min = 0, .max = 3, .tip = "Seconds between one part giving way and the next: a collapse spreads, not all at once"});
     f("overhang", overhang, {.min = 0, .max = 20, .tip = "Metres a floor (a flat part) may reach past what holds it up: a balcony. Its middle farther out than "
                                                         "this and it lets go (a slab held along one edge only)"});
+    f("debrisDamage", debrisDamage, {.min = 0, .max = 1, .tip = "How hard falling debris hits its parts: 1 the full impact, lower and rubble raining down doesn't knock out "
+                                                               "what's left standing (blasts and direct hits still count in full)"});
+}
+
+const Structure* Structures::settingsOf(entt::entity e) const {
+    const auto it = partOf_.find(e);
+    return it == partOf_.end() ? nullptr : &built_[it->second.first].settings;
 }
 
 void Structures::clear() {
@@ -177,6 +184,8 @@ void Structures::solve(Built& s) {
         if (parts[i].gone || depth[i] != kNoDepth) continue;
         const bool caught = std::ranges::any_of(parts[i].links, [&](uint32_t j) { return !parts[j].gone && depth[j] != kNoDepth; });
         parts[i].gone = true;
+        if (const auto* tag = scene_.registry().try_get<Tag>(parts[i].e))
+            TraceLog(LOG_INFO, "DESTRUCTION: '%s' lets go: nothing holds it up (what it stood on is gone, or it reaches past Overhang)", tag->name.c_str());
         const float at = clock_ + static_cast<float>(letGo++ / kFallsPerStep) / 60.0f;
         s.queue.push_back({at, i, Act::Fall});
         if (caught) s.queue.push_back({at + 0.05f, i, Act::Crumble});
@@ -205,7 +214,12 @@ void Structures::solve(Built& s) {
         const float ratio = parts[i].carried / std::max(parts[i].capacity, 1e-3f);
         if (ratio > most) most = ratio, worst = i;
     }
-    if (worst < n) s.queue.push_back({clock_ + s.settings.delay, worst, Act::GiveWay});
+    if (worst < n) {
+        if (const auto* tag = scene_.registry().try_get<Tag>(parts[worst].e))
+            TraceLog(LOG_INFO, "DESTRUCTION: '%s' gives way: carries %.0f kN, holds %.0f kN (Carries)", tag->name.c_str(), parts[worst].carried / 1000.0f,
+                     parts[worst].capacity / 1000.0f);
+        s.queue.push_back({clock_ + s.settings.delay, worst, Act::GiveWay});
+    }
     std::ranges::stable_sort(s.queue, {}, &Event::at);
 }
 

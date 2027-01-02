@@ -5,6 +5,7 @@
 // see the pieces. Save writes its .fracture.json and makes the entity Destructible. All of it works from a gamepad:
 // D-pad up/down picks a row, left/right changes it, A presses, X smashes, Y shatters.
 #include <algorithm>
+#include <filesystem>
 #include <chrono>
 #include <cmath>
 #include <memory>
@@ -463,10 +464,10 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
 
     ImGui::SeparatorText("Performance");
     struct Preset { const char* name; int bodies, pieces; float budget, pulverize, small; };
-    static constexpr Preset kPresets[] = {{"Low", 80, 150, 6.0f, 0.5f, 0.35f},
-                                          {"Medium", 160, 300, 8.0f, 0.35f, 0.25f},
-                                          {"High", 250, 400, 10.0f, 0.25f, 0.2f},
-                                          {"Ultra", 500, 1000, 14.0f, 0.15f, 0.15f}};
+    static constexpr Preset kPresets[] = {{"Low", 600, 150, 6.0f, 0.5f, 0.35f},
+                                          {"Medium", 1500, 300, 8.0f, 0.35f, 0.25f},
+                                          {"High", 5000, 400, 10.0f, 0.25f, 0.2f},
+                                          {"Ultra", 10000, 1000, 14.0f, 0.15f, 0.15f}};
     if (ImGui::BeginCombo("Quality Preset", "Apply a preset...")) {
         for (const Preset& p : kPresets)
             if (ImGui::Selectable(p.name))
@@ -483,7 +484,7 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     ImGui::SetItemTooltip("The physics wrangler: while a physics step (with its breaking) takes longer than this, destruction quality\n"
                           "drops: fewer bodies and pieces, more pulverized and flying without collision. It climbs back slowly when\n"
                           "there's room. ~10 ms holds 30 fps with rendering on most machines. 0: off");
-    edit |= ImGui::SliderInt("Max Bodies", &s.maxBodies, 0, 2000);
+    edit |= ImGui::SliderInt("Max Bodies", &s.maxBodies, 0, 20000, "%d", ImGuiSliderFlags_Logarithmic);
     finished();
     ImGui::SetItemTooltip("Stage 1: loose pieces with collision at most. Past this the oldest lose collision and shadows but keep\n"
                           "falling and bounce on the ground under them (cheap). Stage 2 is Max Pieces: fading away. 0: no limit");
@@ -554,6 +555,19 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
         edit = done = true;
     ImGui::SetItemTooltip("What a break puffs (a .cloud.json: double-click one in the Content Browser to edit and preview it). "
                           "A fracture asset whose Effect is a .cloud.json uses that instead");
+    if (ImGui::SmallButton("Edit Dust") && ctx.editEffect) {
+        if (s.dust.empty()) { // the engine's: the project gets its own copy to change (the engine's stays as it is)
+            static constexpr const char* kCopy = "effects/Dust.cloud.json";
+            const auto to = ctx.scene.assets().path(kCopy);
+            std::error_code ec;
+            std::filesystem::create_directories(to.parent_path(), ec);
+            if (!std::filesystem::exists(to)) std::filesystem::copy_file(ctx.scene.assets().path("engine:effects/Dust.cloud.json"), to, ec);
+            if (!ec) s.dust = kCopy, edit = done = true;
+        }
+        if (!s.dust.empty()) ctx.editEffect(s.dust);
+    }
+    ImGui::SetItemTooltip("Opens the dust in the Particle System editor, with a preview. Using the engine's dust, the project gets its own\n"
+                          "copy first (effects/Dust.cloud.json), set as the Cloud Effect here");
     edit |= ImGui::SliderFloat("Amount", &s.dustAmount, 0.0f, 4.0f, "x%.2f");
     finished();
     ImGui::SetItemTooltip("Times as many puffs");
@@ -563,6 +577,9 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     edit |= ImGui::SliderFloat("Crumbling", &s.crumbleTime, 0.0f, 8.0f, "%.1f s");
     finished();
     ImGui::SetItemTooltip("Seconds a break keeps crumbling dust after its first burst");
+    if (ImGui::Checkbox("Cut Faces' Colour", &s.dustTint)) edit = done = true;
+    ImGui::SetItemTooltip("On: each fracture asset decides whether its dust takes its inside colour (its own Cut Faces' Colour).\n"
+                          "Off: no dust does, whatever the assets say");
     if (edit || done) project.plugins["Destruction"] = s.toJson();
     return done;
 }

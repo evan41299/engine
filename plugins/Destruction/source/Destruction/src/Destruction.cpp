@@ -68,7 +68,10 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
     s.dustAmount = std::clamp(j.value("dustAmount", s.dustAmount), 0.0f, 10.0f);
     s.dustSize = std::clamp(j.value("dustSize", s.dustSize), 0.1f, 10.0f);
     s.crumbleTime = std::clamp(j.value("crumbleTime", s.crumbleTime), 0.0f, 20.0f);
-    s.dustTint = j.value("dustTint", s.dustTint);
+    s.maxBodies = std::clamp(j.value("maxBodies", s.maxBodies), 0, 100000);
+    s.pulverize = std::clamp(j.value("pulverize", s.pulverize), 0.0f, 1.0f);
+    s.pulverizeReach = std::clamp(j.value("pulverizeReach", s.pulverizeReach), 0.0f, 1.0f);
+    s.physicsBudget = std::clamp(j.value("physicsBudget", s.physicsBudget), 0.0f, 100.0f);
 
     return s;
 }
@@ -76,7 +79,8 @@ DebrisSettings DebrisSettings::fromJson(const std::string& text) {
 std::string DebrisSettings::toJson() const {
     return json{{"debris", keep == Keep::Stay ? "stay" : "fade"}, {"lifetime", lifetime}, {"fadeTime", fadeTime}, {"maxPieces", maxPieces},
                 {"smallSize", smallSize}, {"tinySize", tinySize}, {"hideUnder", hideUnder}, {"stillAfter", stillAfter}, {"drawInAreas", drawInAreas}, {"breakBudget", breakBudget}, {"shadowCascades", shadowCascades}, {"kick", kick}, {"bounce", bounce}, {"settle", settle},
-                {"dust", dust}, {"dustAmount", dustAmount}, {"dustSize", dustSize}, {"crumbleTime", crumbleTime}, {"dustTint", dustTint}}.dump();
+                {"dust", dust}, {"dustAmount", dustAmount}, {"dustSize", dustSize}, {"crumbleTime", crumbleTime}, {"maxBodies", maxBodies}, {"pulverize", pulverize},
+                {"pulverizeReach", pulverizeReach}, {"physicsBudget", physicsBudget}}.dump();
 }
 
 namespace destruction {
@@ -228,7 +232,9 @@ struct Stopwatch {
 } // namespace
 
 void DestructionSubsystem::beforePhysicsStep(float) {
+    stepStart_ = std::chrono::steady_clock::now(); // to the end of afterPhysicsStep: the step and its breaking (the wrangler)
     timing_.breakMs = timing_.structureMs = 0.0, timing_.breaks = timing_.bodies = timing_.bits = 0;
+    timing_.pulverized = timing_.demoted = 0;
     if (!waiting_.empty()) breakWaiting(); // what didn't fit in the last steps' budget, first
     // Destructibles report their hard hits (bodies made since the last step), and their pieces are ready.
     auto& reg = scene_.registry();
@@ -288,6 +294,31 @@ void DestructionSubsystem::afterPhysicsStep(float dt) {
     }
     fade(dt);
     settle(dt);
+    wrangle(dt);
+}
+
+DestructionSubsystem::Limits DestructionSubsystem::limits() const noexcept {
+    const float q = quality_, lower = 1.0f - q;
+    const auto cap = [q](int n, size_t floor) { // never below a floor (or the setting, if that's lower)
+        return n > 0 ? std::max(static_cast<size_t>(static_cast<float>(n) * q), std::min(floor, static_cast<size_t>(n))) : size_t{0};
+    };
+    return {cap(debris_.maxBodies, 8), cap(debris_.maxPieces, 24), debris_.pulverize + (1.0f - debris_.pulverize) * lower * 0.7f,
+            debris_.smallSize * (1.0f + 1.5f * lower)};
+}
+
+void DestructionSubsystem::wrangle(float dt) {
+    // The physics wrangler: watches what a step costs (Box3D's solve on all its threads plus breaking, settling, fading)
+    // and trades destruction quality for time: fast down when over budget, slowly back up with room to spare.
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - stepStart_).count();
+    timing_.stepMs = timing_.stepMs <= 0.0 ? ms : timing_.stepMs + (ms - timing_.stepMs) * 0.2;
+    if (debris_.physicsBudget <= 0.0f) {
+        quality_ = 1.0f;
+        return;
+    }
+    const float over = static_cast<float>(timing_.stepMs) / debris_.physicsBudget;
+    if (over > 1.0f) quality_ -= dt * 2.0f * std::min(over - 1.0f, 2.0f);
+    else if (over < 0.7f) quality_ += dt * 0.1f;
+    quality_ = std::clamp(quality_, kMinQuality, 1.0f);
 }
 
 void DestructionSubsystem::settle(float dt) {
@@ -407,11 +438,32 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
     const auto sizeOf = [&](uint16_t i) {
         return std::cbrt(f.geometry.pieces[i].volume * scale.x * scale.y * scale.z);
     };
-    for (const destruction::Group& g : groups) {
+    const Limits lim = limits();
+    // Pulverize: of the loose pieces near the impact (within Reach of the way to the farthest knocked loose), a share
+    // turns to dust, smallest first: fewer bodies where they'd be thickest, and the hole reads as smashed, not sliced.
+    std::vector<char> dust(groups.size(), 0);
+    if (!crumbling_) {
+        const float share = std::clamp(f.pulverize >= 0.0f ? f.pulverize + (1.0f - f.pulverize) * (1.0f - quality_) * 0.7f : lim.pulverize, 0.0f, 1.0f);
+        std::vector<std::pair<float, size_t>> near; // (distance, group)
+        float farthest = 0.0f;
+        for (size_t gi = 0; gi < groups.size(); ++gi)
+            if (const auto& g = groups[gi]; g.loose && !g.anchored && g.pieces.size() == 1) {
+                const float d = Vector3Distance(toWorld(f.geometry.pieces[g.pieces[0]].center), point);
+                near.emplace_back(d, gi), farthest = std::max(farthest, d);
+            }
+        std::erase_if(near, [&](const auto& n) { return n.first > farthest * debris_.pulverizeReach; });
+        std::ranges::sort(near, {}, [&](const auto& n) { return sizeOf(groups[n.second].pieces[0]); });
+        const auto count = static_cast<size_t>(std::lround(share * static_cast<float>(near.size())));
+        for (size_t k = 0; k < count; ++k) dust[near[k].second] = 1;
+        timing_.pulverized += static_cast<uint32_t>(count);
+    }
+    for (size_t gi = 0; gi < groups.size(); ++gi) {
+        const destruction::Group& g = groups[gi];
+        if (dust[gi]) continue;
         const bool single = g.loose && !g.anchored && g.pieces.size() == 1;
         const float size = single ? sizeOf(g.pieces[0]) : INFINITY;
         if (size < debris_.tinySize) continue;
-        if (size < debris_.smallSize) {
+        if (size < lim.smallSize) {
             spawnBit(src, g.pieces[0], toWorld(f.geometry.pieces[g.pieces[0]].center), pose.rotation, scale, v0, w0, com0, point, into, kick, push);
             continue;
         }
@@ -496,8 +548,8 @@ bool DestructionSubsystem::shatter(entt::entity e, Vector3 point, float energy, 
     return true;
 }
 
-void DestructionSubsystem::spawnBit(const DebrisChunk& src, uint16_t piece, Vector3 at, Quaternion rot, Vector3 scale, Vector3 v0, Vector3 w0,
-                                    Vector3 com0, Vector3 from, Vector3 into, float kick, Vector3 push) {
+entt::entity DestructionSubsystem::spawnBit(const DebrisChunk& src, uint16_t piece, Vector3 at, Quaternion rot, Vector3 scale, Vector3 v0, Vector3 w0,
+                                            Vector3 com0, Vector3 from, Vector3 into, float kick, Vector3 push) {
     auto& reg = scene_.registry();
     const fracture::Piece& pc = src.fracture->geometry.pieces[piece];
     // The bit turns about its own middle: the entity sits there, its mesh offset back by it.
@@ -533,6 +585,27 @@ void DestructionSubsystem::spawnBit(const DebrisChunk& src, uint16_t piece, Vect
                                                          src.effect, src.look, src.density, src.friction, src.restitution, at.y});
     c.wreck = src.wreck;
     c.offset = MatrixMultiply(MatrixScale(scale.x, scale.y, scale.z), MatrixTranslate(offset.x, offset.y, offset.z));
+    return bit;
+}
+
+void DestructionSubsystem::demote(entt::entity e) {
+    auto& reg = scene_.registry();
+    PhysicsWorld& physics = scene_.physics();
+    const DebrisChunk c = reg.get<DebrisChunk>(e);
+    const hierarchy::Pose pose = hierarchy::worldPose(reg, e);
+    Vector3 v{}, w{}, com = pose.position;
+    if (const auto* body = reg.try_get<PhysicsBody>(e))
+        v = fromPhys(physics.velocity(body->id)), w = fromPhys(physics.angularVelocity(body->id)), com = fromPhys(physics.centerOfMass(body->id));
+    reg.remove<PhysicsBody>(e); // first: the bits find the ground under them, not this body
+    for (const uint16_t i : c.pieces) {
+        const Vector3 at = Vector3Add(Vector3RotateByQuaternion(Vector3Multiply(Vector3Subtract(c.fracture->geometry.pieces[i].center, c.look.pivot), c.scale), pose.rotation),
+                                      pose.position);
+        const entt::entity bit = spawnBit(c, i, at, pose.rotation, c.scale, v, w, com, at, {0, 1, 0}, 0.0f, {});
+        auto& b = reg.get<DebrisChunk>(bit);
+        b.born = c.born, b.fading = c.fading;
+    }
+    ++timing_.demoted;
+    scene_.destroy(e);
 }
 
 void DestructionSubsystem::moveBits(float dt) {
@@ -558,7 +631,7 @@ void DestructionSubsystem::puffDust(const BuiltFracture& f, const std::string& e
     std::optional<CloudEffect> e = dustOverride_ ? dustOverride_ : own ? clouds::get(scene_.assets(), effect) : std::nullopt;
     if (!e && !debris_.dust.empty()) e = clouds::get(scene_.assets(), debris_.dust);
     CloudEffect c = e.value_or(clouds::dust(scene_.assets()));
-    if (debris_.dustTint && !own) c.color = dustColor(f);
+    if (f.dustTint && !own) c.color = dustColor(f);
     const float big = std::clamp(across / 0.5f, 0.7f, 2.0f) * debris_.dustSize; // bigger things, bigger puffs
     c.rate *= share * debris_.dustAmount, c.radius = std::max(c.radius, across), c.size *= big, c.growTo *= big;
     if (duration > 0.0f) c.duration = duration;
@@ -593,23 +666,35 @@ void DestructionSubsystem::spawnEffect(const std::string& name, Vector3 at) {
 void DestructionSubsystem::fade(float dt) {
     auto& reg = scene_.registry();
     const bool fades = debris_.keep == DebrisSettings::Keep::Fade;
-    // Over the piece budget: the oldest loose chunks start fading now, whatever the setting.
-    if (debris_.maxPieces > 0) {
+    const Limits lim = limits();
+    // Stage 1, over the body budget: the oldest loose moving bodies become bits (no collision, no shadow), still falling.
+    if (lim.bodies > 0) {
+        std::vector<std::pair<float, entt::entity>> byAge;
+        for (auto [e, c, body] : reg.view<const DebrisChunk, const PhysicsBody>(entt::exclude<DebrisBit>).each())
+            if (!c.anchored && !c.still) byAge.emplace_back(c.born, e);
+        if (byAge.size() > lim.bodies) {
+            std::ranges::sort(byAge);
+            const size_t extra = byAge.size() - lim.bodies;
+            for (size_t k = 0; k < extra; ++k) demote(byAge[k].second);
+        }
+    }
+    // Stage 2, over the piece budget: the oldest loose chunks start fading now, whatever the setting.
+    if (lim.pieces > 0) {
         size_t loose = 0;
         std::vector<std::pair<float, entt::entity>> byAge;
         for (auto [e, c] : reg.view<const DebrisChunk>().each())
             if (!c.anchored) loose += c.fading < 0.0f ? c.pieces.size() : 0, byAge.emplace_back(c.born, e);
-        if (loose > static_cast<size_t>(debris_.maxPieces)) {
+        if (loose > lim.pieces) {
             std::ranges::sort(byAge);
             for (const auto& [born, e] : byAge) {
-                if (loose <= static_cast<size_t>(debris_.maxPieces)) break;
+                if (loose <= lim.pieces) break;
                 auto& c = reg.get<DebrisChunk>(e);
                 if (c.fading >= 0.0f) continue;
                 c.fading = 0.0f, loose -= c.pieces.size();
             }
         }
     }
-    std::vector<entt::entity> gone, crumble;
+    std::vector<entt::entity> gone, crumble, falling;
     for (auto [e, c, t] : reg.view<DebrisChunk, TransformComponent>().each()) {
         if (c.anchored) continue;
         if (t.position.y < c.fellFrom - 200.0f) { // off the edge of the world: gone, whatever the setting
@@ -625,6 +710,10 @@ void DestructionSubsystem::fade(float dt) {
         const bool bit = reg.all_of<DebrisBit>(e);
         if (!bit && c.fading == 0.0f) { // a big piece sinks into the ground in a little dust (no body: it goes through)
             const auto* body = reg.try_get<PhysicsBody>(e);
+            if (body && Vector3Length(fromPhys(scene_.physics().velocity(body->id))) > 0.5f) { // still moving: a bit, falling on as it shrinks
+                falling.push_back(e);
+                continue;
+            }
             const Vector3 mid = body ? fromPhys(scene_.physics().centerOfMass(body->id)) : t.position;
             reg.remove<PhysicsBody>(e);
             const fracture::Piece& pc = c.fracture->geometry.pieces[c.pieces[0]];
@@ -646,6 +735,8 @@ void DestructionSubsystem::fade(float dt) {
             (void)shatter(e, body ? fromPhys(scene_.physics().centerOfMass(body->id)) : hierarchy::worldPose(reg, e).position, 0.0f, {}, entt::null, {0, 1, 0}, 0.0f);
         }
     crumbling_ = false;
+    for (const entt::entity e : falling)
+        if (reg.valid(e)) demote(e);
     for (const entt::entity e : gone) scene_.destroy(e);
     dropUnusedWrecks();
 }

@@ -52,5 +52,6 @@ vec3 bumpNormal(vec3 n, vec3 pos, float height, float strength) {
     vec3 r1 = cross(dpdy, n), r2 = cross(n, dpdx);
     float det = dot(dpdx, r1);
     vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2);
-    return normalize(abs(det) * n - strength * grad);
+    vec3 b = abs(det) * n - strength * grad;
+    return dot(b, b) > 1e-20 ? normalize(b) : n; // no derivatives (a neighbour discarded): the unbumped normal, never NaN
 }

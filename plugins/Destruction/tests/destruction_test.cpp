@@ -35,8 +35,14 @@ namespace {
 
 int failures = 0;
 
-DebrisSettings debris(DebrisSettings::Keep keep, float lifetime, float fadeTime, int maxPieces) {
+/// The settings the older tests count pieces with: nothing pulverized, no body limit, no wrangler (timing-dependent).
+DebrisSettings exact() {
     DebrisSettings s;
+    s.pulverize = 0.0f, s.maxBodies = 0, s.physicsBudget = 0.0f;
+    return s;
+}
+DebrisSettings debris(DebrisSettings::Keep keep, float lifetime, float fadeTime, int maxPieces) {
+    DebrisSettings s = exact();
     s.keep = keep, s.lifetime = lifetime, s.fadeTime = fadeTime, s.maxPieces = maxPieces;
     return s;
 }
@@ -243,6 +249,7 @@ struct World {
         reg.emplace<RigidBody>(floor).type = BodyType::Static;
         scene.setSimulating(true);
         sub = scene.subsystem<DestructionSubsystem>();
+        sub->setDebris(exact());
     }
     entt::entity body(const char* name, Vector3 at, ColliderShape shape, Vector3 half, BodyType type, float density) {
         auto& reg = scene.registry();
@@ -652,6 +659,68 @@ void breakBudget() {
     check(now == 5 && waiting == 5 && whole() == 0, "Break Budget: a blast breaks the first thing at once and the rest over the next steps");
 }
 
+/// Pulverize: of the pieces knocked loose near the impact, the share asked for (smallest first) turns to dust; a fracture
+/// asset's own value wins over the project's.
+void pulverize() {
+    const auto smash = [](float project, float own) {
+        World w;
+        DebrisSettings d = exact();
+        d.pulverize = project, d.pulverizeReach = 1.0f, d.smallSize = d.tinySize = 0.0f;
+        w.sub->setDebris(d);
+        FractureAsset asset;
+        asset.settings.pieces = 24, asset.pulverize = own;
+        (void)w.sub->library().buildFrom("crate", asset, box({0.5f, 0.5f, 0.5f}));
+        auto& reg = w.scene.registry();
+        const entt::entity crate = w.body("Crate", {0, 0.5f, 0}, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Dynamic, 100.0f);
+        reg.emplace<MeshRenderer>(crate);
+        reg.emplace<Destructible>(crate, Destructible{.asset = "crate", .strength = 50.0f, .spread = 1.0f, .anchor = Destructible::Anchor::None, .effect = ""});
+        w.steps(2);
+        (void)w.sub->damage(crate, {0, 0.5f, 0.5f}, 20000.0f);
+        return std::pair{w.sub->loosePieces(), w.sub->timing().pulverized};
+    };
+    const auto [none, n0] = smash(0.0f, -1.0f);
+    const auto [half, n1] = smash(0.5f, -1.0f);
+    const auto [own, n2] = smash(0.5f, 0.0f);
+    std::printf("     24 pieces smashed: %zu loose with Pulverize 0, %zu with 0.5 (%u dust), %zu with the asset's own 0\n", none, half, n1, own);
+    check(n0 == 0 && n1 > 6 && half + n1 == none && own == none && n2 == 0, "Pulverize turns a share of the loose pieces to dust; the asset's own value wins");
+}
+
+/// Max Bodies (stage 1): past it the oldest loose bodies become bits, still falling; the wrangler lowers quality over budget.
+void stagesAndWrangler() {
+    World w;
+    DebrisSettings d = exact();
+    d.maxBodies = 6, d.smallSize = d.tinySize = 0.0f;
+    w.sub->setDebris(d);
+    FractureAsset asset;
+    asset.settings.pieces = 20;
+    (void)w.sub->library().buildFrom("crate", asset, box({0.5f, 0.5f, 0.5f}));
+    auto& reg = w.scene.registry();
+    const entt::entity crate = w.body("Crate", {0, 3.0f, 0}, ColliderShape::Box, {0.5f, 0.5f, 0.5f}, BodyType::Dynamic, 100.0f);
+    reg.emplace<MeshRenderer>(crate);
+    reg.emplace<Destructible>(crate, Destructible{.asset = "crate", .strength = 50.0f, .spread = 1.0f, .anchor = Destructible::Anchor::None, .effect = ""});
+    w.steps(2);
+    (void)w.sub->damage(crate, {0, 3.0f, 0.5f}, 20000.0f);
+    w.steps(1);
+    size_t bodies = 0, bits = 0;
+    for (auto [e, c] : reg.view<const DebrisChunk>().each()) reg.all_of<PhysicsBody>(e) ? ++bodies : reg.all_of<DebrisBit>(e) ? ++bits : 0;
+    float falling = 0.0f;
+    for (auto [e, b] : reg.view<const DebrisBit>().each()) falling = std::min(falling, b.velocity.y);
+    std::printf("     Max Bodies 6: %zu bodies, %zu bits (falling at %.1f m/s)\n", bodies, bits, -falling);
+    check(bodies <= 6 && bits > 0 && falling < -0.1f, "Max Bodies: past it the oldest become bits, which keep falling");
+
+    d.physicsBudget = 0.001f, d.maxBodies = 100; // every step is over
+    w.sub->setDebris(d);
+    w.steps(30);
+    const float low = w.sub->quality();
+    const auto lim = w.sub->limits();
+    std::printf("     wrangler over budget: quality %.2f, bodies %zu, pulverize %.2f\n", low, lim.bodies, lim.pulverize);
+    check(low < 0.5f && lim.bodies < 100 && lim.pulverize > d.pulverize, "the physics wrangler lowers destruction quality while steps run over budget");
+    d.physicsBudget = 1000.0f;
+    w.sub->setDebris(d);
+    w.steps(120);
+    check(w.sub->quality() > low, "...and brings it back up with room to spare");
+}
+
 void bomb() {
     World w;
     FractureAsset asset;
@@ -781,6 +850,11 @@ int main() {
         a.smallSize = 0.4f, a.tinySize = 0.15f;
         bench("bits < 40 cm, gone < 15 cm", a);
         bench("fade after 3 s", debris(DebrisSettings::Keep::Fade, 3, 1, 0));
+        DebrisSettings now; // the project defaults: Max Bodies, Pulverize, the wrangler at 10 ms
+        now.keep = DebrisSettings::Keep::Stay, now.maxPieces = 0;
+        bench("defaults: 250 bodies, pulverize 0.25, 10 ms", now);
+        now.physicsBudget = 4.0f;
+        bench("...wrangler at 4 ms", now);
         return 0;
     }
     destruction::registerTypes();
@@ -799,6 +873,8 @@ int main() {
     settled();
     structure();
     breakBudget();
+    pulverize();
+    stagesAndWrangler();
     bomb();
     sledgehammer();
     std::printf("%s (%d failed)\n", failures ? "FAILED" : "OK", failures);

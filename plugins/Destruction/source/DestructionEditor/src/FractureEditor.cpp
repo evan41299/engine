@@ -319,6 +319,17 @@ void properties(Editor& ed, EditorContext& ctx) {
         loadCloud(ed, ctx);
     }
     ImGui::SetItemTooltip("What it puffs when it breaks: its own cloud effect, or the project's dust (Project Settings > Destruction)");
+    if (ImGui::Checkbox("Cut Faces' Colour", &ed.asset.dustTint)) ed.dirty = true;
+    ImGui::SetItemTooltip("The dust takes this asset's inside colour, greyed (brick: reddish, concrete: grey); off: the cloud effect's own colour");
+    bool ownPulverize = ed.asset.pulverize >= 0.0f;
+    if (ImGui::Checkbox("Own Pulverize", &ownPulverize)) ed.asset.pulverize = ownPulverize ? 0.25f : -1.0f, ed.dirty = true;
+    ImGui::SetItemTooltip("Off: the project's Pulverize (Project Settings > Destruction)");
+    if (ownPulverize) {
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::SliderFloat("##pulverize", &ed.asset.pulverize, 0.0f, 1.0f, "%.2f turn to dust")) ed.dirty = true;
+        ImGui::SetItemTooltip("Of the loose pieces near the impact, this share turns to dust, smallest first (glass: most; steel: none)");
+    }
     ImGui::TextDisabled("Editing %s%s", ed.cloudKey.c_str(), ed.cloudKey.starts_with("engine:") ? " (Save makes this asset its own copy)" : "");
     eng::game::ComponentType type{"CloudEffect", nullptr, nullptr, nullptr, [](void* c, eng::Fields& f) { static_cast<CloudEffect*>(c)->fields(f); }};
     if (editor::drawFields(type, &ed.cloud, ctx.scene)) ed.cloudDirty = ed.dirty = true;

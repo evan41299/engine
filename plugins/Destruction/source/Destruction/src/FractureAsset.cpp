@@ -122,6 +122,8 @@ std::optional<FractureAsset> FractureAsset::load(const std::filesystem::path& fi
     a.effect = j.value("effect", a.effect);
     if (const auto c = j.find("inside"); c != j.end() && c->is_array() && c->size() >= 3)
         a.inside = {(*c)[0].get<unsigned char>(), (*c)[1].get<unsigned char>(), (*c)[2].get<unsigned char>(), 255};
+    a.dustTint = j.value("dustTint", a.dustTint);
+    a.pulverize = std::min(j.value("pulverize", a.pulverize), 1.0f);
     return a;
 }
 
@@ -134,7 +136,9 @@ bool FractureAsset::save(const std::filesystem::path& file) const {
                  {"origin", {settings.origin.x, settings.origin.y, settings.origin.z}},
                  {"scale", {scale.x, scale.y, scale.z}},
                  {"effect", effect},
-                 {"inside", {inside.r, inside.g, inside.b}}};
+                 {"inside", {inside.r, inside.g, inside.b}},
+                 {"dustTint", dustTint},
+                 {"pulverize", pulverize}};
     std::ofstream out(file);
     return static_cast<bool>(out << j.dump(2) << '\n');
 }
@@ -190,7 +194,7 @@ std::shared_ptr<BuiltFracture> FractureLibrary::make(const std::string& name, co
         if (!cache.empty() && !out->geometry.pieces.empty()) writeCache(cache, out->geometry);
     }
     const auto& g = out->geometry;
-    out->effect = asset.effect, out->inside = asset.inside;
+    out->effect = asset.effect, out->inside = asset.inside, out->dustTint = asset.dustTint, out->pulverize = asset.pulverize;
     out->scale = asset.scale;
     out->size = std::max(Vector3Length(Vector3Multiply(Vector3Subtract(g.max, g.min), asset.scale)), 1e-3f);
     out->hulls.reserve(g.pieces.size());
@@ -221,7 +225,7 @@ std::shared_ptr<const BuiltFracture> FractureLibrary::build(const std::string& n
         h = lod::hashBytes(bytes, h);
     }
     Entry& e = built_[name];
-    if (e.built && e.hash == h) return e.built;
+    if (e.built && e.hash == h) return e.built->dustTint = asset.dustTint, e.built->pulverize = asset.pulverize, e.built; // not in the hash: no re-cut
     e = {h, stamp, make(name, asset, h)};
     return e.built;
 }
@@ -231,7 +235,7 @@ std::shared_ptr<const BuiltFracture> FractureLibrary::buildFrom(const std::strin
     for (const fracture::Vertex& v : source.vertices) h = fold(h, &v.p, sizeof v.p);
     h = fold(h, source.indices.data(), source.indices.size() * sizeof(uint32_t));
     Entry& e = built_[name];
-    if (e.built && e.hash == h) return e.built;
+    if (e.built && e.hash == h) return e.built->dustTint = asset.dustTint, e.built->pulverize = asset.pulverize, e.built;
     e = {h, {}, make(name, asset, h, &source)};
     return e.built;
 }

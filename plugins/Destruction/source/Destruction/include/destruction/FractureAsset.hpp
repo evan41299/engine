@@ -23,6 +23,8 @@ struct FractureAsset {
     fracture::Settings settings;
     std::string effect = "Dust";        // played where it breaks: a built-in effect (Dust, Sparks, Poof...) or a prefab
     Color inside{150, 135, 120, 255};   // the cut faces' vertex colour (materials that use vertex colour show it)
+    bool dustTint = true;               // the dust takes the cut faces' colour (greyed); off: the cloud effect's own
+    float pulverize = -1.0f;            // of the loose pieces near the impact, the share turned to dust; < 0: the project's
     Vector3 scale{1, 1, 1};             // cut as if the model were this size (the entity's scale: a 4 x 2 m wall of a
                                         // unit cube gets bricks, not stretched squares); the pieces fit the model as is
 
@@ -46,6 +48,8 @@ struct BuiltFracture {
     std::vector<std::shared_ptr<const ConvexHull>> hulls; // per piece: its collision shape, built once (null: flat)
     std::string effect;
     Color inside{150, 135, 120, 255}; // the cut faces' colour (and the dust's, greyed)
+    bool dustTint = true;             // the asset's: dust in the cut faces' colour
+    float pulverize = -1.0f;          // the asset's (< 0: the project's)
     float volume = 0.0f; // of all the pieces
     float size = 1.0f;   // the whole's diagonal (at `scale`)
     Vector3 scale{1, 1, 1}; // the size it was cut at (distances that decide what breaks are measured there)

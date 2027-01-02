@@ -460,6 +460,38 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     DebrisSettings s = it == project.plugins.end() ? DebrisSettings{} : DebrisSettings::fromJson(it->second);
     bool edit = false, done = false;
     const auto finished = [&] { done |= ImGui::IsItemDeactivatedAfterEdit(); };
+
+    ImGui::SeparatorText("Performance");
+    struct Preset { const char* name; int bodies, pieces; float budget, pulverize, small; };
+    static constexpr Preset kPresets[] = {{"Low", 80, 150, 6.0f, 0.5f, 0.35f},
+                                          {"Medium", 160, 300, 8.0f, 0.35f, 0.25f},
+                                          {"High", 250, 400, 10.0f, 0.25f, 0.2f},
+                                          {"Ultra", 500, 1000, 14.0f, 0.15f, 0.15f}};
+    if (ImGui::BeginCombo("Quality Preset", "Apply a preset...")) {
+        for (const Preset& p : kPresets)
+            if (ImGui::Selectable(p.name))
+                s.maxBodies = p.bodies, s.maxPieces = p.pieces, s.physicsBudget = p.budget, s.pulverize = p.pulverize, s.smallSize = p.small, edit = done = true;
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("Sets Max Bodies, Max Pieces, Physics Budget, Pulverize and Small Pieces together");
+    edit |= ImGui::SliderFloat("Physics Budget", &s.physicsBudget, 0.0f, 30.0f, s.physicsBudget > 0.0f ? "%.1f ms" : "off");
+    finished();
+    ImGui::SetItemTooltip("The physics wrangler: while a physics step (with its breaking) takes longer than this, destruction quality\n"
+                          "drops: fewer bodies and pieces, more pulverized and flying without collision. It climbs back slowly when\n"
+                          "there's room. ~10 ms holds 30 fps with rendering on most machines. 0: off");
+    edit |= ImGui::SliderInt("Max Bodies", &s.maxBodies, 0, 2000);
+    finished();
+    ImGui::SetItemTooltip("Stage 1: loose pieces with collision at most. Past this the oldest lose collision and shadows but keep\n"
+                          "falling and bounce on the ground under them (cheap). Stage 2 is Max Pieces: fading away. 0: no limit");
+    edit |= ImGui::SliderFloat("Pulverize", &s.pulverize, 0.0f, 1.0f, "%.2f");
+    finished();
+    ImGui::SetItemTooltip("Of the loose pieces near the impact, this share turns to dust, smallest first: fewer bodies where they'd be\n"
+                          "thickest, and holes look smashed. A fracture asset can set its own");
+    edit |= ImGui::SliderFloat("Pulverize Reach", &s.pulverizeReach, 0.0f, 1.0f, "%.2f");
+    finished();
+    ImGui::SetItemTooltip("How near the impact: of the way out to the farthest piece knocked loose");
+
+    ImGui::SeparatorText("Debris");
     int keep = static_cast<int>(s.keep);
     if (ImGui::Combo("Debris", &keep, "Stays\0Fades away\0")) s.keep = static_cast<DebrisSettings::Keep>(keep), edit = done = true;
     ImGui::SetItemTooltip("What happens to the loose pieces of broken things (what's still standing, like a wall's base, always stays)");
@@ -473,7 +505,7 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     ImGui::SetItemTooltip("Seconds it takes to shrink away");
     edit |= ImGui::SliderInt("Max Pieces", &s.maxPieces, 0, 4000);
     finished();
-    ImGui::SetItemTooltip("Loose pieces at most, whatever Debris says: past this the oldest fade now (0: no limit)");
+    ImGui::SetItemTooltip("Stage 2: loose pieces at most, whatever Debris says: past this the oldest fade now (0: no limit)");
     edit |= ImGui::SliderFloat("Small Pieces", &s.smallSize, 0.0f, 1.0f, "under %.2f m");
     finished();
     ImGui::SetItemTooltip("Loose pieces smaller than this fly without collision: no physics body, they land on the ground under them "
@@ -527,8 +559,6 @@ bool settingsPage(ProjectSettings& project, EditorContext& ctx) {
     edit |= ImGui::SliderFloat("Crumbling", &s.crumbleTime, 0.0f, 8.0f, "%.1f s");
     finished();
     ImGui::SetItemTooltip("Seconds a break keeps crumbling dust after its first burst");
-    if (ImGui::Checkbox("Cut Faces' Colour", &s.dustTint)) edit = done = true;
-    ImGui::SetItemTooltip("The dust takes the broken thing's inside colour, greyed (brick: reddish, concrete: grey); off: the cloud effect's own colour");
     if (edit || done) project.plugins["Destruction"] = s.toJson();
     return done;
 }

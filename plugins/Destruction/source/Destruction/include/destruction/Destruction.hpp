@@ -3,6 +3,7 @@
 // draw: it costs nothing but having Box3D report its hard hits). Hit harder than its Strength, it's swapped for its
 // fracture asset's pieces right there: the ones near the impact fly loose, the rest stay glued in chunks (one
 // compound body each) that can break again, and what was anchored to the ground (a wall's bottom row) stays put.
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
@@ -72,7 +73,12 @@ struct DebrisSettings {
     Keep keep = Keep::Fade;
     float lifetime = 8.0f;  ///< s before loose debris fades (Fade)
     float fadeTime = 1.0f;  ///< s it takes to shrink away
-    int maxPieces = 400;    ///< loose pieces at most: past this the oldest fade now (0: no limit)
+    int maxPieces = 400;    ///< loose pieces at most: past this the oldest fade now (0: no limit) (stage 2)
+    int maxBodies = 250;    ///< loose pieces with collision at most: past this the oldest become bits (no collision or shadow;
+                            ///< they keep falling and bounce on the ground under them) (stage 1; 0: no limit)
+    float pulverize = 0.25f;     ///< 0..1: of the loose pieces near the impact, this share turns to dust (smallest first); a fracture asset can set its own
+    float pulverizeReach = 0.6f; ///< 0..1: how near: of the way from the impact to the farthest piece knocked loose
+    float physicsBudget = 10.0f; ///< ms: the physics wrangler lowers destruction quality while a physics step (with breaking) takes longer (0: off)
     float smallSize = 0.2f;  ///< m: loose pieces smaller than this fly without collision (no body: cheap, they land on the ground below)
     float tinySize = 0.06f;  ///< m: loose pieces smaller than this are gone with the dust (never spawned)
     float hideUnder = 2.0f;  ///< pixels: pieces that would draw smaller than this on screen are left out (0: always drawn)
@@ -89,7 +95,6 @@ struct DebrisSettings {
     float dustAmount = 1.0f; ///< times as many puffs
     float dustSize = 1.0f;   ///< times as big
     float crumbleTime = 2.0f; ///< s a break keeps crumbling dust after its burst
-    bool dustTint = true;    ///< the dust takes the cut faces' colour (greyed); off: the cloud effect's own
     [[nodiscard]] static DebrisSettings fromJson(const std::string& text);
     [[nodiscard]] std::string toJson() const;
 };
@@ -135,7 +140,19 @@ public:
     struct Timing {
         double breakMs = 0.0, structureMs = 0.0, drawsMs = 0.0;
         uint32_t breaks = 0, bodies = 0, bits = 0;
+        uint32_t pulverized = 0, demoted = 0; // this step: pieces turned to dust on breaking; bodies made bits (over Max Bodies)
+        double stepMs = 0.0;                  // a physics step with its breaking, smoothed (what the wrangler watches)
     };
+    /// The physics wrangler's destruction quality: 1 as set, down to kMinQuality while steps run over Physics Budget
+    /// (fewer bodies and pieces, more pulverized and flying without collision); it recovers slowly when there's room.
+    [[nodiscard]] float quality() const noexcept { return quality_; }
+    static constexpr float kMinQuality = 0.15f;
+    /// The settings as the wrangler has them now.
+    struct Limits {
+        size_t bodies, pieces; // 0: no limit
+        float pulverize, smallSize;
+    };
+    [[nodiscard]] Limits limits() const noexcept;
     [[nodiscard]] const Timing& timing() const noexcept { return timing_; }
     /// Breaks waiting for a later step (Break Budget).
     [[nodiscard]] size_t breaksWaiting() const noexcept { return waiting_.size(); }
@@ -152,7 +169,7 @@ private:
     [[nodiscard]] bool onTheGround(entt::entity e);
     bool shatter(entt::entity e, Vector3 point, float energy, Vector3 push, entt::entity hitter, Vector3 into, float speed);
     void spawnEffect(const std::string& name, Vector3 at);
-    void spawnBit(const DebrisChunk& src, uint16_t piece, Vector3 at, Quaternion rot, Vector3 scale, Vector3 v0, Vector3 w0, Vector3 com0,
+    entt::entity spawnBit(const DebrisChunk& src, uint16_t piece, Vector3 at, Quaternion rot, Vector3 scale, Vector3 v0, Vector3 w0, Vector3 com0,
                   Vector3 from, Vector3 into, float kick, Vector3 push);
     void moveBits(float dt);
     [[nodiscard]] static Color dustColor(const BuiltFracture& f);
@@ -160,8 +177,13 @@ private:
     /// s (0: the effect's own).
     void puffDust(const BuiltFracture& f, const std::string& effect, Vector3 at, float across, float share, float duration, Vector3 velocity = {});
     void fade(float dt);
+    /// Stage 1: a chunk's pieces become bits (no body), each carrying on as it moved.
+    void demote(entt::entity e);
+    void wrangle(float dt);
 
     FractureLibrary library_;
+    float quality_ = 1.0f;
+    std::chrono::steady_clock::time_point stepStart_{};
     DebrisSettings debris_;
     Structures structures_;
     Timing timing_;

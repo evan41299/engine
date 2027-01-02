@@ -5,6 +5,7 @@ add_test(NAME engine_tests COMMAND engine_tests)
 
 # No rlgl or raw GL outside engine/src/gfx (the graphics backend boundary).
 add_test(NAME gfx_boundary COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/gfx_boundary.cmake)
+add_test(NAME shader_rules COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/shader_rules.cmake)
 
 # The Vulkan / WebGPU shader path: every engine shader and material, GLSL 4.50 -> SPIR-V through glslang.
 option(ENGINE_SPIRV_TESTS "Compile every shader to SPIR-V with glslang (fetches glslang)" ON)

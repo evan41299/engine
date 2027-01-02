@@ -29,7 +29,9 @@ out vec4 finalColor;
 #pragma material
 
 void main() {
-    lodDither();
+    // The LOD dither's discard waits until the end: bump normals (dFdx) and texture mips need this pixel's 2x2
+    // neighbours alive, or the kept half of the dither shades black (NaN) on most GPUs (llvmpipe keeps them running).
+    bool lodGone = lodDithered();
     SurfaceInput i;
     i.worldPos = vWorldPos;
     i.localPos = vLocalPos;
@@ -50,7 +52,7 @@ void main() {
 #ifdef WEATHER
     applyWeather(s, i); // the material includes engine:weather/shaders/weather.glsl
 #endif
-    if (s.alpha < s.alphaClip) discard;
+    if (lodGone || s.alpha < s.alphaClip) discard;
     if (viewMode != 0) { // a debug view (the editor's View Mode menu)
         finalColor = vec4(debugView(s, i), s.alpha);
         return;
